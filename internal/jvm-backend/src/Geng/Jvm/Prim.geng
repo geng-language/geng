@@ -1,12 +1,13 @@
 module Geng.Jvm.Prim exposing
     ( How(..)
     , how
+    , rows
     )
 
 {-| What each primitive is on the JVM: instructions, a test, or a call of the
 runtime's `geng/Rt`.
 
-@docs How, how
+@docs How, how, rows
 
 -}
 
@@ -307,8 +308,15 @@ has a shape. -}
 calls : Set String
 calls =
     Set.fromArray
-        ([ "arr_append", "arr_append_u", "arr_append_uu", "arr_fresh", "arr_length", "arr_remove", "arr_slice", "big_add", "big_and", "big_mul", "big_neg", "big_or", "big_quot", "big_rem", "big_shl", "big_shr", "big_sub", "big_to_i64", "big_xor", "bo_append_to", "bo_from_builder", "bo_get_u8", "bo_length", "bo_take_first", "bo_to_bytes", "bt_length", "bt_new", "bt_set_bytes", "bt_set_u8", "bt_to_bytes", "bytes_from_array", "bytes_get_u8", "bytes_length", "bytes_slice", "bytes_span_within", "dict_owner", "f32_abs", "f32_bits", "f32_ceil", "f32_floor", "f32_from_bits", "f32_sqrt", "f32_trunc", "f64_abs", "f64_bits", "f64_ceil", "f64_floor", "f64_from_bits", "f64_from_decimal", "f64_from_words", "f64_high_word", "f64_low_word", "f64_sqrt", "f64_trunc", "i32_clz", "i32_div", "i32_popcnt", "i32_rem", "i32_to_big", "i64_div", "i64_not", "i64_popcnt", "i64_rem", "i64_to_big", "str_append", "str_append_u", "str_append_uu", "str_char_at", "str_cmp", "str_end", "str_find", "str_find_last", "str_fresh", "str_from_codepoints", "str_from_utf8", "str_join", "str_length", "str_next", "str_offset_to_index", "str_prev", "str_slice", "str_to_utf8", "tr_append_narrowed", "tr_append_slice", "tr_copy_within", "tr_from_array", "tr_length", "tr_new", "tr_new_or_crash", "tr_push_utf8", "tr_rotate", "tr_set_array", "tr_slice", "tr_span_masked", "tr_to_array", "u16_to_i32", "u32_div", "u32_popcnt", "u32_rem", "u32_to_i64", "u32_to_u64", "u64_div", "u64_not", "u64_popcnt", "u64_rem", "u64_to_f64", "u8_to_i32" ]
+        ([ "arr_append", "arr_append_u", "arr_append_uu", "arr_fresh", "arr_length", "arr_remove", "arr_slice", "big_add", "big_and", "big_mul", "big_neg", "big_or", "big_quot", "big_rem", "big_shl", "big_shr", "big_sub", "big_to_i64", "big_xor", "bo_append_to", "bo_from_builder", "bo_get_u8", "bo_length", "bo_take_first", "bo_to_bytes", "bt_length", "bt_new", "bt_set_bytes", "bt_set_u8", "bt_to_bytes", "bytes_from_array", "bytes_get_u8", "bytes_length", "bytes_slice", "bytes_span_within", "dict_owner", "f32_abs", "f32_bits", "f32_ceil", "f32_floor", "f32_from_bits", "f32_sqrt", "f32_trunc", "f64_abs", "f64_bits", "f64_ceil", "f64_floor", "f64_from_bits", "f64_from_decimal", "f64_from_words", "f64_high_word", "f64_low_word", "f64_sqrt", "f64_trunc", "i32_clz", "i32_div", "i32_popcnt", "i32_rem", "i32_to_big", "i64_div", "i64_not", "i64_popcnt", "i64_rem", "i64_to_big", "source_close", "source_next", "str_append", "str_append_u", "str_append_uu", "str_char_at", "str_cmp", "str_end", "str_find", "str_find_last", "str_fresh", "str_from_codepoints", "str_from_utf8", "str_join", "str_length", "str_next", "str_offset_to_index", "str_prev", "str_slice", "str_to_utf8", "task_and_then", "task_bracket", "task_context", "task_kill", "task_map", "task_map2", "task_on_error", "task_race", "task_spawn", "task_with_context", "tr_append_narrowed", "tr_append_slice", "tr_copy_within", "tr_from_array", "tr_length", "tr_new", "tr_new_or_crash", "tr_push_utf8", "tr_rotate", "tr_set_array", "tr_slice", "tr_span_masked", "tr_to_array", "u16_to_i32", "u32_div", "u32_popcnt", "u32_rem", "u32_to_i64", "u32_to_u64", "u64_div", "u64_not", "u64_popcnt", "u64_rem", "u64_to_f64", "u8_to_i32" ]
             ++ Array.mapAndFlatten
                 (\name -> Array.map (\shape -> name ++ shape) [ "I1", "I2", "I4", "U", "I8", "F4", "F8", "P" ])
-                [ "arr_get_", "arr_insert_", "arr_set_", "bo_drop_", "debug_log_", "str_foldl_", "str_foldr_", "tr_drop_", "tr_fill_", "tr_generate_", "tr_get_", "tr_new_", "tr_new_or_crash_", "tr_push_", "tr_set_" ]
+                [ "arr_get_", "arr_insert_", "arr_set_", "bo_drop_", "debug_log_", "source_deliver_", "source_emit_", "source_new_", "str_foldl_", "str_foldr_", "task_concurrent_", "task_fail_", "task_parallel_", "task_succeed_", "tr_drop_", "tr_fill_", "tr_generate_", "tr_get_", "tr_new_", "tr_new_or_crash_", "tr_push_", "tr_set_" ]
         )
+
+
+{-| The rows `geng/Core` has, by the `c` symbol each stands in for until `core`
+has `java` rows (`docs/m6-jvm.md` §JV15). -}
+rows : Set String
+rows =
+    Set.fromArray [ "geng_core_bytes_hostEndianness", "geng_core_console_write", "geng_core_console_writeErr", "geng_core_json_repeats_key", "geng_core_json_unescape", "geng_core_process_sleep", "geng_core_process_work", "geng_core_random_entropy", "geng_core_time_cancel", "geng_core_time_every", "geng_core_time_getZoneName", "geng_core_time_here", "geng_core_time_monotonic", "geng_core_time_now" ]

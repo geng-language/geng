@@ -1591,6 +1591,74 @@ class GengC(GengHaskell):
         return "no c row: " + "; ".join(rows)
 
 
+class GengJvm(GengC):
+    """The JVM, through `internal/jvm-backend` (`docs/m6-jvm.md` §JV15).
+
+    There is no `jvm` target in the front end yet (§JV8 step 4), so a case is
+    staged as `geng-c`'s is, for `native`, and what `geng make` passed on is
+    what `harness/jvm-backend` writes class files from. `core`'s `c` rows are
+    the runtime's own `geng/Core`; a case that reaches any other is skipped,
+    naming it, so the list shortens as rows are written. `harness/jvm.py` runs
+    this target and says which JDK; by itself `run.py` has it only where
+    JAVA21 names one.
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.name = "geng-jvm"
+        self.description = "geng-c's Core -> JVM class files by a Geng backend -> a JAR -> Java 21"
+
+    def available(self) -> str | None:
+        return super().available() or (None if os.environ.get("JAVA21") else "JAVA21 names no JDK (harness/jvm.py finds one)")
+
+    def prepare(self) -> None:
+        import jvm
+
+        java = Path(os.environ["JAVA21"])
+        # `jvm.py` has built both, for this and for its own programs.
+        if os.environ.get("GENG_JVM_BUILT"):
+            self.driver, self.runtime = jvm.WORK / "driver" / "app", jvm.WORK / "runtime"
+        else:
+            self.driver, self.runtime = jvm.build_driver(), jvm.build_runtime(java)
+
+    def compile_steps(self, root_module: str, output: str | None) -> list["Step"]:
+        steps = [Step("stage", self.compile_cmd(root_module, output), {"GENG_STAGE_WRITE": f"passed:{STAGE_DIR}/passed"})]
+        if output:
+            steps.append(
+                Step(
+                    "jvm",
+                    [sys.executable, str(REPO / "harness" / "jvm-backend" / "link.py"), str(devbox_bin() / "node"), str(self.driver), str(self.runtime), f"{STAGE_DIR}/passed", f"{root_module}.main", output],
+                )
+            )
+        return steps
+
+    def measured_env(self) -> dict[str, str]:
+        # Java's heap grows to what it may before it is collected, a quarter
+        # of the machine's memory unasked, so what a case keeps shows only
+        # under a limit: past this one it ends out of memory.
+        return {"JDK_JAVA_OPTIONS": "-Xmx64m"}
+
+    def run_cmd(self, output: str) -> list[str]:
+        # HotSpot takes 4 GB of its own to unwind the 1 GiB stack that
+        # `accept/os-stack-crash` runs out of.
+        cap = ["systemd-run", "--user", "--scope", "-q", "-p", "MemoryMax=6G", "-p", "MemorySwapMax=0"]
+        return [*cap, str(Path(os.environ["JAVA21"]) / "bin" / "java"), "-jar", output]
+
+    def unbuilt(self, built: "Compile") -> str | None:
+        gate = super().unbuilt(built)
+        if gate is not None:
+            return gate
+        # A row, and the value it answers where its type has a variable. Anything else it cannot write is a failure.
+        text = built.proc.stdout + built.proc.stderr
+        if "the JVM backend cannot write" not in text:
+            return None
+        found = [line.strip() for line in text.split("the JVM backend cannot write", 1)[1].splitlines()[1:] if line.strip()]
+        rows = sorted({line.split(": the c row ", 1)[1] for line in found if ": the c row " in line})
+        if any(": the c row " not in line for line in found):
+            return None
+        return "no Java row: " + ", ".join(rows)
+
+
 class GengCGc(GengC):
     """`geng-c` with the nursery and the heap collected every few hundred
     allocations (D521, D561).
@@ -1899,6 +1967,7 @@ TARGETS: dict[str, Target] = {
         GengStaged(),
         GengBeam(),
         GengC(),
+        GengJvm(),
         GengCGc(),
         GengCGcc(),
         GengCParts(),

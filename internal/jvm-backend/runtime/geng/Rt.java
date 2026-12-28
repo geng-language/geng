@@ -22,23 +22,35 @@ public final class Rt {
     int[] status = {0};
     Thread t = new Thread(null, () -> {
       try { program.run(); }
-      catch (Crash e) { System.err.println("geng: " + e.getMessage()); status[0] = 1; }
-      catch (StackOverflowError e) { System.err.println("geng: the stack is exhausted"); status[0] = 1; }
-      catch (OutOfMemoryError e) { System.err.println("geng: out of memory"); status[0] = 1; }
+      catch (Ended e) { status[0] = e.status; }
+      catch (Crash e) { Core.write(2, e.getMessage() + "\n"); status[0] = 1; }
+      catch (StackOverflowError e) { Core.write(2, "stack exhausted: the program recursed deeper than its 1 GiB stack\n"); status[0] = 1; }
+      catch (OutOfMemoryError e) { Core.write(2, "out of memory\n"); status[0] = 1; }
       // Anything else is this backend's fault, and its trace says where.
       catch (Throwable e) { e.printStackTrace(); status[0] = 1; }
     }, "geng", 1L << 30);
     t.start();
     t.join();
-    System.out.flush();
-    if (status[0] != 0) System.exit(status[0]);
+    // The program is over, whatever a host still holds open (D257).
+    System.exit(status[0]);
   }
-  public static void print(int v) { System.out.println(v); }
-  public static void print(double v) { System.out.println(v); }
-  public static void print(Object v) { byte[] b = (v + "\n").getBytes(StandardCharsets.UTF_8); System.out.write(b, 0, b.length); }
+  /** The root of a program: a main, which is run, or a value, which is printed. */
+  public static void print(Object v) {
+    if (!(v instanceof Task)) { Core.write(1, v + "\n"); return; }
+    int status = Task.run((Task) v);
+    if (status != 0) throw new Ended(status);
+  }
+  /** Ends the program with a status of its own. */
+  static final class Ended extends RuntimeException {
+    private static final long serialVersionUID = 1;
+    final int status;
+    Ended(int status) { super(null, null, false, false); this.status = status; }
+  }
+  public static void print(int v) { Core.write(1, v + "\n"); }
+  public static void print(double v) { Core.write(1, v + "\n"); }
 
   public static Crash crash(String why) { return new Crash(why); }
-  public static Crash todo(String where, Object message) { return new Crash(where + ": " + message); }
+  public static Crash todo(String where, Object message) { return new Crash("Error: " + where + "\n\n" + Str.of(message)); }
 
   // INTEGERS: total, as D27 has them. MIN / -1 wraps in Java already.
 
@@ -861,11 +873,86 @@ public final class Rt {
   public static Object bo_drop_P(Object o, Object v) { return v; }
   public static Object debug_log_P(Object line, Object v) { log(line); return v; }
 
-  private static void log(Object line) {
-    byte[] b = (Str.of(line) + "\n").getBytes(StandardCharsets.UTF_8);
-    System.err.write(b, 0, b.length);
-    System.err.flush();
-  }
+  private static void log(Object line) { Core.write(2, Str.of(line) + "\n"); }
+
+  // TASKS: geng/Task's, whose functions are called boxed and want no adapter.
+
+  public static Object task_and_then(Object f, Object t, Object adapter) { return Task.andThen(f, t); }
+  public static Object task_on_error(Object f, Object t, Object adapter) { return Task.onError(f, t); }
+  public static Object task_map(Object f, Object t, Object adapter) { return Task.map(f, t); }
+  public static Object task_map2(Object f, Object a, Object b, Object adapter) { return Task.map2(f, a, b); }
+  public static Object task_bracket(Object acquire, Object release, Object use, Object a, Object b) { return Task.bracket(acquire, release, use); }
+  public static Object task_race(Object first, Object rest) { return Task.race(first, rest); }
+  public static Object task_spawn(Object t) { return Task.spawning(t); }
+  public static Object task_kill(Object process) { return Task.killing(process); }
+  public static Object task_context() { return new Task.Context(); }
+  public static Object task_with_context(Object context, Object t) { return new Task.With(context, (Task) t); }
+  public static Object source_next(Object source) { return Task.sourceNext(source); }
+  public static Object source_close(Object source) { return Task.sourceClose(source); }
+
+  public static Object task_succeed_I1(int v) { return Task.succeed(v); }
+  public static Object task_fail_I1(int e) { return Task.fail(e); }
+  public static Object task_concurrent_I1(Object tasks) { return Task.concurrent(tasks, "I1"); }
+  public static Object task_parallel_I1(Object tasks) { return Task.concurrent(tasks, "I1"); }
+  public static Object source_new_I1() { return Task.sourceNew("I1"); }
+  public static Object source_emit_I1(Object source, int v) { return Task.sourceEmit(source, v); }
+  public static Object source_deliver_I1(Object source, int v) { return Task.sourceDeliver(source, v); }
+
+  public static Object task_succeed_I2(int v) { return Task.succeed(v); }
+  public static Object task_fail_I2(int e) { return Task.fail(e); }
+  public static Object task_concurrent_I2(Object tasks) { return Task.concurrent(tasks, "I2"); }
+  public static Object task_parallel_I2(Object tasks) { return Task.concurrent(tasks, "I2"); }
+  public static Object source_new_I2() { return Task.sourceNew("I2"); }
+  public static Object source_emit_I2(Object source, int v) { return Task.sourceEmit(source, v); }
+  public static Object source_deliver_I2(Object source, int v) { return Task.sourceDeliver(source, v); }
+
+  public static Object task_succeed_I4(int v) { return Task.succeed(v); }
+  public static Object task_fail_I4(int e) { return Task.fail(e); }
+  public static Object task_concurrent_I4(Object tasks) { return Task.concurrent(tasks, "I4"); }
+  public static Object task_parallel_I4(Object tasks) { return Task.concurrent(tasks, "I4"); }
+  public static Object source_new_I4() { return Task.sourceNew("I4"); }
+  public static Object source_emit_I4(Object source, int v) { return Task.sourceEmit(source, v); }
+  public static Object source_deliver_I4(Object source, int v) { return Task.sourceDeliver(source, v); }
+
+  public static Object task_succeed_U(int v) { return Task.succeed(v); }
+  public static Object task_fail_U(int e) { return Task.fail(e); }
+  public static Object task_concurrent_U(Object tasks) { return Task.concurrent(tasks, "U"); }
+  public static Object task_parallel_U(Object tasks) { return Task.concurrent(tasks, "U"); }
+  public static Object source_new_U() { return Task.sourceNew("U"); }
+  public static Object source_emit_U(Object source, int v) { return Task.sourceEmit(source, v); }
+  public static Object source_deliver_U(Object source, int v) { return Task.sourceDeliver(source, v); }
+
+  public static Object task_succeed_I8(long v) { return Task.succeed(v); }
+  public static Object task_fail_I8(long e) { return Task.fail(e); }
+  public static Object task_concurrent_I8(Object tasks) { return Task.concurrent(tasks, "I8"); }
+  public static Object task_parallel_I8(Object tasks) { return Task.concurrent(tasks, "I8"); }
+  public static Object source_new_I8() { return Task.sourceNew("I8"); }
+  public static Object source_emit_I8(Object source, long v) { return Task.sourceEmit(source, v); }
+  public static Object source_deliver_I8(Object source, long v) { return Task.sourceDeliver(source, v); }
+
+  public static Object task_succeed_F4(float v) { return Task.succeed(v); }
+  public static Object task_fail_F4(float e) { return Task.fail(e); }
+  public static Object task_concurrent_F4(Object tasks) { return Task.concurrent(tasks, "F4"); }
+  public static Object task_parallel_F4(Object tasks) { return Task.concurrent(tasks, "F4"); }
+  public static Object source_new_F4() { return Task.sourceNew("F4"); }
+  public static Object source_emit_F4(Object source, float v) { return Task.sourceEmit(source, v); }
+  public static Object source_deliver_F4(Object source, float v) { return Task.sourceDeliver(source, v); }
+
+  public static Object task_succeed_F8(double v) { return Task.succeed(v); }
+  public static Object task_fail_F8(double e) { return Task.fail(e); }
+  public static Object task_concurrent_F8(Object tasks) { return Task.concurrent(tasks, "F8"); }
+  public static Object task_parallel_F8(Object tasks) { return Task.concurrent(tasks, "F8"); }
+  public static Object source_new_F8() { return Task.sourceNew("F8"); }
+  public static Object source_emit_F8(Object source, double v) { return Task.sourceEmit(source, v); }
+  public static Object source_deliver_F8(Object source, double v) { return Task.sourceDeliver(source, v); }
+
+  public static Object task_succeed_P(Object v) { return Task.succeed(v); }
+  public static Object task_fail_P(Object e) { return Task.fail(e); }
+  public static Object task_concurrent_P(Object tasks) { return Task.concurrent(tasks, "P"); }
+  public static Object task_parallel_P(Object tasks) { return Task.concurrent(tasks, "P"); }
+  public static Object source_new_P() { return Task.sourceNew("P"); }
+  public static Object source_emit_P(Object source, Object v) { return Task.sourceEmit(source, v); }
+  public static Object source_deliver_P(Object source, Object v) { return Task.sourceDeliver(source, v); }
 
   // DICT: an owner for each loop that writes nodes in place (D582), 0 once they are spent.
 

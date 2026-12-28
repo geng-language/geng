@@ -851,13 +851,35 @@ emit ctx want expr st =
                 |> finish want P
 
         XCallExtern c ->
-            cannot ("the c row " ++ c.symbol) st
+            if Set.member c.symbol Prim.rows then
+                let
+                    -- A Java row calls a function boxed, so it is handed none
+                    -- of the adapters a `c` row is.
+                    given =
+                        Array.map2 (\arg its -> { expr = arg, shape = its }) c.args c.argShapes
+                            |> Array.keepIf
+                                (\g ->
+                                    when g.expr is
+                                        XAdapter _ ->
+                                            False
 
-        XSlot _ ->
-            cannot "a value as a slot" st
+                                        _ ->
+                                            True
+                                )
+                in
+                all ctx (Array.map .expr given) st
+                    |> static "geng/Core" c.symbol (Array.map .shape given) c.shape
+                    |> finish want c.shape
 
-        XUnslot _ ->
-            cannot "a slot as a value" st
+            else
+                cannot ("the c row " ++ c.symbol) st
+
+        -- A slot is a value boxed, as one is where its shape is `P`.
+        XSlot s ->
+            emit ctx Push s.value st |> box s.from |> finish want S
+
+        XUnslot u ->
+            emit ctx Push u.slot st |> unbox u.shape |> finish want u.shape
 
         XCannot c ->
             cannot c.why st
@@ -2060,7 +2082,8 @@ callClasses found =
     ]
 
 
-{-| `geng/Main`, which prints the program's root. -}
+{-| `geng/Main`, which hands the program's root to the runtime: a `main` it
+runs, or a value it prints. -}
 mainClass : String -> { owner : String, shape : Shape } -> Class
 mainClass name c =
     let
@@ -2090,8 +2113,7 @@ mainClass name c =
     }
 
 
-{-| A program's classes. Its root is a value to print: a `main` needs the
-scheduler (`docs/m6-jvm.md` §JV8 step 5). -}
+{-| A program's classes. -}
 program : Low.Program -> Output
 program low =
     let
@@ -2195,8 +2217,8 @@ program low =
                 Low.EntryString name ->
                     { classes = root name, cannot = [] }
 
-                Low.EntryMain _ ->
-                    { classes = [], cannot = [ "a main, which needs the scheduler" ] }
+                Low.EntryMain name ->
+                    { classes = root name, cannot = [] }
 
                 Low.EntryLibrary _ ->
                     { classes = [], cannot = [ "a library" ] }

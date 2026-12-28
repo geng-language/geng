@@ -12703,6 +12703,16 @@ encoding for now.
 - [x] **Step 2, the primitives** (§JV8, §JV14): all but the scheduler's, which
       are step 5's. 195 of the pure corpus's 205 cases run; the other ten need a
       `c` row, step 4's. `Array UInt8` is a `byte[]`.
+- [x] **Step 5's first half, the scheduler and `main`** (§JV15), before step 4:
+      244 of the accept corpus's 329 cases pass on `geng-jvm`, 85 are skipped.
+- [ ] **Step 5's second half**: `os`'s rows in Java, from the arguments and the
+      exit status on, a loop another thread can wake, and a gate, which needs a
+      JDK in devbox. They are `java` rows, so step 4 comes first.
+- [ ] **The runtime against `android.jar`** (§JV15): D8 is given the JDK as its
+      library, so a class Android lacks passes. `Process.work` uses one.
+- [ ] **`bracket` leaks what it acquired when killed at once** (§JV15), on every
+      backend: a kill after `acquire` answers and before the process steps never
+      releases. A change to §E18, so Gilbert's to decide.
 - [ ] **A literal past 64 KB of code that is not of integers** (§JV14) is refused
       by name. Splitting one across methods waits for a program that has one.
 - [x] **`fold`'s memory on the JVM** (§JV12): the runtime boxed a callback's

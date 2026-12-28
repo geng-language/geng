@@ -3,8 +3,8 @@
 Status: **survey, written 2026-12-28 on nene, on the branch `jvm`, before any
 backend code; six of its seven questions decided the same day** as Dnene243 to
 Dnene248 (§JV9), and Ghidra added (§JV4.1). Step 1 has run
-(§JV11), and step 2, the primitives, is done but for the
-scheduler's (§JV12 to §JV14). `jvm.md` has the position (D173) and what was known in September; this
+(§JV11), and step 2, the primitives, is done (§JV12 to
+§JV14), and of step 5 the scheduler and `main` (§JV15). `jvm.md` has the position (D173) and what was known in September; this
 is the survey its §V6 says M6 starts with, and it adds what `jvm.md` does not
 cover: class files, plugins for a Java host, and Android.
 
@@ -243,7 +243,7 @@ Each ends in something that runs.
    byte bound on methods.
 4. **The front**: `java` rows, the target, the runtimes. *After `compiler`'s
    step 5.*
-5. **An application**: §E18's scheduler, `main`, a runnable JAR, the whole
+5. **An application**: §E18's scheduler and `main` (*done 2026-12-28, §JV15, before step 4*), a runnable JAR, the whole
    corpus, a gate.
 6. **A library, then Jenkins, then Ghidra**: Java-callable exports,
    `src/Ext/*.java`, host jars on the class path, an `.hpi`; the two probes
@@ -535,8 +535,8 @@ of `harness/native/`'s still do.
 
 **The ten that do not run need a `c` row**, which is an extern and step 4's:
 eight read JSON, through `core`'s `geng_core_json_repeats_key`, and two hand
-values across the boundary. They are in `KNOWN`, and one that starts to run, or
-fails another way, fails the gate.
+values across the boundary. (Since §JV15 the eight run, and the
+harness skips a case by the rows it names and not by a list.)
 
 How each kind is held:
 
@@ -577,6 +577,73 @@ primitive at one of eight shapes. Two checks hold the rest, both in
 
 `bench/jvm/run.py`'s times, and its `--arrays`, are as §JV12 and §JV13 have them.
 **Not measured**: programs that spend their time in `Bytes` or `BigInt`.
+
+## JV15 · The scheduler, and `main`
+
+2026-12-28. A `Task` runs on the JVM, and so does a program with a `main`: **244
+of the accept corpus's 329 cases pass, none fails, and 85 are skipped**, on
+`run.py`'s new target `geng-jvm`. D8 takes all 256 JARs `harness/jvm.py` makes.
+
+**`runtime/geng/Task.java` is §E18 on one thread**, after native's `geng_rt.c`:
+the same nodes, frames, batches, waits, scopes and sources, D377's give-back and
+Dnene122's commit and carry among them. It is a third of the size, since three
+things native builds are Java's already:
+
+- A value of any shape is an `Object`, so a slot is a boxed value, and a function
+  is called boxed. No adapter is needed, and the one `Low` hands over is null.
+- Memory is Java's.
+- The loop has only timers to wait for. **Nothing else can wake it yet**: a row
+  that answers from a thread of its own (`geng_post_*` natively) needs a queue
+  the loop waits on, which comes with the first such row.
+
+**`core`'s rows are the runtime's, `geng/Core`**, one method for each `c` row by
+that row's own name: `Console`, `Process`, `Time`, `Random`, `Bytes` and the two
+of `Json`'s. It is a stand-in. When `core` has `java` rows (step 4) they are
+these methods under their own names, and the list in `Geng.Jvm.Prim` goes. With
+them §JV14's eight JSON cases run.
+
+**The 85 skipped**, each measured by what the backend refuses and not by a list:
+
+| cases | why |
+|---|---|
+| 41 | need a feature `geng-c` lacks too, JavaScript's rows most of them |
+| 25 | reach a row of `os`: files, processes, sockets, the arguments, the exit status |
+| 19 | reach a `c` row of the case's own, or of `log` or another package |
+
+So a program can compute, print, sleep and use every task combinator, and
+**cannot yet read its arguments, set its status or open a file**. Those are
+`os`'s rows.
+
+**How the scheduler is held.** Beside the corpus, `harness/jvm-runtime/Tasks.java`
+has the rules whose corpus cases bring a `c` row of their own: a late or second
+answer ignored, a cancel's own task waited for, a release run once, an event
+given back to the front. Sixteen bugs were planted in `Task.java`, and the two
+together catch all sixteen.
+
+Measured, with startup, best of three (s):
+
+| program | native | node | JVM |
+|---|---|---|---|
+| five million `andThen`s | 0.05 | 0.11 | 0.13 |
+| 300,000 `concurrent`s of three | 0.10 | 0.09 | 0.14 |
+
+**Two costs of Java's own:**
+
+- Running out of the 1 GiB stack ends as D489 says, with its message and status
+  1, but HotSpot takes 3.9 GB of its own to unwind the frames.
+- Java lets its heap grow to a quarter of the machine before it collects. The
+  corpus's bounds on peak memory hold under `-Xmx64m`, which is how they are run.
+
+**Not held to Android here.** `Process.work` uses `java.lang.management`, which
+Android does not have, and D8 does not say so: it is given the JDK as its
+library and not Android's. Step 7 has to check the runtime against `android.jar`.
+
+**Found on the way, on every backend.** `bracket` does not release a resource when
+the process is killed after `acquire` has answered and before the process next
+steps. `spawn (bracket (say "acquired") …) |> andThen kill` prints `acquired`
+and never `released` on native, node, the BEAM and here. It follows from §E18.1,
+where a `bracket` is `acquire` and then a node that pushes the release, and it is
+in the register.
 
 Sources: [Ghidra 12.2](https://github.com/NationalSecurityAgency/ghidra/releases/tag/Ghidra_12.2_build),
 [Jenkins 2.555.1 changelog](https://www.jenkins.io/changelog/2.555.1/),
