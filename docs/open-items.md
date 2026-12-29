@@ -12916,6 +12916,8 @@ encoding for now.
       `c` row, step 4's. `Array UInt8` is a `byte[]`.
 - [x] **Step 5's first half, the scheduler and `main`** (§JV15), before step 4:
       244 of the accept corpus's 329 cases pass on `geng-jvm`, 85 are skipped.
+- [ ] **Step 4, `java` rows, the target and the runtimes**: surveyed in §JV17,
+      with four questions for Gilbert, then five steps.
 - [ ] **Step 5's second half**: `os`'s rows in Java, from the arguments and the
       exit status on, a loop another thread can wake, and a gate, which needs a
       JDK in devbox. They are `java` rows, so step 4 comes first.

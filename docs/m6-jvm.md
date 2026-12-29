@@ -4,7 +4,8 @@ Status: **survey, written 2026-12-28 on nene, on the branch `jvm`, before any
 backend code; six of its seven questions decided the same day** as Dnene243 to
 Dnene248 (§JV9), and Ghidra added (§JV4.1). Step 1 has run
 (§JV11), and step 2, the primitives, is done (§JV12 to
-§JV14), and of step 5 the scheduler and `main` (§JV15). `jvm.md` has the position (D173) and what was known in September; this
+§JV14), and of step 5 the scheduler and `main` (§JV15). **Step 4 is surveyed (§JV17), with
+four questions open.** `jvm.md` has the position (D173) and what was known in September; this
 is the survey its §V6 says M6 starts with, and it adds what `jvm.md` does not
 cover: class files, plugins for a Java host, and Android.
 
@@ -691,6 +692,84 @@ such literals in a function, a closure and a trampolined pair. Generated ones
 passed too: 12,000 records in one literal, one whose items are each over a part,
 and floats, strings, `Bool`s and constructors. D8 takes them all. The C written
 for three of the programs is the same bytes as before the rules moved.
+
+## JV17 · Step 4 surveyed: `java` rows, the target and the runtimes
+
+2026-12-29. What `harness/jvm.py` does by hand, `geng make` is to do: a project
+says `target = "jvm"`, its packages have `java` rows, and a JAR comes out. The
+names are decided: the language `java` and its files `src/Ext/<Name>.java`
+(`jvm.md` §V3.1), the target `jvm`, and the runtimes `jvm` over `jdk` and
+`android` (Dnene246). An application says `jdk`, as a native one says `os`.
+
+### What it touches
+
+| where | what |
+|---|---|
+| `schema/` | `ExternLanguage` in Core's schema and the build record's, `Target` in Core's. Each gains a value within its version, as `RUNTIME_HOST` did |
+| `core-wire`, `passes` | the two types, their codes, `Link`'s tag and the passes' choice of rows |
+| `front` | the language in the canonical module, its lowering and its dump; the checks of a row's names; the target's name and language; four reports |
+| `std/compiler`, `compiler-node` | the runtime axis, what each runtime implies, the manifest's targets |
+| `c-backend`'s `Low` | picks `c` rows by name in four places, which has to be a parameter |
+| the command line | `make`, `run`, `init`, `test`, the help and the documentation's list of targets |
+| `core`, `log`, `test` | 21 `java` rows, one for each `c` row: 17, 3 and 1 |
+
+`os` has 80 `c` rows and is step 5's. The other standard packages with rows are
+for one host, or have Geng bodies.
+
+### What was found
+
+- **`core`'s rows cannot come first.** A compiler that does not know `java`
+  refuses to parse them, and the `app` that is there builds the next one from
+  this tree's `std`. So the front learns the language in one commit and the rows
+  come in a later one. A build from stage 0 is not affected: stage 1 uses the
+  released compiler's own standard library.
+- **A JAR needs nothing new to write.** It is a zip, and `compression`'s gzip
+  already gives an entry's deflated bytes, its CRC and its length, inside a
+  header and a trailer of fixed size.
+- **`Low` does not say what crosses.** A string, an array and a record are all
+  shape `P` in an `ExternRow`, and a row's Java has to be handed each as
+  something. Its types are at hand where the row is read, in `Low.Names`.
+- **`javac` takes 0.33 s** for one file against the runtime's classes, and 0.46 s
+  for the whole runtime. A JDK is 574 MB, and the runtime's classes 91 KB. A
+  small program's JAR is 92 KB and runs in 0.05 s.
+
+### Questions
+
+1. **Does `any` come to include `jvm`?** A package at runtime `any` that lists no
+   `target` promises every target. If `jvm` is one, a published package with
+   `js`, `erlang` and `c` rows and no `java` one has to list its targets from
+   then on. *Leaning: yes. A target `any` leaves out is a second meaning of the
+   word, and D222's Geng body is a way to serve all of them.*
+2. **What does a row's Java see?** The runtime's own values are a rope for a
+   `String` and a view for a slice of `Bytes`. *Leaning: Java's types where it has
+   them, so `String`, `byte[]`, `int`, `long`, `double` and `boolean`; a function
+   as `geng.Fn`, a `Task` as `geng.Task`, and the rest an `Object` that is not
+   looked into. This is D192's rule for JavaScript.* The cost is putting a rope
+   together at the call, which its first reader pays anyway.
+3. **Does building need a JDK?** *Leaning: only when a package in the build has
+   Java of its own.* The compiler carries the runtime's classes, `core`'s rows
+   among them, so a program over `core` alone is built with no Java installed.
+   `log` and `test` are packages with Java, so `geng test` needs `javac`, as it
+   needs `erlc` on the BEAM. The other way is to carry the runtime as source, as
+   the C's and the Erlang's are, and to need `javac` for every build.
+4. **How is a package's Java checked against its rows?** *Leaning: by `javac`,
+   with a class the compiler writes that calls every row at its declared types*,
+   compiled beside the package's file and left out of the JAR. A missing method
+   or a wrong type is then an error before anything runs. `jvm.md` §V3.1 has an
+   interface the file implements, which static methods cannot do.
+
+### The order
+
+1. The language and the target, from the schema to the front and its reports,
+   with `corpus/reject` cases. Nothing uses them yet.
+2. The runtimes, the manifest and `geng init`.
+3. `Low` with the language a parameter, what crosses, and the 21 rows. The
+   runtime's stand-ins in `Geng.Jvm.Prim` go.
+4. `geng make` and `geng run`, and the checks of a package's Java.
+5. `harness/jvm.py` over `geng make`, a JDK in devbox, and the gate.
+
+**Not looked at:** `geng test` on the JVM, which needs a runner package as the
+other targets have; Android's build, which is step 7's; Maven dependencies.
 
 Sources: [Ghidra 12.2](https://github.com/NationalSecurityAgency/ghidra/releases/tag/Ghidra_12.2_build),
 [Jenkins 2.555.1 changelog](https://www.jenkins.io/changelog/2.555.1/),
