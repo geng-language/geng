@@ -28,7 +28,7 @@ now : {} -> Task x Posix
 ```
 
 - One attribute per implementation language. `js` and `erlang` take a module and a name; `c`
-  takes a symbol.
+  takes a symbol; `java` takes a class and a method (Dnene257, `m6-jvm.md` §JV18).
 - **`@extern` implies a `Task` return.** An extern whose declared type is not a
   `Task` is rejected. Claiming purity requires `@externPure`, spelled
   differently on purpose — see `syntax.md` S2. *Amended:* F1 originally said the
@@ -77,6 +77,7 @@ the compiler holds a fixed table from language to the targets it serves:**
 | `js` | `js`, **`wasm`** | a WasmGC module in the browser reaches the host through its JS import object, which is exactly an ES module of named functions (below) |
 | `erlang` | `beam` | |
 | `c` | `native` | |
+| `java` | `jvm` | the backend is being built (`m6-jvm.md` §JV17) |
 
 **The set of `@extern` languages on a module determines its `target`
 constraint** through that table. A module with only `@extern(js, …)` is
@@ -103,6 +104,7 @@ is additive. Nothing is reserved.
 | js | `src/Ext/<Name>.js` | an ES module exporting the named functions |
 | erlang | `src/Ext/<name>.erl` | an ordinary Erlang module, compiled by `erlc` |
 | c | `src/Ext/<name>.c` + `<name>.h` | compiled and linked into the binary or `.so` |
+| java | `src/Ext/<package>/<Name>.java` | the class's own path, compiled by `javac` (Dnene257) |
 
 Nothing resembling the kernel splicer: these are ordinary files in their own
 languages, compiled by their own compilers, with no preprocessing and no magic

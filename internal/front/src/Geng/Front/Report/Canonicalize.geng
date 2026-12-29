@@ -2061,7 +2061,7 @@ toReport source err =
                     { before = RD.reflow ("`" ++ language ++ "` is not a language an extern can be implemented in:")
                     , after =
                         RD.reflow
-                            "An extern names the language its implementation is written in, and each language serves the targets that can run it: `js` for the JavaScript and WebAssembly targets, `erlang` for the BEAM, and `c` for native code."
+                            "An extern names the language its implementation is written in, and each language serves the targets that can run it: `js` for the JavaScript and WebAssembly targets, `erlang` for the BEAM, `c` for native code, and `java` for the JVM."
                     }
             }
 
@@ -2090,7 +2090,7 @@ toReport source err =
                             )
                     , after =
                         RD.reflow
-                            "`js` and `erlang` take a module and a function, as in `@extern(js, \"GengTime\", \"now\")`. `c` takes one symbol, as in `@extern(c, \"geng_time_now\")`."
+                            "`js` and `erlang` take a module and a function, as in `@extern(js, \"GengTime\", \"now\")`. `java` takes a class and a method, as in `@extern(java, \"org.example.Clock\", \"now\")`. `c` takes one symbol, as in `@extern(c, \"geng_time_now\")`."
                     }
             }
 
@@ -2235,6 +2235,62 @@ toReport source err =
                     , after =
                         RD.reflow
                             "Write it as a bare atom: a lowercase letter, then letters, digits, `_` and `@`, and not one of Erlang's reserved words."
+                    }
+            }
+
+        E.ExternJavaClass { region = region, name = class_ } ->
+            { title = "EXTERN CLASS NAME"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before =
+                        RD.reflow
+                            ("A `java` extern's class names its implementation file, and `" ++ class_ ++ "` cannot:")
+                    , after =
+                        RD.reflow
+                            (if String.startsWith "geng." class_ then
+                                "The classes under `geng` are the runtime's, which the compiler carries, so a package's own go under another name, as in `@extern(java, \"org.example.Clock\", \"now\")`."
+
+                             else
+                                "Write it as Java does, the parts of its package and then its own name, as in `@extern(java, \"org.example.Clock\", \"now\")`, whose file is `src/Ext/org/example/Clock.java`. A package's part begins with a lowercase letter and the class with a capital, then letters, digits and `_`, and none is one of Java's keywords."
+                            )
+                    }
+            }
+
+        E.ExternJavaMethod { region = region, name = method } ->
+            { title = "EXTERN METHOD NAME"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before =
+                        RD.reflow
+                            ("A `java` extern's method is a public static one of its class, and `" ++ method ++ "` is not a Java name:")
+                    , after =
+                        RD.reflow
+                            "Write it as the class declares it: a letter or `_`, then letters, digits and `_`, and not one of Java's keywords."
+                    }
+            }
+
+        E.ExternJavaVariable { region = region, name = name, name2 = variable } ->
+            { title = "EXTERN HANDS IN A TYPE VARIABLE"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before =
+                        RD.reflow
+                            ("The `java` extern `" ++ name ++ "` has Java hand Geng a value at the type variable `" ++ variable ++ "`, and only Java could say what that value is:")
+                    , after =
+                        RD.reflow
+                            "Nothing checks such a value, so a wrong one is a crash later, wherever Geng first uses it, naming neither this extern nor the type. Have the row answer an `Extern.Handle`, which is the host's own value and is never looked inside, and put the constraint on the Geng function around it, as in `call : Inbound reply => Server req reply -> req -> Task x reply`, whose body applies `inbound` to the handle. The check is then made at the type each caller asks for."
                     }
             }
 

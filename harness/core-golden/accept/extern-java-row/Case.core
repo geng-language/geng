@@ -1,0 +1,60 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+-- typed
+  quadruple
+  negated
+  results
+
+extern pure negated : (Basics.Int -> Basics.Int)
+  java "Numbers" "negated"
+  body
+
+extern pure quadruple : (Basics.Int -> Basics.Int)
+  java "org.example.Numbers" "quadruple"
+  body
+
+
+negated : (Basics.Int -> Basics.Int)
+negated =
+  \n ->
+    app
+      Basics.$i$Num$Int$sub
+      0i32
+      n
+
+quadruple : (Basics.Int -> Basics.Int)
+quadruple =
+  \n ->
+    app
+      Basics.$i$Num$Int$mul
+      n
+      4i32
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "quadruple"
+      .value =
+        app
+          String.fromInt
+          app
+            Case.quadruple
+            5i32
+    record
+      .name =
+        "negated"
+      .value =
+        app
+          String.fromInt
+          app
+            Case.negated
+            7i32
+

@@ -1,0 +1,16 @@
+-- EXTERN HANDS IN A TYPE VARIABLE ------------------------------- src/Main.geng
+
+The `java` extern `next` has Java hand Geng a value at the type variable `a`,
+and only Java could say what that value is:
+
+10| next : String -> Task String (Array a)
+    ^^^^
+Nothing checks such a value, so a wrong one is a crash later, wherever Geng
+first uses it, naming neither this extern nor the type. Have the row answer an
+`Extern.Handle`, which is the host's own value and is never looked inside, and
+put the constraint on the Geng function around it, as in `call : Inbound reply
+=> Server req reply -> req -> Task x reply`, whose body applies `inbound` to the
+handle. The check is then made at the type each caller asks for.
+
+
+Detected problems in 1 module.

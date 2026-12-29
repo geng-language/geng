@@ -43,7 +43,9 @@ type alias Target =
     Core.Target
 
 
-{-| What `target = "any"` means. -}
+{-| What `target = "any"` means. It is to include the JVM (Dnene253), from when
+`core` has its `java` rows (geng-lang `m6-jvm.md` §JV17): until then `core` itself
+would not serve `any`. -}
 everything : Array Target
 everything =
     [ Core.TargetBeam, Core.TargetJs, Core.TargetNative, Core.TargetWasm ]
@@ -65,11 +67,14 @@ toString target =
         Core.TargetWasm ->
             "wasm"
 
+        Core.TargetJvm ->
+            "jvm"
+
 
 {-| -}
 fromString : String -> Maybe Target
 fromString name =
-    Array.findFirst (\target -> toString target == name) everything
+    Array.findFirst (\target -> toString target == name) (Array.pushLast Core.TargetJvm everything)
         |> Maybe.map .value
 
 
@@ -88,6 +93,9 @@ language target =
 
         Core.TargetWasm ->
             Core.ExternJs
+
+        Core.TargetJvm ->
+            Core.ExternJava
 
 
 {-| What an `@extern` declaration's targets are read from: its name, the

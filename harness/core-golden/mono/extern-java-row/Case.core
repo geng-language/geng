@@ -1,0 +1,111 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+  1 String
+
+-- typed
+  quadruple
+  negated
+  results
+
+extern pure negated : (Basics.Int -> Basics.Int)
+  java "Numbers" "negated"
+  body
+
+extern pure quadruple : (Basics.Int -> Basics.Int)
+  java "org.example.Numbers" "quadruple"
+  body
+
+
+negated : (Basics.Int -> Basics.Int)
+negated =
+  \n ->
+    prim i32_sub
+      0i32
+      n
+
+quadruple : (Basics.Int -> Basics.Int)
+quadruple =
+  \n ->
+    prim i32_mul
+      n
+      4i32
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "quadruple"
+      .value =
+        let
+          $n0 =
+            app
+              Case.quadruple
+              5i32
+        in
+          let
+            $m0 =
+              prim i32_lt
+                $n0
+                0i32
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                let
+                  $n1 =
+                    app
+                      String.intDigits
+                      $n0
+                in
+                  prim str_append_uu
+                    "-"
+                    $n1
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n0
+
+    record
+      .name =
+        "negated"
+      .value =
+        let
+          $n2 =
+            app
+              Case.negated
+              7i32
+        in
+          let
+            $m1 =
+              prim i32_lt
+                $n2
+                0i32
+          in
+            case
+              $m1
+            of
+              Basics.True#0 ->
+                let
+                  $n3 =
+                    app
+                      String.intDigits
+                      $n2
+                in
+                  prim str_append_uu
+                    "-"
+                    $n3
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n2
+
+

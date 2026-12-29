@@ -4,10 +4,11 @@ Status: **survey, written 2026-12-28 on nene, on the branch `jvm`, before any
 backend code; six of its seven questions decided the same day** as Dnene243 to
 Dnene248 (§JV9), and Ghidra added (§JV4.1). Step 1 has run
 (§JV11), and step 2, the primitives, is done (§JV12 to
-§JV14), and of step 5 the scheduler and `main` (§JV15). **Step 4 is surveyed (§JV17), with
-four questions open.** `jvm.md` has the position (D173) and what was known in September; this
-is the survey its §V6 says M6 starts with, and it adds what `jvm.md` does not
-cover: class files, plugins for a Java host, and Android.
+§JV14), and of step 5 the scheduler and `main` (§JV15). **Step 4 is under way**:
+surveyed and decided (§JV17), its first part done (§JV18). `jvm.md` has the
+position (D173) and what was known in September; this is the survey its §V6 says
+M6 starts with, and it adds what `jvm.md` does not cover: class files, plugins
+for a Java host, and Android.
 
 Gilbert asked for three outputs: a JAR that is an application, a JAR that is a
 plugin for another program, Jenkins the example, and an Android app by way of
@@ -228,8 +229,9 @@ of those has a Haskell copy today**. So:
 - The first steps need none of them: a backend package reads a stage
   directory, and one written for `native` holds the same Core.
 - Dnene243 to Dnene250 are this branch's, and Dnene251 and Dnene252 are
-  `main`'s (`m1b-bracket.md` §E19, §E20). **The next decision on any branch is
-  Dnene253**, since all three number on nene.
+  `main`'s (`m1b-bracket.md` §E19, §E20). Dnene253 to Dnene257 are this
+  branch's again (§JV17, §JV18). **The next decision on any branch is
+  Dnene258**, since all of them number on nene.
 
 *2026-12-29: the Haskell is gone (`m4-self-host.md` §SH94) and `compiler` is
 merged here, so step 4 is open. `harness/jvm.py` after the merge: 255 of the corpus's
@@ -733,35 +735,38 @@ for one host, or have Geng bodies.
   for the whole runtime. A JDK is 574 MB, and the runtime's classes 91 KB. A
   small program's JAR is 92 KB and runs in 0.05 s.
 
-### Questions
+### The decisions, 2026-12-29
 
-1. **Does `any` come to include `jvm`?** A package at runtime `any` that lists no
-   `target` promises every target. If `jvm` is one, a published package with
-   `js`, `erlang` and `c` rows and no `java` one has to list its targets from
-   then on. *Leaning: yes. A target `any` leaves out is a second meaning of the
-   word, and D222's Geng body is a way to serve all of them.*
-2. **What does a row's Java see?** The runtime's own values are a rope for a
-   `String` and a view for a slice of `Bytes`. *Leaning: Java's types where it has
-   them, so `String`, `byte[]`, `int`, `long`, `double` and `boolean`; a function
-   as `geng.Fn`, a `Task` as `geng.Task`, and the rest an `Object` that is not
-   looked into. This is D192's rule for JavaScript.* The cost is putting a rope
-   together at the call, which its first reader pays anyway.
-3. **Does building need a JDK?** *Leaning: only when a package in the build has
-   Java of its own.* The compiler carries the runtime's classes, `core`'s rows
-   among them, so a program over `core` alone is built with no Java installed.
-   `log` and `test` are packages with Java, so `geng test` needs `javac`, as it
-   needs `erlc` on the BEAM. The other way is to carry the runtime as source, as
-   the C's and the Erlang's are, and to need `javac` for every build.
-4. **How is a package's Java checked against its rows?** *Leaning: by `javac`,
-   with a class the compiler writes that calls every row at its declared types*,
-   compiled beside the package's file and left out of the JAR. A missing method
-   or a wrong type is then an error before anything runs. `jvm.md` §V3.1 has an
-   interface the file implements, which static methods cannot do.
+Gilbert agreed with the four leanings.
+
+- **Dnene253 · `any` includes `jvm`.** A package at runtime `any` that lists no
+  `target` promises every target, the JVM among them, so one with `js`, `erlang`
+  and `c` rows and no `java` one lists its targets from then on. A target `any`
+  left out would be a second meaning of the word, and a Geng body (D222) is a way
+  to serve all of them. It takes effect when `core` has its rows, since `core`
+  itself would not serve `any` before.
+- **Dnene254 · A row's Java sees Java's types where it has them**: `String`,
+  `byte[]`, `int`, `long`, `double` and `boolean`; a function as `geng.Fn`, a
+  `Task` as `geng.Task`, and the rest an `Object` that is not looked into. The
+  runtime's own values are a rope for a `String` and a view for a slice of
+  `Bytes`, and neither is shown. This is D192's rule for JavaScript. The cost is
+  putting a rope together at the call, which its first reader pays anyway.
+- **Dnene255 · A JDK is needed only when a package in the build has Java of its
+  own.** The compiler carries the runtime's classes compiled, `core`'s rows among
+  them, so a program over `core` alone is built with no Java installed. `log` and
+  `test` are packages with Java, so `geng test` needs `javac`, as it needs `erlc`
+  on the BEAM. Rejected: carrying the runtime as source, as the C's and the
+  Erlang's are, which needs `javac` for every build.
+- **Dnene256 · `javac` checks a package's Java against its rows**, with a class
+  the compiler writes that calls every row at its declared types, compiled beside
+  the package's file and left out of the JAR. A missing method or a wrong type is
+  an error before anything runs. This amends `jvm.md` §V3.1, whose interface for
+  the file to implement is something static methods cannot do.
 
 ### The order
 
 1. The language and the target, from the schema to the front and its reports,
-   with `corpus/reject` cases. Nothing uses them yet.
+   with `corpus/reject` cases. Nothing uses them yet. *Done, §JV18.*
 2. The runtimes, the manifest and `geng init`.
 3. `Low` with the language a parameter, what crosses, and the 21 rows. The
    runtime's stand-ins in `Geng.Jvm.Prim` go.
@@ -770,6 +775,50 @@ for one host, or have Geng bodies.
 
 **Not looked at:** `geng test` on the JVM, which needs a runner package as the
 other targets have; Android's build, which is step 7's; Maven dependencies.
+
+## JV18 · The language `java` and the target `jvm`
+
+2026-12-29, step 4's first part. `@extern(java, "org.example.Clock", "now")`
+parses, is checked, and is carried to the backends in Core; the target `jvm` has
+a name and a code. No backend reads either yet, and no manifest can ask for the
+target.
+
+**Dnene257 · What a `java` row names.** A class and a public static method of it.
+
+- **The class is written as Java writes it**, its package's parts and then its
+  own name, `org.example.Clock`, or its own name alone. Its file is at that path
+  under `src/Ext`, `src/Ext/org/example/Clock.java`, since `javac` wants a public
+  class in a file of its name. This amends the `src/Ext/<Name>.java` of `jvm.md`
+  §V3.1 and §JV17: a JAR has one flat set of class names, and two packages with
+  a `Clock` are kept apart by Java's own means.
+- **A package's part begins with a lowercase letter and the class with a
+  capital**, then letters, digits and `_`, and none is a keyword of Java's. So a
+  nested class (`$`) and a name outside ASCII are refused.
+- **The classes under `geng` are the runtime's**, and only `core` names them. A
+  package's file there would be in the JAR twice.
+- **A row may not have Java hand Geng a value at a type variable**, D421's rule
+  for Erlang. The wrong value would be a `ClassCastException` wherever it was
+  first used. A declaration with an `erlang` row as well gets Erlang's report.
+
+The schema's two enums gain a value each inside version 7, `EXTERN_LANGUAGE_JAVA`
+at 3 and `TARGET_JVM` at 4, as `RUNTIME_HOST` was added: an older reader refuses
+the value by its number. The build record's schema gains the first.
+
+`Geng.Pass.defaults` gives the JVM native's passes, since its backend reads the
+same `Low` (Dnene244).
+
+**Until `core` has its rows, `any` is still the four targets**, so a module whose
+only row is `java` with no body serves none of them.
+
+Held by `reject/extern-java-class-name`, `extern-java-class-reserved`,
+`extern-java-method-name` and `extern-java-variable`; by `accept/extern-java-row`,
+whose rows every target passes over for their bodies; and by four values in
+`harness/reports/errors/canonicalize`. `reject/extern-unknown-language` had
+`java` as its unknown language and now has `rust`. The recorded reports that moved
+are those that list the languages.
+
+`harness/jvm.py` afterwards: 256 of 341 cases pass, 85 are skipped and none
+fails. The new one is `accept/extern-java-row`, by its bodies.
 
 Sources: [Ghidra 12.2](https://github.com/NationalSecurityAgency/ghidra/releases/tag/Ghidra_12.2_build),
 [Jenkins 2.555.1 changelog](https://www.jenkins.io/changelog/2.555.1/),

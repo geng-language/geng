@@ -1468,6 +1468,9 @@ canonicalImpls impls =
 
                     Can.ExternC ->
                         2
+
+                    Can.ExternJava ->
+                        3
             )
 
 
@@ -1479,6 +1482,9 @@ canonicalImpl impl =
 
         else if impl.language.value == "c" then
             Can.ExternC
+
+        else if impl.language.value == "java" then
+            Can.ExternJava
 
         else
             Can.ExternJs
@@ -1512,12 +1518,13 @@ externChecks env aname impls tipe =
         |> R.andThen (\_ -> checkJsExtern aname impls tipe)
         |> R.andThen (\_ -> checkErlangExtern impls)
         |> R.andThen (\_ -> checkCExtern impls)
-        |> R.andThen (\_ -> checkErlangVariables env.home aname impls tipe)
+        |> R.andThen (\_ -> checkJavaExtern env.home impls)
+        |> R.andThen (\_ -> checkVariables env.home aname impls tipe)
 
 
 externLanguages : Array { name : String, count : Int }
 externLanguages =
-    [ { name = "js", count = 2 }, { name = "erlang", count = 2 }, { name = "c", count = 1 } ]
+    [ { name = "js", count = 2 }, { name = "erlang", count = 2 }, { name = "c", count = 1 }, { name = "java", count = 2 } ]
 
 
 checkExtern : Can.Located String -> Array Src.ExternImpl -> Can.Type -> Res {}
@@ -1700,6 +1707,55 @@ checkCExtern impls =
             R.ok {}
 
 
+{-| A Java row's class, named as Java names it, its package's parts and then its
+own name, and its method (Dnene257). The class is a file's, at that path under
+`src/Ext`, so its own name begins with a capital, as a file of Java's does by
+custom, and a package's part does not. The runtime's are under `geng`, and only
+`core` names them. -}
+checkJavaExtern : Can.ModuleName -> Array Src.ExternImpl -> Res {}
+checkJavaExtern home impls =
+    let
+        isName first chars =
+            firstAndRest chars first (\c -> isAsciiAlphaNum c || c == '_')
+                && not (Array.member chars javaKeywords)
+
+        isClass chars =
+            when Array.popLast (String.split "." chars) is
+                Just { last, initial } ->
+                    isName isAsciiUpper last
+                        && Array.all (isName isAsciiLower) initial
+                        && (Array.first initial /= Just "geng" || home.package == "core")
+
+                Nothing ->
+                    False
+    in
+    when namesFor "java" impls is
+        [ [ class_, method ] ] ->
+            (if isClass class_.value then
+                R.ok {}
+
+             else
+                R.throw (Error.ExternJavaClass { region = class_.region, name = class_.value })
+            )
+                |> R.andThen
+                    (\_ ->
+                        if isName (\c -> isAsciiUpper c || isAsciiLower c || c == '_') method.value then
+                            R.ok {}
+
+                        else
+                            R.throw (Error.ExternJavaMethod { region = method.region, name = method.value })
+                    )
+
+        _ ->
+            R.ok {}
+
+
+{-| Java's keywords, and the four words that are no names of its own. -}
+javaKeywords : Array String
+javaKeywords =
+    [ "_", "abstract", "assert", "boolean", "break", "byte", "case", "catch", "char", "class", "const", "continue", "default", "do", "double", "else", "enum", "extends", "false", "final", "finally", "float", "for", "goto", "if", "implements", "import", "instanceof", "int", "interface", "long", "native", "new", "null", "package", "private", "protected", "public", "return", "short", "static", "strictfp", "super", "switch", "synchronized", "this", "throw", "throws", "transient", "true", "try", "void", "volatile", "while" ]
+
+
 cKeywords : Array String
 cKeywords =
     [ "alignas", "alignof", "auto", "bool", "break", "case", "char", "const", "constexpr", "continue", "default", "do", "double", "else", "enum", "extern", "false", "float", "for", "goto", "if", "inline", "int", "long", "nullptr", "register", "restrict", "return", "short", "signed", "sizeof", "static", "static_assert", "struct", "switch", "thread_local", "true", "typedef", "typeof", "typeof_unqual", "union", "unsigned", "void", "volatile", "while", "_Alignas", "_Alignof", "_Atomic", "_BitInt", "_Bool", "_Complex", "_Decimal128", "_Decimal32", "_Decimal64", "_Generic", "_Imaginary", "_Noreturn", "_Static_assert", "_Thread_local" ]
@@ -1710,9 +1766,16 @@ erlangReservedWords =
     [ "after", "and", "andalso", "band", "begin", "bnot", "bor", "bsl", "bsr", "bxor", "case", "catch", "cond", "div", "else", "end", "fun", "if", "let", "maybe", "not", "of", "or", "orelse", "receive", "rem", "try", "when", "xor" ]
 
 
-checkErlangVariables : Can.ModuleName -> Can.Located String -> Array Src.ExternImpl -> Can.Type -> Res {}
-checkErlangVariables home aname impls tipe =
-    if not (Array.any (\i -> i.language.value == "erlang") impls) then
+{-| A value the host hands in at a type variable, which nothing could check:
+refused of Erlang's rows, whose values carry no type, and of Java's, where the
+wrong one is a `ClassCastException` wherever it is first used (Dnene257). -}
+checkVariables : Can.ModuleName -> Can.Located String -> Array Src.ExternImpl -> Can.Type -> Res {}
+checkVariables home aname impls tipe =
+    let
+        inLanguage language =
+            Array.any (\i -> i.language.value == language) impls
+    in
+    if not (inLanguage "erlang") && not (inLanguage "java") then
         R.ok {}
 
     else if isCore "Inbound" home && aname.value == "check" then
@@ -1758,7 +1821,11 @@ checkErlangVariables home aname impls tipe =
         in
         when Array.first refused is
             Just v ->
-                R.throw (Error.ExternErlangVariable { region = aname.region, name = aname.value, name2 = v })
+                if inLanguage "erlang" then
+                    R.throw (Error.ExternErlangVariable { region = aname.region, name = aname.value, name2 = v })
+
+                else
+                    R.throw (Error.ExternJavaVariable { region = aname.region, name = aname.value, name2 = v })
 
             Nothing ->
                 R.ok {}
