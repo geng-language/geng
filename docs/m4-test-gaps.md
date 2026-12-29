@@ -1132,3 +1132,72 @@ diverges), `native` 14 programs, `embed` 210 pass and 8 skip, `cache` 288,
 `native-make` once, under the other gates' load, and passes alone). The
 formatter laid out `canary/deep-walk-pinned`'s `Probe.geng`, which §TG6.15
 committed unformatted.
+
+### TG6.17 · P3's survey: the suites on every target, and with `--optimize` (2026-12-28, on gmktec7)
+
+P3's first half asks for the big programs on every target, with and without
+`--optimize`, their tests compared. Its second half, the two compilers' Core
+compared, waits for the `compiler` branch to merge.
+
+`suites.py` holds 36 suites of its own; 10 of them are also built for the
+BEAM and natively (`NAME-beam`, `NAME-native`), and none is built with
+`--optimize`. puritty's `vt` suite, the largest program in Geng, is held by
+puritty's `vt/tests/run.sh` (node) and `native/run.sh`, which name every Core
+pass in `GENG_CORE_PASSES`; nothing here runs it, and nothing runs it on the
+BEAM. The survey drove `suites.run_suite` itself, without changing
+`suites.py`, in three passes: each suite not yet built for a target, derived
+for it as `NAME-beam` and `NAME-native` are; every suite with `--optimize`
+after `make`; and `vt`, derived from puritty's workspace into a project of its
+own (a Geng range, `vt` by path, the runner's directory). Each run is held to
+the suite's own node count, as the gate holds the existing variants.
+
+**Nothing disagreed.** Every build that built ran its whole suite to its
+count on its target:
+
+| | builds | pass | their time |
+|---|---:|---:|---:|
+| new targets, `test-runner-node` suites | 16 | 6 | 158 s |
+| new targets, `unit-node` suites | 10 | 6 | 170 s |
+| `--optimize`, every node, BEAM and native suite | 44 | 41 | 1,100 s |
+| `vt` on node, the BEAM and natively | 3 | 3 | 295 s |
+| `vt` with `--optimize`, three targets | 3 | 3 | 291 s |
+
+The twelve that pass on a new target: `own`, `beam-backend`, `unicode`,
+`bigint` and `civil-time` on the BEAM and natively, and `cli` and `browse`
+natively. `vt` passes 269 of 269 everywhere, in 64 s on node, 100 s on the
+BEAM and 127 to 129 s natively.
+
+**What did not build, and why:**
+
+- `test` with `--optimize`, on all three: its suite calls `Debug`, which
+  `--optimize` refuses ("DEBUG REMNANTS"). That is the flag's rule, not a
+  defect.
+- `node`, `argparse`, `format`, `toml` and `format-cli` on the BEAM and
+  natively: each uses `node`'s `FileSystem` or `ChildProcess`, so the project
+  is refused ("INCOMPATIBLE RUNTIME"). Each would need its I/O written
+  against `os` and the BEAM's modules to run there.
+- `core-integration` on both: `crypto`'s ciphers and key derivation have only
+  JavaScript rows ("EXTERNS DO NOT SERVE THE TARGET"), as m4's register has it.
+- `cli` and `browse` on the BEAM: a module of each imports
+  `FileSystem.Path`, which only `node` has. A BEAM build reads every module
+  of its project, where a native build reads only what `main` imports, so
+  only the BEAM meets it; `beam_skip` exists for this.
+
+**Proposals** (Gilbert's decisions):
+
+1. Add the twelve to `suites.py`, as `NAME-beam` and `NAME-native` are added:
+   `beam = True` and `native = True` on `own`, `beam-backend`, `unicode`,
+   `bigint` and `civil-time` (the `unit-node` ones need the derivation to
+   accept their kind), `native = True` on `cli` and `browse`, and `cli` and
+   `browse` on the BEAM with their `FileSystem.Path` modules in `beam_skip`.
+   328 s of builds and runs, spread over the gate's three workers.
+2. Add puritty's `vt` to `suites.py` on all three targets, from
+   `~/prj/puritty`, which `scripts/pull.sh` already keeps: the derivation the
+   survey used, a Geng range and `vt` by path in place of the workspace. It is
+   the program most like a user's, and it is the only one that reaches the
+   SAT, JPEG, GIF and Unicode tables together. About 5 minutes; the gate
+   skips it, saying so, where puritty is not checked out.
+3. Make `--optimize` a set of its own: every suite, `vt` included, built with
+   the flag and held to the same count. Its runs took 1,391 s in all, about 8
+   minutes over three workers, so a `suites-optimize` gate in the release set beside `gen` and
+   `semver-oracle` (Dgmk139), not in every commit's.
