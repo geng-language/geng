@@ -63,7 +63,8 @@ is reported with its errors, then `PROBLEM BUILDING DEPENDENCIES` naming it
 - **Commit straight to `main`.** No task branches unless asked.
 - **Commit at good checkpoints** — a coherent, self-contained step, not at the
   end of a session and not after every edit. A checkpoint is a point where the
-  corpus still passes and the documents still describe what the code does.
+  commit tier passes (`./harness/gates.py --changed`, below) and the documents
+  still describe what the code does.
 - When one change spans this repository and a sibling (puritty, the saloon,
   the site), commit both at the same checkpoint with messages that name the
   same work.
@@ -162,8 +163,26 @@ observable output. Twenty-three gates, and three more before a release, each wit
 | `semver-oracle` | release set: `geng package diff` held to a consumer of every exposed thing |
 | `suites-optimize` | release set: every suite a `make` builds, `vt`'s too, with `--optimize`, held to the same counts |
 
-`./harness/gates.py` runs them all but the release set (`suites` alone first,
-since some suites time themselves; `--release` adds `gen`, `semver-oracle` and
+`./harness/gates.py` runs them all but the release set (the ones that fail
+under load, `suites`, `scaling`, `simulation` and Wine's
+`os-terminal-windows`, each alone; `--release` adds `gen`, `semver-oracle` and
 `suites-optimize`, which run before a release, Dgmk139 and Dgmk142), each into `.harness-work/gates/<gate>.log`; `--remote
 gmktec7` runs them there. A change that moves any of them without an
 explanation in the same commit is not finished.
+
+**Three tiers** (`harness/README.md`, Dgmk143), since the whole set is about
+37 core-hours, two to three hours here:
+
+- **Before a commit: `./harness/gates.py --changed`.** It reads the
+  uncommitted change's paths against `harness/tiers.py` and runs only what they
+  can move: one backend's code runs that backend's family; code every backend
+  reads runs every backend's main target, with and without `--optimize`, and
+  `core-golden`; a corpus case runs only itself; a document runs nothing. It
+  prints each job and why. That is the gate for a commit; do not run the whole
+  set for one. Add `--plan` to see the jobs without running them.
+- **The nightly run, on beelink1**, every gate but the release set, on each
+  new `main` of gmktec7 and nene, pushed or not, mailed to Gilbert.
+  `scripts/nightly/status.sh` shows its last runs: **read it at the start of
+  a session**, and a red run is the first work, before anything new.
+- **Before a release: `./harness/gates.py --release`**, on a commit the nightly
+  run found green (`last-green` on beelink1).

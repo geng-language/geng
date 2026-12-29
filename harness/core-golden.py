@@ -644,7 +644,7 @@ class Worker:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("-f", "--filter", help="only items whose id contains this")
+    ap.add_argument("-f", "--filter", action="append", help="only items whose id contains this; given more than once, any of them")
     ap.add_argument("--update", action="store_true", help="rewrite the goldens")
     ap.add_argument(
         "--geng-bin",
@@ -701,7 +701,7 @@ def main() -> int:
 
     items = collect(harness, args.corpus, args.probe_src)
     if args.filter:
-        items = [i for i in items if args.filter in i.id]
+        items = [i for i in items if any(f in i.id for f in args.filter)]
     if not items:
         print("no items selected", file=sys.stderr)
         return 2

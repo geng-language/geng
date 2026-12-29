@@ -1,0 +1,113 @@
+#!/usr/bin/env python3
+"""harness/tiers.py's table, held to what a change of each kind must run
+(Dgmk143). `gates.py --changed` runs this first when the change touches the
+gate runner; run it by hand with `python3 harness/test_tiers.py`."""
+
+from __future__ import annotations
+
+import subprocess
+import sys
+import unittest
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import gates  # noqa: E402
+import tiers  # noqa: E402
+
+SCRIPTS = {argv[0]: g for g, argv in reversed(list(gates.GATES.items())) if argv[0] != "run.py"}
+
+
+def select(*paths: str) -> tiers.Selection:
+    return tiers.select(list(paths), SCRIPTS)
+
+
+def families(sel: tiers.Selection) -> set[str]:
+    """The families whose main target a selection runs."""
+    return {f for f, d in tiers.FAMILIES.items() if d["main"][0] in sel.jobs}
+
+
+class Tiers(unittest.TestCase):
+    def test_a_document_runs_nothing(self) -> None:
+        sel = select("docs/m4-terminal.md", "CLAUDE.md", "harness/README.md")
+        self.assertEqual(sel.jobs, {})
+        self.assertEqual(len(sel.quiet), 3)
+
+    def test_one_backend_runs_its_family_alone(self) -> None:
+        sel = select("internal/c-backend/runtime/geng_rt.c")
+        self.assertEqual(families(sel), {"c"})
+        for job in ("run:geng-c", "optimize:geng-c", "native", "embed", "run:geng-c-gc", "run:geng-c-gcc"):
+            self.assertIn(job, sel.jobs)
+        self.assertEqual(families(select("internal/beam-backend/src/Beam/Emit.geng")), {"beam"})
+        self.assertEqual(families(select("compiler/compiler/src/Generate/CoreJS.hs")), {"js"})
+
+    def test_a_package_extern_is_its_backend(self) -> None:
+        self.assertEqual(families(select("std/log/src/Ext/geng_log.erl")), {"beam"})
+        self.assertEqual(families(select("std/log/src/Ext/geng_log.c")), {"c"})
+        self.assertEqual(families(select("std/log/src/Ext/Log.js")), {"js"})
+        self.assertEqual(families(select("std/os/src/Ext/windows/geng_os_net.c")), {"c"})
+        self.assertIn("suites", select("std/log/src/Ext/Log.js").jobs)
+
+    def test_common_code_runs_every_family(self) -> None:
+        for path in ("compiler/src/Main.geng", "compiler/compiler/src/Core/Lint.hs", "std/core/src/Array.geng",
+                     "harness/run.py", "somewhere/new.txt"):  # fmt: skip
+            sel = select(path)
+            self.assertEqual(families(sel), set(tiers.FAMILIES), path)
+            self.assertIn("core-golden", sel.jobs, path)
+            self.assertNotIn("run:geng-c-gc", sel.jobs, path)  # a variant is nightly's
+
+    def test_a_pass_runs_the_pass_targets(self) -> None:
+        sel = select("compiler/compiler/src/Core/Pass/Float.hs")
+        self.assertIn("run:geng-hs-without-float", sel.jobs)
+        self.assertEqual(families(sel), set(tiers.FAMILIES))
+
+    def test_a_case_runs_only_itself(self) -> None:
+        sel = select("corpus/accept/closures/src/Main.geng", "corpus/accept/closures/expected.txt")
+        self.assertEqual(sel.filters["run:geng-c"], {"accept/closures"})
+        self.assertEqual(sel.filters["optimize:geng-beam"], {"accept/closures"})
+        self.assertEqual(sel.filters["fmt"], {"accept/closures"})
+        self.assertEqual(families(sel), set(tiers.FAMILIES))
+        reject = select("corpus/reject/bad-import/expected.txt")
+        self.assertNotIn("optimize:geng-hs", reject.jobs)
+        self.assertEqual(reject.filters["run:geng-hs"], {"reject/bad-import"})
+
+    def test_a_whole_run_wins_over_a_case(self) -> None:
+        sel = select("corpus/accept/closures/expected.txt", "compiler/src/Main.geng")
+        self.assertNotIn("run:geng-hs", sel.filters)
+        self.assertEqual(sel.filters["fmt"], {"accept/closures"})
+        sel = select("compiler/src/Main.geng", "corpus/accept/closures/expected.txt")
+        self.assertNotIn("run:geng-hs", sel.filters)
+
+    def test_a_gate_script_is_that_gate(self) -> None:
+        self.assertEqual(set(select("harness/refine.py").jobs), {"refine"})
+        self.assertEqual(set(select("harness/suites.py").jobs), {"suites"})
+        self.assertEqual(set(select("harness/gates.py").jobs), {"tiers"})
+
+    def test_the_toolchain_is_the_nightly_set(self) -> None:
+        self.assertTrue(select("devbox.lock").all)
+        self.assertFalse(select("compiler/src/Main.geng").all)
+
+    def test_the_parser_runs_the_fuzzers(self) -> None:
+        self.assertIn("fmt-fuzz", select("compiler/compiler/src/Parse/Expression.hs").jobs)
+        self.assertNotIn("fmt-fuzz", select("compiler/src/Main.geng").jobs)
+
+    def test_every_job_named_exists(self) -> None:
+        """A job the table names is a gate, or a target of `run` or
+        `optimize` that run.py has: a renamed target, or a family added
+        without its target, fails here rather than running nothing."""
+        out = subprocess.run([sys.executable, str(HERE / "run.py"), "--list-targets"],
+                             capture_output=True, text=True, check=True).stdout  # fmt: skip
+        targets = {line.split()[0] for line in out.splitlines() if line and not line[0].isspace()}
+        named = {j for words in tiers.WORDS.values() for j in words}
+        named |= {w for _, needs, _ in tiers.RULES for w in needs if w not in tiers.WORDS and w != "all"}
+        for job in sorted(named - {"tiers"}):
+            gate, _, target = job.partition(":")
+            self.assertIn(gate, gates.GATES, job)
+            if target:
+                self.assertIn(target, targets, job)
+                if gate == "optimize":
+                    self.assertIn(target, gates.OPTIMIZE_TARGETS, job)
+
+
+if __name__ == "__main__":
+    unittest.main()

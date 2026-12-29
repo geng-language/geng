@@ -2774,7 +2774,8 @@ def divergence_reason(text: str) -> str:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("-t", "--target", action="append", help="target(s) to run")
-    ap.add_argument("-f", "--filter", help="substring of the case name")
+    ap.add_argument("-f", "--filter", action="append", help="substring of the case name; given more than once, any of them")
+    ap.add_argument("-x", "--exclude", action="append", help="leave out cases whose name has this substring; given more than once, any of them")
     ap.add_argument("-k", "--kind", action="append", choices=["accept", "reject"])
     ap.add_argument("-j", "--jobs", type=int, default=4)
     ap.add_argument("--timeout", type=int, default=180)
@@ -2815,7 +2816,9 @@ def main() -> int:
     kinds = args.kind or ["accept", "reject"]
     cases = load_cases(kinds)
     if args.filter:
-        cases = [c for c in cases if args.filter in c.id]
+        cases = [c for c in cases if any(f in c.id for f in args.filter)]
+    if args.exclude:
+        cases = [c for c in cases if not any(x in c.id for x in args.exclude)]
 
     if args.list:
         for c in cases:

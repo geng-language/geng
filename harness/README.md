@@ -1560,6 +1560,115 @@ runtime code at all.
 `Target.shell()` are for, and every gate here builds its project shell from the
 target's rather than from `PROJECT_SHELL` directly.
 
+### Dgmk143 · Three tiers: a commit, the nightly machine, a release (2026-12-29)
+
+**Why.** The gates' history on gmktec7 (`history.json`, each job's last good
+run) adds up to about 37 core-hours without `fmt-fuzz`: on its 16 cores no
+schedule finishes under 2 h 20 min, and runs took two to three hours. Most of
+it is the same corpus again and again: four C targets at about 2 core-hours
+each (`geng-c`, `-gc`, `-gcc`, `-windows`), `optimize:geng-c` 1.8, `embed`
+2.6, `fmt` 2.4, `cache` 2.1, `core-golden` 1.7, and the thirteen `geng-hs`
+variants 5 to 6 together. `rehearse` was 72 minutes of wall time: it runs
+`resolve`, `docs`, `simulation` and `cache` again at two versions. The
+scheduler was already at its floor, so the only lever left was what runs.
+
+**The tiers.**
+
+| tier | what | where, when |
+|---|---|---|
+| commit | `./harness/gates.py --changed`: the gates, targets and cases the change's paths can move | the machine the work is on, before each commit |
+| nightly | `./harness/gates.py`: every gate but the release set | `scripts/nightly/` on beelink1, on each new `main` |
+| release | `./harness/gates.py --release`: and `gen`, `semver-oracle`, `suites-optimize` | before a release (Dgmk139) |
+
+**The commit tier** is `harness/tiers.py`'s table, read path by path, the
+first rule a path matches:
+
+- A **family** is a backend and what holds only it: `js` (`geng-hs`,
+  `browser`, `geng-hs-node20`), `beam` (`geng-beam`, `beam`) and `c`
+  (`geng-c`, `native`, `embed`, `geng-c-windows`), each with its main target
+  under `run` and `optimize`. A change inside one backend (its code, its
+  runtime, a package's `.js`, `.erl` or `.c` externs, a package for one
+  platform) runs that family and no other.
+- A change to **code every backend reads** (the front end, Core and its
+  passes, a package's Geng source, `run.py`, anything no rule names) runs
+  `common`: every family's main target, with and without `--optimize`, with
+  `core-golden` and `outputs`. Every platform, not every variant: the C GC
+  stress, gcc, the thirteen `geng-hs` variants are named by the paths they
+  exist for (a Core pass runs the pass targets, the C runtime `geng-c-gc` and
+  `-gcc`, the wire format `geng-hs-wire` and `-staged`), and the nightly run
+  has all of them.
+- **A corpus case** runs only itself: `run.py`, `core-golden.py`,
+  `outputs.py` and `fmt.py` take `-f` more than once, so a change to two
+  cases is one job per gate, narrowed to them. A narrowed job writes no
+  history (`Job.narrowed`), so the whole job is still scheduled by whole runs.
+- A gate's own script or data is that gate; the runner itself
+  (`gates.py`, `jobsched.py`, `tiers.py`) runs `harness/test_tiers.py`.
+  Documents run nothing, `devbox.json` and its lock run the nightly set, and
+  the parser runs `fmt` and `fmt-fuzz`.
+
+`--changed` prints each job it chose and why, and the paths no gate reads,
+before it schedules: a wrong guess shows in the log. It compares the working
+tree, untracked files too, with `HEAD`; `--changed HEAD~1` asks what the last
+commit needed. A fourth backend is a row in `FAMILIES` and its paths in
+`RULES`: `test_tiers.py` fails if the table names a gate or target that does
+not exist, and checks each kind of change above, so a JVM family added
+without its target fails there rather than running nothing.
+
+**Measured**, on gmktec7 with nothing else running, for this decision's own
+change: it touches `run.py` and the scripts of `core-golden`, `fmt` and
+`outputs`, so it is the common set and those three whole, nearly the heaviest
+a commit can be. 12 jobs, 12.1 core-hours, 3,306 s, every gate passing; the
+whole set is about 37 core-hours. `fmt` was the longest job (3,306 s), and
+`run`'s three targets were done at 2,913 s. A change to one backend, one case
+or a document is a fraction of that. One case through `fmt` and `outputs`
+narrowed (`-f accept/annotated-literals/`, `-f annotated-literals`) formats
+one source and reads one source map.
+
+**Jobs that fail under load run alone.** `suites` and `suites-optimize`
+already did. `scaling` (3 of its last 5 runs failed), `simulation` (2 of 5)
+and `accept/os-terminal-windows` under Wine (4 of 5, §TU38's timeout) join
+them: `QUIET` for the gates, and `QUIET_CASES` for a case, which its
+target's job leaves out (`run.py -x`) and a `run:<target>:quiet` job of one
+worker runs alone, its log in the gate's.
+
+**What a checkpoint is now.** A commit needs its commit tier to pass. A
+nightly failure is the next session's first work: the commit range since the
+last green run is small, and `status.sh` names it. The cost is a `main` that
+can be red for up to a day without anyone knowing, which one person and no
+users can carry; `last-green` (below) marks the commit a release or a branch
+should start from.
+
+### Dgmk143 · The nightly machine
+
+beelink1 runs the nightly tier, since gmktec7 and nene are busy day and night
+with the work itself. It is a Ryzen 7 5700U (16 threads), 28.9 GB, Windows 11,
+and the gates run in its WSL (Ubuntu 22.04), given 24 GB by `.wslconfig`
+where WSL's default was half the memory: `core-golden` and `fmt` peak near
+8 GB each. A whole run there on 2026-12-26 took 31,724 s and 64.4 core-hours
+(gmktec7's 37 is about 1.7 times faster); five of its six failures were the
+setup (no `explore` checkout, no Go, no Playwright, and `scaling` skipped for
+`suites`), which `setup.sh` now does.
+
+- **`scripts/nightly/setup.sh`**, run there once: clones this repository from
+  gmktec7 by ssh, with gmktec7 and nene as remotes, not from GitHub, so what is
+  tested is what was committed, pushed or not. It copies `vendor/` and Go
+  from gmktec7, installs the devbox, builds the compiler, the Windows cross
+  toolchain and Playwright's browsers.
+- **`scripts/nightly/loop.sh`**, started at logon by a scheduled task,
+  runs `nightly.py` again and again, from a copy outside the checkout.
+- **`scripts/nightly/nightly.py`**, one pass: fetch both `main`s; pick a
+  head not tested yet (a head another one contains is not tested on its
+  own); check it out, copy `vendor/` from that head's machine, build, run
+  `gates.py --local`; keep the logs in `~/nightly/runs/<when>-<commit>/`
+  with `summary.json`; tag a green commit `last-green`; and mail the result
+  and each failed gate's last lines. A pass with nothing new waits half an
+  hour.
+- **`scripts/nightly/status.sh`**, from gmktec7 or nene: the last runs, and
+  whether one is going.
+
+The mail goes by SMTP with settings in `~/.config/geng-nightly/mail.ini` on
+that machine, never in the repository.
+
 ## Case layout
 
 ```

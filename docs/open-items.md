@@ -12404,6 +12404,32 @@ below, as D439 put it, stays the bar for a release past alpha.
       puritty's width table 18.0.0 (§TU6). Five questions for Gilbert in §TU11.
       Widgets from other packages are closure records (Dgmk107).
 
+### The gate tiers and the nightly machine — 2026-12-29 (Dgmk143)
+
+`harness/README.md`'s "Three tiers" and "The nightly machine". Built:
+`gates.py --changed` over `harness/tiers.py`, the quiet jobs, and
+`scripts/nightly/` set up on beelink1. Left:
+
+- [ ] **Playwright's system libraries on beelink1.** The browsers are
+      downloaded, but WSL's Ubuntu lacks the libraries they load, and
+      installing them needs root (`setup.sh` prints the command). Until
+      then the nightly `browser` gate fails there.
+- [ ] **An interrupted `gates.py` leaves its jobs running.** Seen
+      2026-12-29: a SIGINT ended `gates.py`, and the four jobs in their
+      systemd scopes went on until stopped by hand. `jobsched.run` should
+      stop its scopes when it is interrupted.
+- [ ] **The table is a first guess.** Each rule says what a path's change
+      can move, as read from the layout, not from a measured miss. A nightly
+      failure whose commit tier passed is a rule to correct: write which path
+      and which gate here.
+- [ ] **Real Windows on the nightly machine.** beelink1 is Windows 11, and
+      `geng-c-windows` runs under Wine there as here. The
+      `bench/windows-kit` cases ran on it by hand (`m4-terminal.md` §TU16.5);
+      as a nightly target they would hold what Wine only approximates.
+- [ ] **The JVM's family** (D173): a row in `tiers.FAMILIES` and its paths in
+      `RULES` when its backend and target exist; `test_tiers.py` fails on a
+      family whose target `run.py` does not have.
+
 ### Held for later — existential types (Dgmk107)
 
 Recorded 2026-12-20 at Gilbert's request, from the TUI survey
