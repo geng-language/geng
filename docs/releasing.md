@@ -5992,3 +5992,15 @@ What is on the branch, in order:
    Playwright ran, and with two doc comments of `Terminal/Own.geng` that
    named `geng docs` (`main`'s 7a4456599; the backend's messages were fixed
    here first). Gates: `core-crypto` and the path cases on `geng-hs`.
+14. **Dgmk137, Node.js 20.12 is the floor** (`main`'s 5fe247695,
+   `m4-test-gaps.md` §TG6.9 there). 0.1.0's notes promise Node.js 20, but
+   `web-streams`' `CompressionStream` with `deflate-raw`, which `core-stream`
+   uses, came in 20.12. The runtime's message now names 20.12; its check
+   stays on `isWellFormed`, since 20.0 to 20.11 run every program but one
+   that compresses so. `Crypto`'s docs say that Ed25519 writes an
+   `ExperimentalWarning` on Node.js 20.0 to 20.19.2 and 22.0 to 22.12, as
+   Gilbert decided on `main`. The target `geng-hs-node20` runs every accept
+   case under Node.js 20.12.2, from `harness/node20`'s devbox: 318
+   case-runs, 268 pass and 50 skip. Not ported:
+   `main`'s warning policy, which this branch's `release/session.sh` does
+   not have, so it has nothing to allow.

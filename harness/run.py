@@ -1022,6 +1022,47 @@ class GengSimulate(GengHaskell):
         return None
 
 
+# `GENG_HARNESS_NODE20` names another node to run in its place, to find which
+# release of 20 a case first passes on (releasing.md §RL23 item 14; main's m4-test-gaps.md §TG6.9).
+NODE20 = Path(os.environ.get("GENG_HARNESS_NODE20") or REPO / "harness" / "node20" / ".devbox" / "nix" / "profile" / "default" / "bin" / "node")
+
+
+class GengNode20(GengHaskell):
+    """`geng-hs`'s programs run under Node.js 20.12.2, the oldest engine the
+    release notes promise that devbox offers (Dgmk69, Dgmk137;
+    releasing.md §RL23 item 14).
+
+    Every other JavaScript target runs the devbox's one Node.js, so a program
+    that needs something newer than the floor passes everywhere. Bug 1 of
+    §TG1 was one: a name with a letter past the engine's Unicode stopped the
+    program loading, and the harness's engine knew the letter. 20.12.2 is at
+    Unicode 15.0. Its own devbox project, `harness/node20`, keeps its `node`
+    off every other target's PATH. A reject case compiles here exactly as it
+    does on `geng-hs`, so it is skipped.
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.name = "geng-hs-node20"
+        self.description = "geng-hs's programs under Node.js 20.12.2, the oldest the notes promise"
+
+    def available(self) -> str | None:
+        base = super().available()
+        if base:
+            return base
+        if not NODE20.exists():
+            return f"no node at {NODE20} (run `devbox install` in harness/node20)"
+        return None
+
+    def skipped(self, case: "Case") -> str | None:
+        if case.kind == "reject":
+            return "a reject case compiles as it does on geng-hs"
+        return None
+
+    def run_cmd(self, output: str) -> list[str]:
+        return [str(NODE20), output]
+
+
 class GengWire(GengHaskell):
     """The fork with every module put through the Core wire format.
 
@@ -1844,6 +1885,7 @@ TARGETS: dict[str, Target] = {
         GengArrayTransient(),
         GengWire(),
         GengSimulate(),
+        GengNode20(),
         GengBodies(),
         GengStaged(),
         GengBeam(),

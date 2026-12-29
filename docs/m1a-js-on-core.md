@@ -1563,6 +1563,10 @@ the error in Chromium, Firefox and WebKit, in both shapes. With `before`
 emptied the case fails, since the program runs. The front end is a Geng
 program too, so it now refuses node 18 the same way.
 
+*Since Dgmk137 (`releasing.md` §RL23 item 14, 2026-12-28) the floor is Node.js
+20.12, where `CompressionStream` gained `deflate-raw`, and the error names
+it. The check is still `isWellFormed`'s.*
+
 **What moved.** Every emitted program is one line longer.
 `harness/simulation/backend/recordings/hello/written/out.js`, the recorded
 backend's output, is re-recorded; the line is its only change.

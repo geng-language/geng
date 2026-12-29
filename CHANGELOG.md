@@ -11,6 +11,9 @@ Each release's notes, with what it adds and what it breaks, are in
   members in the order of their names, and `FileSystem.Path.fromWin32String
   "\\\\.\\nul"` reads the device on every Node.js, where Node.js 22.0 and
   older read a share's root.
+- A program for Node.js needs 20.12 or later, where 0.1.0 said 20: the
+  runtime's message says so. Ed25519 is documented to write an
+  `ExperimentalWarning` on Node.js 20.0 to 20.19.2 and 22.0 to 22.12.
 
 ## 0.1.1
 
