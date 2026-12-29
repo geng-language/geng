@@ -156,6 +156,7 @@ item env kernels builder linked =
 definition :: Expr.Env -> Core.QualName -> Core.Bind -> JS.Stmt
 definition env q@(Core.QualName home name) (Core.Bind binder body) =
   let pos = position (Core._binderSpan binder)
+      at = Expr.origin (inside env q) (Core._binderSpan binder)
       readable = JsName.fromGlobalHumanReadable home name
       global = JsName.fromGlobal home name
    in case Core._exprValue body of
@@ -165,19 +166,25 @@ definition env q@(Core.QualName home name) (Core.Bind binder body) =
                   direct = JsName.fromGlobalDirectFn home name
                   located = [A.At (A.Region pos pos) n | n <- argNames]
                in JS.Block
-                    [ JS.TrackedVar home pos readable direct $
-                        JS.TrackedFunction home pos located $
+                    [ JS.TrackedVar at pos readable direct $
+                        JS.TrackedFunction at pos located $
                           Expr.codeToStmtList (Expr.generate (inside env q) inner),
                       JS.Var global (curried argNames direct)
                     ]
         _ ->
-          JS.TrackedVar home pos readable global $
+          JS.TrackedVar at pos readable global $
             Expr.codeToExpr (Expr.generate (inside env q) body)
 
--- | The module a definition belongs to is the module its positions are in.
+-- | A definition's positions are read in its module's file table: most are
+-- the module's own, and what inlining and FoldSpec copied in from another
+-- module names that one (geng-lang @releasing.md@ §RL23 item 19).
 inside :: Expr.Env -> Core.QualName -> Expr.Env
 inside env (Core.QualName home _) =
-  env {Expr._home = home}
+  env
+    { Expr._home = home,
+      Expr._self = home,
+      Expr._files = Map.findWithDefault Map.empty home (Expr._allFiles env)
+    }
 
 curried :: [JsName.Name] -> JsName.Name -> JS.Expr
 curried argNames direct =
@@ -295,6 +302,9 @@ envFor mode program =
               ),
       Expr._tails = Map.empty,
       Expr._home = ModuleName.basics,
+      Expr._self = ModuleName.basics,
+      Expr._files = Map.empty,
+      Expr._allFiles = _progFiles program,
       Expr._depth = 0,
       Expr._makers = Set.empty
     }

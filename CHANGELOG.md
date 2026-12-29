@@ -26,6 +26,9 @@ Each release's notes, with what it adds and what it breaks, are in
 - Fixed: `geng package diff`, `bump` and `validate` call it MAJOR when a type
   of a module the package does not expose, which an exposed function
   returns, loses an instance such as `Eq`.
+- Fixed: a source map credits code inlined or specialized from another
+  module to that module's lines, and a module of a project's own with a
+  standard module's name is a source of its own.
 
 ## 0.1.1
 

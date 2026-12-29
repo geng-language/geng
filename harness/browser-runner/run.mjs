@@ -220,7 +220,7 @@ if (server === "http") {
 
 const browser = await engines[engine].launch();
 // What engine ran, for browser.py to name beside the floors the notes promise
-// (m4-test-gaps.md §TG6.9).
+// (releasing.md §RL23 item 13).
 process.stderr.write(`engine version: ${browser.version()}\n`);
 try {
   const page = await browser.newPage();

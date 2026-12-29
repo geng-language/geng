@@ -6054,3 +6054,17 @@ What is on the branch, in order:
    `hidden-instance-lost` hold it, with `refine.py`'s `unexposed.txt`. Not
    ported: `main`'s oracle and release set. Gates: `refine` 148 of 148 (was
    145), `own` 35 of 35.
+19. **Source maps that credit the wrong module** (`main`'s 3e74fb64f,
+   `m4-test-gaps.md` §TG6.3 there). `main`'s outputs gate reads every accept
+   case's source map and every reject case's `--report=json` back, strictly,
+   and held to their sources. It found five faults. Two were fixed here
+   first, items 9 and 10, and are in `main` from them. The other three are
+   ported: inlined and FoldSpec code was credited to its caller's module, and
+   Specialize's copies to their generic's, at the other module's lines; the
+   file tables now reach the JS backend, and a copied built witness takes the
+   parameter's span. Two modules named `Dict`, `core`'s and a project's own,
+   were one source. A mapping with no position was written as line -1.
+   `accept/source-text-past-ascii` is the odd input, and the gate,
+   `harness/outputs.py`, comes with the fix as `outputs`, the twenty-second.
+   Gates: `outputs` 270 of 270 maps and 164 of 164 reports, the case on 22
+   targets.

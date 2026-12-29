@@ -132,7 +132,7 @@ def load(engine: str, page: Path, actions: list | None = None, server: str = "",
 # The oldest engines the release notes promise a program runs on (Dgmk69).
 # Playwright runs its own builds, newer than these, so the gate names what it
 # ran beside them: what the corpus holds here is not yet held at the floor
-# (m4-test-gaps.md §TG6.9).
+# (releasing.md §RL23 item 13).
 FLOORS = {"chromium": "Chrome 111", "firefox": "Firefox 119", "webkit": "Safari 16.4"}
 
 

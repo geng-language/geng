@@ -1077,6 +1077,30 @@ harness/simulation/backend/record.sh harness/simulation/backend/projects/hello \
     harness/simulation/backend/recordings/hello out.js   # a recording made again
 ```
 
+## What the compiler writes for other programs: `outputs.py`
+
+`./harness/outputs.py` reads what the compiler writes for a debugger, an editor
+or a build tool, the way they read it (`docs/releasing.md` §RL23 item 19). 0.1.0
+wrote a source map whose `sourcesContent` had each character past ASCII
+encoded twice, and a JSON report that a control character made invalid, and
+nothing read either back.
+
+- **Every accept case's source map.** Each case is built on `geng-hs` with
+  `--sourcemaps`. The map at the end of the JavaScript must be base64 of UTF-8
+  and parse as strict JSON. It must be version 3, with one `sourcesContent` for
+  each of `sources`, and each source must be its file's text exactly. The map
+  names a source by module, which is read as the case's own module or the one
+  standard package's that has it. Every mapping must be well-formed VLQ and
+  inside its source.
+- **Every reject case's `--report=json`.** Standard error must parse as strict
+  JSON with `"type"` `compile-errors` or `error`.
+
+`accept/source-text-past-ascii` is the odd input: names, strings and comments
+past ASCII, and a tab and control characters in a comment. `run` holds it on
+every target.
+
+    ./harness/outputs.py -j 14
+
 ## What the tests run: `coverage.py`
 
 `./harness/coverage.py` is a survey, not a gate (`docs/m1b-test.md` §TS9). It

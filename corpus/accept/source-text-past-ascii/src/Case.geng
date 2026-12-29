@@ -1,0 +1,33 @@
+module Case exposing (results)
+
+{-| Text past ASCII everywhere a source has text: names, strings and comments.
+A comment can hold a tab and control characters, which a JSON writer must
+escape, and the source map's `sourcesContent` must be this file exactly, where
+0.1.0 had each character past ASCII encoded twice, `café` as `cafÃ©`
+(`releasing.md` §RL23 item 19). `harness/outputs.py` reads the map back.
+-}
+
+
+-- café, naïve, Grüße, 東京, ☃ and 𝄞, a tab:	here, BEL:, US:, DEL:
+grüße : String
+grüße =
+    "Grüße aus 東京 ☃"
+
+
+größe : Int
+größe =
+    String.count grüße
+
+
+{-| A clef past the Basic Multilingual Plane, 𝄞, in a doc comment. -}
+notenschlüssel : String
+notenschlüssel =
+    "𝄞"
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "a string past ASCII", value = grüße }
+    , { name = "its length", value = String.fromInt größe }
+    , { name = "a character past the BMP", value = notenschlüssel ++ " " ++ String.fromInt (String.count notenschlüssel) }
+    ]

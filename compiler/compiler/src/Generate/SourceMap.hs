@@ -15,7 +15,9 @@ import GHC.Word (Word16)
 import Generate.JavaScript.Builder qualified as JS
 import Generate.JavaScript.Name qualified as JsName
 import Generate.VLQ qualified as VLQ
+import Data.Name qualified as Name
 import Gren.ModuleName qualified as ModuleName
+import Gren.Package qualified as Pkg
 import Json.Encode qualified as Json
 import Json.String qualified as JStr
 
@@ -59,8 +61,12 @@ data SegmentAccounting = SegmentAccounting
   }
 
 parseMappings :: [JS.Mapping] -> Mappings
-parseMappings mappings =
-  let mappingMap = foldr (\mapping acc -> Map.alter (mappingMapUpdater mapping) (JS._m_gen_line mapping) acc) Map.empty mappings
+parseMappings allMappings =
+  let -- A position on row 0 is no position: code the compiler made with no
+      -- source, which written as it was named line -1 of its module
+      -- (geng-lang @releasing.md@ §RL23 item 19).
+      mappings = filter (\mapping -> JS._m_src_line mapping > 0) allMappings
+      mappingMap = foldr (\mapping acc -> Map.alter (mappingMapUpdater mapping) (JS._m_gen_line mapping) acc) Map.empty mappings
    in parseMappingsHelp 1 (fst $ Map.findMax mappingMap) mappingMap $
         Mappings
           { _m_sources = emptyOrderedListBuilder,
@@ -188,12 +194,22 @@ orderedListBuilderToList (OrderedListBuilder _ values) =
     & Map.fromList
     & Map.elems
 
+-- | A source's name: its module's, or the package and the module when another
+-- package's module of the program has the same name. A module of a project's
+-- own may take a name of @core@'s, which @core@'s own modules still use, and
+-- the two were one name in the map, with one text for both (geng-lang
+-- @releasing.md@ §RL23 item 19).
+sourceName :: [ModuleName.Canonical] -> ModuleName.Canonical -> String
+sourceName all_ (ModuleName.Canonical pkg name)
+  | length [() | ModuleName.Canonical _ other <- all_, other == name] > 1 = Pkg.toChars pkg ++ "/" ++ Name.toChars name
+  | otherwise = Name.toChars name
+
 mappingsToJson :: Map.Map ModuleName.Canonical String -> Mappings -> Json.Value
 mappingsToJson moduleSources (Mappings sources names _sa vlqs) =
   let moduleNames = orderedListBuilderToList sources
    in Json.object
         [ (JStr.fromChars "version", Json.int 3),
-          (JStr.fromChars "sources", Json.array $ map (ModuleName.encode . ModuleName._module) moduleNames),
+          (JStr.fromChars "sources", Json.array $ map (Json.chars . sourceName moduleNames) moduleNames),
           (JStr.fromChars "sourcesContent", Json.array $ map (\moduleName -> Maybe.maybe Json.null Json.chars $ Map.lookup moduleName moduleSources) moduleNames),
           (JStr.fromChars "names", Json.array $ map (\jsName -> Json.String ("\"" <> JsName.toBuilder jsName <> "\"")) $ orderedListBuilderToList names),
           (JStr.fromChars "mappings", Json.String ("\"" <> vlqs <> "\""))

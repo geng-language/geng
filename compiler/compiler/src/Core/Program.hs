@@ -104,7 +104,14 @@ data Program = Program
     -- declares no @main@ is not here, and is a 'Missing' instead.
     _progMains :: [(ModuleName.Canonical, Core.Main)],
     -- | What reachable code refers to and Core does not define.
-    _progMissing :: [Missing]
+    _progMissing :: [Missing],
+    -- | Each module's file table, which says what module a span's file is.
+    -- Inlining and FoldSpec copy another module's code into a module and add
+    -- that module to its table, so a span in a definition is read in the table
+    -- of the definition's module. A source map reads it (geng-lang
+    -- @releasing.md@ §RL23 item 19): every position had been credited to the
+    -- module the code was emitted in.
+    _progFiles :: Map ModuleName.Canonical Core.FileTable
   }
 
 -- | One thing a backend emits, under the order it is emitted in.
@@ -326,7 +333,8 @@ link backend modules roots =
           _progKernels = [short | LKernel short <- items],
           _progExterns = [(home, e) | LExtern home e <- items],
           _progMains = mains modules roots,
-          _progMissing = missing defined ctorOwner datas roots reachedRefs
+          _progMissing = missing defined ctorOwner datas roots reachedRefs,
+          _progFiles = Map.map Core._moduleFiles modules
         }
 
 -- | Each root's @main@, in root order.

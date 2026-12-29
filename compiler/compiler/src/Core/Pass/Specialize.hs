@@ -623,8 +623,45 @@ instantiated gens tys key =
 -- one 'pending' node. The type and span are the parameter's, so a copy is a
 -- function of its key alone.
 canonical :: Core.Binder -> Wit -> Core.Expr
-canonical binder =
-  pending (Core._binderType binder) (Core._binderSpan binder)
+canonical binder w =
+  case w of
+    -- A built witness is the call site's code, and its spans were the call
+    -- site's: in a copy, which lives in the generic binding's module, they
+    -- named the call site's file by its number in the other module's table, so
+    -- a source map credited @Case@'s line 53 to @Helper@ (geng-lang
+    -- @releasing.md@ §RL23 item 19). It takes the parameter's span throughout.
+    Built _ built -> spannedAt (Core._binderSpan binder) built
+    _ -> pending (Core._binderType binder) (Core._binderSpan binder) w
+
+-- | An expression with every span in it, a binder's too, the one given.
+spannedAt :: Core.Span -> Core.Expr -> Core.Expr
+spannedAt sp = go
+  where
+    go e =
+      let rebuilt = runIdentity (childrenA (Identity . go) e)
+       in Core.Expr (value (Core._exprValue rebuilt)) (Core.typeOf e) sp
+
+    binder_ b = b {Core._binderSpan = sp}
+    bind (Core.Bind b v) = Core.Bind (binder_ b) v
+
+    value v =
+      case v of
+        Core.ELam bs body -> Core.ELam (map binder_ bs) body
+        Core.EWitLam bs body -> Core.EWitLam (map binder_ bs) body
+        Core.ELet bs body -> Core.ELet (map bind bs) body
+        Core.ELetRec bs body -> Core.ELetRec (map bind bs) body
+        Core.EJoin bs body -> Core.EJoin (map bind bs) body
+        Core.ECase scrut alts fallback -> Core.ECase scrut [Core.Alt (pat q) b | Core.Alt q b <- alts] fallback
+        other -> other
+
+    pat q =
+      case q of
+        Core.PVar b -> Core.PVar (binder_ b)
+        Core.PAs b inner -> Core.PAs (binder_ b) (pat inner)
+        Core.PCtor n tag subs -> Core.PCtor n tag (map pat subs)
+        Core.PRecord fields -> Core.PRecord [(n, pat r) | (n, r) <- fields]
+        Core.PArray items tail_ -> Core.PArray (map pat items) (fmap binder_ tail_)
+        other -> other
 
 copy :: Map Core.QualName ([Core.Binder], Core.Expr, Core.Type) -> Tys -> Names -> Key -> Core.Bind
 copy gens tys names key@(name, _) =
