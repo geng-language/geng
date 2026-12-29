@@ -7,6 +7,10 @@ Each release's notes, with what it adds and what it breaks, are in
 
 - Fixed: `Bytes.toStringLossy` of many bytes that are not UTF-8, such as a
   binary file read as text, no longer runs out of stack on node.
+- Fixed: a JWK exported by `crypto` is the same text on every engine, its
+  members in the order of their names, and `FileSystem.Path.fromWin32String
+  "\\\\.\\nul"` reads the device on every Node.js, where Node.js 22.0 and
+  older read a share's root.
 
 ## 0.1.1
 

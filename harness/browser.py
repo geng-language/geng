@@ -126,16 +126,26 @@ def load(engine: str, page: Path, actions: list | None = None, server: str = "",
     )
     if proc.returncode != 0:
         return None, proc.stderr.decode("utf-8", "replace")
-    return proc.stdout.decode("utf-8", "replace"), ""
+    return proc.stdout.decode("utf-8", "replace"), proc.stderr.decode("utf-8", "replace")
+
+
+# The oldest engines the release notes promise a program runs on (Dgmk69).
+# Playwright runs its own builds, newer than these, so the gate names what it
+# ran beside them: what the corpus holds here is not yet held at the floor
+# (m4-test-gaps.md §TG6.9).
+FLOORS = {"chromium": "Chrome 111", "firefox": "Firefox 119", "webkit": "Safari 16.4"}
 
 
 def unavailable(engine: str) -> str | None:
-    """Why the engine's browser cannot start here, or None if it can."""
+    """Why the engine's browser cannot start here, or None if it can. It
+    prints the version that started."""
     probe = WORK / "probe.html"
     probe.parent.mkdir(parents=True, exist_ok=True)
     probe.write_text("<!DOCTYPE html><body>ok</body>")
     shown, why = load(engine, probe)
     if shown == "ok\n--- html\nok\n":
+        version = next((l.split(": ", 1)[1] for l in why.splitlines() if l.startswith("engine version: ")), "unknown")
+        print(f"{engine} {version} (the notes promise {FLOORS[engine]})")
         return None
     lines = [l for l in why.splitlines() if l.strip() and not l.lstrip().startswith("at ")]
     return " / ".join(lines[:6]) or "no output"

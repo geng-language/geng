@@ -5982,4 +5982,13 @@ What is on the branch, in order:
       load. Run alone after the re-recording, both pass.
     - The fix is not ported to `main`: it comes there from the `compiler`
       branch (Gilbert, 2026-12-27).
-
+13. **A JWK and a Win32 device root read by the engine's release** (`main`'s
+   7e1458ac2, `m4-test-gaps.md` §TG6.9 there). Run under Node.js 20.0,
+   `crypto`'s `exportJwk` wrote the engine's member order, and
+   `FileSystem.Path` read `\\.\nul` as a share's root, as every Node.js to
+   22.0 does. A JWK's members are now written in the order of their names,
+   and a bare device root keeps no separator after it. `accept/core-crypto`
+   holds the JWK's text. Ported with the browser gate's line of the engines
+   Playwright ran, and with two doc comments of `Terminal/Own.geng` that
+   named `geng docs` (`main`'s 7a4456599; the backend's messages were fixed
+   here first). Gates: `core-crypto` and the path cases on `geng-hs`.
