@@ -272,6 +272,10 @@ class Probe:
     # small for the probe's growth to show: `chosen_seconds = { native = 5.0 }`
     # (m3-scaling.md §SG14, Dnene153).
     chosen_seconds: dict[str, float] = field(default_factory=dict)
+    # A compile probe's sizes at which the scaling gate holds the native C's
+    # largest function to not growing: `c_sizes = [4000, 16000, 64000]`
+    # (m4-test-gaps.md §TG6.16, Dgmk141).
+    c_sizes: list[int] = field(default_factory=list)
 
     @property
     def id(self) -> str:
@@ -327,6 +331,7 @@ def load_probes() -> list[Probe]:
                 rebuild=meta.get("rebuild", False),
                 judged=meta.get("judged", {}),
                 chosen_seconds=meta.get("chosen_seconds", {}),
+                c_sizes=meta.get("c_sizes", []),
             )
         )
     return found

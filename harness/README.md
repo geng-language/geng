@@ -164,6 +164,12 @@ nursery to deep stacks: `full-reservation`, pinned objects filling a small
 reservation (D643), and `deep-old-roots`, a full collection behind a stack of
 old objects with the nursery's chunks scattered (D787, `docs/m3-closeout.md`
 §CL28).
+Two hold large literals' C to its shape: `nested-literal-tables`, an array of
+arrays written as one table (Dgmk114), by `max-c-lines`, and
+`nested-literal-fills`, records holding arrays, `Maybe` arrays and an array
+three deep filled by functions of their own (Dgmk140, `docs/m4-test-gaps.md`
+§TG6.16), by `max-c-function`, the most statements its largest function may
+have.
 Two C programs test the runtime alone, each scenario in a process of its own
 and under clang, gcc and UBSan: `c-runtime/loop.c`, the scheduler's loop with
 descriptors in it (D527), and `c-runtime/builder-limit.c`, a push onto a
@@ -1094,6 +1100,16 @@ stage is judged on (`judged = { front = ["instructions"] }` in its
 `probe.toml`, its floor in `choose` then 1%), and the driver then runs both
 checkers after the front end. `source/local-functions` (§OW42) and
 `source/let-helpers` are the two.
+
+None of those counts sees the C: the native build's stub compiles nothing, so a
+literal written a statement per item in one C function, which clang takes
+minutes and gigabytes over, is linear in every count here (`docs/m4-test-gaps.md`
+§TG6.15). A compile probe's `c_sizes = [n1, n2, n3]` holds the written C's
+largest function, by its statements, to growing at most 1.25 a step and 64
+statements besides (Dgmk141, §TG6.16): the stub, given `GENG_STUB_KEEP`, keeps
+`program.c`, and `run.c_largest` counts it. A table's rows end in `,` and are
+not counted. `source/nested-literals` has it, and turning off Dgmk140's fills
+makes three of its shapes fail ("the C grows").
 
 ```bash
 ./harness/scaling.py -j 4                  # the gate

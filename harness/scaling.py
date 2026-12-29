@@ -124,12 +124,49 @@ exit 1
 """
 
 STUB_CC = """#!/bin/sh
-# A C compiler that compiles nothing: what -o names is made empty.
+# A C compiler that compiles nothing: what -o names is made empty. With
+# GENG_STUB_KEEP set, the program's own C is copied there first (Dgmk141).
 while [ $# -gt 0 ]; do
   if [ "$1" = "-o" ]; then : > "$2"; shift; fi
+  case "$1" in
+    */program.c) if [ -n "$GENG_STUB_KEEP" ]; then cp "$1" "$GENG_STUB_KEEP"; fi ;;
+  esac
   shift
 done
 """
+
+# Dgmk141 (m4-test-gaps.md §TG6.16): a probe's `c_sizes` hold the written C's
+# largest function, by its statements, to growing at most this much a step,
+# and this many statements besides. A table's rows are constants, not
+# statements, so a literal written as a table is held and one written a
+# statement per item, bug 2's shape (Dgmk114), is not.
+C_STEP = 1.25
+C_SLACK = 64
+
+
+def c_sizes_check(s: "Series") -> list[str]:
+    """A probe's native C at its `c_sizes`, held to `C_STEP` a step."""
+    p = s.probe
+    got = []
+    for size in p.c_sizes:
+        files = sweep.SOURCE_GENERATORS[p.generator](size, s.series)
+        project = WORK / "c-sizes" / p.family / p.name / s.name / str(size)
+        sweep.write_project(project, "native", files)
+        t = sweep.run.TARGETS["geng-c"]
+        kept = project / "kept.c"
+        env = {**t.env(), "GENG_CC": str(script("stub-cc", STUB_CC)), "GENG_CFLAGS": "", "GENG_STUB_KEEP": str(kept)}
+        env.pop("GENG_MONO_STRICT", None)
+        r = count(t.gren() + ["make", "Main", "--output=program"], p.cap, cwd=project, extra=env)
+        if r["state"] != "ok" or not kept.exists():
+            return [f"c-sizes: {p.id} {s.name} at {size}: {r['state']} {r['err'][-200:]}"]
+        got.append(sweep.run.c_largest(kept.read_text()))
+        shutil.rmtree(project, ignore_errors=True)
+    shown = ", ".join(f"{n:,}: {c:,}" for n, c in zip(p.c_sizes, got))
+    with _lock:
+        print(f"c-sizes  {p.id} {s.name}: largest function's statements at {shown}", flush=True)
+    if any(hi > lo * C_STEP + C_SLACK for lo, hi in zip(got, got[1:])):
+        return [f"the C grows: {p.id} {s.name}, its largest function's statements at {shown} (bound {C_STEP:g} a step)"]
+    return []
 
 _counter = itertools.count()
 _lock = threading.Lock()
@@ -564,7 +601,7 @@ def gate(args) -> int:
     def one_series(s: Series) -> list[str]:
         """Run a series at its baseline and its three sizes and judge it;
         answer what failed."""
-        problems = []
+        problems = c_sizes_check(s) if s.probe.kind == "compile" and s.probe.c_sizes else []
         cmd = commands.get((s.probe.id, s.target)) if s.probe.kind == "program" else None
         if s.probe.kind == "program" and cmd is None:
             return problems  # its build failure is already reported
