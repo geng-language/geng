@@ -12917,8 +12917,8 @@ encoding for now.
 - [x] **Step 5's first half, the scheduler and `main`** (§JV15), before step 4:
       244 of the accept corpus's 329 cases pass on `geng-jvm`, 85 are skipped.
 - [ ] **Step 4, `java` rows, the target and the runtimes**: surveyed in §JV17
-      and decided as Dnene253 to Dnene256, in five parts. The first, the
-      language and the target, is done (§JV18, Dnene257).
+      and decided as Dnene253 to Dnene256, in five parts. Two are done: the
+      language and the target (§JV18, Dnene257), and the runtimes (§JV19).
 - [ ] **Step 5's second half**: `os`'s rows in Java, from the arguments and the
       exit status on, a loop another thread can wake, and a gate, which needs a
       JDK in devbox. They are `java` rows, so step 4 comes first.

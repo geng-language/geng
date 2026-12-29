@@ -26,6 +26,7 @@ link to `Module#name`, `Module-Name#name` or `#name` is a link to that page.
 -}
 
 import Char
+import Compiler.Runtime as Runtime
 import Dict exposing (Dict)
 import Docs.Highlight
 import Docs.Html as H
@@ -832,7 +833,7 @@ targetChips : Doc.Module -> String
 targetChips m =
     when m.targets is
         Just ts ->
-            if ts == [ "beam", "js", "native", "wasm" ] then
+            if ts == Runtime.impliedTargets Runtime.Any then
                 ""
 
             else
@@ -1053,7 +1054,7 @@ targetsHtml tree from m =
             "Targets: not known."
 
         Just ts ->
-            if ts == [ "beam", "js", "native", "wasm" ] then
+            if ts == Runtime.impliedTargets Runtime.Any then
                 H.tag "span" [ H.attr "class" "chip all" ] "every target"
 
             else

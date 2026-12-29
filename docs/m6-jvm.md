@@ -5,7 +5,7 @@ backend code; six of its seven questions decided the same day** as Dnene243 to
 Dnene248 (§JV9), and Ghidra added (§JV4.1). Step 1 has run
 (§JV11), and step 2, the primitives, is done (§JV12 to
 §JV14), and of step 5 the scheduler and `main` (§JV15). **Step 4 is under way**:
-surveyed and decided (§JV17), its first part done (§JV18). `jvm.md` has the
+surveyed and decided (§JV17), two of its five parts done (§JV18, §JV19). `jvm.md` has the
 position (D173) and what was known in September; this is the survey its §V6 says
 M6 starts with, and it adds what `jvm.md` does not cover: class files, plugins
 for a Java host, and Android.
@@ -767,7 +767,7 @@ Gilbert agreed with the four leanings.
 
 1. The language and the target, from the schema to the front and its reports,
    with `corpus/reject` cases. Nothing uses them yet. *Done, §JV18.*
-2. The runtimes, the manifest and `geng init`.
+2. The runtimes, the manifest and `geng init`. *Done, §JV19.*
 3. `Low` with the language a parameter, what crosses, and the 21 rows. The
    runtime's stand-ins in `Geng.Jvm.Prim` go.
 4. `geng make` and `geng run`, and the checks of a package's Java.
@@ -819,6 +819,39 @@ are those that list the languages.
 
 `harness/jvm.py` afterwards: 256 of 341 cases pass, 85 are skipped and none
 fails. The new one is `accept/extern-java-row`, by its bodies.
+
+## JV19 · The runtimes `jvm`, `jdk` and `android`
+
+2026-12-29, step 4's second part (Dnene246). `Compiler.Runtime` has the three,
+and a manifest can say `target = "jvm"`:
+
+| runtime | a package may declare it | an application |
+|---|---|---|
+| `jvm` | yes: it runs on both Javas | no, there is no program for both |
+| `jdk` | yes | yes, with `target = "jvm"` |
+| `android` | yes | refused as not built, until step 7 |
+
+Each implies the target `jvm` and no other. `geng init --platform=jdk` writes
+such an application with a `Main` that says hello, or a package.
+
+**What happens then, for now.** `geng make` refuses the program: `core`'s
+externs have no `java` row, and the report names them. The refusal for a target
+with no backend is behind it, for when they have.
+
+- **The list of all targets was written out six times**, four of them in the
+  documentation commands. Those four now ask `Runtime.impliedTargets Any`, so
+  that Dnene253 is one change in `std/compiler` and one in the front, whose list
+  is `Target.everything`. `harness/docs.py` keeps its own.
+- **The report that says which targets a language serves had no `java`.** §JV18
+  missed it. It says so now, and four reject cases' texts moved.
+- **Stage 0 could not have built this.** The command line reads `Runtime.Jdk`,
+  and Geng 0.1.0 compiles it against its own `compiler` package. `stage1.sh`
+  copied two modules of that package under another name (`m4-self-host.md` §SH93); it
+  copies all of `std/compiler`'s and `std/compiler-node`'s `Compiler` modules now,
+  so a later change to either needs nothing more. Stage 1 builds in 49 s.
+
+Held by `reject/runtime-node-for-jvm` and `reject/runtime-android-not-built`, and
+by three tests in `std/compiler`.
 
 Sources: [Ghidra 12.2](https://github.com/NationalSecurityAgency/ghidra/releases/tag/Ghidra_12.2_build),
 [Jenkins 2.555.1 changelog](https://www.jenkins.io/changelog/2.555.1/),

@@ -961,6 +961,9 @@ runtimesFor target =
         "native" ->
             [ Runtime.Any, Runtime.Os, Runtime.Linux, Runtime.Darwin, Runtime.Windows, Runtime.Host ]
 
+        "jvm" ->
+            [ Runtime.Any, Runtime.Jvm, Runtime.Jdk, Runtime.Android ]
+
         _ ->
             [ Runtime.Any, Runtime.Browser, Runtime.Node ]
 
@@ -1144,7 +1147,7 @@ runtimeDecoder =
                             Decode.fail ("the runtime \"" ++ value ++ "\" is not one this compiler builds for; it builds for " ++ Runtime.builtNames)
 
                     Nothing ->
-                        Decode.fail ("\"" ++ value ++ "\" is not a runtime; the runtimes are any, browser, node, beam, os, linux, darwin, windows and host")
+                        Decode.fail ("\"" ++ value ++ "\" is not a runtime; the runtimes are any, browser, node, beam, os, linux, darwin, windows, jvm, jdk, android and host")
             )
 
 
@@ -1162,15 +1165,16 @@ packageRuntimeDecoder =
                         Decode.succeed runtime
 
                     Nothing ->
-                        Decode.fail ("\"" ++ value ++ "\" is not a runtime; the runtimes are any, browser, node, beam, os, linux, darwin, windows and host")
+                        Decode.fail ("\"" ++ value ++ "\" is not a runtime; the runtimes are any, browser, node, beam, os, linux, darwin, windows, jvm, jdk, android and host")
             )
 
 
-{-| The targets, D77's table's right-hand column.
+{-| The targets, D77's table's right-hand column: those `any` means, and `jvm`,
+which it will mean once `core` has its `java` rows (Dnene253).
 -}
 targets : Array String
 targets =
-    [ "beam", "js", "native", "wasm" ]
+    Array.sort (Array.pushLast "jvm" (Runtime.impliedTargets Runtime.Any))
 
 
 oneTarget : String -> Decoder String

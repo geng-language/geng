@@ -6,12 +6,12 @@
 # manifest and lock are written from compiler/'s, one directory further down,
 # so that neither can fall behind.
 #
-# std/format and the command line read what std/compiler's syntax tree has
-# gained since stage 0, and stage 0 has only core's modules give way to a
+# std/format and the command line read what std/compiler and std/compiler-node
+# have gained since stage 0, and stage 0 has only core's modules give way to a
 # project's own of the same name (§SH93). So copy/ holds src/, std/format's
-# sources and std/compiler's tree and parser, with Compiler.Ast and
-# Compiler.Parse named Stage1.Ast and Stage1.Parse in all of them. No package
-# of internal/ takes or gives their types.
+# sources and those two packages' Compiler modules, with every Compiler module
+# named Stage1 in all of them (m6-jvm.md §JV19). No package of internal/ takes
+# or gives their types.
 #
 #   compiler/scripts/stage1.sh [COMPILER]    writes COMPILER/stage1/geng.toml,
 #                                            geng.lock and copy/
@@ -26,13 +26,13 @@ sed -e 's#"\.\./#"../../#g' \
     "$compiler/geng.toml" > "$compiler/stage1/geng.toml"
 copy=$compiler/stage1/copy
 rm -rf "$copy"
-mkdir -p "$copy/syntax/Compiler"
+mkdir -p "$copy/syntax"
 cp -r "$compiler/src" "$copy/src"
 cp -r "$compiler/../std/format/src" "$copy/format"
-cp -r "$compiler/../std/compiler/src/Compiler/Ast" "$compiler/../std/compiler/src/Compiler/Parse" "$copy/syntax/Compiler/"
-for tree in format syntax; do
-    mkdir "$copy/$tree/Stage1"
-    mv "$copy/$tree/Compiler/Ast" "$copy/$tree/Compiler/Parse" "$copy/$tree/Stage1/"
+cp -r "$compiler/../std/compiler/src/Compiler" "$copy/syntax/Stage1"
+cp "$compiler/../std/compiler-node/src/Compiler/"*.geng "$copy/syntax/Stage1/"
+for tree in src format; do
+    mv "$copy/$tree/Compiler" "$copy/$tree/Stage1"
 done
-grep -rlE '\bCompiler\.(Ast|Parse)\b' "$copy" --include='*.geng' | xargs sed -i -E 's/\bCompiler\.(Ast|Parse)\b/Stage1.\1/g'
+grep -rlE '\bCompiler\.[A-Z]' "$copy" --include='*.geng' | xargs sed -i -E 's/\bCompiler\.([A-Z])/Stage1.\1/g'
 sed -e 's#"\.\./#"../../#g' "$compiler/geng.lock" > "$compiler/stage1/geng.lock"

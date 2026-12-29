@@ -280,11 +280,12 @@ SUITES = [
     # since §LM29: another module's, qualified. 570 since §LM47:
     # `@proofBudget(n)` on an annotated value, then `@lemma`, then
     # `@candidate`, and refused as a fraction, with no number, without an
-    # annotation, before `@measure` and on a custom type.
+    # annotation, before `@measure` and on a custom type. 573 since
+    # m6-jvm.md §JV19: the runtimes `jvm`, `jdk` and `android`.
     Suite(
         "compiler",
         "std/compiler/tests",
-        [Run("Main", {"passed": 570, "failed": 0})],
+        [Run("Main", {"passed": 573, "failed": 0})],
         beam=True,
         native=True,
     ),

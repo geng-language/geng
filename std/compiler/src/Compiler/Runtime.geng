@@ -21,12 +21,14 @@ module Compiler.Runtime exposing
          ├─ os ───┬─ linux
          │        ├─ darwin
          │        └─ windows
+         ├─ jvm ──┬─ jdk
+         │        └─ android
          └─ host
 
 A package declares the most general runtime it works on, and a build is
 compatible with it when the build's runtime is at or below that one. The
 compiler builds for the runtimes [isBuilt](#isBuilt) says yes to. A package may
-declare any of the nine.
+declare any of the twelve.
 
 @docs Runtime, parent, isAtOrBelow
 
@@ -53,6 +55,9 @@ type Runtime
     | Linux
     | Darwin
     | Windows
+    | Jvm
+    | Jdk
+    | Android
     | Host
 
 
@@ -72,6 +77,12 @@ parent runtime =
 
         Windows ->
             Just Os
+
+        Jdk ->
+            Just Jvm
+
+        Android ->
+            Just Jvm
 
         _ ->
             Just Any
@@ -123,6 +134,15 @@ toString runtime =
         Windows ->
             "windows"
 
+        Jvm ->
+            "jvm"
+
+        Jdk ->
+            "jdk"
+
+        Android ->
+            "android"
+
         Host ->
             "host"
 
@@ -155,6 +175,15 @@ fromString value =
 
         "windows" ->
             Just Windows
+
+        "jvm" ->
+            Just Jvm
+
+        "jdk" ->
+            Just Jdk
+
+        "android" ->
+            Just Android
 
         "host" ->
             Just Host
@@ -198,6 +227,10 @@ each held to what crosses to C, and the backend has to be told that.
 
 `linux` and `windows` are built as `node` too, as `os` is; which of them a
 build is for is the build's own input. `darwin` is not built.
+
+`jdk`, a program on a Java of its own, is built as `node` for the same reason as
+`beam`. `jvm` is what a package that runs on either Java declares, and no
+program is for it; `android` is not built yet.
 -}
 toPlatform : Runtime -> Maybe Platform
 toPlatform runtime =
@@ -225,6 +258,9 @@ toPlatform runtime =
         Windows ->
             Just Platform.Node
 
+        Jdk ->
+            Just Platform.Node
+
         Host ->
             Just Platform.Host
 
@@ -235,7 +271,8 @@ toPlatform runtime =
 {-| The targets a package of this runtime is taken to serve when its
 `geng.toml` declares no `target`: `any`
 every one, `browser` and `node` `js` and `wasm`, `beam` `beam`, and `os`, the
-operating systems under it and `host` `native`. A package whose externs serve
+operating systems under it and `host` `native`, and `jvm` and the two under it
+`jvm`. A package whose externs serve
 less must say so with `target`, so that a reader of its manifest is not told
 `any` of a package only JavaScript can build.
 -}
@@ -266,6 +303,15 @@ impliedTargets runtime =
         Windows ->
             [ "native" ]
 
+        Jvm ->
+            [ "jvm" ]
+
+        Jdk ->
+            [ "jvm" ]
+
+        Android ->
+            [ "jvm" ]
+
         Host ->
             [ "native" ]
 
@@ -287,12 +333,12 @@ person: the ones [isBuilt](#isBuilt) says yes to.
 -}
 built : Array Runtime
 built =
-    [ Any, Browser, Node, Beam, Os, Linux, Darwin, Windows, Host ]
+    [ Any, Browser, Node, Beam, Os, Linux, Darwin, Windows, Jvm, Jdk, Android, Host ]
         |> Array.keepIf isBuilt
 
 
 {-| [built](#built) as a sentence names it, for the messages that refuse a
-runtime: `any, browser, node, beam, os, linux, windows and host`.
+runtime: `any, browser, node, beam, os, linux, windows, jdk and host`.
 -}
 builtNames : String
 builtNames =

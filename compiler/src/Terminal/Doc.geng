@@ -39,6 +39,7 @@ an ambiguous one.
 -}
 
 import Char
+import Compiler.Runtime as Runtime
 import Dict exposing (Dict)
 import Json.Decode as Decode exposing (Decoder)
 import Json.Encode as Encode
@@ -942,7 +943,7 @@ targetsLine m =
                     else
                         ", because it names " ++ String.join ", " m.limitedBy
             in
-            if ts == [ "beam", "js", "native", "wasm" ] then
+            if ts == Runtime.impliedTargets Runtime.Any then
                 "Builds for every target."
 
             else
@@ -1355,7 +1356,7 @@ moduleLine m =
         targets =
             when m.targets is
                 Just ts ->
-                    if ts == [ "beam", "js", "native", "wasm" ] then
+                    if ts == Runtime.impliedTargets Runtime.Any then
                         ""
 
                     else

@@ -478,12 +478,14 @@ exposed = ["Url", "Url.Builder", "Url.Parser", "Url.Parser.Query"]
   packages only from paths, and each application commits a lock of them
   (D316).
 - **`runtime`** is one of D24's hierarchy
-  (`any ⊃ browser | node | beam | os ⊃ linux | darwin | windows | host`). A
-  package may declare any of the nine; an application only one the compiler
+  (`any ⊃ browser | node | beam | os ⊃ linux | darwin | windows | jvm ⊃ jdk |
+  android | host`). A
+  package may declare any of the twelve; an application only one the compiler
   builds for, which today is `any`, `browser`, `node`, `beam`, `os` and `host`
   (D319, D405, D500, D619), each with the targets it admits: `beam` the BEAM,
   `os` and `host` native. `linux`, `darwin` and `windows` are names with no
-  runtime behind them. Compatibility follows the hierarchy (`INCOMPATIBLE
+  runtime behind them. The JVM's three came on 2026-12-29, and an application
+  may say `jdk`, though nothing builds it yet (`m6-jvm.md` §JV19). Compatibility follows the hierarchy (`INCOMPATIBLE
   RUNTIME`). One application for several runtimes is decided (D519) and not
   built.
 - **`target`** is derived from the `@extern` rows. A package may write `"any"`

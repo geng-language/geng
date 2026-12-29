@@ -33,10 +33,30 @@ suites =
             , group "Runtime.built"
                 [ pure "is every runtime isBuilt says yes to, in order" <| \{} ->
                     Expect.equal
-                        (Array.keepIf R.isBuilt [ R.Any, R.Browser, R.Node, R.Beam, R.Os, R.Linux, R.Darwin, R.Windows, R.Host ])
+                        (Array.keepIf R.isBuilt [ R.Any, R.Browser, R.Node, R.Beam, R.Os, R.Linux, R.Darwin, R.Windows, R.Jvm, R.Jdk, R.Android, R.Host ])
                         R.built
-                , pure "names linux and windows, not darwin" <| \{} ->
-                    Expect.equal "any, browser, node, beam, os, linux, windows and host" R.builtNames
+                , pure "names linux, windows and jdk, not darwin, jvm or android" <| \{} ->
+                    Expect.equal "any, browser, node, beam, os, linux, windows, jdk and host" R.builtNames
+                ]
+            , group "the runtimes of the JVM"
+                [ pure "every name reads back" <| \{} ->
+                    Expect.equal
+                        (Array.map Just [ R.Jvm, R.Jdk, R.Android ])
+                        (Array.map (\r -> R.fromString (R.toString r)) [ R.Jvm, R.Jdk, R.Android ])
+                , pure "jdk and android builds use a jvm package, and neither the other's" <| \{} ->
+                    Expect.equal
+                        [ True, True, True, False, False, False ]
+                        [ R.isAtOrBelow R.Jdk R.Jvm
+                        , R.isAtOrBelow R.Android R.Jvm
+                        , R.isAtOrBelow R.Jdk R.Any
+                        , R.isAtOrBelow R.Jdk R.Android
+                        , R.isAtOrBelow R.Android R.Jdk
+                        , R.isAtOrBelow R.Jdk R.Os
+                        ]
+                , pure "each implies the target jvm alone" <| \{} ->
+                    Expect.equal
+                        [ [ "jvm" ], [ "jvm" ], [ "jvm" ] ]
+                        (Array.map R.impliedTargets [ R.Jvm, R.Jdk, R.Android ])
                 ]
             ]
         }

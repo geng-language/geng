@@ -7413,7 +7413,8 @@ builder in Geng gives the checker the modules whole.
   `std/format`'s sources and `std/compiler`'s tree and parser, where
   `Compiler.Ast` and `Compiler.Parse` are `Stage1.Ast` and `Stage1.Parse`. No
   package of `internal/` takes or gives their types. The copies go when 0.2.0
-  is stage 0.
+  is stage 0. *All of both packages' `Compiler` modules are copied since
+  `m6-jvm.md` §JV19.*
 
 - **`std/ansi` and puritty's core were refused.** Four suites build them, and
   no gate `proofs` ran did. `Ansi.Style.write` added a code's parameters to the

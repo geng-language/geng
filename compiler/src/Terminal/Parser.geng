@@ -266,7 +266,7 @@ parser =
                             }
                         )
                         |> Argparse.Parser.toggle (Argparse.Parser.LongOnly "package") "Create a package (as opposed to an application)"
-                        |> Argparse.Parser.flag (Argparse.Parser.LongOnly "platform") initPlatformParser "What the project runs on: browser, node, os (a native program), beam, or for a package common. browser without this, or common for a package."
+                        |> Argparse.Parser.flag (Argparse.Parser.LongOnly "platform") initPlatformParser "What the project runs on: browser, node, os (a native program), beam, jdk (a program for the JVM), or for a package common. browser without this, or common for a package."
                 , commonDescription = Just "Start a Geng project. It creates a geng.toml file and a program to start from."
                 , summary = "The `init` command starts a Geng project:"
                 , example =
@@ -1233,7 +1233,7 @@ packageCommands =
 
 {-| What `geng init` starts a project on (geng-lang `releasing.md` Dgmk86):
 `common` is the runtime `any`, which a package that runs anywhere declares;
-`os` is a native program. -}
+`os` is a native program and `jdk` one for the JVM. -}
 initPlatformParser : Argparse.Parser.ValueParser Runtime
 initPlatformParser =
     { label = "platform"
@@ -1255,6 +1255,9 @@ initPlatformParser =
                 "beam" ->
                     Just Runtime.Beam
 
+                "jdk" ->
+                    Just Runtime.Jdk
+
                 _ ->
                     Nothing
     , examples =
@@ -1263,6 +1266,7 @@ initPlatformParser =
         , "node"
         , "os"
         , "beam"
+        , "jdk"
         ]
     }
 

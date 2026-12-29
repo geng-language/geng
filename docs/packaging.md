@@ -88,7 +88,7 @@ refused, since nothing could import it from this package (Dnene219,
 that only *names* `Time.now` works on every executing runtime, and one that
 wraps `epoll` does not, and no analysis distinguishes them. It takes a value
 from D24's hierarchy — `any`, `browser`, `node`, `beam`, `os`, `linux`,
-`darwin`, `windows`, `host` — and compatibility is "the build's runtime is at or
+`darwin`, `windows`, `jvm`, `jdk`, `android`, `host` — and compatibility is "the build's runtime is at or
 below the declared one."
 
 **`target` is derived.** `ffi.md` F1 makes the set of `@extern` *languages*
