@@ -28,6 +28,8 @@ import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import warning_policy
+
 REPO = Path(__file__).resolve().parent.parent
 CORPUS = REPO / "corpus"
 WORK = REPO / ".harness-work"
@@ -1032,6 +1034,47 @@ class GengSimulate(GengHaskell):
         return None
 
 
+# `GENG_HARNESS_NODE20` names another node to run in its place, to find which
+# release of 20 a case first passes on (m4-test-gaps.md §TG6.9).
+NODE20 = Path(os.environ.get("GENG_HARNESS_NODE20") or REPO / "harness" / "node20" / ".devbox" / "nix" / "profile" / "default" / "bin" / "node")
+
+
+class GengNode20(GengHaskell):
+    """`geng-hs`'s programs run under Node.js 20.12.2, the oldest engine the
+    release notes promise that devbox offers (Dgmk69, Dgmk137;
+    m4-test-gaps.md §TG6.9, P5).
+
+    Every other JavaScript target runs the devbox's one Node.js, so a program
+    that needs something newer than the floor passes everywhere. Bug 1 of
+    §TG1 was one: a name with a letter past the engine's Unicode stopped the
+    program loading, and the harness's engine knew the letter. 20.12.2 is at
+    Unicode 15.0. Its own devbox project, `harness/node20`, keeps its `node`
+    off every other target's PATH. A reject case compiles here exactly as it
+    does on `geng-hs`, so it is skipped.
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.name = "geng-hs-node20"
+        self.description = "geng-hs's programs under Node.js 20.12.2, the oldest the notes promise"
+
+    def available(self) -> str | None:
+        base = super().available()
+        if base:
+            return base
+        if not NODE20.exists():
+            return f"no node at {NODE20} (run `devbox install` in harness/node20)"
+        return None
+
+    def skipped(self, case: "Case") -> str | None:
+        if case.kind == "reject":
+            return "a reject case compiles as it does on geng-hs"
+        return None
+
+    def run_cmd(self, output: str) -> list[str]:
+        return [str(NODE20), output]
+
+
 class GengWire(GengHaskell):
     """The fork with every module put through the Core wire format.
 
@@ -1858,6 +1901,7 @@ TARGETS: dict[str, Target] = {
         GengArrayTransient(),
         GengWire(),
         GengSimulate(),
+        GengNode20(),
         GengBodies(),
         GengStaged(),
         GengBeam(),
@@ -2298,6 +2342,9 @@ def run_reject(ws: Workspace, case: Case, timeout: int) -> Result:
             FAIL,
             "compiled, but the case must be rejected",
         )
+    crash = crashed(proc)
+    if crash is not None:
+        return Result(case, ws.target.name, FAIL, crash, normalize(proc.stderr + "\n" + proc.stdout) + "\n")
 
     # The rejection is the specification; the wording is not. `expected.txt` is
     # checked only against the compiler it was recorded for, because Geng's
@@ -2337,6 +2384,21 @@ def run_reject(ws: Workspace, case: Case, timeout: int) -> Result:
     )
 
 
+def crashed(proc: subprocess.CompletedProcess) -> str | None:
+    """Why a compile was a crash, not a refusal: the front end ended by a
+    signal (a negative status), or its status 128 and a signal's number, which
+    it passes on when a signal ended the backend, with the report that says so
+    (m4-test-gaps.md §TG3 P7). A reject case passed on any non-zero status, so
+    a crash counted as the refusal it asked for, and an accept case's crash read
+    as a build that failed."""
+    rc = proc.returncode
+    if rc < 0:
+        return f"the compiler crashed: signal {-rc}"
+    if "THE COMPILER BACKEND CRASHED" in proc.stderr or 128 < rc < 128 + 32:
+        return f"the compiler crashed: status {rc}, signal {rc - 128}" if rc > 128 else "the compiler crashed"
+    return None
+
+
 def run_accept(ws: Workspace, case: Case, timeout: int) -> Result:
     skipped = ws.target.skipped(case)
     if skipped is not None:
@@ -2355,13 +2417,23 @@ def run_accept(ws: Workspace, case: Case, timeout: int) -> Result:
             case,
             ws.target.name,
             FAIL,
-            f"did not compile{built.where}",
+            (crashed(proc) or "did not compile") + built.where,
             normalize(proc.stderr + "\n" + proc.stdout) + "\n",
         )
 
     miscompiled = ws.target.miscompiled(built, case)
     if miscompiled is not None:
         return Result(case, ws.target.name, FAIL, miscompiled, normalize(proc.stderr + "\n" + proc.stdout) + "\n")
+
+    # A warning in the build, the backend's or the C compiler's, is a defect
+    # in what Geng emits (harness/warning_policy.py, m4-test-gaps.md §TG6.4).
+    # `erlc`'s, `Warning: `, are `geng-beam`'s `miscompiled`, which a case
+    # may record.
+    warned = warning_policy.in_build(proc.stdout + proc.stderr)
+    if isinstance(ws.target, GengBeam):
+        warned = [w for w in warned if "Warning: " not in w]
+    if warned:
+        return Result(case, ws.target.name, FAIL, f"the build warns: {warned[0]}", normalize(proc.stderr + "\n" + proc.stdout) + "\n")
 
     unrun = ws.target.unrun()
     if unrun is not None:
@@ -2404,6 +2476,14 @@ def run_accept(ws: Workspace, case: Case, timeout: int) -> Result:
     unanswered = ws.target.unanswered(run)
     if unanswered is not None:
         return Result(case, ws.target.name, SKIP, unanswered)
+
+    # A warning Node.js gives the program is a defect in what the program
+    # does to its runtime, unless the case's `stderr` or `stderr-js` says it
+    # is what the program writes (harness/warning_policy.py, §TG6.4).
+    expected_stderr = set(case.meta.get("stderr") or []) | set(case.meta.get("stderr-js") or [])
+    node_warned = [w for w in warning_policy.in_run(normalize(run.stderr)) if w not in expected_stderr]
+    if node_warned:
+        return Result(case, ws.target.name, FAIL, f"Node.js warns: {node_warned[0]}", normalize(run.stderr) + "\n")
 
     got = normalize(case.stdout_text(run))
     want = normalize(case.expected())
@@ -2689,6 +2769,16 @@ def main() -> int:
     ap.add_argument("--list-targets", action="store_true")
     ap.add_argument("--list", action="store_true", help="list cases and exit")
     args = ap.parse_args()
+    # The release gate's copy of the warning policy is this one (§TG6.4).
+    differs = warning_policy.session_differs()
+    if differs is not None:
+        sys.exit(differs)
+    # The expression-shapes cases are written by a script, so a hand edit, or
+    # a change to the script not run again, is a failure here (m4-test-gaps.md
+    # §TG6.8).
+    shapes = subprocess.run([sys.executable, str(REPO / "scripts" / "expression-shapes.py"), "--check"])
+    if shapes.returncode != 0:
+        return 1
 
     global OPTIMIZE, WORK
     OPTIMIZE = args.optimize

@@ -29,6 +29,7 @@ a class or an instance, D144):
     corpus/docs/accept/<case>/src/…      `geng generate docs` must succeed
     corpus/docs/accept/<case>/expected.txt   and its classes, instances and
                                           contexts must read exactly this
+    corpus/docs/accept/<case>/docs.json  and, where there is one, be this
     corpus/docs/reject/<case>/src/…      `geng generate docs` must fail
     corpus/docs/reject/<case>/expected.txt   with exactly this report
 
@@ -151,12 +152,12 @@ def dependencies(path: Path, known: dict[str, Path], seen: set[str]) -> set[str]
     return seen
 
 
-def docs(work: Path) -> tuple[int, str, dict | None]:
+def docs(work: Path, *args: str) -> tuple[int, str, dict | None]:
     """`geng generate docs` in `work`: its exit status, its output, and the JSON."""
     out = work / "docs.json"
     out.unlink(missing_ok=True)
     p = subprocess.run(
-        ["node", str(FORK / "app"), "generate", "docs", f"--output={out}"],
+        ["node", str(FORK / "app"), "generate", "docs", f"--output={out}", *args],
         cwd=work,
         env=env(),
         capture_output=True,
@@ -281,7 +282,7 @@ def project(found: dict) -> str:
         for c in module.get("classes", []):
             lines.append(f"class {name}.{c['name']} {c['param']}{words(c['comment'])}")
             for m in c["methods"]:
-                lines.append(f"  {m['name']} : {m['type']}")
+                lines.append(f"  {m['name']} : {ctx(m.get('context', []))}{m['type']}")
         for i in module.get("instances", []):
             lines.append(f"instance {i['origin']} {ctx(i.get('context', []))}{i['class']} ({i['type']}){words(i.get('comment'))}")
         for v in module["values"]:
@@ -293,13 +294,10 @@ def project(found: dict) -> str:
     return "".join(line + "\n" for line in lines)
 
 
-def fixture(case: Path) -> tuple[bool, str]:
-    """Whether `geng generate docs` did what the case's kind asks, and its output."""
-    work = WORK / "fixtures" / case.parent.name / case.name
-    shutil.rmtree(work, ignore_errors=True)
-    shutil.copytree(case / "src", work / "src")
+def manifest(case: Path) -> str:
+    """A fixture's `geng.toml`, which exposes every module it has."""
     modules = sorted(str(p.relative_to(case / "src").with_suffix("")).replace("/", ".") for p in (case / "src").rglob("*.geng"))
-    (work / "geng.toml").write_text(
+    return (
         "[package]\n"
         f'name = "github.com/geng-language/docs-{case.name}"\n'
         'version = "1.0.0"\n'
@@ -308,16 +306,31 @@ def fixture(case: Path) -> tuple[bool, str]:
         f'geng = "{GENG_RANGE}"\n\n'
         "[platform]\n"
         + ((case / "platform.txt").read_text() if (case / "platform.txt").exists() else 'runtime = "any"\n')
-        + "\n"
-
-        "[modules]\n"
+        + "\n[modules]\n"
         f"exposed = {json.dumps(modules)}\n"
     )
+
+
+def fixture(case: Path) -> tuple[bool, str]:
+    """Whether `geng generate docs` did what the case's kind asks, and its output."""
+    work = WORK / "fixtures" / case.parent.name / case.name
+    shutil.rmtree(work, ignore_errors=True)
+    shutil.copytree(case / "src", work / "src")
+    (work / "geng.toml").write_text(manifest(case))
     status, output, found = docs(work)
     if case.parent.name == "accept":
         if status != 0:
             return False, output
+        recorded = case / "docs.json"
+        if recorded.exists() and json.loads(recorded.read_text()) != found:
+            return False, "docs.json is not the recorded one:\n" + json.dumps(found, indent=1, ensure_ascii=False)
         return True, project(found)
+    # the same refusal as JSON, which a source line quoted in it must not break
+    _, reported, _ = docs(work, "--report=json")
+    try:
+        json.loads(reported)
+    except json.JSONDecodeError as problem:
+        return False, f"--report=json is not JSON: {problem}\n{reported}"
     return status != 0, output.replace(str(work), "<case>")
 
 
@@ -845,6 +858,68 @@ def help_pages_current() -> list[str]:
     return [] if p.returncode == 0 else [p.stderr.strip()]
 
 
+# Where a message or a page may name a command: the help pages, the front
+# end's sources, the backend's, and the packages a program that reads Geng is
+# built from (m4-test-gaps.md §TG3 P14). `Terminal/Unknown.geng` names
+# misspelled commands on purpose, to suggest the right one.
+COMMAND_SOURCES = ["compiler/help", "compiler/src", "compiler/cli", "compiler/terminal", "compiler/builder/src", "compiler/compiler/src", "std/compiler/src", "std/compiler-node/src"]
+COMMAND_EXEMPT = {"compiler/src/Terminal/Unknown.geng"}
+# "geng" followed by a word that is English, not a command: "the geng
+# repository", "Written by geng from", "run geng again"
+NOT_COMMANDS = {"command", "repository", "from", "then", "and", "is", "was", "are", "as", "again", "source", "reads", "takes", "lists", "says"}
+COMMAND_NAMED = re.compile(r"(?<![\w./@-])geng ([a-z][a-z-]*)(?: ([a-z][a-z-]*))?(?: ([a-z][a-z-]*))?")
+LISTED = re.compile(r"^ +geng ([a-z-]+)$", re.M)
+TOPIC = re.compile(r"^  ([a-z][a-z-]*)(?: NAME)? {2,}", re.M)
+
+
+def geng_out(*args: str) -> str:
+    return subprocess.run(["node", str(FORK / "app"), *args], cwd=REPO, env=env(), capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300).stdout
+
+
+def commands_known() -> tuple[dict[str, set[str]], set[str], set[str]]:
+    """The commands `geng --help` lists, each with the subcommands its own
+    `--help` lists (none for most), `geng help`'s topics and `geng help hint`'s
+    pages: read from the command line itself, so the check cannot drift from
+    it."""
+    known = {}
+    for command in LISTED.findall(geng_out("--help")):
+        known[command] = set(re.findall(rf"^ +geng {command} ([a-z][a-z-]*)$", geng_out(command, "--help"), re.M))
+    return known, set(TOPIC.findall(geng_out("help"))), set(TOPIC.findall(geng_out("help", "hint")))
+
+
+def help_commands() -> list[str]:
+    """Every `geng X`, `geng X Y` and `geng help hint Z` a page or a message
+    names is a command, a topic or a page the command line has. 0.1.0's
+    messages named `geng bump` and `geng diff`, which do not exist
+    (releasing.md §RL23 item 9 on 0.1_fixes)."""
+    known, topics, hints = commands_known()
+    if len(known) < 10 or len(topics) < 10 or len(hints) < 10:
+        return [f"read {len(known)} commands, {len(topics)} help topics and {len(hints)} hints: too few for the check to mean anything"]
+    files = subprocess.run(["git", "ls-files", *COMMAND_SOURCES], cwd=REPO, capture_output=True, text=True).stdout.split()
+    problems = []
+    for name in files:
+        if not name.endswith((".md", ".geng", ".hs", ".js")) or name in COMMAND_EXEMPT:
+            continue
+        for n, line in enumerate((REPO / name).read_text(errors="replace").splitlines(), 1):
+            for m in COMMAND_NAMED.finditer(line):
+                first, second, third = m.groups()
+                where = f"{name}:{n}"
+                if first in NOT_COMMANDS:
+                    continue
+                if first not in known:
+                    problems.append(f"{where}: geng {first} is not a command")
+                elif first == "help":
+                    if second is None or second in NOT_COMMANDS:
+                        continue
+                    if second not in topics:
+                        problems.append(f"{where}: geng help {second} is not a topic")
+                    elif second == "hint" and third is not None and third not in hints and third not in NOT_COMMANDS:
+                        problems.append(f"{where}: geng help hint {third} is not a hint page")
+                elif known[first] and second is not None and second not in known[first] and second not in NOT_COMMANDS:
+                    problems.append(f"{where}: geng {first} {second} is not a command; geng {first} has {', '.join(sorted(known[first]))}")
+    return problems
+
+
 # The documentation site's packages (§DC24): the standard ones above, the two
 # that joined the standard library at step 1.2 (`releasing.md` §RL16), and the
 # compiler's own three.
@@ -1323,7 +1398,7 @@ def main() -> None:
 
     if not a.filter or "help" in a.filter:
         known = packages_by_name()
-        for name, check in (("help/pages", help_pages_current), ("help/found", help_found), ("help/examples", help_examples), ("help/width", help_width), ("doc/kept", doc_kept), ("doc/side", doc_side), ("help/llm", lambda: help_budget(known))):
+        for name, check in (("help/pages", help_pages_current), ("help/commands", help_commands), ("help/found", help_found), ("help/examples", help_examples), ("help/width", help_width), ("doc/kept", doc_kept), ("doc/side", doc_side), ("help/llm", lambda: help_budget(known))):
             problems = check()
             if problems:
                 failed += 1

@@ -4339,7 +4339,8 @@ referenced rather than repeated.
       *Done 2026-12-11 as Dgmk69 (`m1a-js-on-core.md` §J19): node 20 is the
       floor, and every program checks for `isWellFormed` before it runs,
       stopping with an error that names Node.js 20, Chrome 111, Firefox 119
-      and Safari 16.4.*
+      and Safari 16.4.* Since Dgmk137 (`m4-test-gaps.md` §TG6.9) the error
+      names Node.js 20.12, where `deflate-raw` came to `CompressionStream`.
 - [x] **`Debug.todo` does not crash — it answers a closure, at any type**
       (`m1b-extern.md` §H18.4, found 2026-09-15 by step 8's census). `v : String
       ; v = Debug.todo "boom"` compiles, runs, and prints the *source of a
@@ -12132,7 +12133,7 @@ the way to build the first Geng-written compiler from source.
       names often do, meets it. The message should say that a name is
       letters and that the text may be decomposed, in both parsers, with a
       reject case.
-- [ ] **A nested array literal is code, not a table, in the C backend**
+- [x] **A nested array literal is code, not a table, in the C backend**
       (`m4-unicode.md` UN16, Dgmk112): a literal of sixteen or more constants
       is a static table and a loop (D664), but an array of arrays is an
       allocation and a store for each inner array's items, in one function.
@@ -12141,8 +12142,9 @@ the way to build the first Geng-written compiler from source.
       and 6 GB over the program. The package now holds them flat (1.9 s).
       Gilbert wants the fix in 0.1.1, so it is made on the branch
       `0.1_fixes` (its `releasing.md` §RL23, Dgmk113, and `m3-sweep.md`
-      §SW46, Dgmk114), which is not merged into `main`: on `main` the item
-      stays open.
+      §SW46, Dgmk114), which is not merged into `main`. Ported to `main`
+      on 2026-12-27 with 0.1.1's other fixes (`m4-test-gaps.md` §TG6.5),
+      with §SW46 in `main`'s `m3-sweep.md`.
 
 ### M7 — before the public release (D439)
 
@@ -12273,9 +12275,12 @@ below, as D439 put it, stays the bar for a release past alpha.
       show: where the target behaves differently from the others, what it
       cannot see, and what it leaves to the program. Gathered from the
       register and the milestone documents as they stand then. Known entries:
-      - *JavaScript:* a program needs Node.js 20 or later, or Chrome 111,
-        Firefox 119, Safari 16.4 or later; on an older runtime it stops before
-        it runs, with an error that says so (Dgmk69, `m1a-js-on-core.md` §J19).
+      - *JavaScript:* a program needs Node.js 20.12 or later, or Chrome 111,
+        Firefox 119, Safari 16.4 or later; on a runtime older than Node.js 20
+        or those browsers it stops before it runs, with an error that says so
+        (Dgmk69, `m1a-js-on-core.md` §J19). On Node.js 20.0 to 20.11 a program
+        runs, but `deflate-raw` compression throws (Dgmk137, `m4-test-gaps.md`
+        §TG6.9).
       - *The BEAM:* a source Geng sends to Erlang code on this node, which
         forwards it to another node, can be closed while it is used there
         (D572, `m3-outbound-door-choice.md` Example C); Erlang code is meant

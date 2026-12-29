@@ -27,10 +27,13 @@ import AbsoluteSrcDir qualified
 import Control.Monad (liftM)
 import Core.Target qualified as Target
 import Data.Binary (Binary, get, getWord8, put, putWord8)
+import Data.ByteString.Builder qualified as B
+import Data.ByteString.Lazy qualified as BSL
 import Data.List qualified as List
 import Data.Map qualified as Map
 import Data.NonEmptyList qualified as NE
 import Data.Set qualified as Set
+import File qualified
 import Foreign.Ptr (minusPtr)
 import Gren.Constraint qualified as Con
 import Gren.Licenses qualified as Licenses
@@ -47,6 +50,7 @@ import Json.String qualified as Json
 import Parse.Primitives qualified as P
 import Reporting.Annotation qualified as A
 import Reporting.Exit qualified as Exit
+import System.Directory qualified as Dir
 import System.FilePath ((</>))
 import System.FilePath qualified as FP
 import Prelude hiding (read)
@@ -169,7 +173,13 @@ writeVersion root version =
         return False
       Just newLines ->
         do
-          writeFile path (unlines newLines)
+          -- Replaced whole, as the front end's Terminal.WriteWhole replaces
+          -- geng.toml and geng.lock: a write that fails part way, or a build
+          -- reading the manifest while bump writes it, finds the old text or
+          -- the new and never an emptied file (geng-lang m4-test-gaps.md
+          -- §TG6.10). A link is followed, so a linked geng.toml stays a link.
+          target <- Dir.canonicalizePath path
+          File.writeBytesAtomic target (BSL.toStrict (B.toLazyByteString (B.stringUtf8 (unlines newLines))))
           return True
 
 setVersionLine :: V.Version -> [String] -> Maybe [String]

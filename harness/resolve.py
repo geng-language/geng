@@ -46,6 +46,9 @@ A step is one of:
     {"geng": [...], "input": "yes"}                  with 2 MB of `y` lines on its
                                                     standard input, more than a pipe
                                                     holds, as `yes |` gives (Dnene174)
+    {"geng": [...], "backend": "crash.sh"}           with GENG_BIN set to this file of
+                                                    the case, a stand-in for the
+                                                    backend (m4-test-gaps.md §TG3 P7)
     {"lock": "lock-1.txt"}                          geng.lock is exactly this file
     {"file": "geng.toml", "expect": "toml-1.txt"}    a file of the project is exactly this
     {"git": "git-1.txt"}                             the repositories git was asked
@@ -337,7 +340,7 @@ def run_case(harness, case_dir: Path, verbose: bool, record: bool) -> list[str]:
                 proc = subprocess.run(
                     target.gren() + step["geng"],
                     cwd=app / step.get("in", "."),
-                    env=env,
+                    env={**env, "GENG_BIN": str(case_dir / step["backend"])} if "backend" in step else env,
                     capture_output=True,
                     timeout=600,
                     # a pipe that keeps writing; the write that finds it

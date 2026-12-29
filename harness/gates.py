@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Run every gate at once, each into a log of its own.
 
-    ./harness/gates.py                    # all twenty-one, fmt-fuzz among them
+    ./harness/gates.py                    # all twenty-three, fmt-fuzz among them
+    ./harness/gates.py --release          # and the release set: gen, semver-oracle
     ./harness/gates.py --build            # `devbox run build` in the fork first
     ./harness/gates.py -g core-golden -g fmt
     ./harness/gates.py -j 4               # each job's own worker count (default 3)
@@ -105,9 +106,24 @@ GATES = {
     # beyond what a corpus case can hold (m4-simulation.md §SM12-§SM24;
     # releasing.md Dgmk93).
     "simulation": ["simulation.py"],
+    # What the compiler writes for other programs: every accept case's source
+    # map and every reject case's JSON report, read back strictly
+    # (m4-test-gaps.md §TG6.3).
+    "outputs": ["outputs.py"],
+    # The gates that hold the version, run in scratch trees at two versions no
+    # release has had, and the version written only where set-version writes
+    # it (m4-test-gaps.md §TG6.7).
+    "rehearse": ["rehearse.py"],
     "fmt-fuzz": ["fmt-fuzz.py"],
+    # The release set (m4-test-gaps.md §TG6.14, Dgmk139): before a release,
+    # not on every run. Generated programs on the three targets a program
+    # ships to (§TG6.12), and `geng package diff` held to a consumer (§TG6.13).
+    "gen": ["gen.py"],
+    "semver-oracle": ["semver_oracle.py"],
 }
-TAKES_JOBS = {"run", "optimize", "core-golden", "fmt", "wire", "cache", "suites", "beam", "embed", "scaling", "fmt-fuzz"}
+# The gates a run leaves out unless `--release` or `-g` names them.
+RELEASE = ("gen", "semver-oracle")
+TAKES_JOBS = {"run", "optimize", "core-golden", "fmt", "wire", "cache", "suites", "beam", "embed", "scaling", "outputs", "rehearse", "fmt-fuzz", "gen"}
 
 
 # Gates that measure wall-clock time, and so run alone before the rest.
@@ -126,7 +142,8 @@ FIRST_WALL = {
     "run": 5080, "optimize": 2229, "core-golden": 1699, "fmt": 2092, "native": 520,
     "wire": 1182, "cache": 1692, "proto": 16, "resolve": 62, "refine": 211,
     "oracle": 214, "own": 207, "quad": 50, "browser": 310, "docs": 120, "suites": 135,
-    "beam": 1080, "embed": 2137, "scaling": 2113, "simulation": 600, "fmt-fuzz": 2100,
+    "beam": 1080, "embed": 2137, "scaling": 2113, "simulation": 600, "outputs": 600, "rehearse": 3800, "fmt-fuzz": 2100,
+    "gen": 1500, "semver-oracle": 90,
 }  # fmt: skip
 
 # The two gates split into a job per target: `run.py` runs its targets one
@@ -343,6 +360,7 @@ def fmt_mb(mb: int | None) -> str:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("-g", "--gate", action="append", choices=list(GATES), help="gate(s) to run")
+    ap.add_argument("--release", action="store_true", help="the release set too: " + ", ".join(RELEASE))
     ap.add_argument("--build", action="store_true", help="devbox run build in the fork first")
     ap.add_argument("-j", "--jobs", type=int, default=3, help="workers inside each job that takes them (default 3)")
     ncpu, mem_total = sched.machine()
@@ -358,7 +376,7 @@ def main() -> int:
     hosts = [remote_host(r) for r in remotes]
 
     LOGS.mkdir(parents=True, exist_ok=True)
-    names = args.gate or list(GATES)
+    names = args.gate or [g for g in GATES if args.release or g not in RELEASE]
     history = sched.History(HISTORY)
     jobs = jobs_for(names, args.jobs, args.build, history, args.cpus, hosts)
 

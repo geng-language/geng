@@ -4,8 +4,20 @@
 
 var path = require("node:path");
 
+// A Win32 device root, `\\.\nul` or `\\?\C:`, written with nothing after it.
+const bareDevice = /^[\\/]{2}[.?][\\/][^\\/]+$/;
+
 function parse(pathMod, build, str) {
   const result = pathMod.parse(pathMod.normalize(str));
+
+  // Node.js 22.0 and older read `\\.\nul` as a share's root, `\\.\nul\`, and
+  // later releases as the device, with no separator after it. The device is
+  // what Windows means, and a parse must not answer by the host's release
+  // (m4-test-gaps.md §TG6.9).
+  if (pathMod === path.win32 && bareDevice.test(str) && /[\\/]$/.test(result.root)) {
+    result.root = result.root.slice(0, -1);
+    result.dir = result.root;
+  }
 
   const root = result.root;
 

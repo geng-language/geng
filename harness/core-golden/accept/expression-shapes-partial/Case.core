@@ -1,0 +1,980 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+-- typed
+  showRecord
+  showExt
+  showMaybe
+  showNested
+  pickInt
+  pickOneInt
+  pickFn1
+  pickOneFn1
+  pickFn2
+  pickOneFn2
+  pickRecord
+  pickOneRecord
+  pickExt
+  pickOneExt
+  pickVar
+  pickOneVar
+  pickMaybeFn
+  pickOneMaybeFn
+  pickNested
+  pickOneNested
+  results
+
+pickExt : (Basics.Int, { r | a : Basics.Int, b : String.String }, { r | a : Basics.Int, b : String.String } -> { r | a : Basics.Int, b : String.String })
+pickExt =
+  \n, x, y ->
+    case
+      app
+        witapp
+          Basics.gt
+          Basics.$i$Ord$Int
+        n
+        0i32
+    of
+      Basics.True#0 ->
+        y
+      Basics.False#1 ->
+        x
+
+
+pickFn1 : (Basics.Int, (Basics.Int -> Basics.Int), (Basics.Int -> Basics.Int), Basics.Int -> Basics.Int)
+pickFn1 =
+  \n, x, y ->
+    case
+      app
+        witapp
+          Basics.gt
+          Basics.$i$Ord$Int
+        n
+        0i32
+    of
+      Basics.True#0 ->
+        y
+      Basics.False#1 ->
+        x
+
+
+pickFn2 : (Basics.Int, (Basics.Int, Basics.Int -> Basics.Int), (Basics.Int, Basics.Int -> Basics.Int), Basics.Int, Basics.Int -> Basics.Int)
+pickFn2 =
+  \n, x, y ->
+    case
+      app
+        witapp
+          Basics.gt
+          Basics.$i$Ord$Int
+        n
+        0i32
+    of
+      Basics.True#0 ->
+        y
+      Basics.False#1 ->
+        x
+
+
+pickInt : (Basics.Int, Basics.Int, Basics.Int -> Basics.Int)
+pickInt =
+  \n, x, y ->
+    case
+      app
+        witapp
+          Basics.gt
+          Basics.$i$Ord$Int
+        n
+        0i32
+    of
+      Basics.True#0 ->
+        y
+      Basics.False#1 ->
+        x
+
+
+pickMaybeFn : (Basics.Int, Maybe.Maybe ((Basics.Int -> Basics.Int)), Maybe.Maybe ((Basics.Int -> Basics.Int)) -> Maybe.Maybe ((Basics.Int -> Basics.Int)))
+pickMaybeFn =
+  \n, x, y ->
+    case
+      app
+        witapp
+          Basics.gt
+          Basics.$i$Ord$Int
+        n
+        0i32
+    of
+      Basics.True#0 ->
+        y
+      Basics.False#1 ->
+        x
+
+
+pickNested : (Basics.Int, { inner : { v : Basics.Int, w : String.String } }, { inner : { v : Basics.Int, w : String.String } } -> { inner : { v : Basics.Int, w : String.String } })
+pickNested =
+  \n, x, y ->
+    case
+      app
+        witapp
+          Basics.gt
+          Basics.$i$Ord$Int
+        n
+        0i32
+    of
+      Basics.True#0 ->
+        y
+      Basics.False#1 ->
+        x
+
+
+pickOneExt : ({ r | a : Basics.Int, b : String.String }, { r | a : Basics.Int, b : String.String } -> { r | a : Basics.Int, b : String.String })
+pickOneExt =
+  app
+    Case.pickExt
+    1i32
+
+pickOneFn1 : ((Basics.Int -> Basics.Int), (Basics.Int -> Basics.Int), Basics.Int -> Basics.Int)
+pickOneFn1 =
+  app
+    Case.pickFn1
+    1i32
+
+pickOneFn2 : ((Basics.Int, Basics.Int -> Basics.Int), (Basics.Int, Basics.Int -> Basics.Int), Basics.Int, Basics.Int -> Basics.Int)
+pickOneFn2 =
+  app
+    Case.pickFn2
+    1i32
+
+pickOneInt : (Basics.Int, Basics.Int -> Basics.Int)
+pickOneInt =
+  app
+    Case.pickInt
+    1i32
+
+pickOneMaybeFn : (Maybe.Maybe ((Basics.Int -> Basics.Int)), Maybe.Maybe ((Basics.Int -> Basics.Int)) -> Maybe.Maybe ((Basics.Int -> Basics.Int)))
+pickOneMaybeFn =
+  app
+    Case.pickMaybeFn
+    1i32
+
+pickOneNested : ({ inner : { v : Basics.Int, w : String.String } }, { inner : { v : Basics.Int, w : String.String } } -> { inner : { v : Basics.Int, w : String.String } })
+pickOneNested =
+  app
+    Case.pickNested
+    1i32
+
+pickOtherExt : ({ a : Basics.Int, b : String.String, c : Basics.Bool } -> { a : Basics.Int, b : String.String, c : Basics.Bool })
+pickOtherExt =
+  app
+    Case.pickExt
+    1i32
+    record
+      .a =
+        0i32
+      .b =
+        ""
+      .c =
+        Basics.False#1
+
+pickOtherFn1 : ((Basics.Int -> Basics.Int), Basics.Int -> Basics.Int)
+pickOtherFn1 =
+  app
+    Case.pickFn1
+    1i32
+    \x ->
+      x
+
+pickOtherFn2 : ((Basics.Int, Basics.Int -> Basics.Int), Basics.Int, Basics.Int -> Basics.Int)
+pickOtherFn2 =
+  app
+    Case.pickFn2
+    1i32
+    \x, y ->
+      x
+
+pickOtherInt : (Basics.Int -> Basics.Int)
+pickOtherInt =
+  app
+    Case.pickInt
+    1i32
+    7i32
+
+pickOtherMaybeFn : (Maybe.Maybe ((Basics.Int -> Basics.Int)) -> Maybe.Maybe ((Basics.Int -> Basics.Int)))
+pickOtherMaybeFn =
+  app
+    Case.pickMaybeFn
+    1i32
+    Maybe.Nothing#1
+
+pickOtherNested : ({ inner : { v : Basics.Int, w : String.String } } -> { inner : { v : Basics.Int, w : String.String } })
+pickOtherNested =
+  app
+    Case.pickNested
+    1i32
+    record
+      .inner =
+        record
+          .v =
+            0i32
+          .w =
+            ""
+
+pickRecord : (Basics.Int, { a : Basics.Int, b : String.String }, { a : Basics.Int, b : String.String } -> { a : Basics.Int, b : String.String })
+pickRecord =
+  \n, x, y ->
+    case
+      app
+        witapp
+          Basics.gt
+          Basics.$i$Ord$Int
+        n
+        0i32
+    of
+      Basics.True#0 ->
+        y
+      Basics.False#1 ->
+        x
+
+
+pickOneRecord : ({ a : Basics.Int, b : String.String }, { a : Basics.Int, b : String.String } -> { a : Basics.Int, b : String.String })
+pickOneRecord =
+  app
+    Case.pickRecord
+    1i32
+
+pickOtherRecord : ({ a : Basics.Int, b : String.String } -> { a : Basics.Int, b : String.String })
+pickOtherRecord =
+  app
+    Case.pickRecord
+    1i32
+    record
+      .a =
+        0i32
+      .b =
+        ""
+
+pickVar : (Basics.Int, v, v -> v)
+pickVar =
+  \n, x, y ->
+    case
+      app
+        witapp
+          Basics.gt
+          Basics.$i$Ord$Int
+        n
+        0i32
+    of
+      Basics.True#0 ->
+        y
+      Basics.False#1 ->
+        x
+
+
+pickOneVar : (v, v -> v)
+pickOneVar =
+  app
+    Case.pickVar
+    1i32
+
+pickOtherVar : (Basics.Int -> Basics.Int)
+pickOtherVar =
+  app
+    Case.pickVar
+    1i32
+    7i32
+
+showExt : ({ r | a : Basics.Int, b : String.String } -> String.String)
+showExt =
+  \r ->
+    app
+      String.$i$Appendable$String$append
+      app
+        String.fromInt
+        access .a
+          r
+      app
+        String.$i$Appendable$String$append
+        " "
+        access .b
+          r
+
+showMaybe : (Maybe.Maybe ((Basics.Int -> Basics.Int)) -> String.String)
+showMaybe =
+  \m ->
+    case
+      m
+    of
+      (Maybe.Just#0 f) ->
+        app
+          String.fromInt
+          app
+            f
+            3i32
+      Maybe.Nothing#1 ->
+        "nothing"
+
+
+showNested : ({ inner : { v : Basics.Int, w : String.String } } -> String.String)
+showNested =
+  \n ->
+    app
+      String.$i$Appendable$String$append
+      app
+        String.fromInt
+        access .v
+          access .inner
+            n
+      app
+        String.$i$Appendable$String$append
+        " "
+        access .w
+          access .inner
+            n
+
+showRecord : ({ a : Basics.Int, b : String.String } -> String.String)
+showRecord =
+  \r ->
+    app
+      String.$i$Appendable$String$append
+      app
+        String.fromInt
+        access .a
+          r
+      app
+        String.$i$Appendable$String$append
+        " "
+        access .b
+          r
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "Int, all at once"
+      .value =
+        app
+          String.fromInt
+          app
+            Case.pickInt
+            1i32
+            7i32
+            42i32
+    record
+      .name =
+        "Int, one, then two"
+      .value =
+        app
+          String.fromInt
+          app
+            Case.pickOneInt
+            7i32
+            42i32
+    record
+      .name =
+        "Int, two, then one"
+      .value =
+        app
+          String.fromInt
+          app
+            Case.pickOtherInt
+            42i32
+    record
+      .name =
+        "Int, mapped"
+      .value =
+        app
+          String.fromInt
+          app
+            Maybe.withDefault
+            7i32
+            app
+              Array.first
+              app
+                Array.map
+                app
+                  Case.pickInt
+                  1i32
+                  7i32
+                array
+                  42i32
+    record
+      .name =
+        "a function of one argument, all at once"
+      .value =
+        app
+          String.fromInt
+          app
+            app
+              Case.pickFn1
+              1i32
+              \x ->
+                x
+              \x ->
+                app
+                  Basics.$i$Num$Int$add
+                  app
+                    Basics.$i$Num$Int$mul
+                    x
+                    2i32
+                  1i32
+            3i32
+    record
+      .name =
+        "a function of one argument, one, then two"
+      .value =
+        app
+          String.fromInt
+          app
+            app
+              Case.pickOneFn1
+              \x ->
+                x
+              \x ->
+                app
+                  Basics.$i$Num$Int$add
+                  app
+                    Basics.$i$Num$Int$mul
+                    x
+                    2i32
+                  1i32
+            3i32
+    record
+      .name =
+        "a function of one argument, two, then one"
+      .value =
+        app
+          String.fromInt
+          app
+            app
+              Case.pickOtherFn1
+              \x ->
+                app
+                  Basics.$i$Num$Int$add
+                  app
+                    Basics.$i$Num$Int$mul
+                    x
+                    2i32
+                  1i32
+            3i32
+    record
+      .name =
+        "a function of one argument, mapped"
+      .value =
+        app
+          String.fromInt
+          app
+            app
+              Maybe.withDefault
+              \x ->
+                x
+              app
+                Array.first
+                app
+                  Array.map
+                  app
+                    Case.pickFn1
+                    1i32
+                    \x ->
+                      x
+                  array
+                    \x ->
+                      app
+                        Basics.$i$Num$Int$add
+                        app
+                          Basics.$i$Num$Int$mul
+                          x
+                          2i32
+                        1i32
+            3i32
+    record
+      .name =
+        "a function of two, all at once"
+      .value =
+        app
+          String.fromInt
+          app
+            app
+              Case.pickFn2
+              1i32
+              \x, y ->
+                x
+              \x, y ->
+                app
+                  Basics.$i$Num$Int$add
+                  app
+                    Basics.$i$Num$Int$mul
+                    x
+                    10i32
+                  y
+            3i32
+            4i32
+    record
+      .name =
+        "a function of two, one, then two"
+      .value =
+        app
+          String.fromInt
+          app
+            app
+              Case.pickOneFn2
+              \x, y ->
+                x
+              \x, y ->
+                app
+                  Basics.$i$Num$Int$add
+                  app
+                    Basics.$i$Num$Int$mul
+                    x
+                    10i32
+                  y
+            3i32
+            4i32
+    record
+      .name =
+        "a function of two, two, then one"
+      .value =
+        app
+          String.fromInt
+          app
+            app
+              Case.pickOtherFn2
+              \x, y ->
+                app
+                  Basics.$i$Num$Int$add
+                  app
+                    Basics.$i$Num$Int$mul
+                    x
+                    10i32
+                  y
+            3i32
+            4i32
+    record
+      .name =
+        "a function of two, mapped"
+      .value =
+        app
+          String.fromInt
+          app
+            app
+              Maybe.withDefault
+              \x, y ->
+                x
+              app
+                Array.first
+                app
+                  Array.map
+                  app
+                    Case.pickFn2
+                    1i32
+                    \x, y ->
+                      x
+                  array
+                    \x, y ->
+                      app
+                        Basics.$i$Num$Int$add
+                        app
+                          Basics.$i$Num$Int$mul
+                          x
+                          10i32
+                        y
+            3i32
+            4i32
+    record
+      .name =
+        "a record, all at once"
+      .value =
+        app
+          Case.showRecord
+          app
+            Case.pickRecord
+            1i32
+            record
+              .a =
+                0i32
+              .b =
+                ""
+            record
+              .a =
+                5i32
+              .b =
+                "five"
+    record
+      .name =
+        "a record, one, then two"
+      .value =
+        app
+          Case.showRecord
+          app
+            Case.pickOneRecord
+            record
+              .a =
+                0i32
+              .b =
+                ""
+            record
+              .a =
+                5i32
+              .b =
+                "five"
+    record
+      .name =
+        "a record, two, then one"
+      .value =
+        app
+          Case.showRecord
+          app
+            Case.pickOtherRecord
+            record
+              .a =
+                5i32
+              .b =
+                "five"
+    record
+      .name =
+        "a record, mapped"
+      .value =
+        app
+          Case.showRecord
+          app
+            Maybe.withDefault
+            record
+              .a =
+                0i32
+              .b =
+                ""
+            app
+              Array.first
+              app
+                Array.map
+                app
+                  Case.pickRecord
+                  1i32
+                  record
+                    .a =
+                      0i32
+                    .b =
+                      ""
+                array
+                  record
+                    .a =
+                      5i32
+                    .b =
+                      "five"
+    record
+      .name =
+        "an extensible record, all at once"
+      .value =
+        app
+          Case.showExt
+          app
+            Case.pickExt
+            1i32
+            record
+              .a =
+                0i32
+              .b =
+                ""
+              .c =
+                Basics.False#1
+            record
+              .a =
+                6i32
+              .b =
+                "six"
+              .c =
+                Basics.True#0
+    record
+      .name =
+        "an extensible record, one, then two"
+      .value =
+        app
+          Case.showExt
+          app
+            Case.pickOneExt
+            record
+              .a =
+                0i32
+              .b =
+                ""
+              .c =
+                Basics.False#1
+            record
+              .a =
+                6i32
+              .b =
+                "six"
+              .c =
+                Basics.True#0
+    record
+      .name =
+        "an extensible record, two, then one"
+      .value =
+        app
+          Case.showExt
+          app
+            Case.pickOtherExt
+            record
+              .a =
+                6i32
+              .b =
+                "six"
+              .c =
+                Basics.True#0
+    record
+      .name =
+        "an extensible record, mapped"
+      .value =
+        app
+          Case.showExt
+          app
+            Maybe.withDefault
+            record
+              .a =
+                0i32
+              .b =
+                ""
+              .c =
+                Basics.False#1
+            app
+              Array.first
+              app
+                Array.map
+                app
+                  Case.pickExt
+                  1i32
+                  record
+                    .a =
+                      0i32
+                    .b =
+                      ""
+                    .c =
+                      Basics.False#1
+                array
+                  record
+                    .a =
+                      6i32
+                    .b =
+                      "six"
+                    .c =
+                      Basics.True#0
+    record
+      .name =
+        "a type variable, all at once"
+      .value =
+        app
+          String.fromInt
+          app
+            Case.pickVar
+            1i32
+            7i32
+            42i32
+    record
+      .name =
+        "a type variable, one, then two"
+      .value =
+        app
+          String.fromInt
+          app
+            Case.pickOneVar
+            7i32
+            42i32
+    record
+      .name =
+        "a type variable, two, then one"
+      .value =
+        app
+          String.fromInt
+          app
+            Case.pickOtherVar
+            42i32
+    record
+      .name =
+        "a type variable, mapped"
+      .value =
+        app
+          String.fromInt
+          app
+            Maybe.withDefault
+            7i32
+            app
+              Array.first
+              app
+                Array.map
+                app
+                  Case.pickVar
+                  1i32
+                  7i32
+                array
+                  42i32
+    record
+      .name =
+        "Maybe of a function, all at once"
+      .value =
+        app
+          Case.showMaybe
+          app
+            Case.pickMaybeFn
+            1i32
+            Maybe.Nothing#1
+            Maybe.Just#0
+              \x ->
+                app
+                  Basics.$i$Num$Int$sub
+                  x
+                  1i32
+    record
+      .name =
+        "Maybe of a function, one, then two"
+      .value =
+        app
+          Case.showMaybe
+          app
+            Case.pickOneMaybeFn
+            Maybe.Nothing#1
+            Maybe.Just#0
+              \x ->
+                app
+                  Basics.$i$Num$Int$sub
+                  x
+                  1i32
+    record
+      .name =
+        "Maybe of a function, two, then one"
+      .value =
+        app
+          Case.showMaybe
+          app
+            Case.pickOtherMaybeFn
+            Maybe.Just#0
+              \x ->
+                app
+                  Basics.$i$Num$Int$sub
+                  x
+                  1i32
+    record
+      .name =
+        "Maybe of a function, mapped"
+      .value =
+        app
+          Case.showMaybe
+          app
+            Maybe.withDefault
+            Maybe.Nothing#1
+            app
+              Array.first
+              app
+                Array.map
+                app
+                  Case.pickMaybeFn
+                  1i32
+                  Maybe.Nothing#1
+                array
+                  Maybe.Just#0
+                    \x ->
+                      app
+                        Basics.$i$Num$Int$sub
+                        x
+                        1i32
+    record
+      .name =
+        "a nested record, all at once"
+      .value =
+        app
+          Case.showNested
+          app
+            Case.pickNested
+            1i32
+            record
+              .inner =
+                record
+                  .v =
+                    0i32
+                  .w =
+                    ""
+            record
+              .inner =
+                record
+                  .v =
+                    9i32
+                  .w =
+                    "nine"
+    record
+      .name =
+        "a nested record, one, then two"
+      .value =
+        app
+          Case.showNested
+          app
+            Case.pickOneNested
+            record
+              .inner =
+                record
+                  .v =
+                    0i32
+                  .w =
+                    ""
+            record
+              .inner =
+                record
+                  .v =
+                    9i32
+                  .w =
+                    "nine"
+    record
+      .name =
+        "a nested record, two, then one"
+      .value =
+        app
+          Case.showNested
+          app
+            Case.pickOtherNested
+            record
+              .inner =
+                record
+                  .v =
+                    9i32
+                  .w =
+                    "nine"
+    record
+      .name =
+        "a nested record, mapped"
+      .value =
+        app
+          Case.showNested
+          app
+            Maybe.withDefault
+            record
+              .inner =
+                record
+                  .v =
+                    0i32
+                  .w =
+                    ""
+            app
+              Array.first
+              app
+                Array.map
+                app
+                  Case.pickNested
+                  1i32
+                  record
+                    .inner =
+                      record
+                        .v =
+                          0i32
+                        .w =
+                          ""
+                array
+                  record
+                    .inner =
+                      record
+                        .v =
+                          9i32
+                        .w =
+                          "nine"
+

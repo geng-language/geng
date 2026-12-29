@@ -39,6 +39,7 @@ import Json.Decode as Decode
 import Json.Encode as Encode
 import Task exposing (Task)
 import Terminal.BackendWorker as BackendWorker
+import Terminal.WriteWhole
 
 
 {-| What the binary is told on every build: the script of the CLI that will
@@ -85,7 +86,7 @@ check config dir =
 
 {-| The `I` lines of a package staged under `dir` (geng-lang `m4-own.md`
 §OW33, D970): each exposed function's facts a caller's check reads, which
-`geng docs` writes into the documentation and `geng package diff`, `bump` and
+`geng generate docs` writes into the documentation and `geng package diff`, `bump` and
 `validate` compare (`Generate.packageOwnStage` stages it). The dependencies'
 lines come too; the binary keeps the package's own.
 -}
@@ -95,7 +96,7 @@ interface config dir =
         |> Task.map (Array.keepIf (String.startsWith "I\t"))
 
 
-{-| `geng docs`, each exposed function's ownership facts in the documentation
+{-| `geng generate docs`, each exposed function's ownership facts in the documentation
 (geng-lang `m4-own.md` §OW33, D970–D973): `run` runs the binary with the
 variables given. Its first run, with `GENG_OWN_STAGE`, builds the package and
 stages it for the checker under `new` (`Generate.packageOwnStage`); the `I`
@@ -220,7 +221,7 @@ serve fs fromString value =
                                         done =
                                             Check.checkAll read.records read.modules
                                     in
-                                    writeRecords config dir manifest done.records
+                                    writeRecords config manifest done.records
                                         |> Task.map (\_ -> answer done.lines)
                                 )
                     )
@@ -343,8 +344,8 @@ loadRecords config manifest =
 Core first, then its facts, each written beside its name and moved there, so
 that a record whose facts are there is whole. Two builds writing one record
 write the same bytes. -}
-writeRecords : { c | fs : FileSystem.Permission } -> Path -> Manifest -> Array Record.Record -> Task Problem {}
-writeRecords config dir manifest records =
+writeRecords : { c | fs : FileSystem.Permission } -> Manifest -> Array Record.Record -> Task Problem {}
+writeRecords config manifest records =
     when manifest.records is
         Nothing ->
             Task.succeed {}
@@ -368,23 +369,11 @@ writeRecords config dir manifest records =
                         Dict.empty
                         manifest.entries
 
-                unique =
-                    Path.filenameWithExtension dir
-
                 cannot e =
                     failure "I cannot write an ownership record" (FileSystem.errorToString e)
 
                 put name bytes =
-                    let
-                        final =
-                            Path.append (Path.fromPosixString name) recordDir
-
-                        temporary =
-                            Path.append (Path.fromPosixString (name ++ "." ++ unique ++ ".tmp")) recordDir
-                    in
-                    FileSystem.writeFile config.fs bytes temporary
-                        |> Task.andThen (\_ -> FileSystem.move config.fs final temporary)
-                        |> Task.map (\_ -> {})
+                    Terminal.WriteWhole.write config.fs bytes (Path.append (Path.fromPosixString name) recordDir)
                         |> Task.mapError cannot
 
                 one record =

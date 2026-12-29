@@ -818,6 +818,7 @@ targetDrift pkg rule cores =
               pkg
               targets
               derived
+              (any (any (not . Core._externHasBody) . Core._moduleExterns) cores)
               (refusedOf (Set.difference targets derived))
     Outline.Implied runtime targets
       | Set.isSubsetOf targets derived -> Nothing

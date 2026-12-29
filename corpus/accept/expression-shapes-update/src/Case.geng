@@ -1,0 +1,276 @@
+module Case exposing (results)
+
+{-| A record update, at each type shape, written by
+`scripts/expression-shapes.py` (`docs/m4-test-gaps.md` §TG6.8). Each row
+carries a shape's sample through the form and shows it.
+-}
+
+
+showRecord : { a : Int, b : String } -> String
+showRecord r =
+    String.fromInt r.a ++ " " ++ r.b
+
+
+showExt : { r | a : Int, b : String } -> String
+showExt r =
+    String.fromInt r.a ++ " " ++ r.b
+
+
+showMaybe : Maybe (Int -> Int) -> String
+showMaybe m =
+    when m is
+        Just f ->
+            String.fromInt (f 3)
+
+        Nothing ->
+            "nothing"
+
+
+showNested : { inner : { v : Int, w : String } } -> String
+showNested n =
+    String.fromInt n.inner.v ++ " " ++ n.inner.w
+
+
+setInt : Int -> { held : Int, tag : Int } -> { held : Int, tag : Int }
+setInt x h =
+    { h | held = x }
+
+
+setExtInt : Int -> { q | held : Int } -> { q | held : Int }
+setExtInt x h =
+    { h | held = x }
+
+
+setFn1 : (Int -> Int) -> { held : Int -> Int, tag : Int } -> { held : Int -> Int, tag : Int }
+setFn1 x h =
+    { h | held = x }
+
+
+setExtFn1 : (Int -> Int) -> { q | held : Int -> Int } -> { q | held : Int -> Int }
+setExtFn1 x h =
+    { h | held = x }
+
+
+setFn2 : (Int -> Int -> Int) -> { held : Int -> Int -> Int, tag : Int } -> { held : Int -> Int -> Int, tag : Int }
+setFn2 x h =
+    { h | held = x }
+
+
+setExtFn2 : (Int -> Int -> Int) -> { q | held : Int -> Int -> Int } -> { q | held : Int -> Int -> Int }
+setExtFn2 x h =
+    { h | held = x }
+
+
+setRecord : { a : Int, b : String } -> { held : { a : Int, b : String }, tag : Int } -> { held : { a : Int, b : String }, tag : Int }
+setRecord x h =
+    { h | held = x }
+
+
+setExtRecord : { a : Int, b : String } -> { q | held : { a : Int, b : String } } -> { q | held : { a : Int, b : String } }
+setExtRecord x h =
+    { h | held = x }
+
+
+setExt : { r | a : Int, b : String } -> { held : { r | a : Int, b : String }, tag : Int } -> { held : { r | a : Int, b : String }, tag : Int }
+setExt x h =
+    { h | held = x }
+
+
+setExtExt : { r | a : Int, b : String } -> { q | held : { r | a : Int, b : String } } -> { q | held : { r | a : Int, b : String } }
+setExtExt x h =
+    { h | held = x }
+
+
+setVar : v -> { held : v, tag : Int } -> { held : v, tag : Int }
+setVar x h =
+    { h | held = x }
+
+
+setExtVar : v -> { q | held : v } -> { q | held : v }
+setExtVar x h =
+    { h | held = x }
+
+
+setMaybeFn : (Maybe (Int -> Int)) -> { held : Maybe (Int -> Int), tag : Int } -> { held : Maybe (Int -> Int), tag : Int }
+setMaybeFn x h =
+    { h | held = x }
+
+
+setExtMaybeFn : (Maybe (Int -> Int)) -> { q | held : Maybe (Int -> Int) } -> { q | held : Maybe (Int -> Int) }
+setExtMaybeFn x h =
+    { h | held = x }
+
+
+setNested : { inner : { v : Int, w : String } } -> { held : { inner : { v : Int, w : String } }, tag : Int } -> { held : { inner : { v : Int, w : String } }, tag : Int }
+setNested x h =
+    { h | held = x }
+
+
+setExtNested : { inner : { v : Int, w : String } } -> { q | held : { inner : { v : Int, w : String } } } -> { q | held : { inner : { v : Int, w : String } } }
+setExtNested x h =
+    { h | held = x }
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "Int, in a function"
+      , value =
+            String.fromInt ((setInt 42 { held = 7, tag = 1 }).held)
+      }
+    , { name = "Int, in a lambda"
+      , value =
+            String.fromInt (((\h -> { h | held = 42 }) { held = 7, tag = 1 }).held)
+      }
+    , { name = "Int, of an extensible record"
+      , value =
+            String.fromInt ((setExtInt 42 { held = 7, tag = 1, more = "more" }).held)
+      }
+    , { name = "Int, mapped"
+      , value =
+            String.fromInt (Maybe.withDefault 7 (Array.first (Array.map (\h -> h.held) (Array.map (setInt 42) [ { held = 7, tag = 1 } ]))))
+      }
+    , { name = "Int, piped"
+      , value =
+            String.fromInt (({ held = 7, tag = 1 } |> setInt 42).held)
+      }
+    , { name = "a function of one argument, in a function"
+      , value =
+            String.fromInt (((setFn1 (\x -> x * 2 + 1) { held = (\x -> x), tag = 1 }).held) 3)
+      }
+    , { name = "a function of one argument, in a lambda"
+      , value =
+            String.fromInt ((((\h -> { h | held = (\x -> x * 2 + 1) }) { held = (\x -> x), tag = 1 }).held) 3)
+      }
+    , { name = "a function of one argument, of an extensible record"
+      , value =
+            String.fromInt (((setExtFn1 (\x -> x * 2 + 1) { held = (\x -> x), tag = 1, more = "more" }).held) 3)
+      }
+    , { name = "a function of one argument, mapped"
+      , value =
+            String.fromInt ((Maybe.withDefault (\x -> x) (Array.first (Array.map (\h -> h.held) (Array.map (setFn1 (\x -> x * 2 + 1)) [ { held = (\x -> x), tag = 1 } ])))) 3)
+      }
+    , { name = "a function of one argument, piped"
+      , value =
+            String.fromInt ((({ held = (\x -> x), tag = 1 } |> setFn1 (\x -> x * 2 + 1)).held) 3)
+      }
+    , { name = "a function of two, in a function"
+      , value =
+            String.fromInt (((setFn2 (\x y -> x * 10 + y) { held = (\x y -> x), tag = 1 }).held) 3 4)
+      }
+    , { name = "a function of two, in a lambda"
+      , value =
+            String.fromInt ((((\h -> { h | held = (\x y -> x * 10 + y) }) { held = (\x y -> x), tag = 1 }).held) 3 4)
+      }
+    , { name = "a function of two, of an extensible record"
+      , value =
+            String.fromInt (((setExtFn2 (\x y -> x * 10 + y) { held = (\x y -> x), tag = 1, more = "more" }).held) 3 4)
+      }
+    , { name = "a function of two, mapped"
+      , value =
+            String.fromInt ((Maybe.withDefault (\x y -> x) (Array.first (Array.map (\h -> h.held) (Array.map (setFn2 (\x y -> x * 10 + y)) [ { held = (\x y -> x), tag = 1 } ])))) 3 4)
+      }
+    , { name = "a function of two, piped"
+      , value =
+            String.fromInt ((({ held = (\x y -> x), tag = 1 } |> setFn2 (\x y -> x * 10 + y)).held) 3 4)
+      }
+    , { name = "a record, in a function"
+      , value =
+            showRecord ((setRecord { a = 5, b = "five" } { held = { a = 0, b = "" }, tag = 1 }).held)
+      }
+    , { name = "a record, in a lambda"
+      , value =
+            showRecord (((\h -> { h | held = { a = 5, b = "five" } }) { held = { a = 0, b = "" }, tag = 1 }).held)
+      }
+    , { name = "a record, of an extensible record"
+      , value =
+            showRecord ((setExtRecord { a = 5, b = "five" } { held = { a = 0, b = "" }, tag = 1, more = "more" }).held)
+      }
+    , { name = "a record, mapped"
+      , value =
+            showRecord (Maybe.withDefault { a = 0, b = "" } (Array.first (Array.map (\h -> h.held) (Array.map (setRecord { a = 5, b = "five" }) [ { held = { a = 0, b = "" }, tag = 1 } ]))))
+      }
+    , { name = "a record, piped"
+      , value =
+            showRecord (({ held = { a = 0, b = "" }, tag = 1 } |> setRecord { a = 5, b = "five" }).held)
+      }
+    , { name = "an extensible record, in a function"
+      , value =
+            showExt ((setExt { a = 6, b = "six", c = True } { held = { a = 0, b = "", c = False }, tag = 1 }).held)
+      }
+    , { name = "an extensible record, in a lambda"
+      , value =
+            showExt (((\h -> { h | held = { a = 6, b = "six", c = True } }) { held = { a = 0, b = "", c = False }, tag = 1 }).held)
+      }
+    , { name = "an extensible record, of an extensible record"
+      , value =
+            showExt ((setExtExt { a = 6, b = "six", c = True } { held = { a = 0, b = "", c = False }, tag = 1, more = "more" }).held)
+      }
+    , { name = "an extensible record, mapped"
+      , value =
+            showExt (Maybe.withDefault { a = 0, b = "", c = False } (Array.first (Array.map (\h -> h.held) (Array.map (setExt { a = 6, b = "six", c = True }) [ { held = { a = 0, b = "", c = False }, tag = 1 } ]))))
+      }
+    , { name = "an extensible record, piped"
+      , value =
+            showExt (({ held = { a = 0, b = "", c = False }, tag = 1 } |> setExt { a = 6, b = "six", c = True }).held)
+      }
+    , { name = "a type variable, in a function"
+      , value =
+            String.fromInt ((setVar 42 { held = 7, tag = 1 }).held)
+      }
+    , { name = "a type variable, in a lambda"
+      , value =
+            String.fromInt (((\h -> { h | held = 42 }) { held = 7, tag = 1 }).held)
+      }
+    , { name = "a type variable, of an extensible record"
+      , value =
+            String.fromInt ((setExtVar 42 { held = 7, tag = 1, more = "more" }).held)
+      }
+    , { name = "a type variable, mapped"
+      , value =
+            String.fromInt (Maybe.withDefault 7 (Array.first (Array.map (\h -> h.held) (Array.map (setVar 42) [ { held = 7, tag = 1 } ]))))
+      }
+    , { name = "a type variable, piped"
+      , value =
+            String.fromInt (({ held = 7, tag = 1 } |> setVar 42).held)
+      }
+    , { name = "Maybe of a function, in a function"
+      , value =
+            showMaybe ((setMaybeFn (Just (\x -> x - 1)) { held = Nothing, tag = 1 }).held)
+      }
+    , { name = "Maybe of a function, in a lambda"
+      , value =
+            showMaybe (((\h -> { h | held = (Just (\x -> x - 1)) }) { held = Nothing, tag = 1 }).held)
+      }
+    , { name = "Maybe of a function, of an extensible record"
+      , value =
+            showMaybe ((setExtMaybeFn (Just (\x -> x - 1)) { held = Nothing, tag = 1, more = "more" }).held)
+      }
+    , { name = "Maybe of a function, mapped"
+      , value =
+            showMaybe (Maybe.withDefault Nothing (Array.first (Array.map (\h -> h.held) (Array.map (setMaybeFn (Just (\x -> x - 1))) [ { held = Nothing, tag = 1 } ]))))
+      }
+    , { name = "Maybe of a function, piped"
+      , value =
+            showMaybe (({ held = Nothing, tag = 1 } |> setMaybeFn (Just (\x -> x - 1))).held)
+      }
+    , { name = "a nested record, in a function"
+      , value =
+            showNested ((setNested { inner = { v = 9, w = "nine" } } { held = { inner = { v = 0, w = "" } }, tag = 1 }).held)
+      }
+    , { name = "a nested record, in a lambda"
+      , value =
+            showNested (((\h -> { h | held = { inner = { v = 9, w = "nine" } } }) { held = { inner = { v = 0, w = "" } }, tag = 1 }).held)
+      }
+    , { name = "a nested record, of an extensible record"
+      , value =
+            showNested ((setExtNested { inner = { v = 9, w = "nine" } } { held = { inner = { v = 0, w = "" } }, tag = 1, more = "more" }).held)
+      }
+    , { name = "a nested record, mapped"
+      , value =
+            showNested (Maybe.withDefault { inner = { v = 0, w = "" } } (Array.first (Array.map (\h -> h.held) (Array.map (setNested { inner = { v = 9, w = "nine" } }) [ { held = { inner = { v = 0, w = "" } }, tag = 1 } ]))))
+      }
+    , { name = "a nested record, piped"
+      , value =
+            showNested (({ held = { inner = { v = 0, w = "" } }, tag = 1 } |> setNested { inner = { v = 9, w = "nine" } }).held)
+      }
+    ]

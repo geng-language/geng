@@ -2614,14 +2614,14 @@ stmt ctx ind dest expr =
                         ++ put ind dest temp
 
                 Nothing ->
-                    let
-                        items =
-                            Array.map (value ctx ind) a.items
-                    in
-                    String.join "" (Array.map .pre items)
-                        ++ alloc
-                        ++ String.join "" (Array.indexedMap (\i v -> ind ++ slot (String.fromInt i) ++ " = " ++ v.v ++ ";" ++ barrier (String.fromInt i) ++ "\n") items)
-                        ++ put ind dest temp
+                    when nestedTable a.items is
+                        Just nested ->
+                            alloc
+                                ++ nestedLiteralTable ctx ind a.id slot barrier nested
+                                ++ put ind dest temp
+
+                        Nothing ->
+                            itemByItem ctx ind dest temp alloc slot barrier a.items
 
         _ ->
             let
@@ -2629,6 +2629,19 @@ stmt ctx ind dest expr =
                     value ctx ind expr
             in
             v.pre ++ put ind dest v.v
+
+
+{-| An array literal written as it is: each item, then one store for each. -}
+itemByItem : Ctx -> String -> Dest -> String -> String -> (String -> String) -> (String -> String) -> Array Low.Expr -> String
+itemByItem ctx ind dest temp alloc slot barrier literalItems =
+    let
+        items =
+            Array.map (value ctx ind) literalItems
+    in
+    String.join "" (Array.map .pre items)
+        ++ alloc
+        ++ String.join "" (Array.indexedMap (\i v -> ind ++ slot (String.fromInt i) ++ " = " ++ v.v ++ ";" ++ barrier (String.fromInt i) ++ "\n") items)
+        ++ put ind dest temp
 
 
 {-| An array literal of at least sixteen items, each of them a constant or one
@@ -2713,53 +2726,10 @@ string literal and a static object as their addresses.
 literalTable : Ctx -> String -> String -> (String -> String) -> (String -> String) -> { maker : Maybe String, shapes : Array Low.Shape, rows : Array (Array Low.Expr) } -> String
 literalTable ctx ind id slot barrier table =
     let
-        name =
-            "geng_lit_" ++ id
-
         index =
             "geng_li_" ++ id
-
-        constant expr =
-            (value ctx ind expr).v
-
-        column i =
-            "c" ++ String.fromInt i
-
-        rowType =
-            when table.maker is
-                Just _ ->
-                    "struct { " ++ String.join "" (Array.indexedMap (\i s -> decl s (column i) ++ "; ") table.shapes) ++ "}"
-
-                Nothing ->
-                    String.join "" (Array.map ctype table.shapes)
-
-        initialiser cells =
-            when table.maker is
-                Just _ ->
-                    "{ " ++ params (Array.map constant cells) ++ " }"
-
-                Nothing ->
-                    params (Array.map constant cells)
-
-        item =
-            when table.maker is
-                Just make ->
-                    make ++ "(" ++ params (Array.indexedMap (\i _ -> name ++ "[" ++ index ++ "]." ++ column i) table.shapes) ++ ")"
-
-                Nothing ->
-                    name ++ "[" ++ index ++ "]"
     in
-    ind
-        ++ "static "
-        ++ rowType
-        ++ " const "
-        ++ name
-        ++ "["
-        ++ String.fromInt (Array.length table.rows)
-        ++ "] = {\n"
-        ++ String.join "" (Array.map (\cells -> ind ++ "    " ++ initialiser cells ++ ",\n") table.rows)
-        ++ ind
-        ++ "};\n"
+    tableDeclaration ctx ind id table
         ++ ind
         ++ "for (int32_t "
         ++ index
@@ -2773,10 +2743,233 @@ literalTable ctx ind id slot barrier table =
         ++ "{ "
         ++ slot index
         ++ " = "
-        ++ item
+        ++ tableItem id table index
         ++ ";"
         ++ barrier index
         ++ " }\n"
+
+
+{-| The column of `constantTable`'s row type that holds a row's `i`th constant. -}
+tableColumn : Int -> String
+tableColumn i =
+    "c" ++ String.fromInt i
+
+
+{-| The item a table's row makes, the row at the C expression `index`. -}
+tableItem : String -> { maker : Maybe String, shapes : Array Low.Shape, rows : Array (Array Low.Expr) } -> String -> String
+tableItem id table index =
+    let
+        name =
+            "geng_lit_" ++ id
+    in
+    when table.maker is
+        Just make ->
+            make ++ "(" ++ params (Array.indexedMap (\i _ -> name ++ "[" ++ index ++ "]." ++ tableColumn i) table.shapes) ++ ")"
+
+        Nothing ->
+            name ++ "[" ++ index ++ "]"
+
+
+{-| A table's rows, as a block-scope constant array. -}
+tableDeclaration : Ctx -> String -> String -> { maker : Maybe String, shapes : Array Low.Shape, rows : Array (Array Low.Expr) } -> String
+tableDeclaration ctx ind id table =
+    let
+        name =
+            "geng_lit_" ++ id
+
+        constant expr =
+            (value ctx ind expr).v
+
+        rowType =
+            when table.maker is
+                Just _ ->
+                    "struct { " ++ String.join "" (Array.indexedMap (\i s -> decl s (tableColumn i) ++ "; ") table.shapes) ++ "}"
+
+                Nothing ->
+                    String.join "" (Array.map ctype table.shapes)
+
+        initialiser cells =
+            when table.maker is
+                Just _ ->
+                    "{ " ++ params (Array.map constant cells) ++ " }"
+
+                Nothing ->
+                    params (Array.map constant cells)
+    in
+    ind
+        ++ "static "
+        ++ rowType
+        ++ " const "
+        ++ name
+        ++ "["
+        ++ String.fromInt (Array.length table.rows)
+        ++ "] = {\n"
+        ++ String.join "" (Array.map (\cells -> ind ++ "    " ++ initialiser cells ++ ",\n") table.rows)
+        ++ ind
+        ++ "};\n"
+
+
+{-| An array literal of array literals with one item shape, whose items
+together are `constantTable`'s: at least sixteen, each a constant or one record
+or constructor of constants, of one form. Each inner literal as it is would be
+an allocation and a store for each of its items, and `std/unicode`'s 3,917
+compatibility decompositions held that way were a function of 43,044 lines
+that clang with UBSan took 126 s and 6 GB over (`docs/m3-sweep.md` §SW46).
+-}
+nestedTable : Array Low.Expr -> Maybe { shape : Low.Shape, lengths : Array Int, table : { maker : Maybe String, shapes : Array Low.Shape, rows : Array (Array Low.Expr) } }
+nestedTable items =
+    let
+        innerLiteral expr =
+            when expr is
+                Low.XAt a ->
+                    innerLiteral a.body
+
+                Low.XArray a ->
+                    Just { shape = a.shape, items = a.items }
+
+                _ ->
+                    Nothing
+
+        literals =
+            Array.foldl (\item soFar -> Maybe.map2 (\done one -> Array.pushLast one done) soFar (innerLiteral item)) (Just []) items
+    in
+    when literals is
+        Just inners ->
+            when Array.first inners is
+                Just firstInner ->
+                    if Array.all (\one -> one.shape == firstInner.shape) inners then
+                        constantTable (Array.flatten (Array.map .items inners))
+                            |> Maybe.map (\table -> { shape = firstInner.shape, lengths = Array.map (\one -> Array.length one.items) inners, table = table })
+
+                    else
+                        Nothing
+
+                Nothing ->
+                    Nothing
+
+        Nothing ->
+            Nothing
+
+
+{-| `nestedTable`'s table: the inner literals' rows one after another, where
+each inner literal starts in them, and a loop that allocates each inner array
+and makes its items from its rows. Every array is still allocated at run time,
+as D664's are.
+-}
+nestedLiteralTable : Ctx -> String -> String -> (String -> String) -> (String -> String) -> { shape : Low.Shape, lengths : Array Int, table : { maker : Maybe String, shapes : Array Low.Shape, rows : Array (Array Low.Expr) } } -> String
+nestedLiteralTable ctx ind id slot barrier nested =
+    let
+        starts =
+            "geng_lo_" ++ id
+
+        outer =
+            "geng_li_" ++ id
+
+        inner =
+            "geng_lj_" ++ id
+
+        from =
+            "geng_lf_" ++ id
+
+        count =
+            "geng_ln_" ++ id
+
+        made =
+            "geng_lr_" ++ id
+
+        offsets =
+            Array.foldl (\n soFar -> Array.pushLast (n + Maybe.withDefault 0 (Array.last soFar)) soFar) [ 0 ] nested.lengths
+
+        innerSlot i =
+            "((" ++ ctype nested.shape ++ " *) geng_array_items(" ++ made ++ "))[" ++ i ++ "]"
+
+        innerBarrier i =
+            if nested.shape == Low.P then
+                " geng_write_barrier(" ++ made ++ ", &" ++ innerSlot i ++ ", " ++ innerSlot i ++ ");"
+
+            else
+                ""
+
+        atomic =
+            if nested.shape == Low.P then
+                "0"
+
+            else
+                "1"
+    in
+    tableDeclaration ctx ind id nested.table
+        ++ ind
+        ++ "static int32_t const "
+        ++ starts
+        ++ "["
+        ++ String.fromInt (Array.length offsets)
+        ++ "] = { "
+        ++ String.join ", " (Array.map String.fromInt offsets)
+        ++ " };\n"
+        ++ ind
+        ++ "for (int32_t "
+        ++ outer
+        ++ " = 0; "
+        ++ outer
+        ++ " < "
+        ++ String.fromInt (Array.length nested.lengths)
+        ++ "; "
+        ++ outer
+        ++ "++) {\n"
+        ++ ind
+        ++ "    int32_t "
+        ++ from
+        ++ " = "
+        ++ starts
+        ++ "["
+        ++ outer
+        ++ "];\n"
+        ++ ind
+        ++ "    int32_t "
+        ++ count
+        ++ " = "
+        ++ starts
+        ++ "["
+        ++ outer
+        ++ " + 1] - "
+        ++ from
+        ++ ";\n"
+        ++ ind
+        ++ "    void *"
+        ++ made
+        ++ " = geng_array_alloc("
+        ++ count
+        ++ ", sizeof("
+        ++ ctype nested.shape
+        ++ "), "
+        ++ atomic
+        ++ ");\n"
+        ++ ind
+        ++ "    for (int32_t "
+        ++ inner
+        ++ " = 0; "
+        ++ inner
+        ++ " < "
+        ++ count
+        ++ "; "
+        ++ inner
+        ++ "++) { "
+        ++ innerSlot inner
+        ++ " = "
+        ++ tableItem id nested.table (from ++ " + " ++ inner)
+        ++ ";"
+        ++ innerBarrier inner
+        ++ " }\n"
+        ++ ind
+        ++ "    "
+        ++ slot outer
+        ++ " = "
+        ++ made
+        ++ ";"
+        ++ barrier outer
+        ++ "\n"
+        ++ ind
+        ++ "}\n"
 
 
 {-| Whether an expression prints as a C expression with nothing before it. -}

@@ -45,6 +45,13 @@ package diff 1.0.0` must print `expected.txt`, and `bump` then `validate` the
 case's `versions.txt`. Then `geng generate docs` in the new version must give its
 values the facts `docs.txt` holds, a line for each value with any, its
 `ownership` field as JSON, and a line for each `@affine` type.
+
+**Each case as a package** (`as_package.py`, `m4-test-gaps.md` §TG6.11). Each
+case is also made a package, `Main` its one exposed module, renamed and
+documented as a package's rules ask, and `geng package validate` there must
+refuse exactly when `geng make` there does, with the same errors, which must
+be the case's `errors.txt`'s headers. A case that uses `Debug` is skipped and
+says so.
 """
 
 from __future__ import annotations
@@ -57,7 +64,10 @@ import os
 import shutil
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+
+import as_package
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
@@ -304,10 +314,21 @@ def main() -> None:
     cases = sorted(c for c in CORPUS.iterdir() if c.is_dir() and c != SEMVER and a.filter in c.name)
     versions = sorted(c for c in SEMVER.iterdir() if c.is_dir() and a.filter in f"semver/{c.name}") if SEMVER.is_dir() else []
     failed = 0
+    # each case as a package as well, validate held to make, beside the
+    # cases' own builds (as_package.py, m4-test-gaps.md §TG6.11)
+    pool = ThreadPoolExecutor(max_workers=4)
+    packaged = {case: pool.submit(as_package.agrees, case, WORK / "as-package" / case.name, FORK, env(WORK, "as-package")) for case in cases}
     for case in cases + versions:
         problems = semver_check(case, a.verbose) if case.parent == SEMVER else check(case, a.verbose)
         name = f"semver/{case.name}" if case.parent == SEMVER else case.name
-        print(f"[{'  ok  ' if not problems else ' FAIL '}] own/{name}", flush=True)
+        note = ""
+        if case in packaged:
+            kind, why = packaged[case].result()
+            if kind == "FAIL":
+                problems = [*problems, "as a package: " + (why if a.verbose else why.splitlines()[0])]
+            elif kind == "skip":
+                note = f" (as a package, skipped: {why})"
+        print(f"[{'  ok  ' if not problems else ' FAIL '}] own/{name}{note}", flush=True)
         for problem in problems:
             print("        " + problem.replace("\n", "\n        "))
         failed += bool(problems)

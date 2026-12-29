@@ -51,7 +51,11 @@ the working copy is committed as 1.0.1, a PATCH, and tagged, and
 case is one. The repository git fetches from is a bare clone holding only
 1.0.0, so that 1.0.1 is not taken for a version already published. Each case
 has a cache of its own, since the package cache keeps a version's clone by its
-number.
+number. `old/` and `new/` hold modules only that version has, and `name.txt`
+the package's name when it is not `example.com/refined`: only a first-party
+package may declare a class (`releasing.md` §RL23). `unexposed.txt` names
+modules of `src/`, `old/` or `new/` the package does not expose, one a line
+(`m4-test-gaps.md` §TG6.14, Dgmk138).
 
 **The package cases** (§RF30, D858–D861). Each `corpus/refine/package/<case>/`
 is a package's one module, `Refined.geng`, and an application's `Main.geng`
@@ -68,6 +72,13 @@ is written `<work>` wherever it shows.
 front end's first build through `build_front_end.sh` unchecked, and nothing
 else: `power-bases`, a refused case, is built with it set, to `1` and to the
 fork's own directory, and must be refused both times.
+
+**Each case as a package** (`as_package.py`, `m4-test-gaps.md` §TG6.11). Each
+case is also made a package, `Main` its one exposed module, renamed and
+documented as a package's rules ask, and `geng package validate` there must
+refuse exactly when `geng make` there does, with the same errors, which must
+be the case's `errors.txt`'s headers. A case that uses `Debug` is skipped and
+says so.
 """
 
 from __future__ import annotations
@@ -82,6 +93,8 @@ import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+
+import as_package
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
@@ -296,26 +309,48 @@ def semver(
     if (case / "platform.txt").exists():
         # a case whose package declares its targets (geng-doc.md Dgmk48)
         package = package.replace('runtime = "any"\n', (case / "platform.txt").read_text())
+    # a case that declares classes, which only a first-party package may
+    name = (case / "name.txt").read_text().strip() if (case / "name.txt").exists() else "example.com/refined"
+    package = package.replace('"example.com/refined"', json.dumps(name))
     (repo / "geng.toml").write_text(package)
     (repo / ".gitignore").write_text(".geng/\ngeng.lock\n")
+    # modules the package has and does not expose (Dgmk138)
+    unexposed = set((case / "unexposed.txt").read_text().split()) if (case / "unexposed.txt").exists() else set()
     if (case / "src").is_dir():
         # modules both versions have beside `Refined`, exposed too, since a
         # package compiles only what its exposed modules reach
         shutil.copytree(case / "src", repo / "src", dirs_exist_ok=True)
-        shared = sorted(p.stem for p in (case / "src").glob("*.geng"))
+        shared = sorted(p.stem for p in (case / "src").glob("*.geng") if p.stem not in unexposed)
         package = package.replace('exposed = ["Refined"]', "exposed = " + json.dumps(["Refined", *shared]))
         (repo / "geng.toml").write_text(package)
-    shutil.copy(case / "old.geng", repo / "src" / "Refined.geng")
+
+    def version(which: str) -> None:
+        # modules only this version has, exposed as well (`old/`, `new/`)
+        if (case / "old").is_dir() or (case / "new").is_dir():
+            for stale in repo.glob("src/*.geng"):
+                if not (case / "src" / stale.name).exists():
+                    stale.unlink()
+            if (case / which).is_dir():
+                shutil.copytree(case / which, repo / "src", dirs_exist_ok=True)
+            exposed = sorted({"Refined", *(p.stem for p in (repo / "src").glob("*.geng"))} - unexposed)
+            (repo / "geng.toml").write_text(re.sub(r"(?m)^exposed = .*$", lambda _: "exposed = " + json.dumps(exposed), package))
+        shutil.copy(case / f"{which}.geng", repo / "src" / "Refined.geng")
+
+    version("old")
     e = semver_env(work)
     e.update(inherited or {})
     (work / "gitconfig").write_text(
-        f'[url "file://{work / "published.git"}"]\n\tinsteadOf = https://example.com/refined\n'
+        f'[url "file://{work / "published.git"}"]\n\tinsteadOf = https://{name}\n'
         "[user]\n\tname = refine.py\n\temail = refine.py@example.com\n"
     )
     for git in (["init", "-q"], ["add", "-A"], ["commit", "-qm", "1.0.0"], ["tag", "v1.0.0"]):
         subprocess.run(["git", *git], cwd=repo, env=e, check=True, capture_output=True)
+    if (case / "published.txt").exists():
+        # versions published after it, a tag a line (Dgmk134)
+        for tag in (case / "published.txt").read_text().split():
+            subprocess.run(["git", "tag", tag], cwd=repo, env=e, check=True, capture_output=True)
     subprocess.run(["git", "clone", "-q", "--bare", str(repo), str(work / "published.git")], env=e, check=True, capture_output=True)
-    shutil.copy(case / "new.geng", repo / "src" / "Refined.geng")
+    version("new")
     if queries is not None:
         e["GENG_REFINE_QUERIES"] = str(queries)
     def geng(*command: str, refusing: bool = False) -> str:
@@ -674,6 +709,18 @@ def main() -> int:
     # the cases' own builds
     pool = ThreadPoolExecutor(max_workers=4)
     everything = {case: pool.submit(every_module, case) for case in cases}
+    # and each as a package, validate held to make (as_package.py, §TG6.11)
+    # with the case's own standard library, if it has one (`trusted`)
+    packaged = {
+        case: pool.submit(
+            as_package.agrees,
+            case,
+            WORK / "as-package" / case.name,
+            FORK,
+            {**semver_env(WORK), "GENG_STD": str(standard_library(case, WORK / "as-package-std" / case.name))},
+        )
+        for case in cases
+    }
     for case in cases:
         text, errors = report(case)
         if text is None:
@@ -752,12 +799,17 @@ def main() -> int:
                         print(f"  only walking every module: {g}")
                     for g in sorted(extra):
                         print(f"  only by default: {g}")
+        kind, why = packaged[case].result()
+        if kind == "FAIL":
+            differs.append("as a package: " + why.splitlines()[0])
+            if args.verbose:
+                print(why)
         if differs:
             print(f"[ FAIL ] {case.name}: " + ", ".join(differs))
             failed.append(case.name)
         else:
             refused = errors.count("\n-- ") + (1 if errors.startswith("-- ") else 0)
-            print(f"[  ok  ] {case.name}: {len(text.splitlines())} goals, {refused} errors")
+            print(f"[  ok  ] {case.name}: {len(text.splitlines())} goals, {refused} errors" + (f"; as a package, skipped: {why}" if kind == "skip" else ""))
             if (case / "checks-core").exists():
                 recorded = record_core(WORK / case.name / "core-fingerprint")
                 if recorded:

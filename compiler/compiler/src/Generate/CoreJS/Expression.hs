@@ -32,6 +32,7 @@ module Generate.CoreJS.Expression
     codeToExpr,
     codeToStmtList,
     generate,
+    origin,
     generateField,
     ctorArity,
     ctorDefinition,
@@ -94,9 +95,20 @@ data Env = Env
     _prims :: Map Core.QualName CorePrim.PrimOp,
     -- | The joins in scope, and how to enter each one. See 'joins'.
     _tails :: Map Name Join,
-    -- | The module being generated, which is what the source map records as the
-    -- origin of every position in it.
+    -- | The module the expression being generated came from, which is what the
+    -- source map records as the origin of its positions. 'generate' sets it
+    -- from each node's span, read in '_files'; it was the module being
+    -- generated, so code inlined or specialized from @core@ was credited to
+    -- its caller, at @core@'s line numbers (geng-lang @m4-test-gaps.md@
+    -- §TG6.3).
     _home :: ModuleName.Canonical,
+    -- | The module whose definition is being generated, where a span whose
+    -- file the table does not name came from.
+    _self :: ModuleName.Canonical,
+    -- | That module's file table.
+    _files :: Core.FileTable,
+    -- | Every module's, for 'Generate.CoreJS.inside' to choose from.
+    _allFiles :: Map ModuleName.Canonical Core.FileTable,
     -- | How many @case@ scrutinees are already bound to a temporary above this
     -- point, which is what names the next one.
     --
@@ -201,8 +213,9 @@ jsExpr :: Env -> Core.Expr -> JS.Expr
 jsExpr env = codeToExpr . generate env
 
 generate :: Env -> Core.Expr -> Code
-generate env whole@(Core.Expr value tipe sp) =
+generate env0 whole@(Core.Expr value tipe sp) =
   let pos = start sp
+      env = env0 {_home = origin env0 sp}
    in case value of
         _
           | Just (a, b) <- stringAppend env whole ->
@@ -304,7 +317,7 @@ globalRef env pos (Core.QualName home@(ModuleName.Canonical pkg raw) name)
 localBind :: Env -> Core.Bind -> JS.Stmt
 localBind env (Core.Bind binder body) =
   let name = Core._binderName binder
-      var = JS.TrackedVar (_home env) (start (Core._binderSpan binder)) (JsName.fromLocalHumanReadable name) (JsName.fromLocal name)
+      var = JS.TrackedVar (origin env (Core._binderSpan binder)) (start (Core._binderSpan binder)) (JsName.fromLocalHumanReadable name) (JsName.fromLocal name)
    in case generate env body of
         JsBlock stmts
           | Nothing <- conditional stmts,
@@ -1502,6 +1515,12 @@ bigint :: Integer -> JS.Expr
 bigint n = JS.Float (B.string7 (show n ++ "n"))
 
 -- SPANS
+
+-- | The module a span is in: its file in the definition's table, or the
+-- definition's own module for a file the table does not name.
+origin :: Env -> Core.Span -> ModuleName.Canonical
+origin env sp =
+  Map.findWithDefault (_self env) (Core._spanFile sp) (_files env)
 
 start :: Core.Span -> A.Position
 start (Core.Span _ row col _ _) = A.Position (fromIntegral row) (fromIntegral col)

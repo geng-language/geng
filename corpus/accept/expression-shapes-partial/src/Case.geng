@@ -1,0 +1,308 @@
+module Case exposing (results)
+
+{-| A partially applied function, at each type shape, written by
+`scripts/expression-shapes.py` (`docs/m4-test-gaps.md` §TG6.8). Each row
+carries a shape's sample through the form and shows it.
+-}
+
+
+showRecord : { a : Int, b : String } -> String
+showRecord r =
+    String.fromInt r.a ++ " " ++ r.b
+
+
+showExt : { r | a : Int, b : String } -> String
+showExt r =
+    String.fromInt r.a ++ " " ++ r.b
+
+
+showMaybe : Maybe (Int -> Int) -> String
+showMaybe m =
+    when m is
+        Just f ->
+            String.fromInt (f 3)
+
+        Nothing ->
+            "nothing"
+
+
+showNested : { inner : { v : Int, w : String } } -> String
+showNested n =
+    String.fromInt n.inner.v ++ " " ++ n.inner.w
+
+
+pickInt : Int -> Int -> Int -> Int
+pickInt n x y =
+    if n > 0 then
+        y
+
+    else
+        x
+
+
+pickOneInt : Int -> Int -> Int
+pickOneInt =
+    pickInt 1
+
+
+pickOtherInt =
+    pickInt 1 7
+
+
+pickFn1 : Int -> (Int -> Int) -> (Int -> Int) -> Int -> Int
+pickFn1 n x y =
+    if n > 0 then
+        y
+
+    else
+        x
+
+
+pickOneFn1 : (Int -> Int) -> (Int -> Int) -> Int -> Int
+pickOneFn1 =
+    pickFn1 1
+
+
+pickOtherFn1 =
+    pickFn1 1 (\x -> x)
+
+
+pickFn2 : Int -> (Int -> Int -> Int) -> (Int -> Int -> Int) -> Int -> Int -> Int
+pickFn2 n x y =
+    if n > 0 then
+        y
+
+    else
+        x
+
+
+pickOneFn2 : (Int -> Int -> Int) -> (Int -> Int -> Int) -> Int -> Int -> Int
+pickOneFn2 =
+    pickFn2 1
+
+
+pickOtherFn2 =
+    pickFn2 1 (\x y -> x)
+
+
+pickRecord : Int -> { a : Int, b : String } -> { a : Int, b : String } -> { a : Int, b : String }
+pickRecord n x y =
+    if n > 0 then
+        y
+
+    else
+        x
+
+
+pickOneRecord : { a : Int, b : String } -> { a : Int, b : String } -> { a : Int, b : String }
+pickOneRecord =
+    pickRecord 1
+
+
+pickOtherRecord =
+    pickRecord 1 { a = 0, b = "" }
+
+
+pickExt : Int -> { r | a : Int, b : String } -> { r | a : Int, b : String } -> { r | a : Int, b : String }
+pickExt n x y =
+    if n > 0 then
+        y
+
+    else
+        x
+
+
+pickOneExt : { r | a : Int, b : String } -> { r | a : Int, b : String } -> { r | a : Int, b : String }
+pickOneExt =
+    pickExt 1
+
+
+pickOtherExt =
+    pickExt 1 { a = 0, b = "", c = False }
+
+
+pickVar : Int -> v -> v -> v
+pickVar n x y =
+    if n > 0 then
+        y
+
+    else
+        x
+
+
+pickOneVar : v -> v -> v
+pickOneVar =
+    pickVar 1
+
+
+pickOtherVar =
+    pickVar 1 7
+
+
+pickMaybeFn : Int -> (Maybe (Int -> Int)) -> (Maybe (Int -> Int)) -> Maybe (Int -> Int)
+pickMaybeFn n x y =
+    if n > 0 then
+        y
+
+    else
+        x
+
+
+pickOneMaybeFn : (Maybe (Int -> Int)) -> (Maybe (Int -> Int)) -> Maybe (Int -> Int)
+pickOneMaybeFn =
+    pickMaybeFn 1
+
+
+pickOtherMaybeFn =
+    pickMaybeFn 1 Nothing
+
+
+pickNested : Int -> { inner : { v : Int, w : String } } -> { inner : { v : Int, w : String } } -> { inner : { v : Int, w : String } }
+pickNested n x y =
+    if n > 0 then
+        y
+
+    else
+        x
+
+
+pickOneNested : { inner : { v : Int, w : String } } -> { inner : { v : Int, w : String } } -> { inner : { v : Int, w : String } }
+pickOneNested =
+    pickNested 1
+
+
+pickOtherNested =
+    pickNested 1 { inner = { v = 0, w = "" } }
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "Int, all at once"
+      , value =
+            String.fromInt (pickInt 1 7 42)
+      }
+    , { name = "Int, one, then two"
+      , value =
+            String.fromInt (pickOneInt 7 42)
+      }
+    , { name = "Int, two, then one"
+      , value =
+            String.fromInt (pickOtherInt 42)
+      }
+    , { name = "Int, mapped"
+      , value =
+            String.fromInt (Maybe.withDefault 7 (Array.first (Array.map (pickInt 1 7) [ 42 ])))
+      }
+    , { name = "a function of one argument, all at once"
+      , value =
+            String.fromInt ((pickFn1 1 (\x -> x) (\x -> x * 2 + 1)) 3)
+      }
+    , { name = "a function of one argument, one, then two"
+      , value =
+            String.fromInt ((pickOneFn1 (\x -> x) (\x -> x * 2 + 1)) 3)
+      }
+    , { name = "a function of one argument, two, then one"
+      , value =
+            String.fromInt ((pickOtherFn1 (\x -> x * 2 + 1)) 3)
+      }
+    , { name = "a function of one argument, mapped"
+      , value =
+            String.fromInt ((Maybe.withDefault (\x -> x) (Array.first (Array.map (pickFn1 1 (\x -> x)) [ (\x -> x * 2 + 1) ]))) 3)
+      }
+    , { name = "a function of two, all at once"
+      , value =
+            String.fromInt ((pickFn2 1 (\x y -> x) (\x y -> x * 10 + y)) 3 4)
+      }
+    , { name = "a function of two, one, then two"
+      , value =
+            String.fromInt ((pickOneFn2 (\x y -> x) (\x y -> x * 10 + y)) 3 4)
+      }
+    , { name = "a function of two, two, then one"
+      , value =
+            String.fromInt ((pickOtherFn2 (\x y -> x * 10 + y)) 3 4)
+      }
+    , { name = "a function of two, mapped"
+      , value =
+            String.fromInt ((Maybe.withDefault (\x y -> x) (Array.first (Array.map (pickFn2 1 (\x y -> x)) [ (\x y -> x * 10 + y) ]))) 3 4)
+      }
+    , { name = "a record, all at once"
+      , value =
+            showRecord (pickRecord 1 { a = 0, b = "" } { a = 5, b = "five" })
+      }
+    , { name = "a record, one, then two"
+      , value =
+            showRecord (pickOneRecord { a = 0, b = "" } { a = 5, b = "five" })
+      }
+    , { name = "a record, two, then one"
+      , value =
+            showRecord (pickOtherRecord { a = 5, b = "five" })
+      }
+    , { name = "a record, mapped"
+      , value =
+            showRecord (Maybe.withDefault { a = 0, b = "" } (Array.first (Array.map (pickRecord 1 { a = 0, b = "" }) [ { a = 5, b = "five" } ])))
+      }
+    , { name = "an extensible record, all at once"
+      , value =
+            showExt (pickExt 1 { a = 0, b = "", c = False } { a = 6, b = "six", c = True })
+      }
+    , { name = "an extensible record, one, then two"
+      , value =
+            showExt (pickOneExt { a = 0, b = "", c = False } { a = 6, b = "six", c = True })
+      }
+    , { name = "an extensible record, two, then one"
+      , value =
+            showExt (pickOtherExt { a = 6, b = "six", c = True })
+      }
+    , { name = "an extensible record, mapped"
+      , value =
+            showExt (Maybe.withDefault { a = 0, b = "", c = False } (Array.first (Array.map (pickExt 1 { a = 0, b = "", c = False }) [ { a = 6, b = "six", c = True } ])))
+      }
+    , { name = "a type variable, all at once"
+      , value =
+            String.fromInt (pickVar 1 7 42)
+      }
+    , { name = "a type variable, one, then two"
+      , value =
+            String.fromInt (pickOneVar 7 42)
+      }
+    , { name = "a type variable, two, then one"
+      , value =
+            String.fromInt (pickOtherVar 42)
+      }
+    , { name = "a type variable, mapped"
+      , value =
+            String.fromInt (Maybe.withDefault 7 (Array.first (Array.map (pickVar 1 7) [ 42 ])))
+      }
+    , { name = "Maybe of a function, all at once"
+      , value =
+            showMaybe (pickMaybeFn 1 Nothing (Just (\x -> x - 1)))
+      }
+    , { name = "Maybe of a function, one, then two"
+      , value =
+            showMaybe (pickOneMaybeFn Nothing (Just (\x -> x - 1)))
+      }
+    , { name = "Maybe of a function, two, then one"
+      , value =
+            showMaybe (pickOtherMaybeFn (Just (\x -> x - 1)))
+      }
+    , { name = "Maybe of a function, mapped"
+      , value =
+            showMaybe (Maybe.withDefault Nothing (Array.first (Array.map (pickMaybeFn 1 Nothing) [ (Just (\x -> x - 1)) ])))
+      }
+    , { name = "a nested record, all at once"
+      , value =
+            showNested (pickNested 1 { inner = { v = 0, w = "" } } { inner = { v = 9, w = "nine" } })
+      }
+    , { name = "a nested record, one, then two"
+      , value =
+            showNested (pickOneNested { inner = { v = 0, w = "" } } { inner = { v = 9, w = "nine" } })
+      }
+    , { name = "a nested record, two, then one"
+      , value =
+            showNested (pickOtherNested { inner = { v = 9, w = "nine" } })
+      }
+    , { name = "a nested record, mapped"
+      , value =
+            showNested (Maybe.withDefault { inner = { v = 0, w = "" } } (Array.first (Array.map (pickNested 1 { inner = { v = 0, w = "" } }) [ { inner = { v = 9, w = "nine" } } ])))
+      }
+    ]

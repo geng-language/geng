@@ -306,11 +306,28 @@ compareVersions { refuseOwnership } config =
 {-| `validate`'s refusal of a version the ownership checker refuses
 (geng-lang `m4-own.md` §OW27.7, §OW36): the new version staged under `new`
 for its facts is checked as a build is, and its violations are the errors a
-build of it would be refused with. Nothing, when the binary staged none.
+build of it would be refused with. A first version has nothing to be compared
+with, so nothing is under `new`, and what `validate` staged of it is under
+`own`, beside its goals. Nothing, when the
+binary staged neither.
 -}
 refuseNewVersion : Config -> Path -> Task Report {}
 refuseNewVersion config dir =
-    refuseStaged config (Path.append (Path.fromPosixString "new") dir)
+    let
+        new =
+            Path.append (Path.fromPosixString "new") dir
+    in
+    ownershipStaged config new
+        |> Task.andThen
+            (\compared ->
+                refuseStaged config
+                    (if compared then
+                        new
+
+                     else
+                        Path.append (Path.fromPosixString "own") dir
+                    )
+            )
 
 
 {-| The ownership violations of a version staged in `staged`, refused as a

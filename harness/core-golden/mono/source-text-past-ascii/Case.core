@@ -1,0 +1,114 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+  1 String
+
+-- typed
+  grüße
+  größe
+  notenschlüssel
+  results
+
+größe : Basics.Int
+größe =
+  app
+    String.count
+    "Grüße aus 東京 ☃"
+
+grüße : String.String
+grüße =
+  "Grüße aus 東京 ☃"
+
+notenschlüssel : String.String
+notenschlüssel =
+  "𝄞"
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "a string past ASCII"
+      .value =
+        "Grüße aus 東京 ☃"
+    record
+      .name =
+        "its length"
+      .value =
+        let
+          $n0 =
+            Case.größe
+        in
+          let
+            $m0 =
+              prim i32_lt
+                $n0
+                0i32
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                let
+                  $n1 =
+                    app
+                      String.intDigits
+                      $n0
+                in
+                  prim str_append_uu
+                    "-"
+                    $n1
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n0
+
+    record
+      .name =
+        "a character past the BMP"
+      .value =
+        let
+          $n2 =
+            app
+              String.count
+              "𝄞"
+          $n4 =
+            let
+              $m1 =
+                prim i32_lt
+                  $n2
+                  0i32
+            in
+              case
+                $m1
+              of
+                Basics.True#0 ->
+                  let
+                    $n3 =
+                      app
+                        String.intDigits
+                        $n2
+                  in
+                    prim str_append_uu
+                      "-"
+                      $n3
+                Basics.False#1 ->
+                  app
+                    String.intDigits
+                    prim i32_neg
+                      $n2
+
+          $n5 =
+            prim str_append_uu
+              " "
+              $n4
+        in
+          prim str_append_uu
+            "𝄞"
+            $n5
+
