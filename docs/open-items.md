@@ -12410,10 +12410,11 @@ below, as D439 put it, stays the bar for a release past alpha.
 `gates.py --changed` over `harness/tiers.py`, the quiet jobs, and
 `scripts/nightly/` set up on beelink1. Left:
 
-- [ ] **Playwright's system libraries on beelink1.** The browsers are
-      downloaded, but WSL's Ubuntu lacks the libraries they load, and
-      installing them needs root (`setup.sh` prints the command). Until
-      then the nightly `browser` gate fails there.
+- [x] **Playwright's system libraries on beelink1.** Installed by Gilbert
+      2026-12-29 with `setup.sh`'s command (root); Chromium 156, Firefox 157
+      and WebKit 27.2 each load a page there in the gate's environment. A
+      check under `devbox run` still reports GTK and libstdc++ missing, as
+      on Linux Mint: Nix's `ldd`, which `browser.py` already steps past.
 - [ ] **An interrupted `gates.py` leaves its jobs running.** Seen
       2026-12-29: a SIGINT ended `gates.py`, and the four jobs in their
       systemd scopes went on until stopped by hand. `jobsched.run` should
