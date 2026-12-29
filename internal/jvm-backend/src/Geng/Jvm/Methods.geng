@@ -1,0 +1,241 @@
+module Geng.Jvm.Methods exposing (Method, check, read)
+
+{-| What a compiled class says it has, and a program's `java` rows held to it
+(`docs/m6-jvm.md` §JV21, Dnene260). The JVM finds a method by its exact
+descriptor, so one that takes a `long` where a row gives an `int` compiles
+beside a caller, which `javac` would widen for, and is not found when the
+program runs.
+
+@docs Method, read, check
+
+-}
+
+import Bytes exposing (Bytes)
+import Dict exposing (Dict)
+import Geng.Jvm.Extern as Extern
+import Geng.Jvm.Jar as Jar
+import UInt8
+
+
+{-| A public static method. -}
+type alias Method =
+    { name : String, desc : String }
+
+
+{-| A class file's public static methods, or `Nothing` when it is not one. -}
+read : Bytes -> Maybe (Array Method)
+read bytes =
+    if u2 bytes 0 /= 0xCAFE || u2 bytes 2 /= 0xBABE then
+        Nothing
+
+    else
+        let
+            pool =
+                constants bytes 1 (u2 bytes 8) 10 Dict.empty
+
+            interfaces =
+                pool.end + 6
+
+            fields =
+                interfaces + 2 + 2 * u2 bytes interfaces
+
+            methods =
+                members bytes pool.texts (u2 bytes fields) (fields + 2) []
+
+            own =
+                members bytes pool.texts (u2 bytes methods.end) (methods.end + 2) []
+        in
+        -- ACC_PUBLIC and ACC_STATIC.
+        Array.keepIf (\m -> modBy 16 m.flags // 8 == 1 && modBy 2 m.flags == 1) own.found
+            |> Array.map (\m -> { name = m.name, desc = m.desc })
+            |> Just
+
+
+byte : Bytes -> Int -> Int
+byte bytes at =
+    Bytes.get at bytes |> Maybe.map UInt8.toInt |> Maybe.withDefault 0
+
+
+u2 : Bytes -> Int -> Int
+u2 bytes at =
+    byte bytes at * 256 + byte bytes (at + 1)
+
+
+u4 : Bytes -> Int -> Int
+u4 bytes at =
+    u2 bytes at * 65536 + u2 bytes (at + 2)
+
+
+{-| The constant pool's text, by index, and where the pool ends. -}
+constants : Bytes -> Int -> Int -> Int -> Dict Int String -> { texts : Dict Int String, end : Int }
+constants bytes index count at texts =
+    if index >= count || at >= Bytes.length bytes then
+        { texts = texts, end = at }
+
+    else
+        let
+            tag =
+                byte bytes at
+
+            past slots size =
+                constants bytes (index + slots) count (at + size) texts
+        in
+        if tag == 1 then
+            let
+                size =
+                    u2 bytes (at + 1)
+            in
+            constants bytes (index + 1) count (at + 3 + size) (Dict.set index (Bytes.toStringLossy (Bytes.slice (at + 3) (at + 3 + size) bytes)) texts)
+
+        else if tag == 5 || tag == 6 then
+            -- A long or a double takes two places.
+            past 2 9
+
+        else if tag == 7 || tag == 8 || tag == 16 || tag == 19 || tag == 20 then
+            past 1 3
+
+        else if tag == 15 then
+            past 1 4
+
+        else
+            past 1 5
+
+
+{-| A list of fields or of methods, which are written alike. -}
+members : Bytes -> Dict Int String -> Int -> Int -> Array { flags : Int, name : String, desc : String } -> { found : Array { flags : Int, name : String, desc : String }, end : Int }
+members bytes texts count at found =
+    if count <= 0 || at >= Bytes.length bytes then
+        { found = found, end = at }
+
+    else
+        let
+            text where_ =
+                Dict.get (u2 bytes where_) texts |> Maybe.withDefault ""
+        in
+        members bytes
+            texts
+            (count - 1)
+            (attributes bytes (u2 bytes (at + 6)) (at + 8))
+            (Array.pushLast { flags = u2 bytes at, name = text (at + 2), desc = text (at + 4) } found)
+
+
+attributes : Bytes -> Int -> Int -> Int
+attributes bytes count at =
+    if count <= 0 || at >= Bytes.length bytes then
+        at
+
+    else
+        attributes bytes (count - 1) (at + 6 + u4 bytes (at + 2))
+
+
+{-| Each row whose method is not in the classes given, as lines that say what it
+wants, in Java's words, and what is there. The runtime's own rows are not
+looked for. -}
+check : Array Extern.Row -> Array Jar.Entry -> Array (Array String)
+check rows classes =
+    let
+        known =
+            Array.foldl (\file acc -> Dict.set file.name file.data acc) Dict.empty classes
+    in
+    Array.sortBy .label rows
+        |> Array.keepIf (\row -> not (Extern.isRuntime row))
+        |> Array.mapAndKeepJust
+            (\row ->
+                let
+                    named =
+                        String.replace "/" "." row.owner ++ "." ++ row.method
+
+                    wants =
+                        [ row.label ++ " calls", "    public static " ++ signature named (Extern.descriptor row) ]
+                in
+                when Dict.get (row.owner ++ ".class") known |> Maybe.andThen read is
+                    Nothing ->
+                        Just (wants ++ [ "and no package of this build has src/Ext/" ++ row.owner ++ ".java" ])
+
+                    Just methods ->
+                        if Array.any (\m -> m.name == row.method && m.desc == Extern.descriptor row) methods then
+                            Nothing
+
+                        else
+                            when Array.keepIf (\m -> m.name == row.method) methods is
+                                [] ->
+                                    Just (wants ++ [ "and the class has no public static method " ++ row.method ])
+
+                                others ->
+                                    Just (wants ++ [ "and the class has" ] ++ Array.map (\m -> "    public static " ++ signature named m.desc) others)
+            )
+
+
+{-| A descriptor as Java writes a method: `(I[Ljava/lang/String;)V` is `void
+name(int, String[])`. -}
+signature : String -> String -> String
+signature name desc =
+    let
+        parts =
+            types (String.toArray desc |> Array.dropFirst 1) "" []
+    in
+    (Array.last parts |> Maybe.withDefault "?") ++ " " ++ name ++ "(" ++ String.join ", " (Array.dropLast 1 parts) ++ ")"
+
+
+types : Array Char -> String -> Array String -> Array String
+types chars after found =
+    when Array.popFirst chars is
+        Nothing ->
+            found
+
+        Just { first = '[', rest = rest } ->
+            types rest (after ++ "[]") found
+
+        Just { first = ')', rest = rest } ->
+            types rest "" found
+
+        Just { first = 'L', rest = rest } ->
+            let
+                name =
+                    Array.takeFirst (Array.findFirst (\c -> c == ';') rest |> Maybe.map .index |> Maybe.withDefault (Array.length rest)) rest
+
+                text =
+                    String.fromArray name |> String.replace "/" "." |> String.replace "$" "."
+
+                short =
+                    if String.startsWith "java.lang." text then
+                        String.dropFirst 10 text
+
+                    else
+                        text
+            in
+            types (Array.dropFirst (Array.length name + 1) rest) "" (Array.pushLast (short ++ after) found)
+
+        Just { first = c, rest = rest } ->
+            types rest "" (Array.pushLast (primitive c ++ after) found)
+
+
+primitive : Char -> String
+primitive c =
+    when c is
+        'I' ->
+            "int"
+
+        'J' ->
+            "long"
+
+        'D' ->
+            "double"
+
+        'F' ->
+            "float"
+
+        'Z' ->
+            "boolean"
+
+        'B' ->
+            "byte"
+
+        'S' ->
+            "short"
+
+        'C' ->
+            "char"
+
+        _ ->
+            "void"

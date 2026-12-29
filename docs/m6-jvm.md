@@ -5,7 +5,7 @@ backend code; six of its seven questions decided the same day** as Dnene243 to
 Dnene248 (§JV9), and Ghidra added (§JV4.1). Step 1 has run
 (§JV11), and step 2, the primitives, is done (§JV12 to
 §JV14), and of step 5 the scheduler and `main` (§JV15). **Step 4 is under way**:
-surveyed and decided (§JV17), three of its five parts done (§JV18 to §JV20). `jvm.md` has the
+surveyed and decided (§JV17), four of its five parts done (§JV18 to §JV21). `jvm.md` has the
 position (D173) and what was known in September; this is the survey its §V6 says
 M6 starts with, and it adds what `jvm.md` does not cover: class files, plugins
 for a Java host, and Android.
@@ -229,7 +229,7 @@ of those has a Haskell copy today**. So:
 - The first steps need none of them: a backend package reads a stage
   directory, and one written for `native` holds the same Core.
 - Dnene243 to Dnene250 are this branch's, and Dnene251 and Dnene252 are
-  `main`'s (`m1b-bracket.md` §E19, §E20). Dnene253 to Dnene259 are this
+  `main`'s (`m1b-bracket.md` §E19, §E20). Dnene253 to Dnene260 are this
   branch's again (§JV17, §JV18). **The next decision on any branch is
   Dnene258**, since all of them number on nene.
 
@@ -765,7 +765,8 @@ Gilbert agreed with the four leanings.
 - **Dnene256 · `javac` checks a package's Java against its rows**, with a class
   the compiler writes that calls every row at its declared types, compiled beside
   the package's file and left out of the JAR. A missing method or a wrong type is
-  an error before anything runs. This amends `jvm.md` §V3.1, whose interface for
+  an error before anything runs. *Amended by Dnene260 (§JV21): the compiler reads
+  the class file instead.* This amends `jvm.md` §V3.1, whose interface for
   the file to implement is something static methods cannot do.
 
 ### The order
@@ -775,7 +776,7 @@ Gilbert agreed with the four leanings.
 2. The runtimes, the manifest and `geng init`. *Done, §JV19.*
 3. `Low` with the language a parameter, what crosses, and the 21 rows. The
    runtime's stand-ins in `Geng.Jvm.Prim` go. *Done, §JV20.*
-4. `geng make` and `geng run`, and the checks of a package's Java.
+4. `geng make` and `geng run`, and the checks of a package's Java. *Done, §JV21.*
 5. `harness/jvm.py` over `geng make`, a JDK in devbox, and the gate.
 
 **Not looked at:** `geng test` on the JVM, which needs a runner package as the
@@ -927,6 +928,51 @@ have `jvm` in them.
 `harness/jvm.py`: 261 of 342 cases pass, 81 are skipped and none fails; all 15 of
 the native gate's programs run. **`test`'s row has not been run**: nothing builds
 a test program for the JVM until `geng make` does.
+
+## JV21 · `geng make` and `geng run`
+
+2026-12-29, step 4's fourth part. A project at `runtime = "jdk"` and `target =
+"jvm"` builds to one file, `app.jar` unless `--output` names another, that `java
+-jar` runs, and `geng run` builds and runs it. `Terminal.Jvm` is the build, after
+`Terminal.Beam`'s shape.
+
+- **A program with no Java of its own needs no JDK to build** (Dnene255). The
+  runtime's classes are carried compiled, in `Geng.Jvm.Runtime`, which
+  `harness/jvm.py --embed` writes, and the backend writes class files and the JAR
+  itself. The program that says hello is a JAR of 53 KB, built
+  in 2.5 s with nothing cached and 1.7 s again, with the gates running beside it.
+- **`javac` runs before the backend**, over every `src/Ext/**/*.java` of the
+  build's packages, for Java 21 and against the runtime's classes. It is
+  `GENG_JAVAC`, or `JAVA_HOME`'s, or `PATH`'s; `geng run`'s `java` is found the same
+  way, with `GENG_JAVA`.
+- **The JAR is the same bytes for the same program**, held by two builds with a
+  cache each: its files are sorted and dated 1980. It is deflated by `compression`'s `gzip`, whose wrapping holds the
+  CRC-32 a ZIP file wants. The command line brings it: stage 0 has no
+  `compression` for a package to import, which the `stage0` gate found.
+- **A module with no `main` is refused** (`NO MAIN`). A library for Java to call is
+  step 6's.
+
+**Dnene260 · A `java` row is held to the class file, not by `javac`.** Dnene256 had
+the compiler write a class that calls every row, for `javac` to refuse. `javac`
+would widen for it: a method that takes a `long` compiles where a row gives an
+`int`, and the JVM, which finds a method by its exact descriptor, does not find it
+when the program runs. So the backend reads the compiled class's own list of
+public static methods, and a row with none that matches is `JAVA EXTERNS DO NOT
+RESOLVE`, which names the extern, writes the method it wants in Java, and lists
+what the class has by that name. Only the rows a program reaches are held.
+
+**`geng test` is refused** for a `jdk` project, `NO TEST RUNNER`, where it would have
+written a runner for node.
+
+`run.py`'s `geng-jvm` is a build by `geng make` now, and passes what it did before:
+261 of 342 cases, 81 skipped, none failing, and D8 takes all 276 JARs. `jvm.py`
+also runs eleven projects by hand, one for each refusal and two that work, and
+holds the carried classes to the runtime's source. It hands `harness/jvm-backend`,
+the driver, only the native gate's programs, whose roots are not a `main`.
+
+**Not done:** a name in two packages' Java is `javac`'s duplicate class, not a
+report of ours. A Java library from Maven has no way in. And a build compiles
+every package's Java each time.
 
 Sources: [Ghidra 12.2](https://github.com/NationalSecurityAgency/ghidra/releases/tag/Ghidra_12.2_build),
 [Jenkins 2.555.1 changelog](https://www.jenkins.io/changelog/2.555.1/),

@@ -1649,10 +1649,9 @@ class GengC(GengJs):
 class GengJvm(GengC):
     """The JVM, through `internal/jvm-backend` (`docs/m6-jvm.md` §JV15).
 
-    A case is staged as an application for `jdk` with `target = "jvm"`, and what
-    `geng make` passed on is what `harness/jvm-backend` writes class files
-    from (§JV20). A case that reaches an extern with no `java` row is refused
-    at D320's gate, and one that needs the `os` package at its runtime; both
+    A case is an application for `jdk` with `target = "jvm"`, and `geng make`
+    writes its JAR (§JV21). A case that reaches an extern with no `java` row is
+    refused at D320's gate, and one that needs the `os` package at its runtime; both
     are skipped, naming what is missing, so the list shortens as rows are
     written. `harness/jvm.py` runs this target and says which JDK; by itself
     `run.py` has it only where JAVA21 names one.
@@ -1661,7 +1660,7 @@ class GengJvm(GengC):
     def __init__(self) -> None:
         super().__init__()
         self.name = "geng-jvm"
-        self.description = "the geng fork built for the JVM: Core -> class files by a Geng backend -> a JAR -> Java 21"
+        self.description = "the geng fork, Core written as class files by a Geng backend -> a JAR -> Java 21"
         # `os` stays: a case whose program imports it is refused, and one that
         # only runs as an application of the machine's is not.
         self.features = self.features | {"extern-java"}
@@ -1677,25 +1676,15 @@ class GengJvm(GengC):
     def available(self) -> str | None:
         return super().available() or (None if os.environ.get("JAVA21") else "JAVA21 names no JDK (harness/jvm.py finds one)")
 
-    def prepare(self) -> None:
-        import jvm
-
-        java = Path(os.environ["JAVA21"])
-        # `jvm.py` has built both, for this and for its own programs.
-        if os.environ.get("GENG_JVM_BUILT"):
-            self.driver, self.runtime = jvm.WORK / "driver" / "app", jvm.WORK / "runtime"
-        else:
-            self.driver, self.runtime = jvm.build_driver(), jvm.build_runtime(java)
+    def env(self) -> dict[str, str]:
+        return {**super().env(), "JAVA_HOME": os.environ.get("JAVA21", "")}
 
     def compile_steps(self, root_module: str, output: str | None) -> list["Step"]:
-        steps = [Step("stage", self.compile_cmd(root_module, output), {"GENG_STAGE_WRITE": f"passed:{STAGE_DIR}/passed"})]
-        if output:
-            steps.append(
-                Step(
-                    "jvm",
-                    [sys.executable, str(REPO / "harness" / "jvm-backend" / "link.py"), str(devbox_bin() / "node"), str(self.driver), str(self.runtime), f"{STAGE_DIR}/passed", f"{root_module}.main", output],
-                )
-            )
+        steps = [Step("compile", self.compile_cmd(root_module, output))]
+        # `jvm.py` hands every JAR of a run to D8 at its end.
+        kept = os.environ.get("GENG_JVM_JARS")
+        if output and kept:
+            steps.append(Step("keep", ["sh", "-c", 'cp "$1" "$(mktemp -p "$2" XXXXXXXX.jar)"', "sh", output, kept]))
         return steps
 
     def measured_env(self) -> dict[str, str]:

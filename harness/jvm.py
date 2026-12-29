@@ -5,7 +5,7 @@
 
 Four things, at once:
 
-- the accept corpus, on `run.py`'s target `geng-jvm`;
+- the accept corpus, built by `geng make` on `run.py`'s target `geng-jvm`;
 - `harness/native/`'s programs, each pure with one authored answer;
 - `harness/jvm-runtime/`'s, which hold the runtime where no program here
   reaches it: shared storage (Model), the primitives at every shape (Prims),
@@ -93,6 +93,62 @@ def build_runtime(java: Path, name: str = "runtime", instead: Path | None = None
     if made.returncode != 0:
         raise SystemExit("the runtime does not compile:\n" + made.stdout + made.stderr)
     return out
+
+
+EMBEDDED = PACKAGE / "src/Geng/Jvm/Runtime.geng"
+
+
+def embedded(classes: Path) -> str:
+    """`Geng.Jvm.Runtime`: the classes `javac` made of the runtime, and a hash of what they were made of."""
+    import base64
+    import gzip
+
+    import beam
+
+    data = b"".join(str(f.relative_to(classes)).encode() + b"\0" + str(f.stat().st_size).encode() + b"\0" + f.read_bytes() for f in sorted(classes.rglob("*.class")))
+    return "\n".join([
+        "module Geng.Jvm.Runtime exposing (classes, sources)",
+        "",
+        "{-| The runtime every JVM program is put in a JAR with, compiled",
+        "(`docs/m6-jvm.md` §JV21, Dnene255), so that a program with no Java of its own is",
+        "built with no JDK.",
+        "",
+        "**This module is generated.** `./harness/jvm.py --embed` writes it from",
+        "`internal/jvm-backend/runtime/`, and a plain run holds it to those files.",
+        "",
+        "@docs classes, sources",
+        "",
+        "-}",
+        "",
+        "",
+        "{-| The class files, as [`Geng.Jvm.Jar.unpack`](Geng-Jvm-Jar#unpack) reads",
+        "them. -}",
+        "classes : String",
+        "classes =",
+        "    " + beam.literal(base64.b64encode(gzip.compress(data, 9, mtime=0)).decode()),
+        "",
+        "",
+        "{-| The SHA-256 of the Java the classes were compiled from. -}",
+        "sources : String",
+        "sources =",
+        f'    "{source_hash()}"',
+        "",
+    ])
+
+
+def source_hash() -> str:
+    import hashlib
+
+    found = hashlib.sha256()
+    for f in sorted(PACKAGE.glob("runtime/geng/*.java")):
+        found.update(f.name.encode() + b"\0" + f.read_bytes() + b"\0")
+    return found.hexdigest()
+
+
+def carried() -> str | None:
+    """The classes the compiler carries are of the runtime as it is. By its source, since another `javac` need not write the same bytes."""
+    have = EMBEDDED.read_text() if EMBEDDED.exists() else ""
+    return None if f'"{source_hash()}"' in have else f"the carried runtime has drifted from {PACKAGE.relative_to(REPO)}/runtime: run ./harness/jvm.py --embed"
 
 
 def java_test(java: Path, name: str, path: list[Path], args: list[str]) -> subprocess.CompletedProcess:
@@ -185,6 +241,65 @@ def dex(java: Path, r8: Path, jars: list[Path]) -> dict[Path, str]:
     return {path: line for path, line in zip(jars, said) if line != "ok"}
 
 
+MANIFEST = '[application]\ngeng = "0.1.0 <= v"\nruntime = "jdk"\ntarget = "jvm"\nsource-directories = ["src"]\n\n[dependencies]\n'
+SUMS = """module Main exposing (main)
+
+import Console
+import Task exposing (Task)
+
+
+@externPure(java, "org.example.Sums", "sum")
+sum : Array Int -> Int -> Int
+
+
+main : Task Never {}
+main =
+    Console.write (String.fromInt (sum [ 1, 2 ] 3) ++ "\\n")
+"""
+
+
+def commands(java: Path) -> str | None:
+    """`geng make` and `geng run` by hand (§JV21): what needs a JDK and what does not, and each refusal, by words of it."""
+    home = WORK / "commands"
+    shutil.rmtree(home, ignore_errors=True)
+    base = {**run.TARGETS["geng-jvm"].env(), "GENG_HOME": str(home / "geng-home")}
+    bare = {k: v for k, v in base.items() if k not in ("JAVA_HOME", "GENG_JAVA", "GENG_JAVAC")} | {"PATH": "/usr/bin:/bin"}
+    full = {**bare, "JAVA_HOME": str(java)}
+    ext = "src/Ext/org/example/Sums.java"
+    java_of = "package org.example;\npublic final class Sums {{\n  public static {0} {{ int n = b; for (int x : a) n += x; return n; }}\n}}\n".format
+    good = {"src/Main.geng": SUMS, ext: java_of("int sum(int[] a, int b)")}
+    hello = {"src/Main.geng": "module Main exposing (main)\n\nimport Console\n\n\nmain =\n    Console.write \"hello\\n\"\n"}
+    asked = [
+        ("no JDK for a program with no Java", hello, bare, ["make", "Main"], 0, "Success"),
+        ("run", good, full, ["run", "Main"], 0, "6\n"),
+        ("no javac", good, {**bare, "GENG_JAVAC": "/nowhere/javac"}, ["make", "Main"], 1, "I CANNOT RUN JAVAC"),
+        ("javac refuses", {**good, ext: java_of("int sum(int[] a, int c)")}, full, ["make", "Main"], 1, "JAVAC REFUSED A PACKAGE'S JAVA"),
+        ("a wider type", {**good, ext: java_of("int sum(int[] a, long b)").replace("n = b", "n = (int) b")}, full, ["make", "Main"], 1, "public static int org.example.Sums.sum(int[], long)"),
+        ("another name", {**good, ext: java_of("int total(int[] a, int b)")}, full, ["make", "Main"], 1, "the class has no public static method sum"),
+        ("not public", {**good, ext: java_of("int sum(int[] a, int b)").replace("  public static", "  static")}, full, ["make", "Main"], 1, "the class has no public static method sum"),
+        ("no file", {"src/Main.geng": SUMS}, full, ["make", "Main"], 1, "no package of this build has src/Ext/org/example/Sums.java"),
+        ("no main", {"src/Main.geng": "module Main exposing (x)\n\n\nx : Int\nx =\n    1\n"}, full, ["make", "Main"], 1, "NO MAIN"),
+        ("JavaScript asked for", hello, full, ["make", "Main", "--output=app.js"], 1, "THAT OUTPUT IS NOT A JVM PROGRAM"),
+        ("tests", hello, full, ["test"], 1, "NO TEST RUNNER"),
+    ]
+
+    def one(k: int) -> str | None:
+        name, files, env, args, status, words = asked[k]
+        at = home / str(k)
+        for file, text in {"geng.toml": MANIFEST, **files}.items():
+            (at / file).parent.mkdir(parents=True, exist_ok=True)
+            (at / file).write_text(text)
+        ran = native.sh([str(REPO / "compiler/app"), *args], at, {**env, "GENG_HOME": str(at / "geng-home")})
+        said = ran.stdout + ran.stderr
+        left = [p.name for p in at.glob("*.jvm-build")]
+        if ran.returncode != status or " ".join(words.split()) not in " ".join(said.split()) or left:
+            return f"{name}: exit {ran.returncode}, and {status} was wanted with {words!r}" + (f"; {left} left behind" if left else "") + "\n" + native.indent(said)
+        return None
+
+    with ThreadPoolExecutor(6) as pool:
+        return "\n".join(why for why in pool.map(one, range(len(asked))) if why) or None
+
+
 def build(driver: Path, runtime: Path, program: native.Program) -> tuple[Path | None, str]:
     """The program's JAR and what the driver said, or none and why."""
     target = run.TARGETS["geng-jvm"]
@@ -219,7 +334,7 @@ def check(driver: Path, runtime: Path, java: Path, program: native.Program) -> t
 def corpus(java: Path, only: str | None, jars: Path) -> subprocess.CompletedProcess:
     """`run.py`'s accept cases on `geng-jvm`, each JAR left in `jars`."""
     cmd = [sys.executable, str(HERE / "run.py"), "-t", "geng-jvm", "-k", "accept", "-j", str(min(20, os.cpu_count() or 4))]
-    return native.sh([*cmd, *(["-f", only] if only else [])], REPO, {**os.environ, "JAVA21": str(java), "GENG_JVM_JARS": str(jars), "GENG_JVM_BUILT": "1"}, 3600)
+    return native.sh([*cmd, *(["-f", only] if only else [])], REPO, {**os.environ, "JAVA21": str(java), "GENG_JVM_JARS": str(jars)}, 3600)
 
 
 def main() -> int:
@@ -227,9 +342,14 @@ def main() -> int:
     parser.add_argument("-f", "--filter")
     parser.add_argument("--java")
     parser.add_argument("--d8", type=Path, default=R8 if R8.exists() else None)
+    parser.add_argument("--embed", action="store_true", help="write the runtime's classes into Geng.Jvm.Runtime, and stop")
     args = parser.parse_args()
     WORK.mkdir(parents=True, exist_ok=True)
     java = java_home(args.java)
+    if args.embed:
+        EMBEDDED.write_text(embedded(build_runtime(java)))
+        print(f"{EMBEDDED.relative_to(REPO)} written: {EMBEDDED.stat().st_size:,} bytes")
+        return 0
     programs = native.collect(args.filter)
     jars = WORK / "jars"
     shutil.rmtree(jars, ignore_errors=True)
@@ -238,8 +358,9 @@ def main() -> int:
     with ThreadPoolExecutor(8) as pool:
         ran = pool.submit(corpus, java, args.filter, jars)
         tests = {name: pool.submit(held, java, runtime, name) for name in ("Model", "Prims", "Tasks")}
+        by_hand = pool.submit(commands, java)
         results = list(pool.map(lambda p: check(driver, runtime, java, p), programs))
-        tests = {f"{name}.java": test.result() for name, test in tests.items()} | {"signatures": signatures(), "core rows": core_rows()}
+        tests = {f"{name}.java": test.result() for name, test in tests.items()} | {"signatures": signatures(), "core rows": core_rows(), "carried runtime": carried(), "commands": by_hand.result()}
         ran = ran.result()
     none = "no cases matched" in ran.stderr
     if ran.returncode != 0 and not none:

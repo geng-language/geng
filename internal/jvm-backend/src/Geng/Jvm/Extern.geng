@@ -1,11 +1,11 @@
-module Geng.Jvm.Extern exposing (Cross, Outcome(..), Row, isRuntime, rows)
+module Geng.Jvm.Extern exposing (Cross, Outcome(..), Row, descriptor, isRuntime, rows)
 
 {-| A program's `java` rows: the class and method of each, and how each value
 crosses (`docs/m6-jvm.md` §JV20, Dnene258). What crosses is what D192 lets
 cross to JavaScript, which the front has held every row to. `core`'s own rows
 are the runtime's class `geng.Core`, and take its values as they are.
 
-@docs Cross, Outcome, Row, isRuntime, rows
+@docs Cross, Outcome, Row, isRuntime, descriptor, rows
 
 -}
 
@@ -41,6 +41,21 @@ type alias Row =
 isRuntime : Row -> Bool
 isRuntime row =
     row.owner == "geng/Core"
+
+
+{-| The descriptor of the method a row calls. -}
+descriptor : Row -> String
+descriptor row =
+    "("
+        ++ String.join "" (Array.map .desc row.args)
+        ++ ")"
+        ++ (when row.outcome is
+                Answers its ->
+                    its.desc
+
+                Tasks _ ->
+                    "Lgeng/Task;"
+           )
 
 
 {-| Each row by its extern's global name, which is what `Low` calls it. -}

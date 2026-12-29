@@ -37,6 +37,7 @@ import Terminal.Beam
 import Terminal.Ending as Ending
 import Terminal.Help as Help
 import Terminal.Input as Input
+import Terminal.Jvm
 import Terminal.Native
 import Terminal.Output as Output
 import Terminal.PackageInstall as PackageInstall exposing (PackageResolution)
@@ -80,14 +81,16 @@ type alias Compiling =
     , resolution : PackageResolution
     , beam : Bool
     , native : Bool
+    , jvm : Bool
     }
 
 
 {-| What runs the program a build wrote: the `escript` a `beam` build resolved,
-nothing for a `native` build's executable, or the project's platform for
+the `java` a `jvm` build's JAR is given to, nothing for a `native` build's executable, or the project's platform for
 JavaScript. -}
 type Runner
     = Escript String
+    | Java String
     | Executable
     | ByPlatform Outline
 
@@ -220,6 +223,7 @@ makeProjectWith config build projectOutline =
                     , resolution = packageResolution
                     , beam = Terminal.Beam.isTarget projectOutline.outline
                     , native = Terminal.Native.isTarget projectOutline.outline
+                    , jvm = Terminal.Jvm.isTarget projectOutline.outline
                     }
             in
             installPackages
@@ -287,8 +291,11 @@ run config =
         Escript escriptProgram ->
             runEscript config escriptProgram
 
+        Java java ->
+            runProgram config java ([ "-jar", config.pathToString config.path ] ++ config.arguments)
+
         Executable ->
-            runExecutable config
+            runProgram config (config.pathToString config.path) config.arguments
 
         ByPlatform outline ->
             runForPlatform config outline
@@ -298,12 +305,13 @@ run config =
 §NA28). It has no interpreter to find, so none of `runEscript`'s reasons to
 name one apply, and no shell for the same reason as there: a program that
 cannot start is reported as the spawn that failed. Its status is `geng run`'s,
-so `Os.Env.setExitCode`'s (D509) and a crash's 1 (D489) reach the caller.
+so `Os.Env.setExitCode`'s (D509) and a crash's 1 (D489) reach the caller. A `jvm`
+build's JAR is started by `java` in the same way.
 -}
-runExecutable : RunConfig -> Task Error Int
-runExecutable config =
+runProgram : RunConfig -> String -> Array String -> Task Error Int
+runProgram config program arguments =
     { (ChildProcess.defaultSpawnOptions ChildProcess.Integrated) | shell = ChildProcess.NoShell }
-        |> ChildProcess.spawn config.cpPermission (config.pathToString config.path) config.arguments
+        |> ChildProcess.spawn config.cpPermission program arguments
         |> Task.mapError SpawnError
         |> Task.andThen ChildProcess.waitForExit
         |> Task.map Ending.status

@@ -49,6 +49,7 @@ import String.Parser.Advanced
 import Task exposing (Task)
 import Terminal.Beam
 import Terminal.Ending as Ending
+import Terminal.Jvm
 import Terminal.Native
 import Terminal.PackageInstall as PackageInstall
 import Terminal.Run
@@ -187,37 +188,45 @@ makeOne config handOver projectOutline =
                 |> Task.map (\_ -> {})
                 |> Task.mapError CannotWrite
     in
-    Task.await made <| \_ ->
-    Task.await findSources <| \sources ->
-    -- `findSourceFiles` returns a module's externs too (`Ext/Sound.js`), which
-    -- the build needs and which have no Geng header to read (releasing.md
-    -- §RL17.9).
-    Task.await (fromResult (testModules (Array.keepIf (\source -> source.path.extension == "geng") sources))) <| \modules ->
-        let
-            generated =
-                projectOutline.projectPath
-                    |> Path.append (Path.fromPosixString (".geng/geng-test/" ++ mainModule ++ ".geng"))
+    -- §JV21: the runner is a package the JVM does not have yet.
+    Task.await
+        (if Terminal.Jvm.isTarget projectOutline.outline then
+            Task.fail (NoRunner Runtime.Jdk)
 
-            text =
-                mainSource runner modules
-        in
-        Task.await (write config.fsPermission generated text) <| \_ ->
-            Terminal.Run.makeProjectWith config
-                { entryPoints = ModuleName.fromString mainModule |> Maybe.map (\m -> [ m ]) |> Maybe.withDefault []
-                , outputName = "test"
-                , simulate = False
-                , prepare =
-                    \resolution ->
-                        -- `GengTest` imports the runner, a standard package, so
-                        -- the build includes it now that the module is among the
-                        -- project's (releasing.md §RL15).
-                        PackageInstall.includeStandard config { resolution | rootSources = Dict.set mainModule { path = generated, data = text } resolution.rootSources }
-                            |> Task.map handOver
-                            |> Task.mapError Terminal.Run.PackageInstallError
-                }
-                projectOutline
-                |> Task.mapError RunError
-                |> Task.map (\compiling -> { compiling = compiling, beam = Terminal.Beam.isTarget projectOutline.outline, outline = projectOutline.outline, runtime = Nothing })
+         else
+            made
+        ) <|
+        \_ ->
+            Task.await findSources <| \sources ->
+            -- `findSourceFiles` returns a module's externs too (`Ext/Sound.js`), which
+            -- the build needs and which have no Geng header to read (releasing.md
+            -- §RL17.9).
+            Task.await (fromResult (testModules (Array.keepIf (\source -> source.path.extension == "geng") sources))) <| \modules ->
+                let
+                    generated =
+                        projectOutline.projectPath
+                            |> Path.append (Path.fromPosixString (".geng/geng-test/" ++ mainModule ++ ".geng"))
+
+                    text =
+                        mainSource runner modules
+                in
+                Task.await (write config.fsPermission generated text) <| \_ ->
+                    Terminal.Run.makeProjectWith config
+                        { entryPoints = ModuleName.fromString mainModule |> Maybe.map (\m -> [ m ]) |> Maybe.withDefault []
+                        , outputName = "test"
+                        , simulate = False
+                        , prepare =
+                            \resolution ->
+                                -- `GengTest` imports the runner, a standard package, so
+                                -- the build includes it now that the module is among the
+                                -- project's (releasing.md §RL15).
+                                PackageInstall.includeStandard config { resolution | rootSources = Dict.set mainModule { path = generated, data = text } resolution.rootSources }
+                                    |> Task.map handOver
+                                    |> Task.mapError Terminal.Run.PackageInstallError
+                        }
+                        projectOutline
+                        |> Task.mapError RunError
+                        |> Task.map (\compiling -> { compiling = compiling, beam = Terminal.Beam.isTarget projectOutline.outline, outline = projectOutline.outline, runtime = Nothing })
 
 
 {-| The runtimes a package is tested on (Dnene123): its own, or for `any`
@@ -608,7 +617,7 @@ prettifyError error =
         NoRunner runtime ->
             Report.create "NO TEST RUNNER"
                 Nothing
-                (PP.words ("This package would be tested on the " ++ Runtime.toString runtime ++ " runtime, and `geng test` has a runner for node, beam and os only. A package of runtime any names the runtimes it is tested on under [test] runtimes."))
+                (PP.words ("These tests would run on the " ++ Runtime.toString runtime ++ " runtime, and `geng test` has a runner for node, beam and os only. A package of runtime any names the runtimes it is tested on under [test] runtimes."))
 
         NotTestedOn { package, runtime } ->
             Report.create "A RUNTIME THE PACKAGE CANNOT RUN ON"

@@ -44,6 +44,7 @@ import Terminal.FrontPackage
 import Terminal.Guide
 import Terminal.Init
 import Terminal.Input as Input exposing (Input)
+import Terminal.Jvm
 import Terminal.Machine
 import Terminal.Native
 import Terminal.Output as Output exposing (Output)
@@ -124,6 +125,9 @@ serveBackend tell request =
 
             Ok { target = "beam", value = value } ->
                 Terminal.Beam.serve fsPermission fromString value
+
+            Ok { target = "jvm", value = value } ->
+                Terminal.Jvm.serve fsPermission fromString value
 
             Ok { target = "fmt", value = value } ->
                 Terminal.Format.serve fsPermission toString fromString value
@@ -1006,6 +1010,12 @@ commandMake context flags =
                         resolved
                         (makeBackend resolved command)
 
+                else if Terminal.Jvm.isTarget resolved.outline && Array.length flags.entryPoints /= 0 then
+                    jvmMake context
+                        { encodedCommand = encodeFor command, headless = False, output = flags.output }
+                        resolved
+                        (makeBackend resolved command)
+
                 else if Terminal.Native.isTarget resolved.outline && Array.length flags.entryPoints /= 0 then
                     -- The same for `native`: the backend is
                     -- `packages/c-backend` (D491, geng-lang
@@ -1303,6 +1313,19 @@ commandRun context opts =
                                             Task.succeed exitCode
                                     )
 
+                        else if compiling.jvm then
+                            Terminal.Beam.forgetProgram context.fsPermission compiling.outputPath
+                                |> Task.andThen
+                                    (\_ ->
+                                        jvmMake context
+                                            { encodedCommand = compiling.encodedCommand
+                                            , headless = True
+                                            , output = Just compiling.output
+                                            }
+                                            compiling.resolution
+                                            ordinary
+                                    )
+
                         else if compiling.native then
                             -- A program an earlier run left
                             -- goes first, so that a build that
@@ -1347,6 +1370,9 @@ commandRun context opts =
                                     , runner =
                                         if compiling.beam then
                                             Terminal.Run.Escript tools.escript
+
+                                        else if compiling.jvm then
+                                            Terminal.Run.Java (Terminal.Jvm.toolchain context.envVars).java
 
                                         else if compiling.native then
                                             Terminal.Run.Executable
@@ -2472,6 +2498,61 @@ beamMakeBuild context flags resolved ordinary =
                                 Terminal.Beam.abandon context.fsPermission thePlan
                                     |> Task.andThen (\_ -> Task.fail report)
                             )
+
+
+{-| A `jvm` build: the front end stopped before the passes, and then the JVM
+backend over the Core it left (`Terminal.Jvm`, geng-lang `m6-jvm.md` §JV21), as
+`beamMake` is for the BEAM.
+-}
+jvmMake :
+    Context
+    -> { encodedCommand : Bytes, headless : Bool, output : Maybe Compiler.Backend.MakeOutput }
+    -> Terminal.PackageInstall.PackageResolution
+    -> Task Report Int
+    -> Task Report Int
+jvmMake context flags resolved ordinary =
+    -- A stage asked for is a stage given, as for native (§NA20).
+    if Dict.member "GENG_STAGE_WRITE" context.envVars || Dict.member "GENG_STAGE_READ" context.envVars then
+        ordinary
+
+    else
+        when Terminal.Jvm.plan context.pathFromString flags.output is
+            Err report ->
+                Task.fail report
+
+            Ok Nothing ->
+                ordinary
+
+            Ok (Just thePlan) ->
+                Terminal.Jvm.prepare context.fsPermission thePlan
+                    |> Task.andThen
+                        (\_ ->
+                            checkedBackend context
+                                (Terminal.Jvm.stageEnvironment context.pathToString thePlan)
+                                resolved
+                                { headless = flags.headless, encodedCommand = flags.encodedCommand }
+                        )
+                    |> Task.andThen
+                        (\exitCode ->
+                            if exitCode /= 0 then
+                                Terminal.Jvm.abandon context.fsPermission thePlan |> Task.map (\_ -> exitCode)
+
+                            else
+                                Terminal.Jvm.build
+                                    { fs = context.fsPermission
+                                    , cp = context.cpPermission
+                                    , stderr = context.stderr
+                                    , toString = context.pathToString
+                                    , tools = Terminal.Jvm.toolchain context.envVars
+                                    , packages = beamPackages context resolved
+                                    }
+                                    thePlan
+                        )
+                    |> Task.onError
+                        (\report ->
+                            Terminal.Jvm.abandon context.fsPermission thePlan
+                                |> Task.andThen (\_ -> Task.fail report)
+                        )
 
 
 {-| A `native` build: the front end stopped before the passes, and then

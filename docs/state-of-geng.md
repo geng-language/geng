@@ -485,7 +485,7 @@ exposed = ["Url", "Url.Builder", "Url.Parser", "Url.Parser.Query"]
   (D319, D405, D500, D619), each with the targets it admits: `beam` the BEAM,
   `os` and `host` native. `linux`, `darwin` and `windows` are names with no
   runtime behind them. The JVM's three came on 2026-12-29, and an application
-  may say `jdk`, though nothing builds it yet (`m6-jvm.md` §JV19). Compatibility follows the hierarchy (`INCOMPATIBLE
+  may say `jdk`, which `geng make` builds as a JAR (`m6-jvm.md` §JV21). Compatibility follows the hierarchy (`INCOMPATIBLE
   RUNTIME`). One application for several runtimes is decided (D519) and not
   built.
 - **`target`** is derived from the `@extern` rows. A package may write `"any"`

@@ -1010,18 +1010,19 @@ OTP 28.5.0.6, `m2-beam.md` §BM27 and `m4-terminal.md` Dgmk117, and `erl`, `erlc
 ## The JVM backend: `jvm.py`
 
 `./harness/jvm.py` holds `internal/jvm-backend` (`docs/m6-jvm.md` §JV11 to
-§JV20), five ways at once:
+§JV21), six ways at once:
 
-- **The accept corpus**, on `run.py`'s target `geng-jvm`: each case's Core as
-  `geng-c` stages it, class files, a JAR with the runtime, and Java 21, which
-  verifies every class. A case that reaches a row with no Java is skipped, naming
-  it (§JV15).
+- **The accept corpus**, on `run.py`'s target `geng-jvm`: each case built
+  by `geng make`, and Java 21, which verifies every class (§JV21). A case that
+  reaches a row with no Java is skipped, naming it (§JV15).
 - **`harness/native/`'s programs**, whose answers are authored.
 - **`jvm-runtime/`**, the runtime by itself: `Model.java` holds strings and
   arrays, whose values share storage, to plain copies, from one thread and from
   eight (§JV13); `Prims.java` the primitives at every shape to Java's own ways
   (§JV14); `Tasks.java` the scheduler's rules no case here reaches (§JV15).
 - **The primitives' types** against `geng_prim.h`'s.
+- **`geng make` and `geng run` by hand** (`commands`): with no JDK, with one, and
+  every refusal, by words of it.
 - **`core`'s `java` rows** against `geng/Core`'s methods, one for one, since no
   `javac` sees both (§JV20).
 

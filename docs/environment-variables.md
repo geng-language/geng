@@ -95,6 +95,16 @@ the variable, then the bare name on `PATH`.
 | `GENG_ERL` | program | The `erl` that `geng test` starts an application's tests with. When it is unset, the `erl` beside the resolved `escript` is used, or `erl` on `PATH`. |
 | `ERL_LIBS` | path list | Read to extend it: the build puts its library directories in front and keeps the user's value after them. |
 
+### Building for the JVM
+
+Read by the front end (`m6-jvm.md` §JV21). There are no flags for them.
+
+| variable | value | what it does |
+|---|---|---|
+| `GENG_JAVAC` | program | `javac`, for a `jvm` build with a package that has Java of its own. Unset, `JAVA_HOME`'s, then `PATH`'s. |
+| `GENG_JAVA` | program | `java`, for `geng run` on the `jvm` target. Unset, `JAVA_HOME`'s, then `PATH`'s. |
+| `JAVA_HOME` | directory | A JDK, whose `bin` has both. |
+
 ## EV4 · The checkers' reports and switches
 
 These are user-facing, and `geng help refinements` and `geng help quadratic`

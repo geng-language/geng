@@ -83,8 +83,8 @@ class satisfying the interface — is decided with the backend.
 
 *Amended 2026-12-29.* The row names a class with its package, and its file is at
 that path, `src/Ext/org/example/Clock.java` (Dnene257, `m6-jvm.md` §JV18). `javac`
-checks it through a class the compiler writes that calls every row, not an
-interface, which static methods cannot implement (Dnene256, §JV17).
+compiles it, and the compiler holds each row to the class file's methods, not an
+interface, which static methods cannot implement (Dnene260, §JV21).
 
 ### V3.2 · A runtime value
 

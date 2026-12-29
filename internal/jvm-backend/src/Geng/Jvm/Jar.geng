@@ -1,0 +1,159 @@
+module Geng.Jvm.Jar exposing (Entry, unpack, write)
+
+{-| A JAR, which is a ZIP file (`docs/m6-jvm.md` §JV21), and the bundle the
+runtime's classes are carried in. The same entries give the same bytes: they are
+sorted, and each is dated 1980, ZIP's first day.
+
+@docs Entry, write, unpack
+
+-}
+
+import Array.Builder as Builder
+import Bytes exposing (Bytes)
+import Bytes.Encode as Encode exposing (Encoder)
+import UInt16
+import UInt32
+
+
+{-| A file by its path in the JAR. -}
+type alias Entry =
+    { name : String, data : Bytes }
+
+
+u16 : Int -> Encoder
+u16 n =
+    Encode.unsignedInt16 Bytes.LE (UInt16.fromInt n)
+
+
+u32 : Int -> Encoder
+u32 n =
+    Encode.unsignedInt32 Bytes.LE (UInt32.fromInt n)
+
+
+{-| A JAR run by `java -jar`, whose main class is the one named. A ZIP file
+counts its entries in 16 bits, so one of more is refused.
+The caller brings `gzip`, `Compression.gzip`: stage 0 has no `compression` for a
+package to import (`m4-self-host.md` §SH84). -}
+write : { main : String, gzip : Bytes -> Bytes } -> Array Entry -> Result String Bytes
+write options files =
+    let
+        manifest =
+            { name = "META-INF/MANIFEST.MF"
+            , data = Bytes.fromString ("Manifest-Version: 1.0\nMain-Class: " ++ options.main ++ "\n\n")
+            }
+
+        entries =
+            Array.pushFirst manifest (Array.sortBy .name files)
+
+        packed =
+            Array.foldl
+                (\file acc ->
+                    let
+                        one =
+                            entry options.gzip acc.at file
+                    in
+                    { at = acc.at + Bytes.length one.local
+                    , locals = Builder.pushLast one.local acc.locals
+                    , central = Builder.pushLast one.central acc.central
+                    }
+                )
+                { at = 0, locals = Builder.empty 0, central = Builder.empty 0 }
+                entries
+
+        central =
+            Bytes.flatten (Builder.toArray packed.central)
+
+        end =
+            Encode.sequence
+                [ u32 0x06054B50
+                , u16 0
+                , u16 0
+                , u16 (Array.length entries)
+                , u16 (Array.length entries)
+                , u32 (Bytes.length central)
+                , u32 packed.at
+                , u16 0
+                ]
+                |> Encode.encode
+    in
+    if Array.length entries > 65535 then
+        Err ("a JAR holds 65,535 files, and this program is " ++ String.fromInt (Array.length entries))
+
+    else
+        Ok (Bytes.flatten (Builder.toArray packed.locals ++ [ central, end ]))
+
+
+{-| A file's own record and its line in the directory at the end. gzip's
+wrapping of a deflated file is ten bytes before it, and its CRC-32 and size,
+four bytes each, after it, which are what ZIP wants too. -}
+entry : (Bytes -> Bytes) -> Int -> Entry -> { local : Bytes, central : Bytes }
+entry gzip at file =
+    let
+        zipped =
+            gzip file.data
+
+        size =
+            Bytes.length zipped
+
+        name =
+            Bytes.fromString file.name
+
+        -- Version 2.0, a name in UTF-8, deflated, midnight on 1980-01-01.
+        shared =
+            Encode.sequence
+                [ u16 20
+                , u16 0x0800
+                , u16 8
+                , u16 0
+                , u16 33
+                , Encode.bytes (Bytes.slice (size - 8) (size - 4) zipped)
+                , u32 (size - 18)
+                , u32 (Bytes.length file.data)
+                , u16 (Bytes.length name)
+                , u16 0
+                ]
+    in
+    { local = Encode.encode (Encode.sequence [ u32 0x04034B50, shared, Encode.bytes name, Encode.bytes (Bytes.slice 10 (size - 8) zipped) ])
+    , central = Encode.encode (Encode.sequence [ u32 0x02014B50, u16 20, shared, u16 0, u16 0, u16 0, u32 0, u32 at, Encode.bytes name ])
+    }
+
+
+{-| The files of the bundle [`Geng.Jvm.Runtime`](Geng-Jvm-Runtime) carries, out of
+its base64 and unzipped: each a path, a NUL, the size in decimal, a NUL and the
+bytes. -}
+unpack : Bytes -> Result String (Array Entry)
+unpack bytes =
+    unpackFrom bytes 0 []
+
+
+unpackFrom : Bytes -> Int -> Array Entry -> Result String (Array Entry)
+unpackFrom bytes at found =
+    if at >= Bytes.length bytes then
+        Ok found
+
+    else
+        let
+            name =
+                nul bytes at
+
+            size =
+                nul bytes (name + 1)
+
+            text from to =
+                Bytes.toStringLossy (Bytes.slice from to bytes)
+        in
+        when String.toInt (text (name + 1) size) is
+            Just n ->
+                unpackFrom bytes (size + 1 + n) (Array.pushLast { name = text at name, data = Bytes.slice (size + 1) (size + 1 + n) bytes } found)
+
+            Nothing ->
+                Err "the carried runtime is not its files, each a path, a size and its bytes"
+
+
+nul : Bytes -> Int -> Int
+nul bytes at =
+    if at >= Bytes.length bytes || Bytes.get at bytes == Just 0 then
+        at
+
+    else
+        nul bytes (at + 1)

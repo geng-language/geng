@@ -1,0 +1,527 @@
+module Terminal.Jvm exposing
+    ( Config
+    , Plan
+    , Toolchain
+    , abandon
+    , build
+    , isTarget
+    , plan
+    , prepare
+    , serve
+    , stageEnvironment
+    , toolchain
+    )
+
+{-| The JVM half of `geng make`, for a project whose outline says
+`target = "jvm"` (geng-lang `m6-jvm.md` §JV21).
+
+It is `Terminal.Beam`'s shape, smaller. The backend is `internal/jvm-backend`,
+which writes class files itself, so what a build leaves is one file:
+
+    geng make Main                  the front end, and then
+      app.jar                       the program's classes, its packages' and the
+                                    runtime's, run by `java -jar app.jar`
+
+**A JDK is needed only when a package of the build has Java of its own**
+(Dnene255), in `src/Ext`. `javac` compiles that before the backend runs, since a
+package's Java names the runtime's classes and never the program's. The backend
+then holds each `java` row to the class file its method is in (Dnene260), and puts
+everything in the JAR.
+
+`<output>.jvm-build/` is the build's scratch, and goes when the build ends.
+
+-}
+
+import Bytes exposing (Bytes)
+import ChildProcess
+import Cli.PrettyPrinter as PP
+import Cli.Report as Report exposing (Report)
+import Compiler.Backend
+import Compiler.Outline as Outline exposing (Outline)
+import Compression
+import Dict exposing (Dict)
+import FileSystem
+import FileSystem.Path as Path exposing (Path)
+import Geng.C.Build as C
+import Geng.Core as Core
+import Geng.Jvm.Build as Build
+import Geng.Jvm.Extern as Extern
+import Geng.Jvm.Jar as Jar
+import Geng.Jvm.Methods as Methods
+import Geng.Jvm.Runtime as Runtime
+import Json.Decode as Decode
+import Json.Encode as Encode
+import Task exposing (Task)
+import Terminal.BackendWorker as BackendWorker
+import Terminal.Ending as Ending
+import Terminal.Output as Output exposing (Output)
+import Terminal.Passes as Passes
+
+
+{-| Whether this project is built for the `jvm` target. -}
+isTarget : Outline -> Bool
+isTarget outline =
+    when outline is
+        Outline.App app ->
+            app.target == "jvm"
+
+        Outline.Pkg _ ->
+            False
+
+
+{-| Where a build's things go. `java` holds the packages' compiled classes, and
+`runtime` the runtime's, for `javac` to read. -}
+type alias Plan =
+    { jar : Path
+    , work : Path
+    , stage : Path
+    , java : Path
+    , runtime : Path
+    }
+
+
+{-| The programs a build and a run use that this compiler does not carry. -}
+type alias Toolchain =
+    { javac : String, java : String }
+
+
+type alias Config =
+    { fs : FileSystem.Permission
+    , cp : ChildProcess.Permission
+    , stderr : Output
+    , toString : Path -> String
+    , tools : Toolchain
+    , packages : Array Path
+    }
+
+
+{-| Where `javac` and `java` come from: `GENG_JAVAC` and `GENG_JAVA`, then
+`JAVA_HOME`, which is how a JDK is named on every system, then `PATH`. -}
+toolchain : Dict String String -> Toolchain
+toolchain envVars =
+    let
+        tool variable name =
+            when { own = Dict.get variable envVars, home = Dict.get "JAVA_HOME" envVars } is
+                { own = Just given } ->
+                    given
+
+                { home = Just home } ->
+                    if home == "" then
+                        name
+
+                    else
+                        home ++ "/bin/" ++ name
+
+                _ ->
+                    name
+    in
+    { javac = tool "GENG_JAVAC" "javac", java = tool "GENG_JAVA" "java" }
+
+
+{-| The plan for an `--output`, or why there is none; `Nothing` is
+`/dev/null`'s, which asks for no program. -}
+plan : (String -> Path) -> Maybe Compiler.Backend.MakeOutput -> Result Report (Maybe Plan)
+plan fromString output =
+    let
+        refuse what instead =
+            Err <|
+                Report.create
+                    "THAT OUTPUT IS NOT A JVM PROGRAM"
+                    Nothing
+                    (PP.verticalBlock
+                        [ PP.words ("You have asked for " ++ what ++ ", but this project's target is jvm.")
+                        , PP.empty
+                        , PP.words instead
+                        ]
+                    )
+    in
+    when output is
+        Nothing ->
+            Ok (Just (paths (fromString "app.jar")))
+
+        Just (Compiler.Backend.Exe path) ->
+            Ok (Just (paths (fromString path)))
+
+        Just Compiler.Backend.StdOut ->
+            refuse "the program on standard output" "A JVM program is a JAR, which is not text. Give me a file name instead."
+
+        Just (Compiler.Backend.Js path) ->
+            refuse ("JavaScript at " ++ path) "Name a .jar with --output and I will write the program there."
+
+        Just (Compiler.Backend.Html path) ->
+            refuse ("an HTML page at " ++ path) "A page needs the js target and the browser platform."
+
+        Just Compiler.Backend.DevNull ->
+            Ok Nothing
+
+
+paths : Path -> Plan
+paths jar =
+    let
+        work =
+            Path.append
+                (Path.fromPosixString (Path.filenameWithExtension jar ++ ".jvm-build"))
+                (Path.parentPath jar |> Maybe.withDefault Path.empty)
+
+        in_ name =
+            Path.append (Path.fromPosixString name) work
+    in
+    { jar = jar, work = work, stage = in_ "stage", java = in_ "java", runtime = in_ "runtime" }
+
+
+{-| What the front end is asked with, so that it stops before the passes and
+leaves this process the Core. -}
+stageEnvironment : (Path -> String) -> Plan -> Dict String String
+stageEnvironment toString thePlan =
+    Dict.singleton "GENG_STAGE_WRITE" ("front:" ++ toString thePlan.stage)
+
+
+{-| The build's scratch directory, made afresh. The last good JAR stays until
+this build has one to replace it. -}
+prepare : FileSystem.Permission -> Plan -> Task Report {}
+prepare fs thePlan =
+    abandon fs thePlan
+        |> Task.andThen
+            (\_ ->
+                FileSystem.makeDirectory fs { recursive = True } thePlan.work
+                    |> Task.mapError (failure "I cannot make the build directory")
+            )
+        |> Task.map (\_ -> {})
+
+
+{-| The scratch, gone: a build that ended, or stopped before it had a program. -}
+abandon : FileSystem.Permission -> Plan -> Task Report {}
+abandon fs thePlan =
+    FileSystem.remove fs { recursive = True } thePlan.work
+        |> Task.map (\_ -> {})
+        |> Task.onError (\_ -> Task.succeed {})
+
+
+{-| The stage directory made a JAR, and the status that answers. The front end
+writes no stage for modules with no `main`. -}
+build : Config -> Plan -> Task Report Int
+build config thePlan =
+    FileSystem.checkAccess config.fs [] thePlan.stage
+        |> Task.map (\_ -> True)
+        |> Task.onError (\_ -> Task.succeed False)
+        |> Task.andThen
+            (\staged ->
+                if staged then
+                    Task.map (Array.mapAndFlatten identity_) (Task.sequence (Array.map (javaSources config) config.packages))
+                        |> Task.andThen (javac config thePlan)
+                        |> Task.andThen (\_ -> BackendWorker.call "backend" (Encode.object [ { key = "target", value = Encode.string "jvm" }, { key = "jar", value = Encode.string (config.toString thePlan.jar) } ]) answerDecoder)
+                        |> Task.andThen (finish config thePlan)
+
+                else
+                    noMain
+            )
+
+
+identity_ : a -> a
+identity_ it =
+    it
+
+
+type Answer
+    = Refused String
+    | Trouble { what : String, why : String }
+    | NoMain
+    | Unresolved (Array (Array String))
+    | Written
+
+
+answerDecoder : Decode.Decoder Answer
+answerDecoder =
+    Decode.oneOf
+        [ Decode.field "refused" Decode.string |> Decode.map Refused
+        , Decode.map2 (\what why -> Trouble { what = what, why = why })
+            (Decode.field "cannot" Decode.string)
+            (Decode.field "because" Decode.string)
+        , Decode.field "noMain" Decode.bool |> Decode.map (\_ -> NoMain)
+        , Decode.field "unresolved" (Decode.array (Decode.array Decode.string)) |> Decode.map Unresolved
+        , Decode.field "written" Decode.bool |> Decode.map (\_ -> Written)
+        ]
+
+
+finish : Config -> Plan -> Answer -> Task Report Int
+finish config thePlan answered =
+    when answered is
+        Refused why ->
+            Output.string config.stderr why
+                |> Task.onError (\_ -> Task.succeed {})
+                |> Task.andThen (\_ -> abandon config.fs thePlan)
+                |> Task.map (\_ -> 1)
+
+        Trouble t ->
+            Task.fail (failureText t.what t.why)
+
+        NoMain ->
+            noMain
+
+        Unresolved rows ->
+            Task.fail <|
+                Report.create
+                    "JAVA EXTERNS DO NOT RESOLVE"
+                    Nothing
+                    (PP.verticalBlock
+                        [ PP.words "These `java` rows call methods that are not there:"
+                        , PP.empty
+                        , PP.verticalBlock (Array.mapAndFlatten (\lines -> Array.map (\line -> PP.text ("    " ++ line)) lines ++ [ PP.empty ]) rows)
+                        , PP.words "The JVM finds a method by its exact types, so a method that takes a long is not one that takes an int. Write the method as the row wants it."
+                        ]
+                    )
+
+        Written ->
+            abandon config.fs thePlan |> Task.map (\_ -> 0)
+
+
+noMain : Task Report a
+noMain =
+    Task.fail <|
+        Report.create
+            "NO MAIN"
+            Nothing
+            (PP.verticalBlock
+                [ PP.words "A program for the JVM is started by its `main`, and none of the modules you named has one. A library for Java to call is not built yet."
+                , PP.empty
+                , PP.words "To check that the modules compile, use --output=/dev/null."
+                ]
+            )
+
+
+{-| Every `.java` file under a package's `src/Ext`, at any depth, since a class is
+at its package's path (Dnene257). A package with none contributes nothing. -}
+javaSources : Config -> Path -> Task Report (Array Path)
+javaSources config root =
+    filesUnder config.fs ".java" "" (Path.append (Path.fromPosixString "src/Ext") root)
+        |> Task.map (Array.map .path)
+        |> Task.onError (\_ -> Task.succeed [])
+
+
+{-| The files under a directory whose names end so, each with its path from
+there. -}
+filesUnder : FileSystem.Permission -> String -> String -> Path -> Task FileSystem.Error (Array { name : String, path : Path })
+filesUnder fs ending above directory =
+    FileSystem.listDirectory fs directory
+        |> Task.andThen
+            (\entries ->
+                entries
+                    |> Array.map (\e -> { name = Path.filenameWithExtension e.path, isDirectory = e.entityType == FileSystem.Directory })
+                    |> Array.sortBy .name
+                    |> Array.map
+                        (\e ->
+                            let
+                                path =
+                                    Path.append (Path.fromPosixString e.name) directory
+                            in
+                            if e.isDirectory then
+                                filesUnder fs ending (above ++ e.name ++ "/") path
+
+                            else if String.endsWith ending e.name then
+                                Task.succeed [ { name = above ++ e.name, path = path } ]
+
+                            else
+                                Task.succeed []
+                        )
+                    |> Task.sequence
+                    |> Task.map Array.flatten
+            )
+
+
+{-| The packages' Java compiled into `java`, against the runtime. The files go
+in an argument file, since a command line has a length. -}
+javac : Config -> Plan -> Array Path -> Task Report {}
+javac config thePlan sources =
+    if Array.isEmpty sources then
+        Task.succeed {}
+
+    else
+        let
+            quoted path =
+                "\"" ++ String.replace "\"" "\\\"" (String.replace "\\" "\\\\" (config.toString path)) ++ "\"\n"
+
+            list =
+                Path.append (Path.fromPosixString "sources") thePlan.work
+        in
+        carriedRuntime
+            |> Task.andThen
+                (\files ->
+                    Array.map (writeClass config.fs thePlan.runtime) files
+                        |> Task.sequence
+                        |> Task.mapError (failure "I cannot write the runtime's classes")
+                )
+            |> Task.andThen (\_ -> FileSystem.makeDirectory config.fs { recursive = True } thePlan.java |> Task.mapError (failure "I cannot make the build directory"))
+            |> Task.andThen (\_ -> FileSystem.writeFile config.fs (Bytes.fromString (String.join "" (Array.map quoted sources))) list |> Task.mapError (failure "I cannot write the list of Java files"))
+            |> Task.andThen
+                (\_ ->
+                    { (ChildProcess.defaultSpawnOptions ChildProcess.Integrated) | shell = ChildProcess.NoShell }
+                        |> ChildProcess.spawn config.cp
+                            config.tools.javac
+                            [ "--release", "21", "-encoding", "UTF-8", "-proc:none", "-cp", config.toString thePlan.runtime, "-d", config.toString thePlan.java, "@" ++ config.toString list ]
+                        |> Task.mapError
+                            (\err ->
+                                Report.create
+                                    "I CANNOT RUN JAVAC"
+                                    Nothing
+                                    (PP.verticalBlock
+                                        [ PP.words ("A package of this build has Java of its own, which " ++ config.tools.javac ++ " compiles, and I could not start it: " ++ err.errorCode ++ ".")
+                                        , PP.empty
+                                        , PP.words "A JDK is not part of this compiler, and a build needs one, of Java 21 or later, only for such a package. Put it on your PATH, or say where it is with JAVA_HOME, or name javac with GENG_JAVAC."
+                                        ]
+                                    )
+                            )
+                )
+            |> Task.andThen ChildProcess.waitForExit
+            |> Task.andThen
+                (\ending ->
+                    if Ending.status ending == 0 then
+                        Task.succeed {}
+
+                    else
+                        Task.fail
+                            (Report.create
+                                "JAVAC REFUSED A PACKAGE'S JAVA"
+                                Nothing
+                                (PP.words (config.tools.javac ++ " " ++ ChildProcess.describeEnding ending ++ ", and what it printed is above. It compiles each package's src/Ext/*.java, for Java 21."))
+                            )
+                )
+
+
+runtimeClasses : Result String (Array Jar.Entry)
+runtimeClasses =
+    Compression.gunzip { limit = 16777216 } (C.base64 Runtime.classes)
+        |> Result.mapError Compression.errorToString
+        |> Result.andThen Jar.unpack
+
+
+carriedRuntime : Task Report (Array Jar.Entry)
+carriedRuntime =
+    when runtimeClasses is
+        Ok files ->
+            Task.succeed files
+
+        Err why ->
+            Task.fail (failureText "I cannot read the runtime this compiler carries" why)
+
+
+writeClass : FileSystem.Permission -> Path -> Jar.Entry -> Task FileSystem.Error {}
+writeClass fs directory file =
+    let
+        path =
+            Path.append (Path.fromPosixString file.name) directory
+    in
+    FileSystem.makeDirectory fs { recursive = True } (Path.parentPath path |> Maybe.withDefault directory)
+        |> Task.andThen (\_ -> FileSystem.writeFile fs file.data path)
+        |> Task.map (\_ -> {})
+
+
+{-| The backend's part, on the worker's thread: the passes, the class files, the
+rows held to the packages' classes, and the JAR. -}
+serve : FileSystem.Permission -> (String -> Path) -> Decode.Value -> Task Never String
+serve fs fromString request =
+    when Decode.decodeValue (Decode.field "jar" Decode.string) request is
+        Err e ->
+            Task.succeed (answer "refused" (Encode.string ("The backend's request was not one it reads: " ++ Decode.errorToString e)))
+
+        Ok jar ->
+            let
+                thePlan =
+                    paths (fromString jar)
+            in
+            readStage fs thePlan.stage
+                |> Task.andThen (\files -> Passes.passed fs Dict.empty files)
+                |> Task.andThen (\p -> Passes.linked fs { language = Core.ExternJava, bodies = False } p)
+                |> Task.andThen
+                    (\program ->
+                        if Array.isEmpty program.mains then
+                            Task.succeed (answer "noMain" (Encode.bool True))
+
+                        else
+                            packageClasses fs thePlan.java
+                                |> Task.andThen
+                                    (\classes ->
+                                        when Methods.check (Dict.values (Extern.rows program)) classes is
+                                            [] ->
+                                                assemble fs thePlan { program = program, library = False } classes
+
+                                            wrong ->
+                                                Task.succeed (answer "unresolved" (Encode.array (Encode.array Encode.string) wrong))
+                                    )
+                    )
+                |> Task.onError
+                    (\t ->
+                        Task.succeed <|
+                            Encode.encode 0 (Encode.object [ { key = "cannot", value = Encode.string t.what }, { key = "because", value = Encode.string t.why } ])
+                    )
+
+
+assemble : FileSystem.Permission -> Plan -> C.Linked -> Array Jar.Entry -> Task { what : String, why : String } String
+assemble fs thePlan linked classes =
+    when Build.generate linked is
+        Err why ->
+            Task.succeed (answer "refused" (Encode.string why))
+
+        Ok out ->
+            when
+                runtimeClasses
+                    |> Result.andThen (\runtime -> Jar.write { main = "geng.Main", gzip = Compression.gzip } (out.files ++ classes ++ runtime))
+            is
+                Err why ->
+                    Task.fail { what = "I cannot make the JAR", why = why }
+
+                Ok bytes ->
+                    FileSystem.writeFile fs bytes thePlan.jar
+                        |> Task.mapError (trouble "I cannot write the JAR")
+                        |> Task.map (\_ -> answer "written" (Encode.bool True))
+
+
+packageClasses : FileSystem.Permission -> Path -> Task { what : String, why : String } (Array Jar.Entry)
+packageClasses fs directory =
+    filesUnder fs ".class" "" directory
+        |> Task.onError (\_ -> Task.succeed [])
+        |> Task.andThen
+            (\files ->
+                files
+                    |> Array.map (\f -> FileSystem.readFile fs f.path |> Task.map (\data -> { name = f.name, data = data }))
+                    |> Task.sequence
+                    |> Task.mapError (trouble "I cannot read the packages' classes")
+            )
+
+
+readStage : FileSystem.Permission -> Path -> Task { what : String, why : String } (Array C.File)
+readStage fs directory =
+    FileSystem.listDirectory fs directory
+        |> Task.andThen
+            (\entries ->
+                entries
+                    |> Array.map (\entry -> Path.filenameWithExtension entry.path)
+                    |> Array.keepIf C.isCore
+                    |> Array.sort
+                    |> Array.map
+                        (\name ->
+                            FileSystem.readFile fs (Path.append (Path.fromPosixString name) directory)
+                                |> Task.map (\data -> { name = name, data = data })
+                        )
+                    |> Task.sequence
+            )
+        |> Task.mapError (trouble "I cannot read the stage directory")
+
+
+answer : String -> Encode.Value -> String
+answer key value =
+    Encode.encode 0 (Encode.object [ { key = key, value = value } ])
+
+
+trouble : String -> FileSystem.Error -> { what : String, why : String }
+trouble what error =
+    { what = what, why = FileSystem.errorToString error }
+
+
+failure : String -> FileSystem.Error -> Report
+failure what error =
+    failureText what (FileSystem.errorToString error)
+
+
+failureText : String -> String -> Report
+failureText what why =
+    Report.create "CANNOT BUILD FOR THE JVM" Nothing (PP.verticalBlock [ PP.words (what ++ ":"), PP.empty, PP.words why ])

@@ -12918,12 +12918,19 @@ encoding for now.
 - [x] **Step 5's first half, the scheduler and `main`** (§JV15), before step 4:
       244 of the accept corpus's 329 cases pass on `geng-jvm`, 85 are skipped.
 - [ ] **Step 4, `java` rows, the target and the runtimes**: surveyed in §JV17
-      and decided as Dnene253 to Dnene256, in five parts. Three are done: the
-      language and the target (§JV18, Dnene257), the runtimes (§JV19), and
-      `core`'s rows and what crosses to a package's Java (§JV20, Dnene258).
+      and decided as Dnene253 to Dnene256, in five parts. Four are done: the
+      language and the target (§JV18, Dnene257), the runtimes (§JV19),
+      `core`'s rows and what crosses to a package's Java (§JV20, Dnene258), and
+      `geng make` and `geng run` (§JV21, Dnene260).
 - [ ] **Step 5's second half**: `os`'s rows in Java, from the arguments and the
       exit status on, a loop another thread can wake, and a gate, which needs a
       JDK in devbox. They are `java` rows, so step 4 comes first.
+- [ ] **`geng test` on the JVM** (§JV21) needs a runner package, as the other
+      targets have; and a `docs/user` guide for `jdk` and `java` rows, before a
+      release has them.
+- [ ] **`geng make` of a native module with no `main`** says it cannot read the
+      stage, "program.corepb: a stage directory has one and this has none", where
+      `geng run` says `NO MAIN`. Found 2026-12-29.
 - [ ] **Symbols in a file beside a native program**, as a `.pdb` is, so that a
       stripped one can still be read. Gilbert wants it, later (2026-12-29). A
       stripped binary keeps its functions, strings, closures and arities and no
