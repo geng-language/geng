@@ -6038,3 +6038,19 @@ What is on the branch, in order:
    of 84, every check of the three passing; the one failure is the `hello`
    recording, which item 14's floor message made stale and which is
    recorded again with the others after item 22.
+18. **Dgmk138, `diff` missed a hidden type's instances** (`main`'s 44ec9507c,
+   `m4-test-gaps.md` §TG6.13 and §TG6.14 there). `main`'s semver oracle
+   found it: a type of a module the package does not expose, which an
+   exposed function returns, has instances a consumer uses, by `==` or as
+   a `Dict` key. When it stopped deriving `Eq`, because it came to hold a
+   function or its module hid its constructors, or lost an instance its
+   module declared, `diff`, `bump` and `validate` called it PATCH, and a
+   consumer stopped building. Item 8's comparison reads only the exposed
+   modules' docs. The package's docs are now built with each unexposed
+   module's too, read leniently, and the instances of a hidden type that an
+   exposed signature names are attached to the first exposed module that
+   names it (`Build.withHiddenInstances`). `corpus/refine/semver`'s
+   `hidden-type-loses-eq`, `hidden-type-made-opaque` and
+   `hidden-instance-lost` hold it, with `refine.py`'s `unexposed.txt`. Not
+   ported: `main`'s oracle and release set. Gates: `refine` 148 of 148 (was
+   145), `own` 35 of 35.

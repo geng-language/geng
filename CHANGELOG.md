@@ -23,6 +23,9 @@ Each release's notes, with what it adds and what it breaks, are in
   generate docs --html` are both kept and listed.
 - Fixed: `geng package bump` replaces `geng.toml` whole, so a failed write
   leaves the old one.
+- Fixed: `geng package diff`, `bump` and `validate` call it MAJOR when a type
+  of a module the package does not expose, which an exposed function
+  returns, loses an instance such as `Eq`.
 
 ## 0.1.1
 
