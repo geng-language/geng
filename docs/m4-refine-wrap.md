@@ -7157,7 +7157,7 @@ it. A `make` asks none of this and gives what it gave.
 its three bad keys are arrays (`[ order w, pane ]`): the app, with `vt` and the
 other packages it takes by path, in 215 s with 21.4 GB at its peak. That is
 too much, and not this report's alone: a cold `geng report proofs` passes
-16 GB there too, which is to be looked into. `vt` alone took 71 s and
+16 GB there too (`open-items.md`). `vt` alone took 71 s and
 0.8 GB, and Oh No! Type! 2.4 s.
 
 **Held by.** The `refine` gate's `overflow/` cases, the text and `--json`
@@ -7165,6 +7165,45 @@ together: `packed-keys`, puritty's two shapes, listed, and the array key that
 replaces them, not; `kinds`, each operator, `Int64`, a fold's step and a
 `let` function; `ordinary`, which lists nothing. `Overflow` round-trips in
 the checker's `Test.Report`.
+
+## WR105 · A loop's own argument, and the test its sum is under (2026-12-29)
+
+Puritty's `geng report proofs`, all proved or `meant` by 0.1.1, had seven open
+sums and a stale `meant` by this compiler. Two of the seven were wrong.
+`Vt.Sixel.doubled` passes itself
+
+```
+if done > size - done then size else done * 2
+```
+
+and `done * 2` was open, "can wrap when done = 1073741824, size =
+1073741825", values for which the first branch is the one taken.
+
+**The cause.** Inference tries a candidate `0 <= done` at the loop's call to
+itself, and asks that each sum the answer reads stay within `Int` (D848).
+It asked under the facts of the call. A branch's test is no fact of the call,
+and that was no matter while the probe walk merged no branches: the argument
+was unknown, the candidate not proved, and no sum read. Since §LM42 the walk
+merges a loop's argument (`State.probeMerges`), so the candidate is proved
+through `done * 2`, and the sum's range is asked without its test.
+
+**The fix.** A sum the call's facts do not bound is asked again under its
+own, those where it is written, with the invariant being tried, and is lost
+only if that fails too. They are the facts the final walk asks the sum under
+(`oweSum`), and that walk still asks each kept invariant again and owes the
+sums it reaches, so nothing is accepted that was not before. The second
+question is asked only where the first failed.
+
+**What is left is true.** Of the other five, each names values that do wrap,
+and nothing in the program rules them out: a DQT table at 2,147,483,519 of a
+`Bytes`, a list of 2,147,483,645 hosts, a page of -2^31 rows. They are seen
+now because the merge and the turns of a fold (§LM42) let more candidates be
+proved but for a sum, and such a sum is what §WR99 reports.
+
+**Held by.** `corpus/refine/checks/branch-sums`: `doubled` and a clamp
+written as an `if`, open before and proved now; and a sum in a branch whose
+test does not bound it, and one in the other branch of the right test, open
+before and after.
 
 ## Decisions
 
