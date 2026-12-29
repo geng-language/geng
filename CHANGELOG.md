@@ -18,6 +18,11 @@ Each release's notes, with what it adds and what it breaks, are in
   and not as a refused program.
 - Fixed: BEAM: a field read passed to a function that ignores it no longer
   makes `erlc` warn.
+- Fixed: two `geng cache clean`s at once both finish.
+- Fixed: two packages documented into one directory at once by `geng
+  generate docs --html` are both kept and listed.
+- Fixed: `geng package bump` replaces `geng.toml` whole, so a failed write
+  leaves the old one.
 
 ## 0.1.1
 

@@ -6024,3 +6024,17 @@ What is on the branch, in order:
    with its goldens from `main`, failed here on `geng-beam` with that
    warning before. Gates: the case on 22 targets, `geng-beam` 490
    case-runs (397 pass, 89 skip, 4 diverges), `core-golden` on the case.
+17. **Three commands that write, run twice at once** (`main`'s bf2218075,
+   `m4-test-gaps.md` §TG6.10 there). The simulation gate runs two cache
+   cleans, a clean during a build, two `--html` documentations into one
+   directory, one package documented twice and two makes against the
+   recorded backend, all at once. Two cleans failed on a directory the other
+   removed; that is no longer a failure. Two packages documented at once lost
+   one to `packages.json`'s read and write; the list is now the directory's
+   own, written whole and rendered again until it holds what is kept. Each
+   is held by a copy with its fix taken out, which fails. `bump`'s
+   `geng.toml` is replaced whole by the backend's `writeBytesAtomic`, from
+   reading the code, since no simulation reaches it. Gates: `simulation` 83
+   of 84, every check of the three passing; the one failure is the `hello`
+   recording, which item 14's floor message made stale and which is
+   recorded again with the others after item 22.

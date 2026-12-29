@@ -140,6 +140,21 @@ main =
                                 |> Task.andThen (\_ -> noStage fs)
                         )
                     , make fs
+                        "two builds at once in one project both build it"
+                        "hello"
+                        (\_ ->
+                            -- The first build made the cache; these two
+                            -- start together, as two terminals' do
+                            -- (releasing.md §RL23 item 17).
+                            FileSystem.remove fs { recursive = False } (Path.fromPosixString (work ++ "/out.js"))
+                                |> Task.mapError FileSystem.errorToString
+                                |> Task.andThen (\_ -> Task.concurrent [ build "out.js" fs, build "out.js" fs ])
+                                |> Task.andThen (\statuses -> expect "the exit statuses" "0 0" (statuses |> Array.map String.fromInt |> String.join " "))
+                                |> Task.andThen (\_ -> read fs (work ++ "/out.js"))
+                                |> Task.andThen (\js -> expect "out.js says hello" "yes" (yes (String.contains "hello" js)))
+                                |> Task.andThen (\_ -> noStage fs)
+                        )
+                    , make fs
                         "a build a fault broke does not stop the next"
                         "hello"
                         (\_ ->
