@@ -3033,7 +3033,7 @@ talkHeld : Context -> { headless : Bool, encodedCommand : Bytes } -> Task Report
 talkHeld context { headless, encodedCommand } verdict child =
     let
         exited =
-            ChildProcess.waitForExit child |> Task.map Ending.status
+            ChildProcess.waitForExit child |> Task.andThen (backendEnded context)
     in
     when ChildProcess.streams child is
         Nothing ->
@@ -3309,6 +3309,33 @@ scrubHandOff name environment =
         Dict.set name "" environment
 
 
+{-| The backend's exit status, as `Ending.status` gives it, with a report on
+standard error when a signal ended it. A backend that crashes writes nothing of
+its own, and the front end used to pass on only the status, so a build stopped
+partway with no message: once in a `suites` run, by GHC's makeStableName race
+(geng-lang `releasing.md` §RL23 item 7). The report says it was the backend,
+which signal, and where to report it (`releasing.md` §RL23 item 15).
+-}
+backendEnded : Context -> ChildProcess.ProgramEnding -> Task x Int
+backendEnded context ending =
+    when ending is
+        ChildProcess.KilledBy signal ->
+            Report.create "THE COMPILER BACKEND CRASHED"
+                Nothing
+                (PP.verticalBlock
+                    [ PP.words ("The compiler's backend was ended by " ++ signal ++ " before it finished, so this command did not complete. This is a bug in Geng, not in your program.")
+                    , PP.empty
+                    , PP.words "Running the same command again may well work. Please report it at https://github.com/geng-language/geng/issues with the command you ran, the signal, and the version `geng --version` prints."
+                    ]
+                )
+                |> Report.toString (Report.Terminal (printOptsIn context)) context.pathToString
+                |> WebStream.Log.string context.stderr
+                |> Task.map (\_ -> Ending.status ending)
+
+        _ ->
+            Task.succeed (Ending.status ending)
+
+
 {-| Hand the backend its command, and answer its exit status once it has exited
 and everything it wrote has been passed on.
 
@@ -3342,10 +3369,16 @@ talkWith context { headless, encodedCommand, readInput } child =
     let
         exited =
             ChildProcess.waitForExit child |> Task.map Ending.status
+
+        -- a function, since writing a report is an effect, and a definition
+        -- with no arguments that has one gets one type (Dgmk124), where the
+        -- two uses below need two
+        ended {} =
+            ChildProcess.waitForExit child |> Task.andThen (backendEnded context)
     in
     when ChildProcess.streams child is
         Nothing ->
-            exited
+            ended {}
 
         Just streams ->
             let
@@ -3387,7 +3420,7 @@ talkWith context { headless, encodedCommand, readInput } child =
                 )
                 (collect streams.error [])
                 |> Task.andThen (writeAll context.stderr)
-                |> Task.andThen (\_ -> exited)
+                |> Task.andThen (\_ -> ended {})
                 |> Task.onError
                     (\error ->
                         WebStream.Log.line context.stderr ("Something went wrong when communicating with compiler backend: " ++ WebStream.errorToString error)

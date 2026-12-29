@@ -6004,3 +6004,13 @@ What is on the branch, in order:
    case-runs, 268 pass and 50 skip. Not ported:
    `main`'s warning policy, which this branch's `release/session.sh` does
    not have, so it has nothing to allow.
+15. **A crashed backend stopped the build with no message** (`main`'s
+   c1769ab67, `m4-test-gaps.md` §TG3 P7 there). When a signal ended the
+   backend, the front end wrote nothing and passed on only the status, which
+   is how item 7's race stopped a build with no message. It now writes THE
+   COMPILER BACKEND CRASHED, naming the signal and where to report it.
+   `corpus/resolve/backend-crash`'s stand-in backend ends itself by SIGSEGV,
+   and 0.1.1's front end fails it. `run.py` passed a reject case on any
+   non-zero status, so a crash counted as the refusal asked for; a crash now
+   fails both kinds of case as one. Gates: `resolve` 37 of 37, `geng-hs`'s
+   reject cases 164 pass and 7 skip of 171.

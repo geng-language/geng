@@ -14,6 +14,8 @@ Each release's notes, with what it adds and what it breaks, are in
 - A program for Node.js needs 20.12 or later, where 0.1.0 said 20: the
   runtime's message says so. Ed25519 is documented to write an
   `ExperimentalWarning` on Node.js 20.0 to 20.19.2 and 22.0 to 22.12.
+- Fixed: a crashed compiler backend is reported as a crash, with its signal,
+  and not as a refused program.
 
 ## 0.1.1
 
