@@ -500,6 +500,24 @@ class Target:
         return runner_source(case.shape, case.meta, "task-main" in self.features)
 
 
+def c_largest(text: str) -> int:
+    """The statements of the largest function in a program's C: the lines that
+    end in `;` between a function's head, at the start of a line, and its
+    closing brace there. A table's rows end in `,` and are not counted
+    (Dgmk141, `docs/releasing.md` §RL23 item 20)."""
+    most = n = 0
+    inside = False
+    for line in text.splitlines():
+        if not inside:
+            if line.endswith("{") and "(" in line and "=" not in line and not line.startswith((" ", "#", "struct", "typedef", "/*")):
+                inside, n = True, 0
+        elif line == "}":
+            most, inside = max(most, n), False
+        elif line.rstrip().endswith(";"):
+            n += 1
+    return most
+
+
 def devbox_bin() -> Path:
     return REPO / ".devbox" / "nix" / "profile" / "default" / "bin"
 

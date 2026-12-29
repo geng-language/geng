@@ -15,6 +15,7 @@ one trampoline" -- laid out as the spike laid them out:
     native/<name>/cflags                more compile flags, if it needs them
     native/<name>/timeout               seconds each run may take, if not 600
     native/<name>/max-c-lines           the most lines its C may have, if it says
+    native/<name>/max-c-function        the most statements its C's largest function may have
 
 §NA16's fourth step retired the spike -- `Core.Low` and `Generate.LowC` in the
 fork, and its hand-written kernel -- once the Geng backend passed these, so
@@ -144,6 +145,9 @@ class Program:
         # C, not only its answer (`nested-literal-tables`, m3-sweep.md §SW46).
         lines = self.dir / "max-c-lines"
         self.max_c_lines = int(lines.read_text()) if lines.exists() else None
+        # and its largest function (`nested-literal-fills`, Dgmk140)
+        largest = self.dir / "max-c-function"
+        self.max_c_function = int(largest.read_text()) if largest.exists() else None
 
     def render(self) -> str:
         text = (self.dir / "src" / f"{self.module}.geng").read_text()
@@ -205,6 +209,10 @@ def check(c_app: Path, program: Program) -> str | None:
             lines = sum(1 for _ in c_text)
         if lines > program.max_c_lines:
             return f"the C is {lines} lines, and max-c-lines allows {program.max_c_lines}"
+    if program.max_c_function is not None:
+        largest = run.c_largest(c_file.read_text())
+        if largest > program.max_c_function:
+            return f"the C's largest function is {largest} statements, and max-c-function allows {program.max_c_function}"
 
     for label, compiler, flags in CONFIGS:
         binary = out / ("program-" + label.replace(" ", "-"))

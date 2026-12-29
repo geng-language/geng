@@ -29,6 +29,9 @@ Each release's notes, with what it adds and what it breaks, are in
 - Fixed: a source map credits code inlined or specialized from another
   module to that module's lines, and a module of a project's own with a
   standard module's name is a source of its own.
+- Fixed: natively, a large literal of records or `Maybe`s holding arrays, or
+  an array three deep, no longer takes the C compiler minutes and gigabytes:
+  it is filled by small functions of its own.
 
 ## 0.1.1
 

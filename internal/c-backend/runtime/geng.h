@@ -50,6 +50,13 @@ extern "C" {
  * nothing outside its group enters, a join nothing jumps to. */
 #define GENG_UNUSED __attribute__((unused))
 
+/* A function that runs once and is not worth optimizing for speed: a part of
+ * a large literal's fill (Dgmk140). `cold` has clang and gcc optimize it for
+ * size and put it out of the way, and 64,000 records each holding an array
+ * took clang 11 s and 435 MB so, where they took 39 s and 919 MB without it
+ * (docs/releasing.md §RL23 item 20). */
+#define GENG_COLD __attribute__((cold))
+
 /* D14's tail calls between the members of a group (D989). Under clang, which
  * has had `musttail` since 13, a member's tail call to a sibling is one, and
  * `GENG_TR` takes nothing out of a step's parameters; elsewhere, or where

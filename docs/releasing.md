@@ -6068,3 +6068,19 @@ What is on the branch, in order:
    `harness/outputs.py`, comes with the fix as `outputs`, the twenty-second.
    Gates: `outputs` 270 of 270 maps and 164 of 164 reports, the case on 22
    targets.
+20. **Dgmk140 and Dgmk141, a large nested literal and the C compiler**
+   (`main`'s 920645cf2, `m4-test-gaps.md` §TG6.15 and §TG6.16 there).
+   Natively, an array literal of records or constructors holding arrays,
+   or a literal three deep, which neither of the C backend's tables takes,
+   was written a statement per item into the function it is in, and clang
+   took 10.9 to 311 s and up to 3.9 GB on it. Such a literal is now filled by
+   cold functions of its own, of about 512 items each (`GENG_COLD` in
+   `geng.h`): 4.2 to 16.3 s and under 540 MB on `main`. `scaling` counts the
+   written C's largest function by its statements for a compile probe's
+   `c_sizes`, and `native`'s `max-c-function` holds a program to a bound:
+   `harness/native/nested-literal-fills` to 1000. `main`'s
+   `source/nested-literals` probe, its generator in `bench/sweep/source.py`
+   and its 42 rows of `harness/scaling/sizes.tsv` come with it, from
+   b0fa1f556, so that `scaling` holds the fix here too. Gates: `native` 14 of
+   14, `scaling` on the probe 7 series and 0 failures, the largest
+   function 158 or 612 statements at every size.
