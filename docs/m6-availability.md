@@ -3,8 +3,8 @@
 Status: **a design, for Gilbert to review; nothing is built.** Written
 2026-12-29 on nene, on the branch `jvm`. The direction was agreed the same day:
 an export is marked with the targets it works on, and a package may name more
-than one runtime. Dnene261 records what was decided; Dnene262 to Dnene264 are
-the rules proposed here.
+than one runtime. Dnene261 and Dnene265 (§AV5.1) are decided; Dnene262 to
+Dnene264 are proposed here.
 
 ## AV1 · The problem
 
@@ -42,6 +42,12 @@ From memory, not checked for this document.
 - **Rust** compiles an item only where its `cfg` holds, and puts much of what is
   one system's under `std::os`. Using a missing one is a compile error.
 - **Go** picks files by build tag. A missing function is an undefined name.
+- **OCaml** swaps a module's implementation under one interface. Geng's rows are
+  that for each function.
+- **Haskell** has the C preprocessor, around a constructor and around every
+  branch that names it. A GADT can say instead that a value cannot exist, and its
+  branch is then not asked for; the platform is in every type that way. Rust
+  leaves out the arm of an uninhabited variant likewise.
 
 This is Python's arrangement with Rust's timing. Unlike either, what is
 documented is checked: an export's mark has to be true.
@@ -120,6 +126,40 @@ A value serves a target when everything it reaches does:
 The third point is what lets `spawn` stay one function. It matches on
 `Terminal TerminalOptions`, and what it does there may call something with only a
 `c` row.
+
+### AV5.1 · What a `when` has to cover
+
+**Dnene265 · A `when` covers each constructor that can exist on at least one
+target its code is built for.** 2026-12-29, Gilbert, who objected to code having
+to handle a value nothing can make there.
+
+The targets are an application's one, and a package's declared or implied ones,
+not those of the build a package is part of. So a package's code is accepted or
+refused alike for everyone who uses it, and its record in the cache does not
+depend on the build.
+
+| code | has to handle `Terminal`, marked `native` |
+|---|---|
+| an application for `native` | yes |
+| an application for `jvm` | no |
+| a package for both | yes |
+| a package for `jvm` | no |
+
+- **It holds inside a pattern**: with `Nothing` and `Just Integrated` covered,
+  `jvm` does not need `Just (Terminal _)`.
+- **The branch may always be written**, and is dropped where it cannot run. It is
+  not reported as redundant, nor is a `_` that covers only such constructors: two
+  applications for different targets may share the module.
+- **It rests on Dnene263.** A `when` may leave the constructor out because a
+  program that builds one, in any of its packages, is refused.
+
+**A branch has no mark of its own.** Rust's arm needs its `#[cfg]` because the
+variant is gone and the arm would name nothing. Here the constructor is always
+there and says where it works, so a mark on each branch would repeat it, and be
+wrong in every `when` missed when it changed. On a branch whose constructor has no
+mark it would be conditional compilation, which is another feature (§AV11).
+
+### AV5.2 · The branch leaves the program
 
 **The branch has to leave the program too**, or the backend would meet an extern
 with no row. Before the link, each alternative whose pattern names a constructor
@@ -216,7 +256,9 @@ most of which have only C.
 - `limitedBy`, which names modules now, goes: a module is no longer limited by
   another.
 - `geng package diff` compares them for each export, as Dgmk49 does for modules:
-  one lost is MAJOR, one gained MINOR.
+  one lost is MAJOR, and one gained by a value MINOR. **One gained by a
+  constructor is MAJOR**: a `when` for that target alone may have left it out
+  (Dnene265), and stops compiling, as when a type gains a constructor.
 
 ## AV10 · What changes
 
@@ -227,6 +269,7 @@ most of which have only C.
 | the interface, Core and the build record's schemas | a constructor's mark; an export's targets |
 | `Core.Link` | constructors built and matched apart; the branches dropped |
 | `Target`, `Make`, `Dependencies`, `Docs` | the rule |
+| the check that a `when` is complete, `Nitpick.PatternMatches` | the code's targets, and the constructors' marks |
 | `std/compiler-node`'s outline, `PackageInstall`, `geng init` | an array of runtimes |
 | `Deps.Diff`, the site, `geng doc` | targets for each export |
 | `ffi.md`, `packaging.md`, `syntax.md`, a page in `docs/user/` | the rules |
@@ -239,7 +282,8 @@ can have none until a release that knows them is stage 0. `os` is not one.
 
 1. The mark parsed, formatted, dumped and kept, with nothing asking for it. The
    syntax changes, so `fmt-fuzz` runs.
-2. The rule, for programs and for packages.
+2. The rule, for programs and for packages, and what a `when` has to cover. The
+   two land together, since the second is safe only with the first.
 3. The array of runtimes.
 4. Documentation, `geng doc` and `geng package diff`.
 5. Every gate. Then `os`'s `java` rows.
