@@ -101,6 +101,9 @@ GATES = {
     "suites": ["suites.py"],
     "beam": ["beam.py"],
     "embed": ["embed.py"],
+    # The JVM: the accept corpus by `geng make`, the runtime, `geng make` by
+    # hand, and every JAR through Android's D8 (m6-jvm.md §JV22).
+    "jvm": ["jvm.py"],
     "scaling": ["scaling.py"],
     # harness/simulation/check.sh: the simulation build and `geng simulate`
     # beyond what a corpus case can hold (m4-simulation.md §SM12-§SM28;
@@ -134,7 +137,7 @@ GATES = {
 }
 # The gates a run leaves out unless `--release` or `-g` names them.
 RELEASE = ("gen", "semver-oracle")
-TAKES_JOBS = {"run", "optimize", "core-golden", "fmt", "wire", "cache", "suites", "beam", "embed", "scaling", "reports", "js", "outputs", "rehearse", "fmt-fuzz", "gen"}
+TAKES_JOBS = {"run", "optimize", "core-golden", "fmt", "wire", "cache", "suites", "beam", "embed", "jvm", "scaling", "reports", "js", "outputs", "rehearse", "fmt-fuzz", "gen"}
 
 
 # Gates that measure wall-clock time, and so run alone before the rest.
@@ -153,7 +156,7 @@ FIRST_WALL = {
     "run": 5080, "optimize": 2229, "core-golden": 1699, "fmt": 2092, "native": 520,
     "wire": 1182, "cache": 1692, "proto": 16, "resolve": 62, "refine": 211,
     "oracle": 214, "own": 207, "quad": 50, "browser": 310, "docs": 120, "suites": 135,
-    "beam": 1080, "embed": 2137, "scaling": 2113, "simulation": 600, "stage0": 70, "reports": 110, "js": 1500, "outputs": 600, "rehearse": 3800, "fmt-fuzz": 2100,
+    "beam": 1080, "embed": 2137, "jvm": 600, "scaling": 2113, "simulation": 600, "stage0": 70, "reports": 110, "js": 1500, "outputs": 600, "rehearse": 3800, "fmt-fuzz": 2100,
     "gen": 1500, "semver-oracle": 90,
 }  # fmt: skip
 
@@ -184,7 +187,7 @@ WARMED_BY = {
 # The gates whose work runs in systemd scopes of their own, outside their
 # job's cgroup (`scaling`'s measured runs are `sweep.capped`'s), so what their
 # history says they used is less than they use.
-ESCAPES = {"native", "oracle", "own", "suites", "scaling"}
+ESCAPES = {"native", "jvm", "oracle", "own", "suites", "scaling"}
 
 # A job that would take more than about half the shortest run the machine
 # allows gets more workers, as many as bring it under that, up to this many:
@@ -301,7 +304,8 @@ def jobs_for(names: list[str], default_workers: int, build: bool, history: sched
                     ready, skipped = ready_targets()
                     for t in skipped:
                         print(f"run: skipping target {t}, which is not ready here")
-                targets = ready
+                # `jvm` runs `geng-jvm`'s.
+                targets = [t for t in ready if t != "geng-jvm"]
             else:
                 targets = OPTIMIZE_TARGETS
             for t in targets:

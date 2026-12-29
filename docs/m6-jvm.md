@@ -4,8 +4,8 @@ Status: **survey, written 2026-12-28 on nene, on the branch `jvm`, before any
 backend code; six of its seven questions decided the same day** as Dnene243 to
 Dnene248 (§JV9), and Ghidra added (§JV4.1). Step 1 has run
 (§JV11), and step 2, the primitives, is done (§JV12 to
-§JV14), and of step 5 the scheduler and `main` (§JV15). **Step 4 is under way**:
-surveyed and decided (§JV17), four of its five parts done (§JV18 to §JV21). `jvm.md` has the
+§JV14), and of step 5 the scheduler and `main` (§JV15). **Step 4 is done**
+(§JV17 to §JV22). `jvm.md` has the
 position (D173) and what was known in September; this is the survey its §V6 says
 M6 starts with, and it adds what `jvm.md` does not cover: class files, plugins
 for a Java host, and Android.
@@ -777,7 +777,8 @@ Gilbert agreed with the four leanings.
 3. `Low` with the language a parameter, what crosses, and the 21 rows. The
    runtime's stand-ins in `Geng.Jvm.Prim` go. *Done, §JV20.*
 4. `geng make` and `geng run`, and the checks of a package's Java. *Done, §JV21.*
-5. `harness/jvm.py` over `geng make`, a JDK in devbox, and the gate.
+5. `harness/jvm.py` over `geng make`, a JDK in devbox, and the gate. *Done,
+   §JV22.*
 
 **Not looked at:** `geng test` on the JVM, which needs a runner package as the
 other targets have; Android's build, which is step 7's; Maven dependencies.
@@ -973,6 +974,36 @@ the driver, only the native gate's programs, whose roots are not a `main`.
 **Not done:** a name in two packages' Java is `javac`'s duplicate class, not a
 report of ours. A Java library from Maven has no way in. And a build compiles
 every package's Java each time.
+
+## JV22 · A JDK in devbox, and the gate
+
+2026-12-29, step 4's fifth part, and the step is done. `devbox.json` pins
+`jdk21_headless`, 21.0.12.1, at the nixpkgs commit the C and Erlang tools are
+pinned at: 412 MB to fetch, 565 unpacked. It has no AWT, so the survey's Jenkins
+and Ghidra probes still name JDKs of their own.
+
+`harness/jvm.py` is the gate `jvm`, the twenty-seventh. `gates.py`'s `run` leaves
+`geng-jvm`'s cases to it, since it hands their JARs to D8. Two things it passed
+over quietly before are held now: D8's JAR is fetched, by its SHA-256, where a
+machine without it skipped D8; and the classes the compiler carries are compared
+with what the pinned `javac` makes, where only their source was.
+
+**Every gate ran**, and 26 of the 27 passed. `scaling` failed on `source/nesting`
+`KIND=parens`, the front end's instructions, 7.27 and 8.07 at the two steps where
+the bound is 6 and a series fails when both are over. It is not the JVM's:
+
+| 1 in n parentheses, above n = 2 | `main` | `jvm` | `jvm`, 256 MB nursery |
+|---|---|---|---|
+| 256 | 29.1 M | 24.1 M | 4.5 M |
+| 1,024 | 165.8 M | 175.2 M | 24.1 M |
+| 4,096 | 1,393.5 M | 1,413.1 M | 465.8 M |
+| steps | 5.70, 8.40 | 7.27, 8.07 | |
+
+`main` was over at the second step, and the bytes allocated are the same on both
+to 12 KB. A collection falling at another moment moved the first. Most of it is
+each minor collection scanning a deep stack (`m3-scaling.md` §SG10.3). The rest is
+the front end's own: its bytes grow 5.8 and 8.9 times, which was not looked into
+and is in the register. The series is in `harness/scaling/expected.tsv`.
 
 Sources: [Ghidra 12.2](https://github.com/NationalSecurityAgency/ghidra/releases/tag/Ghidra_12.2_build),
 [Jenkins 2.555.1 changelog](https://www.jenkins.io/changelog/2.555.1/),

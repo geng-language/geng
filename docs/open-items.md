@@ -8080,6 +8080,9 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       formatter from before D591 and D594 is linear; both are
       `open_question` until a program shows D592 and an old quadratic of
       the formatter again.
+- [ ] **The front end's bytes grow faster than the depth of nested parentheses**:
+      274 MB for 4,096 of them, 8.9 times what 1,024 take (`m6-jvm.md` §JV22). On
+      `main` as well. What allocates it was not looked into.
 - [ ] **The node formatter driver cannot see `comments` `line`'s
       quadratic** (`m3-scaling.md` §SG10.4, 2026-10-15): natively the
       series steps [14.01, 17.7] in instructions, on node [2.6, 1.9] at
@@ -12917,14 +12920,13 @@ encoding for now.
       `c` row, step 4's. `Array UInt8` is a `byte[]`.
 - [x] **Step 5's first half, the scheduler and `main`** (§JV15), before step 4:
       244 of the accept corpus's 329 cases pass on `geng-jvm`, 85 are skipped.
-- [ ] **Step 4, `java` rows, the target and the runtimes**: surveyed in §JV17
-      and decided as Dnene253 to Dnene256, in five parts. Four are done: the
+- [x] **Step 4, `java` rows, the target and the runtimes**: surveyed in §JV17
+      and decided as Dnene253 to Dnene256, in five parts: the
       language and the target (§JV18, Dnene257), the runtimes (§JV19),
-      `core`'s rows and what crosses to a package's Java (§JV20, Dnene258), and
-      `geng make` and `geng run` (§JV21, Dnene260).
+      `core`'s rows and what crosses to a package's Java (§JV20, Dnene258),
+      `geng make` and `geng run` (§JV21, Dnene260), and the gate (§JV22).
 - [ ] **Step 5's second half**: `os`'s rows in Java, from the arguments and the
-      exit status on, a loop another thread can wake, and a gate, which needs a
-      JDK in devbox. They are `java` rows, so step 4 comes first.
+      exit status on, and a loop another thread can wake.
 - [ ] **`geng test` on the JVM** (§JV21) needs a runner package, as the other
       targets have; and a `docs/user` guide for `jdk` and `java` rows, before a
       release has them.

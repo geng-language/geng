@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """The JVM backend's check (`docs/m6-jvm.md` §JV11 to §JV15).
 
-    ./harness/jvm.py [-f pattern] [--java HOME] [--d8 R8.jar]
+    ./harness/jvm.py [-f pattern] [-j JOBS]
+    ./harness/jvm.py --embed
 
-Four things, at once:
+At once:
 
 - the accept corpus, built by `geng make` on `run.py`'s target `geng-jvm`;
 - `harness/native/`'s programs, each pure with one authored answer;
@@ -12,22 +13,24 @@ Four things, at once:
   the scheduler (Tasks);
 - the primitives' types against native's, in `geng_prim.h`.
 
-`--d8` then hands every JAR to Android's D8 at API 26, which must take it with
-no warning. The JAR of `r8` that `bench/jvm/survey/run.sh` fetches is used when
-it is there.
+Every JAR then goes to Android's D8 at API 26, which must take it with no
+warning. `--embed` writes the runtime's classes into the compiler instead.
 
-It is not one of `gates.py`'s: a JDK is not in devbox yet. JAVA21, or `--java`,
-names one; otherwise it is nixpkgs' `jdk21`.
+The JDK is devbox's, or JAVA21's.
 """
 
 from __future__ import annotations
 
 import argparse
+import base64
+import gzip
+import hashlib
 import os
 import re
 import shutil
 import subprocess
 import sys
+import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -35,7 +38,9 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
 WORK = REPO / ".harness-work" / "jvm"
 PACKAGE = REPO / "internal" / "jvm-backend"
-R8 = REPO / ".harness-work" / "jvm-survey" / "dl" / "r8.jar"
+R8 = REPO / ".harness-work" / "r8-9.6.3.jar"
+R8_URL = "https://dl.google.com/android/maven2/com/android/tools/r8/9.6.3/r8-9.6.3.jar"
+R8_SHA256 = "1b6a1ae2e088c7821256c71e1e5df7b0d0b1e4ed397bede779bfe116754895ac"
 
 sys.path.insert(0, str(HERE))
 import native  # noqa: E402
@@ -48,17 +53,16 @@ from link import driving, jar  # noqa: E402
 CAP = ["systemd-run", "--user", "--scope", "-q", "-p", "MemoryMax=4G", "-p", "MemorySwapMax=0"]
 
 
-def java_home(given: str | None) -> Path:
-    if given or os.environ.get("JAVA21"):
-        return Path(given or os.environ["JAVA21"])
-    found = subprocess.run(
-        ["nix", "--extra-experimental-features", "nix-command flakes", "build", "--no-link", "--print-out-paths", "nixpkgs#jdk21"],
-        capture_output=True,
-        text=True,
-    )
-    if found.returncode != 0:
-        raise SystemExit("no JDK: set JAVA21 to one's home\n" + found.stderr)
-    return Path(found.stdout.strip())
+def r8_jar() -> Path:
+    """Android's D8 and R8, fetched once and held to its hash (`bench/jvm/survey/run.sh` has the same release)."""
+    if not R8.exists() or hashlib.sha256(R8.read_bytes()).hexdigest() != R8_SHA256:
+        R8.parent.mkdir(parents=True, exist_ok=True)
+        with urllib.request.urlopen(R8_URL, timeout=120) as got:
+            data = got.read()
+        if hashlib.sha256(data).hexdigest() != R8_SHA256:
+            raise SystemExit(f"{R8_URL} is not the file it was: its SHA-256 is {hashlib.sha256(data).hexdigest()}")
+        R8.write_bytes(data)
+    return R8
 
 
 def build_driver() -> Path:
@@ -98,14 +102,16 @@ def build_runtime(java: Path, name: str = "runtime", instead: Path | None = None
 EMBEDDED = PACKAGE / "src/Geng/Jvm/Runtime.geng"
 
 
+def bundle(classes: Path) -> bytes:
+    """The class files as `Geng.Jvm.Jar.unpack` reads them."""
+    return b"".join(str(f.relative_to(classes)).encode() + b"\0" + str(f.stat().st_size).encode() + b"\0" + f.read_bytes() for f in sorted(classes.rglob("*.class")))
+
+
 def embedded(classes: Path) -> str:
     """`Geng.Jvm.Runtime`: the classes `javac` made of the runtime, and a hash of what they were made of."""
-    import base64
-    import gzip
-
     import beam
 
-    data = b"".join(str(f.relative_to(classes)).encode() + b"\0" + str(f.stat().st_size).encode() + b"\0" + f.read_bytes() for f in sorted(classes.rglob("*.class")))
+    data = bundle(classes)
     return "\n".join([
         "module Geng.Jvm.Runtime exposing (classes, sources)",
         "",
@@ -137,18 +143,18 @@ def embedded(classes: Path) -> str:
 
 
 def source_hash() -> str:
-    import hashlib
-
     found = hashlib.sha256()
     for f in sorted(PACKAGE.glob("runtime/geng/*.java")):
         found.update(f.name.encode() + b"\0" + f.read_bytes() + b"\0")
     return found.hexdigest()
 
 
-def carried() -> str | None:
-    """The classes the compiler carries are of the runtime as it is. By its source, since another `javac` need not write the same bytes."""
+def carried(classes: Path) -> str | None:
+    """What the compiler carries is the runtime as it is: its source, and the classes devbox's `javac` makes of it, which another need not write alike."""
     have = EMBEDDED.read_text() if EMBEDDED.exists() else ""
-    return None if f'"{source_hash()}"' in have else f"the carried runtime has drifted from {PACKAGE.relative_to(REPO)}/runtime: run ./harness/jvm.py --embed"
+    packed = max(re.findall(r'"([A-Za-z0-9+/=]*)"', have), key=len, default="")
+    same = f'"{source_hash()}"' in have and (os.environ.get("JAVA21") or gzip.decompress(base64.b64decode(packed)) == bundle(classes))
+    return None if same else f"the carried runtime has drifted from {PACKAGE.relative_to(REPO)}/runtime: run ./harness/jvm.py --embed"
 
 
 def java_test(java: Path, name: str, path: list[Path], args: list[str]) -> subprocess.CompletedProcess:
@@ -331,46 +337,47 @@ def check(driver: Path, runtime: Path, java: Path, program: native.Program) -> t
     return None, f"{path.stat().st_size} bytes" + (f", {len(long)} methods past 8,000 bytes: {'; '.join(long)}" if long else "")
 
 
-def corpus(java: Path, only: str | None, jars: Path) -> subprocess.CompletedProcess:
+def corpus(jobs: int, only: str | None, jars: Path) -> subprocess.CompletedProcess:
     """`run.py`'s accept cases on `geng-jvm`, each JAR left in `jars`."""
-    cmd = [sys.executable, str(HERE / "run.py"), "-t", "geng-jvm", "-k", "accept", "-j", str(min(20, os.cpu_count() or 4))]
-    return native.sh([*cmd, *(["-f", only] if only else [])], REPO, {**os.environ, "JAVA21": str(java), "GENG_JVM_JARS": str(jars)}, 3600)
+    cmd = [sys.executable, str(HERE / "run.py"), "-t", "geng-jvm", "-k", "accept", "-j", str(jobs)]
+    return native.sh([*cmd, *(["-f", only] if only else [])], REPO, {**os.environ, "GENG_JVM_JARS": str(jars)}, 3600)
 
 
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("-f", "--filter")
-    parser.add_argument("--java")
-    parser.add_argument("--d8", type=Path, default=R8 if R8.exists() else None)
+    parser.add_argument("-j", "--jobs", type=int, default=min(20, os.cpu_count() or 4))
     parser.add_argument("--embed", action="store_true", help="write the runtime's classes into Geng.Jvm.Runtime, and stop")
     args = parser.parse_args()
     WORK.mkdir(parents=True, exist_ok=True)
-    java = java_home(args.java)
+    java = run.java_home()
+    if not (java / "bin/javac").exists():
+        raise SystemExit("no JDK: `devbox install`, or name one's home with JAVA21")
     if args.embed:
         EMBEDDED.write_text(embedded(build_runtime(java)))
         print(f"{EMBEDDED.relative_to(REPO)} written: {EMBEDDED.stat().st_size:,} bytes")
         return 0
+    r8 = r8_jar()
     programs = native.collect(args.filter)
     jars = WORK / "jars"
     shutil.rmtree(jars, ignore_errors=True)
     jars.mkdir()
     runtime, driver = build_runtime(java), build_driver()
-    with ThreadPoolExecutor(8) as pool:
-        ran = pool.submit(corpus, java, args.filter, jars)
+    with ThreadPoolExecutor(max(4, args.jobs)) as pool:
+        ran = pool.submit(corpus, args.jobs, args.filter, jars)
         tests = {name: pool.submit(held, java, runtime, name) for name in ("Model", "Prims", "Tasks")}
         by_hand = pool.submit(commands, java)
         results = list(pool.map(lambda p: check(driver, runtime, java, p), programs))
-        tests = {f"{name}.java": test.result() for name, test in tests.items()} | {"signatures": signatures(), "core rows": core_rows(), "carried runtime": carried(), "commands": by_hand.result()}
+        tests = {f"{name}.java": test.result() for name, test in tests.items()} | {"signatures": signatures(), "core rows": core_rows(), "carried runtime": carried(runtime), "commands": by_hand.result()}
         ran = ran.result()
     none = "no cases matched" in ran.stderr
     if ran.returncode != 0 and not none:
         tests["corpus"] = ran.stdout + ran.stderr
     elif not none:
         print(ran.stdout)
-    if args.d8:
-        paths = sorted(jars.glob("*.jar")) + [WORK / p.name / "app.jar" for p, (why, _) in zip(programs, results) if why is None]
-        tests["D8"] = "\n".join(f"{path}: {said}" for path, said in dex(java, args.d8, paths).items()) or None
-        print(f"{len(paths)} JARs handed to D8")
+    paths = sorted(jars.glob("*.jar")) + [WORK / p.name / "app.jar" for p, (why, _) in zip(programs, results) if why is None]
+    tests["D8"] = "\n".join(f"{path}: {said}" for path, said in dex(java, r8, paths).items()) or None
+    print(f"{len(paths)} JARs handed to D8")
     for name, why in tests.items():
         print(f"FAIL  {name}\n" + native.indent(why) if why else f"ok    {name}")
     failed = 0

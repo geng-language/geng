@@ -1026,12 +1026,13 @@ OTP 28.5.0.6, `m2-beam.md` §BM27 and `m4-terminal.md` Dgmk117, and `erl`, `erlc
 - **`core`'s `java` rows** against `geng/Core`'s methods, one for one, since no
   `javac` sees both (§JV20).
 
-Every JAR then goes through Android's D8 at API 26, when
-`bench/jvm/survey/run.sh` has fetched it. It takes about 110 seconds on 32
-threads; `-f` runs what matches.
+Every JAR then goes through Android's D8 at API 26, from Google's Maven
+repository, fetched once and held to its SHA-256. `-f` runs what matches, `-j` is
+how many cases at once, and `--embed` writes the runtime's classes into the
+compiler, which a plain run holds to the runtime.
 
-It is not one of `gates.py`'s yet: it needs a JDK, from `JAVA21` or nixpkgs.
-`run.py` alone has `geng-jvm` only where `JAVA21` names one.
+The JDK is devbox's headless 21, or the one JAVA21 names (§JV22). `gates.py`'s
+`run` leaves `geng-jvm` to this gate.
 
 ## Native libraries: `embed.py`
 

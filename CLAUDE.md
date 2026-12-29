@@ -30,8 +30,8 @@ the same checkouts and only reports: behind, ahead or diverged, with nothing
 moved.
 
 `devbox run build` inside `compiler/` builds the compiler, which the
-`geng-*` harness targets need. On the `compiler` branch `compiler/app` is a
-native program (`docs/m4-self-host.md` §SH89): run it as one, not with node.
+`geng-*` harness targets need. `compiler/app` is a native program
+(`docs/m4-self-host.md` §SH89): run it as one, not with node.
 `build_front_end.sh` builds it with the `app` that is there, or, when there
 is none or with `--stage0`, from stage 0, the released Geng that
 `compiler/stage0.env` pins, installed at `/opt/geng-<version>` or
@@ -142,7 +142,7 @@ work is committed to the branch `proofs`, not `main`. The plain `D<N>` numbers u
 ## The gate
 
 `./harness/run.py` is the criterion: one corpus program, every target, compare
-observable output. Twenty-six gates, and two more before a release, each with its section in
+observable output. Twenty-seven gates, and two more before a release, each with its section in
 `harness/README.md` (which says what it holds and why):
 
 | gate | holds |
@@ -163,6 +163,7 @@ observable output. Twenty-six gates, and two more before a release, each with it
 | `suites` | the ported packages' own suites, their counts and give-ups (D356) |
 | `beam` | the BEAM runtime, linker, prims, `-file` rows and `dialyzer` |
 | `embed` | every pure case as a host library, from C and Go |
+| `jvm` | the accept corpus on Java 21, the JVM runtime, `geng make` with and without a JDK, and every JAR through Android's D8 |
 | `scaling` | how instructions and bytes grow over three sizes (D726) |
 | `simulation` | `harness/simulation/check.sh`: seeds, faults, `geng simulate`'s search and replay, `geng make` itself with `erlc`, `escript` and `clang` recorded |
 | `stage0` | the compiler built cold from the pinned release, stage 0, natively and for node, and stage 3 is stage 2 byte for byte |

@@ -522,6 +522,11 @@ def c_largest(text: str) -> int:
     return most
 
 
+def java_home() -> Path:
+    """Devbox's JDK, or JAVA21's."""
+    return Path(os.environ["JAVA21"]) if os.environ.get("JAVA21") else devbox_bin().parent
+
+
 def devbox_bin() -> Path:
     return REPO / ".devbox" / "nix" / "profile" / "default" / "bin"
 
@@ -1653,8 +1658,8 @@ class GengJvm(GengC):
     writes its JAR (§JV21). A case that reaches an extern with no `java` row is
     refused at D320's gate, and one that needs the `os` package at its runtime; both
     are skipped, naming what is missing, so the list shortens as rows are
-    written. `harness/jvm.py` runs this target and says which JDK; by itself
-    `run.py` has it only where JAVA21 names one.
+    written. `harness/jvm.py`, the `jvm` gate, runs this target's accept
+    cases, and hands their JARs to D8.
     """
 
     def __init__(self) -> None:
@@ -1674,10 +1679,10 @@ class GengJvm(GengC):
         return super().manifest(packages, dependencies, {**(application or {}), "target": "jvm"})
 
     def available(self) -> str | None:
-        return super().available() or (None if os.environ.get("JAVA21") else "JAVA21 names no JDK (harness/jvm.py finds one)")
+        return super().available() or (None if (java_home() / "bin/javac").exists() else "no JDK in the devbox profile (`devbox.json` pins 21), and JAVA21 names none")
 
     def env(self) -> dict[str, str]:
-        return {**super().env(), "JAVA_HOME": os.environ.get("JAVA21", "")}
+        return {**super().env(), "JAVA_HOME": str(java_home())}
 
     def compile_steps(self, root_module: str, output: str | None) -> list["Step"]:
         steps = [Step("compile", self.compile_cmd(root_module, output))]
@@ -1697,7 +1702,7 @@ class GengJvm(GengC):
         # HotSpot takes 4 GB of its own to unwind the 1 GiB stack that
         # `accept/os-stack-crash` runs out of.
         cap = ["systemd-run", "--user", "--scope", "-q", "-p", "MemoryMax=6G", "-p", "MemorySwapMax=0"]
-        return [*cap, str(Path(os.environ["JAVA21"]) / "bin" / "java"), "-jar", output]
+        return [*cap, str(java_home() / "bin/java"), "-jar", output]
 
     def unbuilt(self, built: "Compile") -> str | None:
         gate = super().unbuilt(built)
