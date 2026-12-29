@@ -12927,8 +12927,9 @@ encoding for now.
       other three and here for the JVM.*
 - [x] **Port that fix to `Geng.Js.Text`** (§JV15). *Done where `main` was merged
       into `compiler`, and here since 2026-12-29.*
-- [ ] **A literal past 64 KB of code that is not of integers** (§JV14) is refused
-      by name. Splitting one across methods waits for a program that has one.
+- [x] **A literal past 64 KB of code that is not of integers** (§JV14, §JV16)
+      is filled by methods of its own when it is of constants alone. *Done
+      2026-12-29.* One that names a local is still refused by name.
 - [x] **`fold`'s memory on the JVM** (§JV12): the runtime boxed a callback's
       arguments, half of what was allocated, and no longer does; the rest is how
       large a heap Java starts with. It runs in 32 MB as fast.

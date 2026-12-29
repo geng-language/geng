@@ -1,6 +1,10 @@
 module Geng.C.Low.Reading exposing
     ( cannots
     , children
+    , closedLiteral
+    , fillParts
+    , fillWeight
+    , literalWeight
     , shapeOfExpr
     )
 
@@ -243,3 +247,87 @@ children expr =
 
         _ ->
             []
+
+
+-- A LONG LITERAL
+
+
+{-| What a function that fills a part of a long array literal holds, in nodes
+(Dgmk140). A backend decides which literals are written so. -}
+fillWeight : Int
+fillWeight =
+    512
+
+
+{-| The nodes of a literal's item: what it costs the function it is in. -}
+literalWeight : Expr -> Int
+literalWeight expr =
+    when expr is
+        XAt a ->
+            literalWeight a.body
+
+        XRecord r ->
+            Array.foldl (\x n -> n + literalWeight x) 1 r.fields
+
+        XData d ->
+            Array.foldl (\x n -> n + literalWeight x) 1 d.args
+
+        XArray a ->
+            Array.foldl (\x n -> n + literalWeight x) 1 a.items
+
+        _ ->
+            1
+
+
+{-| Whether a literal's item is built of constants, records, constructors and
+array literals only, so that a function of its own can make it: it names no
+local and calls nothing. -}
+closedLiteral : Expr -> Bool
+closedLiteral expr =
+    when expr is
+        XAt a ->
+            closedLiteral a.body
+
+        XLit _ ->
+            True
+
+        XStaticData _ ->
+            True
+
+        XRecord r ->
+            Array.all closedLiteral r.fields
+
+        XData d ->
+            Array.all closedLiteral d.args
+
+        XArray a ->
+            Array.all closedLiteral a.items
+
+        _ ->
+            False
+
+
+{-| A literal's items in parts of at most `fillWeight` nodes, each part at
+least one item. -}
+fillParts : Array Expr -> Array (Array { index : Int, item : Expr })
+fillParts items =
+    let
+        step i item acc =
+            let
+                w =
+                    literalWeight item
+            in
+            if acc.weight + w > fillWeight && not (Array.isEmpty acc.part) then
+                { parts = Array.pushLast acc.part acc.parts, part = [ { index = i, item = item } ], weight = w }
+
+            else
+                { acc | part = Array.pushLast { index = i, item = item } acc.part, weight = acc.weight + w }
+
+        done =
+            Array.indexedFoldl step { parts = [], part = [], weight = 0 } items
+    in
+    if Array.isEmpty done.part then
+        done.parts
+
+    else
+        Array.pushLast done.part done.parts

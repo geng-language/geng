@@ -234,7 +234,7 @@ of those has a Haskell copy today**. So:
 merged here, so step 4 is open. `harness/jvm.py` after the merge: 255 of the corpus's
 340 cases pass, 85 are skipped, none fails, and D8 takes all 267 JARs. Of the
 native gate's 14 programs 12 run; the two that came with the merge hold
-literals of more than 64 KB, which §JV14 refuses.*
+literals of more than 64 KB, which §JV14 refused and §JV16 writes.*
 
 ## JV8 · The steps
 
@@ -568,8 +568,8 @@ branch can cross**, two of Unicode's tables and a literal of 58,460 bytes
   so no branch crosses the first and HotSpot can put the second where it is
   used.
 - The limit is now held where it is: 32 KB for a branch, 65,535 bytes for a
-  method. **A literal of more than that which is not of integers is still
-  refused**, with its name and size. None in the corpus is.
+  method. A literal of more than that which is not of integers was refused, with
+  its name and size, until §JV16.
 
 **The corpus reaches 3 in 5 of the runtime's 240 methods**, since most are one
 primitive at one of eight shapes. Two checks hold the rest, both in
@@ -669,6 +669,28 @@ with the merge of `compiler` on 2026-12-29:
   `bracket-killed-while-releasing`, came with it. They pass on `geng-jvm`.
 
 `harness/jvm-runtime/Tasks.java` holds both rules on the JVM too, in nine rows. The runtime from before the change stops at the first of them.
+
+## JV16 · A long literal is filled by methods of its own
+
+2026-12-29. `main` brought two programs whose literals pass 64 KB of code:
+records each holding an array, `Maybe` arrays, an array three deep, and records
+of characters (67,608 and 72,876 bytes). The C backend had the same shape as a
+function clang took over a minute on, and fills such a literal in functions of
+at most 512 of its nodes (Dgmk140, `m4-test-gaps.md` §TG6.16). **The JVM backend
+does the same by the same rules**, which moved to `Geng.C.Low.Reading` for both:
+
+- An array literal of constants, records, constructors and arrays only, larger
+  than 512 nodes, is made empty and handed to `NAME$0`, `NAME$1` and on, private
+  static methods beside the one it is in, each storing its part.
+- One naming a local or calling something is still written where it is, and is
+  still refused past 64 KB. So is a class of over 65,535 constants.
+- A long array of integers is a string, as before.
+
+All of the native gate's programs run, 15 with `literals-in-functions`, which has
+such literals in a function, a closure and a trampolined pair. Generated ones
+passed too: 12,000 records in one literal, one whose items are each over a part,
+and floats, strings, `Bool`s and constructors. D8 takes them all. The C written
+for three of the programs is the same bytes as before the rules moved.
 
 Sources: [Ghidra 12.2](https://github.com/NationalSecurityAgency/ghidra/releases/tag/Ghidra_12.2_build),
 [Jenkins 2.555.1 changelog](https://www.jenkins.io/changelog/2.555.1/),

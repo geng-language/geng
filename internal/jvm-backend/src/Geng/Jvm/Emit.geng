@@ -153,6 +153,7 @@ type alias St =
     , label : Int
     , aimed : Set Int
     , cannot : Array String
+    , fills : Array Made
     }
 
 
@@ -167,7 +168,7 @@ start locals =
         n =
             Array.foldl (\t acc -> acc + width t) 0 locals
     in
-    { ins = [], stack = [], depth = 0, deepest = 0, locals = locals, next = n, most = n, live = True, label = 0, aimed = Set.empty, cannot = [] }
+    { ins = [], stack = [], depth = 0, deepest = 0, locals = locals, next = n, most = n, live = True, label = 0, aimed = Set.empty, cannot = [], fills = [] }
 
 
 mark : St -> Mark
@@ -557,6 +558,9 @@ type alias Bound =
 
 type alias Ctx =
     { t : Tables
+    -- the method, for the name of one it needs beside it
+    , owner : String
+    , method : String
     , self : String
     , env : Dict String Bound
     , joins : Dict String { label : Int, mark : Mark, params : Array Bound }
@@ -1315,23 +1319,54 @@ update ctx want u st =
     finish want P { done | locals = before.locals, next = before.next }
 
 
-{-| An array's elements, each put in it. -}
+{-| An array's elements, each put in it. A literal of constants alone that is
+larger than `Reading.fillWeight` is filled by methods beside this one, each given
+the array, so that no method grows with a literal (`docs/m6-jvm.md` §JV16). -}
 arrayLiteral : Ctx -> { r | shape : Shape, items : Array Expr } -> St -> St
 arrayLiteral ctx a st =
     let
         array =
             arrayOf a.shape
+
+        weight =
+            Array.foldl (\item n -> n + Reading.literalWeight item) 0 a.items
+
+        made =
+            int (Array.length a.items) st |> add array.new 1 [ TObject array.name ]
+
+        part entries acc =
+            let
+                name =
+                    ctx.method ++ "$" ++ String.fromInt (Array.length acc.fills)
+
+                desc =
+                    "(" ++ array.name ++ ")V"
+
+                filled =
+                    Array.foldl (\e inner -> element { ctx | method = name, env = Dict.empty, joins = Dict.empty, group = Nothing } array e.index e.item (load (TObject array.name) 0 inner))
+                        (start [ TObject array.name ])
+                        entries
+                        |> void
+            in
+            { acc | fills = Array.pushLast (finished 10 name desc filled) acc.fills ++ filled.fills }
+                |> add (Op 89) 0 [ TObject array.name ]
+                |> add (Invoke { kind = Static, owner = ctx.owner, name = name, desc = desc }) 1 []
     in
-    Array.indexedFoldl
-        (\i item acc ->
-            add (Op 89) 0 [ TObject array.name ] acc
-                |> int i
-                |> emit ctx Push item
-                |> add (Op array.store) 3 []
-        )
-        (int (Array.length a.items) st |> add array.new 1 [ TObject array.name ])
-        a.items
+    (if weight > Reading.fillWeight && Array.all Reading.closedLiteral a.items then
+        Array.foldl part made (Reading.fillParts a.items)
+
+     else
+        Array.indexedFoldl (\i item acc -> element ctx array i item (add (Op 89) 0 [ TObject array.name ] acc)) made a.items
+    )
         |> static "geng/Rt" "arr_made" [ P ] P
+
+
+{-| One element, put in the array on the stack, which it takes. -}
+element : Ctx -> { r | store : Int } -> Int -> Expr -> St -> St
+element ctx array i item st =
+    int i st
+        |> emit ctx Push item
+        |> add (Op array.store) 3 []
 
 
 {-| A long array of integers as strings, which a class file holds in a byte or
@@ -1521,6 +1556,12 @@ finished access name desc st =
     }
 
 
+{-| A method, and those that fill its literals. -}
+withFills : Int -> String -> String -> St -> Array Made
+withFills access name desc st =
+    Array.pushFirst (finished access name desc st) st.fills
+
+
 {-| Parameters' locals, from a slot on. -}
 bound : Int -> Array Low.Param -> Array { name : String, bound : Bound }
 bound from params =
@@ -1531,7 +1572,7 @@ bound from params =
         |> .out
 
 
-function : Tables -> Fun -> Made
+function : Tables -> Fun -> Array Made
 function t f =
     let
         closure =
@@ -1545,7 +1586,7 @@ function t f =
 
         ctx =
             Array.foldl (\p acc -> bind p.name p.bound.shape p.bound.slot acc)
-                { t = t, self = closure, env = Dict.empty, joins = Dict.empty, group = Nothing, row = 0 }
+                { t = t, owner = f.owner, method = f.fun.name, self = closure, env = Dict.empty, joins = Dict.empty, group = Nothing, row = 0 }
                 (bound
                     (if self then
                         1
@@ -1565,7 +1606,7 @@ function t f =
                     locals
                 )
     in
-    finished 9 f.fun.name (functionDesc f.fun) <|
+    withFills 9 f.fun.name (functionDesc f.fun) <|
         when Dict.get f.fun.name t.memberOf is
             Just m ->
                 -- The member's entry: the group's method, told which to run.
@@ -1618,7 +1659,7 @@ zero shape =
             literal (Low.LInt 0) shape
 
 
-groupMethod : Tables -> Group -> Made
+groupMethod : Tables -> Group -> Array Made
 groupMethod t g =
     let
         begun =
@@ -1659,7 +1700,7 @@ groupMethod t g =
                         ctx =
                             Array.map2 (\p slot -> { p = p, slot = Maybe.withDefault 0 (Array.get slot locals) }) f.fun.params at
                                 |> Array.foldl (\x c -> bind x.p.name x.p.shape x.slot c)
-                                    { t = t, self = "", env = Dict.empty, joins = Dict.empty, group = Just { label = head.label, mark = m, group = g }, row = 0 }
+                                    { t = t, owner = g.owner, method = g.name, self = "", env = Dict.empty, joins = Dict.empty, group = Just { label = head.label, mark = m, group = g }, row = 0 }
                     in
                     place a.to m acc |> emit ctx Return f.fun.body
 
@@ -1669,7 +1710,7 @@ groupMethod t g =
     Array.indexedFoldl arm aimed labeled.arms
         |> place other.label m
         |> crash "a trampoline's member"
-        |> finished 9 g.name (signature (Array.pushFirst I4 g.slots) (descOf g.group.result))
+        |> withFills 9 g.name (signature (Array.pushFirst I4 g.slots) (descOf g.group.result))
 
 
 {-| A top-level value, computed once, when it is first read: what reads it,
@@ -1685,7 +1726,7 @@ cafMethods t owner c =
             fresh begun
 
         ctx =
-            { t = t, self = "", env = Dict.empty, joins = Dict.empty, group = Nothing, row = 0 }
+            { t = t, owner = owner, method = c.name, self = "", env = Dict.empty, joins = Dict.empty, group = Nothing, row = 0 }
 
         slot op pops pushed =
             add (OfField { op = op, owner = owner, name = "slot_" ++ c.name, desc = descOf c.shape }) pops pushed
@@ -1693,18 +1734,19 @@ cafMethods t owner c =
         flag op pops pushed =
             add (OfField { op = op, owner = owner, name = "done_" ++ c.name, desc = "Z" }) pops pushed
     in
-    [ emit ctx Return c.body begun |> finished 10 ("make_" ++ c.name) ("()" ++ descOf c.shape)
-    , flag 178 0 [ TInt ] done.st
-        |> branch 154 1 done.label
-        |> static owner ("make_" ++ c.name) [] c.shape
-        |> slot 179 1 []
-        |> int 1
-        |> flag 179 1 []
-        |> place done.label (mark begun)
-        |> slot 178 0 [ typeOf c.shape ]
-        |> finish Return c.shape
-        |> finished 9 c.name ("()" ++ descOf c.shape)
-    ]
+    Array.pushLast
+        (flag 178 0 [ TInt ] done.st
+            |> branch 154 1 done.label
+            |> static owner ("make_" ++ c.name) [] c.shape
+            |> slot 179 1 []
+            |> int 1
+            |> flag 179 1 []
+            |> place done.label (mark begun)
+            |> slot 178 0 [ typeOf c.shape ]
+            |> finish Return c.shape
+            |> finished 9 c.name ("()" ++ descOf c.shape)
+        )
+        (emit ctx Return c.body begun |> withFills 10 ("make_" ++ c.name) ("()" ++ descOf c.shape))
 
 
 void : St -> St
@@ -2163,8 +2205,8 @@ program low =
             }
 
         made =
-            Array.map (\f -> { owner = f.owner, made = function t f }) (Dict.values funs)
-                ++ Array.map (\g -> { owner = g.owner, made = groupMethod t g }) groups
+            Array.mapAndFlatten (\f -> Array.map (\m -> { owner = f.owner, made = m }) (function t f)) (Dict.values funs)
+                ++ Array.mapAndFlatten (\g -> Array.map (\m -> { owner = g.owner, made = m }) (groupMethod t g)) groups
                 ++ Array.mapAndFlatten (\c -> Array.map (\m -> { owner = c.owner, made = m }) (cafMethods t c.owner c.caf)) cafs
 
         modules =
