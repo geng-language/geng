@@ -8,13 +8,15 @@ turn. Part of `Geng.Refine.Check`, split from it whole. -}
 
 import Dict exposing (Dict)
 import Geng.Core as Core exposing (Expr, Node(..), Pattern(..), Step(..))
-import Geng.Refine.Atom exposing (measureKey)
+import Geng.Refine.Atom as Atom exposing (measureKey)
 import Geng.Refine.Check.Calls exposing (substitute)
 import Geng.Refine.Check.Facts exposing (binderKey, factOf, qualKey, visible)
 import Geng.Refine.Check.Goals exposing (coneIndex, gatherFrom, isProved, solve)
 import Geng.Refine.Check.Invariants exposing (recordBuilt)
 import Geng.Refine.Check.Show exposing (measureShown)
+import Geng.Refine.Check.Table as Table
 import Geng.Refine.Check.Types exposing (Candidate, Loop, State, Value(..), Wrap)
+import Geng.Refine.Check.Values exposing (foldKey, foldPrefixKey)
 import Geng.Refine.Formula as F
 import Geng.Refine.Goal exposing (Query)
 import Geng.Refine.Lin as Lin exposing (Lin)
@@ -38,7 +40,7 @@ infer probed key captured =
             Array.keepIf (\c -> c.key == key) probed.recorded
 
         none reason =
-            { params = Dict.get key probed.paramsOf |> Maybe.withDefault [] |> Array.map .value, invariant = [], reason = reason, queries = [], wrapped = [], answers = Nothing }
+            { params = Dict.get key probed.paramsOf |> Maybe.withDefault [] |> Array.map .value, invariant = [], reason = reason, queries = [], wrapped = [], answers = Nothing, turns = Nothing }
     in
     when Dict.get key probed.paramsOf is
         Nothing ->
@@ -50,6 +52,13 @@ infer probed key captured =
 
             else if Array.any (\c -> Array.length c.args < Array.length params) calls then
                 none "a call gives it fewer arguments than it takes"
+
+            else if Basics.not (Array.any (\c -> Basics.not c.recursive) calls) then
+                -- With no call from outside, every candidate is established
+                -- by none, so all of them are kept, those that contradict the
+                -- path to a call inside too, and every question asked there
+                -- holds of nothing (`m4-lemmas.md` §LM14).
+                none "nothing calls it from outside, so no call establishes an invariant"
 
             else
                 let
@@ -180,7 +189,8 @@ infer probed key captured =
                         kept established.kept established.queries established.wrapped
 
                     pruned =
-                        minimal probed.recording
+                        minimal probed.budget
+                            probed.recording
                             (let
                                 offered =
                                     candidates { probed | compared = Array.keepIf (\c -> Basics.not c.asked) probed.compared } key params captured
@@ -199,7 +209,7 @@ infer probed key captured =
                             |> Array.keepIf
                                 (\w ->
                                     Basics.not (Array.any (\c -> c.text == w.item.text) invariant.kept)
-                                        && (when F.valid (Array.map .formula invariant.kept) w.item.formula is
+                                        && (when F.validWithin probed.budget (Array.map .formula invariant.kept) w.item.formula is
                                                 F.Proved ->
                                                     False
 
@@ -217,7 +227,7 @@ infer probed key captured =
                                 )
                                 []
                 in
-                { params = values, invariant = pruned.invariant, reason = "", queries = invariant.queries ++ pruned.queries, wrapped = wrapped, answers = Nothing }
+                { params = values, invariant = pruned.invariant, reason = "", queries = invariant.queries ++ pruned.queries, wrapped = wrapped, answers = Nothing, turns = Nothing }
 
 
 {-| The items `test` holds of, the questions it asks kept. -}
@@ -252,8 +262,8 @@ keepWith test items queries =
 {-| `invariant` without each candidate the others still kept imply, tried in
 order, so `0 <= j` goes where `0 < j` stays. It says no less, only shorter.
 -}
-minimal : Bool -> Dict String {} -> Array Candidate -> { invariant : Array Candidate, queries : Array Query }
-minimal recording asked invariant =
+minimal : Int -> Bool -> Dict String {} -> Array Candidate -> { invariant : Array Candidate, queries : Array Query }
+minimal budget recording asked invariant =
     let
         -- what the body asks is tried first, so that of two candidates
         -- that say the same, the one the loop's own values offered stays
@@ -272,7 +282,7 @@ minimal recording asked invariant =
                     Array.map .formula others
 
                 tried =
-                    F.validCounted hypotheses c.formula
+                    F.validCountedWithin budget hypotheses c.formula
 
                 verdict =
                     tried.verdict
@@ -324,12 +334,455 @@ candidates probed key params captured =
                     when v.value is
                         VContainer k ->
                             Dict.get k probed.measures
-                                |> Maybe.map (\m -> { name = measureShown probed m ++ " " ++ v.name, lin = Lin.variable (measureKey m k), param = v.param })
+                                |> Maybe.map (\m -> { name = measureShown probed m ++ " " ++ v.name, lin = Lin.variable (measureKey m k), param = v.param, key = k })
 
                         _ ->
                             Nothing
                 )
                 tagged
+
+        -- a record parameter's container fields, each by the measure the
+        -- walk gave the field it read (`m4-lemmas.md` §LM42)
+        recordFields =
+            params
+                |> Array.mapAndFlatten
+                    (\p ->
+                        when p.value is
+                            VRecord r ->
+                                probed.measures
+                                    |> Dict.foldl
+                                        (\k m acc ->
+                                            if String.startsWith (r.from ++ ".") k && Basics.not (String.contains "." (String.dropFirst (String.count r.from + 1) k)) then
+                                                Array.pushLast { name = measureShown probed m ++ " " ++ p.name ++ "." ++ String.dropFirst (String.count r.from + 1) k, lin = Lin.variable (measureKey m k), param = True, key = k } acc
+
+                                            else
+                                                acc
+                                        )
+                                        []
+
+                            _ ->
+                                []
+                    )
+
+        -- each fold measure of a parameter's container, or of a record
+        -- parameter's container field, that the walk met (`m4-lemmas.md`
+        -- §LM43): its atom is defined where the body puts an element onto it
+        paramKeys =
+            params
+                |> Array.mapAndFlatten
+                    (\p ->
+                        when p.value is
+                            VContainer k ->
+                                [ { key = k, name = p.name } ]
+
+                            VRecord r ->
+                                [ { key = r.from, name = p.name } ]
+
+                            _ ->
+                                []
+                    )
+
+        -- by `definedAbout`, each parameter's own definitions and its
+        -- fields'
+        foldTerms =
+            paramKeys
+                |> Array.foldl (\pk acc -> Dict.union (Dict.get pk.key probed.definedAbout |> Maybe.withDefault Dict.empty) acc) Dict.empty
+                |> Dict.foldl
+                    (\atom _ acc ->
+                        when Atom.foldAtomParts atom is
+                            Just parts ->
+                                when Array.findFirst (\pk -> parts.key == pk.key || (String.startsWith (pk.key ++ ".") parts.key && Basics.not (String.contains "." (String.dropFirst (String.count pk.key + 1) parts.key)))) paramKeys is
+                                    Just found ->
+                                        let
+                                            measure =
+                                                String.split "." parts.measure |> Array.last |> Maybe.withDefault parts.measure
+
+                                            shownKey =
+                                                if parts.key == found.value.key then
+                                                    found.value.name
+
+                                                else
+                                                    found.value.name ++ String.dropFirst (String.count found.value.key) parts.key
+                                        in
+                                        Array.pushLast { name = measure ++ " " ++ shownKey, lin = Lin.variable atom, param = True, key = parts.key } acc
+
+                                    Nothing ->
+                                        acc
+
+                            Nothing ->
+                                acc
+                    )
+                    []
+
+        -- a fold's turns against what its accumulator holds: each container
+        -- at most, or exactly, the turns, and all of them together, as a
+        -- step that adds at most one element, or exactly one, keeps
+        -- (`m4-lemmas.md` §LM42); a fold measure's term in place of a
+        -- container's length, one term of each container in a sum (§LM43)
+        turnsCandidates =
+            when Array.findFirst (\v -> v.param && v.name == Table.theTurns) ints is
+                Just found ->
+                    let
+                        t =
+                            found.value
+
+                        held =
+                            Array.keepIf .param containers ++ recordFields ++ foldTerms
+
+                        each =
+                            held
+                                |> Array.mapAndFlatten
+                                    (\c ->
+                                        [ { formula = F.le c.lin t.lin, text = c.name ++ " <= " ++ t.name }
+                                        , { formula = F.eq c.lin t.lin, text = c.name ++ " == " ++ t.name }
+                                        ]
+                                    )
+
+                        -- the containers in the order met, each with its terms
+                        groups =
+                            Array.foldl
+                                (\c acc ->
+                                    when Array.findFirst (\g -> g.key == c.key) acc is
+                                        Just group ->
+                                            Array.set group.index { key = c.key, terms = Array.pushLast c group.value.terms } acc
+
+                                        Nothing ->
+                                            Array.pushLast { key = c.key, terms = [ c ] } acc
+                                )
+                                []
+                                held
+
+                        sums =
+                            Array.foldl
+                                (\g acc -> Array.mapAndFlatten (\combo -> Array.map (\c -> Array.pushLast c combo) g.terms) acc |> Array.takeFirst 16)
+                                [ [] ]
+                                groups
+
+                        together =
+                            if Array.length groups >= 2 then
+                                sums
+                                    |> Array.mapAndFlatten
+                                        (\combo ->
+                                            let
+                                                total =
+                                                    Array.foldl (\c acc -> Lin.add acc c.lin) (Lin.fromInt 0) combo
+
+                                                text =
+                                                    String.join " + " (Array.map .name combo)
+                                            in
+                                            [ { formula = F.le total t.lin, text = text ++ " <= " ++ t.name }
+                                            , { formula = F.eq total t.lin, text = text ++ " == " ++ t.name }
+                                            ]
+                                        )
+
+                            else
+                                []
+                    in
+                    each
+                        ++ together
+                        -- one sequence candidate a fold: two, assumed
+                        -- together, read each other without end
+                        ++ (when contents t is
+                                [] ->
+                                    prefixes t
+
+                                offered ->
+                                    offered
+                           )
+                        ++ counts t
+
+                Nothing ->
+                    []
+
+        -- a count kept beside a fold the measure of what it has visited
+        -- (`m4-lemmas.md` §LM49): each `Int` accumulator, by each fold
+        -- measure of the folded array the walk met, its first `the turns`
+        -- elements' measure, or a `foldr`'s last, which each turn defines
+        -- (`Walk.Call.foldPrefixStep`)
+        counts t =
+            when Array.findFirst (\v -> v.name == Table.theFoldedValue) tagged |> Maybe.map .value is
+                Just { value = VContainer f } ->
+                    if Dict.get f probed.measures == Just "Array.length" && (String.contains (Table.stepOf "foldl") key || String.contains (Table.stepOf "foldr") key) then
+                        let
+                            fromTheEnd =
+                                String.contains (Table.stepOf "foldr") key
+
+                            visited =
+                                foldPrefixKey fromTheEnd f t.lin
+
+                            -- the fold measures a turn defined of what the
+                            -- fold has visited: those of its elements' type
+                            -- (`Walk.Call.foldPrefixStep`), by their atoms of
+                            -- it, or their sequences' lengths
+                            met =
+                                Dict.keys probed.defined
+                                    |> Array.mapAndKeepJust (\atom -> Maybe.orElseLazy (\_ -> Atom.sequenceMeasureParts atom) (Atom.foldAtomParts atom))
+                                    |> Array.keepIf (\parts -> parts.key == visited)
+                                    |> Array.foldl (\parts acc -> Dict.set parts.measure {} acc) Dict.empty
+                                    |> Dict.keys
+                                    |> Array.mapAndKeepJust (\m -> Dict.get m probed.measureDefs |> Maybe.andThen .fold)
+
+                            slice =
+                                if fromTheEnd then
+                                    "Array.slice (Array.length (" ++ Table.theFoldedValue ++ ") - " ++ t.name ++ ") (Array.length (" ++ Table.theFoldedValue ++ ")) (" ++ Table.theFoldedValue ++ ")"
+
+                                else
+                                    "Array.slice 0 (" ++ t.name ++ ") (" ++ Table.theFoldedValue ++ ")"
+
+                            shown fm =
+                                when fm.sequence is
+                                    Just True ->
+                                        "Bytes.length (" ++ fm.measure.name ++ " (" ++ slice ++ "))"
+
+                                    Just False ->
+                                        "Array.length (" ++ fm.measure.name ++ " (" ++ slice ++ "))"
+
+                                    Nothing ->
+                                        fm.measure.name ++ " (" ++ slice ++ ")"
+                        in
+                        ints
+                            |> Array.keepIf (\x -> x.param && x.name /= Table.theTurns)
+                            |> Array.mapAndFlatten
+                                (\x ->
+                                    Array.map
+                                        (\fm -> { formula = F.eq x.lin (Lin.variable (foldKey fm visited)), text = x.name ++ " == " ++ shown fm })
+                                        met
+                                )
+
+                    else
+                        []
+
+                _ ->
+                    []
+
+        -- an accumulator array the same as what was folded so far
+        -- (`m4-lemmas.md` §LM44): the folded value's first `the turns`
+        -- elements, or its last, as a copy by `foldl` or `foldr` keeps
+        prefixes t =
+            when Array.findFirst (\v -> v.name == Table.theFoldedValue) tagged |> Maybe.map .value is
+                Just { value = VContainer f } ->
+                    if Dict.get f probed.measures == Just "Array.length" then
+                        let
+                            whole =
+                                Atom.seqName (Atom.SeqNamed { bytes = False, key = f })
+
+                            size =
+                                Lin.variable (measureKey "Array.length" f)
+
+                            arrays =
+                                (Array.keepIf .param containers ++ recordFields)
+                                    |> Array.keepIf (\c -> Dict.get c.key probed.measures == Just "Array.length")
+
+                            same c lo hi =
+                                F.eq (Lin.variable (Atom.seqSame (Atom.seqName (Atom.SeqNamed { bytes = False, key = c.key })) (Atom.seqName (Atom.SeqSlice { bytes = False, lo = lo, hi = hi, from = whole })))) (Lin.fromInt 1)
+
+                            name c =
+                                String.dropFirst (String.count "Array.length ") c.name
+
+                            -- the end the fold starts from: both, assumed
+                            -- together, read each other at new indices
+                            -- without end
+                            fromTheEnd =
+                                String.contains (Table.stepOf "foldr") key || String.contains (Table.stepOf "indexedFoldr") key
+                        in
+                        arrays
+                            |> Array.map
+                                (\c ->
+                                    if fromTheEnd then
+                                        { formula = same c (Lin.sub size t.lin) size, text = name c ++ " == Array.slice (Array.length (" ++ Table.theFoldedValue ++ ") - " ++ t.name ++ ") (Array.length (" ++ Table.theFoldedValue ++ ")) (" ++ Table.theFoldedValue ++ ")" }
+
+                                    else
+                                        { formula = same c (Lin.fromInt 0) t.lin, text = name c ++ " == Array.slice 0 (" ++ t.name ++ ") (" ++ Table.theFoldedValue ++ ")" }
+                                )
+
+                    else
+                        []
+
+                _ ->
+                    []
+
+        -- what the accumulator has made so far, a prefix of a sequence the
+        -- loop reads around it (`m4-lemmas.md` §LM44): each array a measure
+        -- folds to a sequence, by that measure, then each other array, a
+        -- `Bytes`'s by `Bytes.fromUInt8s`, appended in order, the same as
+        -- that sequence's first `the turns` elements, as `runsOf` keeps of
+        -- the bytes it reads by a range's indices; offered only where such a
+        -- measure of the accumulator is met
+        contents t =
+            let
+                shown k =
+                    paramKeys
+                        |> Array.findFirst (\pk -> k == pk.key || String.startsWith (pk.key ++ ".") k)
+                        |> Maybe.map (\found -> found.value.name ++ String.dropFirst (String.count found.value.key) k)
+                        |> Maybe.withDefault k
+
+                direct k =
+                    Array.any (\pk -> k == pk.key || (String.startsWith (pk.key ++ ".") k && Basics.not (String.contains "." (String.dropFirst (String.count pk.key + 1) k)))) paramKeys
+
+                -- each sequence measure's length the body defines, of a
+                -- parameter's array or a record parameter's array field
+                -- each sequence a measure folds a parameter's array to, or a
+                -- record parameter's array field, that the body defined or
+                -- learned of: by its length, or by an equality it is in
+                measured =
+                    let
+                        ofLength atom =
+                            when String.split " " atom is
+                                [ m, k ] ->
+                                    if m == "Bytes.length" || m == "Array.length" then
+                                        [ { bytes = m == "Bytes.length", key = k } ]
+
+                                    else
+                                        []
+
+                                _ ->
+                                    []
+
+                        ofSame atom =
+                            when Atom.seqSameParts atom is
+                                Just parts ->
+                                    [ parts.left, parts.right ]
+                                        |> Array.mapAndKeepJust
+                                            (\name ->
+                                                when Atom.seqOf name is
+                                                    Just (Atom.SeqNamed n) ->
+                                                        Just { bytes = n.bytes, key = n.key }
+
+                                                    _ ->
+                                                        Nothing
+                                            )
+
+                                Nothing ->
+                                    []
+
+                        atoms =
+                            Dict.keys probed.defined
+                                ++ Array.mapAndFlatten (\k -> F.atoms k.formula) probed.known
+                                ++ Array.mapAndFlatten (\d -> F.atoms d.formula) (Dict.values probed.defined)
+                    in
+                    atoms
+                        |> Array.mapAndFlatten (\atom -> ofLength atom ++ ofSame atom)
+                        |> Array.foldl (\found acc -> Dict.set found.key found.bytes acc) Dict.empty
+                        |> Dict.foldl
+                            (\k bytes acc ->
+                                when Atom.foldAtomParts k is
+                                    Just parts ->
+                                        if direct parts.key then
+                                            Array.pushLast
+                                                { bytes = bytes
+                                                , seq = Atom.seqName (Atom.SeqNamed { bytes = bytes, key = k })
+                                                , of_ = parts.key
+                                                , name = (String.split "." parts.measure |> Array.last |> Maybe.withDefault parts.measure) ++ " " ++ shown parts.key
+                                                }
+                                                acc
+
+                                        else
+                                            acc
+
+                                    Nothing ->
+                                        acc
+                            )
+                            []
+
+                held =
+                    Array.keepIf .param containers ++ recordFields
+
+                terms bytes =
+                    let
+                        byMeasure =
+                            measured |> Array.keepIf (\m -> m.bytes == bytes)
+
+                        ownBytes =
+                            if bytes then
+                                held
+                                    |> Array.keepIf (\c -> Dict.get c.key probed.measures == Just "Bytes.length")
+                                    |> Array.map (\c -> { seq = Atom.seqName (Atom.SeqNamed { bytes = True, key = c.key }), name = shown c.key })
+
+                            else
+                                []
+
+                        arrays =
+                            held
+                                |> Array.keepIf (\c -> Dict.get c.key probed.measures == Just "Array.length" && Basics.not (Array.any (\m -> m.of_ == c.key) measured))
+                                |> Array.map
+                                    (\c ->
+                                        let
+                                            whole =
+                                                Atom.seqName (Atom.SeqNamed { bytes = False, key = c.key })
+                                        in
+                                        if bytes then
+                                            { seq = Atom.seqName (Atom.SeqOf { from = whole }), name = "Bytes.fromUInt8s " ++ shown c.key }
+
+                                        else
+                                            { seq = whole, name = shown c.key }
+                                    )
+                    in
+                    Array.map (\m -> { seq = m.seq, name = m.name }) byMeasure ++ ownBytes ++ arrays
+
+                together bytes parts =
+                    when Array.popFirst parts is
+                        Just { first, rest } ->
+                            if Array.isEmpty rest then
+                                Just first
+
+                            else
+                                Just
+                                    { seq = Array.foldl (\p acc -> Atom.seqName (Atom.SeqAppend { left = acc, right = p.seq })) first.seq rest
+                                    , name =
+                                        if bytes then
+                                            "Bytes.flatten [ " ++ String.join ", " (Array.map .name parts) ++ " ]"
+
+                                        else
+                                            String.join " ++ " (Array.map .name parts)
+                                    }
+
+                        Nothing ->
+                            Nothing
+            in
+            if Array.isEmpty measured then
+                []
+
+            else
+                tagged
+                    |> Array.keepIf (\v -> Basics.not v.param && v.name /= Table.theFoldedValue)
+                    |> Array.mapAndKeepJust
+                        (\v ->
+                            when v.value is
+                                VContainer k ->
+                                    when Dict.get k probed.measures is
+                                        Just "Bytes.length" ->
+                                            Just { key = k, name = v.name, bytes = True }
+
+                                        Just "Array.length" ->
+                                            Just { key = k, name = v.name, bytes = False }
+
+                                        _ ->
+                                            Nothing
+
+                                _ ->
+                                    Nothing
+                        )
+                    |> Array.mapAndKeepJust
+                        (\target ->
+                            together target.bytes (terms target.bytes)
+                                |> Maybe.map
+                                    (\made ->
+                                        let
+                                            prefix =
+                                                Atom.seqName (Atom.SeqSlice { bytes = target.bytes, lo = Lin.fromInt 0, hi = t.lin, from = Atom.seqName (Atom.SeqNamed { bytes = target.bytes, key = target.key }) })
+
+                                            slice =
+                                                if target.bytes then
+                                                    "Bytes.slice"
+
+                                                else
+                                                    "Array.slice"
+                                        in
+                                        { formula = F.eq (Lin.variable (Atom.seqSame made.seq prefix)) (Lin.fromInt 1)
+                                        , text = made.name ++ " == " ++ slice ++ " 0 (" ++ t.name ++ ") " ++ target.name
+                                        }
+                                    )
+                        )
 
         zero =
             Lin.fromInt 0
@@ -392,10 +845,10 @@ candidates probed key params captured =
                     )
 
         paramAtoms =
-            Array.foldl (\x acc -> Array.foldl (\a inner -> Dict.set a {} inner) acc (Lin.variables x.lin)) Dict.empty (Array.keepIf .param (ints ++ containers))
+            Array.foldl (\x acc -> Array.foldl (\a inner -> Dict.set a {} inner) acc (Lin.variables x)) Dict.empty (Array.map .lin (Array.keepIf .param ints) ++ Array.map .lin (Array.keepIf .param containers))
 
         allowed =
-            Array.foldl (\x acc -> Array.foldl (\a inner -> Dict.set a {} inner) acc (Lin.variables x.lin)) Dict.empty (ints ++ containers)
+            Array.foldl (\x acc -> Array.foldl (\a inner -> Dict.set a {} inner) acc (Lin.variables x)) Dict.empty (Array.map .lin ints ++ Array.map .lin (containers ++ recordFields ++ foldTerms))
 
         fromProgram =
             probed.compared
@@ -410,7 +863,7 @@ candidates probed key params captured =
                         Array.all (\a -> Dict.member a allowed) atoms && Array.any (\a -> Dict.member a paramAtoms) atoms
                     )
     in
-    (signs ++ lengths ++ orders ++ sameLengths ++ fromProgram)
+    (signs ++ lengths ++ orders ++ sameLengths ++ turnsCandidates ++ fromProgram)
         |> Array.foldl
             (\c acc ->
                 if Dict.member c.text acc.seen then

@@ -58,7 +58,13 @@ invariant, where it is inferred and at each call; and arithmetic's
 obligation (D799), by its kind (`the sum`) and as written; and a sum that
 may wrap where a loop's invariant was inferred, which cost the loop the
 candidates its requirement names (`m4-refine-wrap.md` §WR99): a question
-`geng report proofs` asks, which never refuses a program.
+`geng report proofs` asks, which never refuses a program; a value a
+recursive measure's body looks at, owed within its type for code's call of
+the measure to be its value (`m4-lemmas.md` §LM52), which refuses nothing
+either; and that a
+recursion through a function whose result refinement a call inside it
+assumes ends (`m4-lemmas.md` §LM8), which the termination report asks and,
+for now, refuses nothing.
 -}
 type About
     = Argument { callee : String, name : String }
@@ -69,12 +75,17 @@ type About
     | OwnRefinements String
     | Invariant String
     | TypeInvariant String
-    | Obligation { kind : String, text : String, width : String }
+    | Obligation { kind : String, text : String, width : String, unfolded : String }
     | InvariantLost { kind : String, text : String, width : String, loop : String }
+    | MeasureLooksAt { kind : String, text : String, width : String, unfolded : String, measure : String }
     | Fallback { kind : String, text : String, meantReason : String, meantWords : String }
     | NotAFallback String
     | UnusedReason { reason : String, words : String }
     | ReasonWithoutWords String
+    | Termination String
+    | Trusted String
+    | Lemma String
+    | LemmaAnswerRead String
 
 
 {-| The report's words for what a goal is about. -}
@@ -105,11 +116,22 @@ aboutText about =
         TypeInvariant name ->
             "the invariant of " ++ name
 
-        Obligation { kind, text, width } ->
-            kind ++ " " ++ text ++ " stays within " ++ width
+        Obligation { kind, text, width, unfolded } ->
+            if unfolded == "" then
+                kind ++ " " ++ text ++ " stays within " ++ width
+
+            else
+                kind ++ " " ++ text ++ ", in " ++ unfolded ++ " unfolded, stays within " ++ width
 
         InvariantLost { kind, text, width, loop } ->
             kind ++ " " ++ text ++ " stays within " ++ width ++ ", for " ++ loop ++ "'s invariant"
+
+        MeasureLooksAt { kind, text, width, unfolded, measure } ->
+            if unfolded == "" then
+                kind ++ " " ++ text ++ ", which " ++ measure ++ " looks at, stays within " ++ width
+
+            else
+                kind ++ " " ++ text ++ ", in " ++ unfolded ++ " unfolded, which " ++ measure ++ " looks at, stays within " ++ width
 
         Fallback { kind, text } ->
             kind ++ " " ++ text ++ " is unreachable"
@@ -122,6 +144,18 @@ aboutText about =
 
         ReasonWithoutWords reason ->
             "the reason " ++ reason ++ " has a doc comment"
+
+        Termination callee ->
+            "the recursion through " ++ callee ++ " ends"
+
+        Trusted name ->
+            "what " ++ name ++ " promises of its result"
+
+        Lemma name ->
+            "what the lemma " ++ name ++ " proves"
+
+        LemmaAnswerRead name ->
+            "the lemma " ++ name ++ " is called as a fact"
 
 
 {-| `Refuted` carries the values that break the goal, each named as the

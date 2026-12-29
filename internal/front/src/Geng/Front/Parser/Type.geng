@@ -97,8 +97,24 @@ parenthesized start =
                             |> P.andThen
                                 (\tipe ->
                                     Space.checkIndent tipe.end E.tParenthesisIndentEnd
-                                        |> skip (P.word1 0x29 E.tParenthesisEnd)
-                                        |> skip (P.addEnd start (Src.TParens tipe.value))
+                                        -- `({} where P)`, a refined type with no name:
+                                        -- a lemma's answer (geng-lang `m4-lemmas.md`
+                                        -- §LM20)
+                                        |> skip wherePredicate
+                                        |> P.andThen
+                                            (\maybePredicate ->
+                                                P.word1 0x29 E.tParenthesisEnd
+                                                    |> skip
+                                                        (P.addEnd start
+                                                            (when maybePredicate is
+                                                                Nothing ->
+                                                                    Src.TParens tipe.value
+
+                                                                Just _ ->
+                                                                    Src.TNamed { colon = Nothing, name = at start start Src.unnamed, type_ = tipe.value, predicate = maybePredicate }
+                                                            )
+                                                        )
+                                            )
                                 )
             )
 
@@ -196,19 +212,7 @@ namedType taken start =
                                 |> P.andThen
                                     (\tipe ->
                                         Space.checkIndent tipe.end E.tParenthesisIndentEnd
-                                            |> skip
-                                                (P.oneOfWithFallback
-                                                    [ Keyword.where_ E.tParenthesisEnd
-                                                        |> skip (Space.chompAndCheckIndent E.tParenthesisSpace E.tParenthesisPredicate)
-                                                        |> skip (withText (chain {}))
-                                                        |> P.andThen
-                                                            (\predicate ->
-                                                                Space.checkIndent predicate.end E.tParenthesisIndentEnd
-                                                                    |> P.map (\_ -> Just { expr = predicate.value, source = predicate.text })
-                                                            )
-                                                    ]
-                                                    Nothing
-                                                )
+                                            |> skip wherePredicate
                                             |> P.andThen
                                                 (\maybePredicate ->
                                                     P.word1 0x29 E.tParenthesisEnd
@@ -220,6 +224,22 @@ namedType taken start =
 
 
 -- PREDICATES
+
+
+{-| `where predicate`, if it is there, with the predicate's text. -}
+wherePredicate : P.Parser E.TParenthesis (Maybe { expr : Src.Expr, source : String })
+wherePredicate =
+    P.oneOfWithFallback
+        [ Keyword.where_ E.tParenthesisEnd
+            |> skip (Space.chompAndCheckIndent E.tParenthesisSpace E.tParenthesisPredicate)
+            |> skip (withText (chain {}))
+            |> P.andThen
+                (\predicate ->
+                    Space.checkIndent predicate.end E.tParenthesisIndentEnd
+                        |> P.map (\_ -> Just { expr = predicate.value, source = predicate.text })
+                )
+        ]
+        Nothing
 
 
 {-| A predicate and its source text (D812): from where the parser started
@@ -445,17 +465,88 @@ call start func args end =
     { value = at start end (Src.Call { function = func, args = args }), end = end }
 
 
-{-| A name and its fields, as a measure's argument. -}
-argument : P.Parser E.TParenthesis Operand
-argument =
+{-| Whether a measure's argument follows: a name, a literal, an array or a
+chain in parentheses, after the space. Only looked at, so that a name
+followed by an operator or the predicate's end is a name. -}
+callArgumentFollows : {} -> P.Parser E.TParenthesis Bool
+callArgumentFollows {} =
+    P.oneOfWithFallback
+        [ P.lookAhead
+            (predicateSpace
+                |> skip P.getPosition
+                |> P.andThen
+                    (\start ->
+                        P.oneOf E.tParenthesisPredicate
+                            [ Var.lower E.tParenthesisPredicate |> P.map (\_ -> {})
+                            , P.word1 0x28 E.tParenthesisPredicate
+                            , P.word1 0x5B E.tParenthesisPredicate
+                            , literal start |> P.map (\_ -> {})
+                            ]
+                    )
+            )
+            |> P.map (\_ -> True)
+        ]
+        False
+
+
+{-| A measure's arguments, one after another while one follows (geng-lang
+`m4-lemmas.md` §LM24). -}
+callArguments : Array Src.Expr -> P.Parser E.TParenthesis { args : Array Src.Expr, end : Can.Position }
+callArguments before =
+    predicateSpace
+        |> skip callOperand
+        |> P.andThen
+            (\arg ->
+                let
+                    args =
+                        Array.pushLast arg.value before
+                in
+                callArgumentFollows {}
+                    |> P.andThen
+                        (\more ->
+                            if more then
+                                callArguments args
+
+                            else
+                                P.succeed { args = args, end = arg.end }
+                        )
+            )
+
+
+{-| A measure's argument: a remainder's operand, or an array written in
+place, each entry a chain, `Bytes.flatten [ a, b ]` (geng-lang
+`m4-lemmas.md` §LM46), which canonicalize allows only there. -}
+callOperand : P.Parser E.TParenthesis Operand
+callOperand =
     P.getPosition
         |> P.andThen
-            (\argStart ->
-                Var.lower E.tParenthesisPredicate
-                    |> P.andThen
-                        (\argName ->
-                            P.getPosition
-                                |> P.andThen (\nameEnd -> predicateFields argStart (at argStart nameEnd (Src.Var { varType = Src.LowVar, name = argName })) nameEnd)
+            (\start ->
+                P.oneOf E.tParenthesisPredicate
+                    [ P.word1 0x5B E.tParenthesisPredicate |> skip (arrayEntries start [])
+                    , remainderOperand {}
+                    ]
+            )
+
+
+arrayEntries : Can.Position -> Array Src.Expr -> P.Parser E.TParenthesis Operand
+arrayEntries start before =
+    predicateSpace
+        |> skip (chain {})
+        |> P.andThen
+            (\entry ->
+                let
+                    entries =
+                        Array.pushLast entry.value before
+                in
+                Space.chompAndCheckIndent E.tParenthesisSpace E.tParenthesisIndentEnd
+                    |> skip (Space.checkIndent entry.end E.tParenthesisIndentEnd)
+                    |> skip
+                        (P.oneOf E.tParenthesisEnd
+                            [ P.word1 0x2C E.tParenthesisEnd |> P.andThen (\_ -> arrayEntries start entries)
+                            , P.word1 0x5D E.tParenthesisEnd
+                                |> skip P.getPosition
+                                |> P.map (\end -> { value = at start end (Src.Array entries), end = end })
+                            ]
                         )
             )
 
@@ -482,15 +573,12 @@ variable start func end =
                                 )
 
                     else
-                        P.oneOfWithFallback
-                            [ P.lookAhead (predicateSpace |> skip (Var.lower E.tParenthesisPredicate)) |> P.map (\_ -> True) ]
-                            False
+                        callArgumentFollows {}
                             |> P.andThen
                                 (\called ->
                                     if called then
-                                        predicateSpace
-                                            |> skip argument
-                                            |> P.map (\arg -> call start func [ arg.value ] arg.end)
+                                        callArguments []
+                                            |> P.map (\given -> call start func given.args given.end)
 
                                     else
                                         predicateFields start func end
@@ -522,9 +610,8 @@ variable start func end =
                                     )
 
                         Nothing ->
-                            predicateSpace
-                                |> skip argument
-                                |> P.map (\arg -> call start func [ arg.value ] arg.end)
+                            callArguments []
+                                |> P.map (\given -> call start func given.args given.end)
 
                 Src.CapVar ->
                     refuseAt start

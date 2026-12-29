@@ -27,7 +27,7 @@ reaches. This bench makes the errors itself:
 The values are written twice:
 
 - in Haskell, linked against the compiler's own library
-  (`gren-0.1.0-inplace-common`, through `cabal exec`);
+  (of the version `gren.cabal` names, through `cabal exec`);
 - in Geng, built against `internal/front`, on node or natively.
 
 Each program prints every report's title, region, plain text

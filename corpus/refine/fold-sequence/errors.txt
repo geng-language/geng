@@ -1,0 +1,73 @@
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`flatPushedWrong` promises this of its result:
+
+    flat r == flat xss
+
+and I cannot show it here:
+
+35|     Array.pushLast ys xss
+        ^^^^^^^^^^^^^^^^^^^^^
+
+Here, with this value for its result, that is:
+
+    flat xss == flat (pushLast's result at 35:5)
+
+What I know here:
+
+    Array.length (pushLast's result at 35:5) == Array.length xss + 1
+        from the result refinement of `pushLast`
+    0 < Array.length xss || Array.length (flat xss) == 0
+        from the measure `flat`
+    0 < Array.length (pushLast's result at 35:5)
+        || Array.length (flat (pushLast's result at 35:5)) == 0
+        from the measure `flat`
+
+With `(flat xss == flat (pushLast's result at 35:5)) = False`, `Array.length
+(flat (pushLast's result at 35:5)) = 1`, `Array.length (flat xss) = 0`,
+`Array.length (pushLast's result at 35:5) = 1`, `Array.length xss = 0` and
+`Array.length ys = 1`, it is False.
+
+
+-- CANNOT DECIDE A REFINEMENT ------------------------------------ src/Main.geng
+
+`textWrong` promises this of its result:
+
+    text r == a
+
+and I could not decide whether it holds here:
+
+85|>    []
+86|>        |> Array.pushLast { control = False, bytes = a }
+87|>        |> Array.pushLast { control = True, bytes = b }
+
+Here, with this value for its result, that is:
+
+    text (pushLast's result at 85:5) == a
+
+What I know here:
+
+    Array.length (the array at 85:5) == 0    an array's own length
+    Array.length (pushLast's result at 85:5) == Array.length (the array at 85:5)
+        + 1
+        from the result refinement of `pushLast`
+    Array.length (pushLast's result at 85:5) == Array.length (pushLast's result
+        at 85:5) + 1
+        from the result refinement of `pushLast`
+    0 < Array.length (the array at 85:5)
+        || Bytes.length (text (the array at 85:5)) == 0
+        from the measure `text`
+    (0 < Array.length (pushLast's result at 85:5) || Bytes.length (text
+        (pushLast's result at 85:5)) == 0)
+        && (0 < Array.length (the array at 85:5) || Bytes.length (text (the
+            array at 85:5)) == 0)
+        from the measure `text`
+    0 < Array.length (pushLast's result at 85:5)
+        || Bytes.length (text (pushLast's result at 85:5)) == 0
+        from the measure `text`
+
+I cannot decide it: it is about what sequences hold, and reading them at the
+indices the question reaches did not end within 96 reads, each through at most 6
+of what made them: as when two sequences are appended in either order. A shorter
+chain of what makes them, or a fact about an element, can settle it.
+

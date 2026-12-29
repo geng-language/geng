@@ -54,9 +54,24 @@ data Decl
     -- "Parse.Module" collects; canonicalization holds it to a candidate's
     -- rules, and the checker asks its refinements without requiring them.
     Candidate (Maybe Src.DocComment) (A.Located Src.Value)
+  | -- | A value declaration under @\@trusted@ (geng-lang @m4-lemmas.md@
+    -- §LM13, Dbee8): an ordinary value, and a name "Parse.Module" collects;
+    -- canonicalization holds it to a trusted value's rules, and the checker
+    -- assumes its refinements without proving them.
+    Trusted (Maybe Src.DocComment) (A.Located Src.Value)
+  | -- | A value declaration under @\@lemma@ (geng-lang @m4-lemmas.md@
+    -- §LM20, Dbee17): an ordinary value, and a name "Parse.Module" collects;
+    -- canonicalization holds it to a lemma's rules. With whether
+    -- @\@trusted@ follows, which makes it an axiom (Dbee18).
+    Lemma (Maybe Src.DocComment) (A.Located Src.Value) Bool
   | -- | A custom type under @\@affine@ (geng-lang @m4-own.md@ D921): an
     -- ordinary custom type, and a name "Parse.Module" collects for Core.
     Affine (Maybe Src.DocComment) (A.Located Src.Union)
+  | -- | A value under @\@proofBudget(n)@ (geng-lang @m4-lemmas.md@ §LM47,
+    -- Dbee32): the declaration it is on, an annotated value, a candidate or
+    -- a lemma, and the most Omega tests one question of its check takes,
+    -- which "Parse.Module" collects.
+    Budgeted (A.Located Integer) Decl
   | Class (Maybe Src.DocComment) (A.Located Src.Class)
   | Instance (Maybe Src.DocComment) (A.Located Src.Instance)
   | Union (Maybe Src.DocComment) (A.Located Src.Union)
@@ -70,6 +85,11 @@ declaration =
     maybeDocs <- chompDocComment
     attribute <- chompAttribute
     start <- getPosition
+    attributed maybeDocs start attribute
+
+-- | The declaration after its doc comment and the attribute above it, if any.
+attributed :: Maybe Src.DocComment -> A.Position -> Maybe Attribute -> Space.Parser E.Decl (Decl, [Src.Comment])
+attributed maybeDocs start attribute =
     case attribute of
       Just (Derive classes) ->
         -- `@derive` says which classes an abstract type derives (D53,
@@ -140,6 +160,52 @@ declaration =
                 _ -> candidateNotOnValue start,
             candidateNotOnValue start
           ]
+      Just TrustedAttribute ->
+        -- An annotated value and nothing else, as after `@candidate`: what
+        -- is trusted is its annotation's refinements.
+        oneOf
+          E.DeclStart
+          [ do
+              ((decl, comments), end) <- valueDecl maybeDocs start
+              case decl of
+                Value docs value@(A.At _ (Src.Value _ _ _ (Just _) _)) -> return ((Trusted docs value, comments), end)
+                _ -> trustedNotOnValue start,
+            trustedNotOnValue start
+          ]
+      Just LemmaAttribute ->
+        -- An annotated value, perhaps after `@trusted`, which makes it an
+        -- axiom (geng-lang @m4-lemmas.md@ Dbee18): a lemma's annotation is
+        -- what it proves.
+        do
+          next <- chompAttribute
+          axiom <-
+            case next of
+              Nothing -> return False
+              Just TrustedAttribute -> return True
+              Just _ -> lemmaNotOnValue start
+          valueStart <- getPosition
+          oneOf
+            E.DeclStart
+            [ do
+                ((decl, comments), end) <- valueDecl maybeDocs valueStart
+                case decl of
+                  Value docs value@(A.At _ (Src.Value _ _ _ (Just _) _)) -> return ((Lemma docs value axiom, comments), end)
+                  _ -> lemmaNotOnValue start,
+              lemmaNotOnValue start
+            ]
+      Just (ProofBudgetAttribute budget) ->
+        -- An annotated value, perhaps a candidate or a lemma, whose check's
+        -- questions each take at most this many Omega tests (geng-lang
+        -- @m4-lemmas.md@ §LM47): the attribute row, then what follows it as
+        -- though it stood alone.
+        do
+          next <- chompAttribute
+          valueStart <- getPosition
+          case next of
+            Nothing -> budgeted budget start =<< oneOf E.DeclStart [valueDecl maybeDocs valueStart, proofBudgetNotOnValue start]
+            Just CandidateAttribute -> budgeted budget start =<< attributed maybeDocs valueStart next
+            Just LemmaAttribute -> budgeted budget start =<< attributed maybeDocs valueStart next
+            Just _ -> proofBudgetNotOnValue start
       Just AffineAttribute ->
         -- A custom type and nothing else (D944): a record is affine by its
         -- fields, so a type alias has nothing to declare, and a value is not a
@@ -189,6 +255,55 @@ data Attribute
   | -- | @\@candidate@, bare, on a value whose refinements are asked of the
     -- checker and not required (geng-lang @m4-refine-wrap.md@ §WR11).
     CandidateAttribute
+  | -- | @\@trusted@, bare, on a value of a standard package whose refinements
+    -- the checker assumes and does not prove (geng-lang @m4-lemmas.md@ §LM13).
+    TrustedAttribute
+  | -- | @\@lemma@, bare, on a value answering @{}@ whose annotation is a fact
+    -- it proves (geng-lang @m4-lemmas.md@ §LM20).
+    LemmaAttribute
+  | -- | @\@proofBudget(n)@ on a value the checker checks: at most @n@ Omega
+    -- tests a question (geng-lang @m4-lemmas.md@ §LM47).
+    ProofBudgetAttribute (A.Located Integer)
+
+-- | The declaration under @\@proofBudget@, an annotated value: a plain one,
+-- a candidate or a lemma, its budget kept with it.
+budgeted :: A.Located Integer -> A.Position -> ((Decl, [Src.Comment]), A.Position) -> Space.Parser E.Decl (Decl, [Src.Comment])
+budgeted budget start ((decl, comments), end) =
+  case decl of
+    Value _ (A.At _ (Src.Value _ _ _ (Just _) _)) -> return ((Budgeted budget decl, comments), end)
+    Candidate _ _ -> return ((Budgeted budget decl, comments), end)
+    Lemma _ _ _ -> return ((Budgeted budget decl, comments), end)
+    _ -> proofBudgetNotOnValue start
+
+proofBudgetNotOnValue :: A.Position -> Parser E.Decl a
+proofBudgetNotOnValue (A.Position row col) =
+  P.Parser $ \_ _ _ cerr _ ->
+    cerr row col (E.DeclAttribute (E.AttributeProofBudgetNotOnValue row col))
+
+-- | @(8192)@: a whole number, the tests a question may take.
+chompBudgetArg :: Parser E.Attribute (A.Located Integer)
+chompBudgetArg =
+  do
+    Space.chompAndCheckIndent E.AttributeSpace E.AttributeIndentOpen
+    word1 0x28 {-(-} E.AttributeOpen
+    Space.chompAndCheckIndent E.AttributeSpace E.AttributeIndentBudget
+    start <- getPosition
+    nmbr <- Number.number E.AttributeBudget (\_ -> E.AttributeBudget)
+    end <- getPosition
+    budget <-
+      case nmbr of
+        Number.Int int _ -> return int
+        Number.Float _ -> budgetNotWhole start
+    Space.chompAndCheckIndent E.AttributeSpace E.AttributeIndentEnd
+    word1 0x29 {-)-} E.AttributeEnd
+    Space.chomp E.AttributeSpace
+    Space.checkFreshLine E.AttributeIndentDecl
+    return (A.At (A.Region start end) budget)
+
+budgetNotWhole :: A.Position -> Parser E.Attribute a
+budgetNotWhole (A.Position row col) =
+  P.Parser $ \_ _ _ cerr _ ->
+    cerr row col E.AttributeBudget
 
 chompAttribute :: Parser E.Decl (Maybe Attribute)
 chompAttribute =
@@ -209,6 +324,12 @@ chompAttribute =
             then Just MeasureAttribute <$ chompBareAttributeEnd
             else if name == Name.fromChars "candidate"
             then Just CandidateAttribute <$ chompBareAttributeEnd
+            else if name == Name.fromChars "trusted"
+            then Just TrustedAttribute <$ chompBareAttributeEnd
+            else if name == Name.fromChars "lemma"
+            then Just LemmaAttribute <$ chompBareAttributeEnd
+            else if name == Name.fromChars "proofBudget"
+            then Just . ProofBudgetAttribute <$> chompBudgetArg
             else
               if name == Name.fromChars "prim"
                 then Just . Prim <$> chompPrimArg
@@ -402,6 +523,16 @@ candidateNotOnValue :: A.Position -> Space.Parser E.Decl (Decl, [Src.Comment])
 candidateNotOnValue (A.Position row col) =
   P.Parser $ \_ _ _ cerr _ ->
     cerr row col (E.DeclAttribute (E.AttributeCandidateNotOnValue row col))
+
+lemmaNotOnValue :: A.Position -> Parser E.Decl a
+lemmaNotOnValue (A.Position row col) =
+  P.Parser $ \_ _ _ cerr _ ->
+    cerr row col (E.DeclAttribute (E.AttributeLemmaNotOnValue row col))
+
+trustedNotOnValue :: A.Position -> Space.Parser E.Decl (Decl, [Src.Comment])
+trustedNotOnValue (A.Position row col) =
+  P.Parser $ \_ _ _ cerr _ ->
+    cerr row col (E.DeclAttribute (E.AttributeTrustedNotOnValue row col))
 
 measureNotOnValue :: A.Position -> Space.Parser E.Decl (Decl, [Src.Comment])
 measureNotOnValue (A.Position row col) =

@@ -1,0 +1,143 @@
+module Main exposing (Ints(..), Tree(..), ascending, ascendingAny, checked, checkedAny, checkedFirst, deep, deepOf, headOf, main, size, steps, stepsOf)
+
+{-| What a recursive measure's body looks at (`m4-lemmas.md` §LM52, Dbee38):
+each value it tests, or passes to a call, stays within `Int` under the
+conditions where it is, or code's call of the measure is not its value, and
+a claim that it is is refused.
+-}
+
+import Task exposing (Task)
+
+
+main : Task Never {}
+main =
+    Task.succeed {}
+
+
+type Ints
+    = Nil
+    | Cons { head : Int, rest : Ints }
+
+
+type Tree
+    = Leaf
+    | Node { left : Tree, right : Tree }
+
+
+@measure
+size : Tree -> Int
+size t =
+    when t is
+        Leaf ->
+            0
+
+        Node { left = l, right = r } ->
+            size l + size r + 1
+
+
+{-| Tests `size l`, which code's `size` may wrap in. -}
+@measure
+deep : Tree -> Int
+deep t =
+    when t is
+        Leaf ->
+            0
+
+        Node { left = l, right = r } ->
+            if size l > 1000 then
+                deep r
+
+            else
+                1
+
+
+{-| Passes `head + 1` on only below 1000, where it stays within `Int`. -}
+@measure
+ascending : Int -> Ints -> Bool
+ascending lo xs =
+    when xs is
+        Nil ->
+            True
+
+        Cons { head, rest } ->
+            if head < lo then
+                False
+
+            else if head >= 1000 then
+                False
+
+            else
+                ascending (head + 1) rest
+
+
+{-| Passes `head + 1` on at any `head`, which wraps at the top. -}
+@measure
+ascendingAny : Int -> Ints -> Bool
+ascendingAny lo xs =
+    when xs is
+        Nil ->
+            True
+
+        Cons { head, rest } ->
+            if head < lo then
+                False
+
+            else
+                ascendingAny (head + 1) rest
+
+
+@measure
+headOf : Ints -> Int
+headOf xs =
+    when xs is
+        Nil ->
+            0
+
+        Cons { head } ->
+            head
+
+
+{-| Tests `k + 1`, which wraps at the top; passes `n - 1` only where `n` is
+past 0. -}
+@measure
+steps : Int -> Int -> Int
+steps k n =
+    if n <= 0 then
+        0
+
+    else if k + 1 > 0 then
+        steps k (n - 1)
+
+    else
+        5
+
+
+{-| Refused: code's `deep t` is not the measure's. -}
+deepOf : (t : Tree) -> (r : Int where r == deep t)
+deepOf t =
+    deep t
+
+
+{-| Proved: code's `ascending 0 xs` is the measure's. -}
+checked : (xs : Ints) -> (r : Bool where (r && ascending 0 xs) || (not r && not (ascending 0 xs)))
+checked xs =
+    ascending 0 xs
+
+
+{-| Refused: code's `ascendingAny 0 xs` is not the measure's. -}
+checkedAny : (xs : Ints) -> (r : Bool where (r && ascendingAny 0 xs) || (not r && not (ascendingAny 0 xs)))
+checkedAny xs =
+    ascendingAny 0 xs
+
+
+{-| Refused: code's `steps k n` is not the measure's. -}
+stepsOf : (k : Int) -> (n : Int) -> (r : Int where r == steps k n)
+stepsOf k n =
+    steps k n
+
+
+{-| Refused: the first `head + 1` is bounded, and proved, but those after it
+are not, and code's `ascendingAny 0 xs` is not the measure's. -}
+checkedFirst : (xs : Ints where headOf xs < 1000) -> (r : Bool where (r && ascendingAny 0 xs) || (not r && not (ascendingAny 0 xs)))
+checkedFirst xs =
+    ascendingAny 0 xs

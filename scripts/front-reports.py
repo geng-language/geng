@@ -36,7 +36,7 @@ import re
 import sys
 from pathlib import Path
 
-ROOT = Path.home() / "prj/geng-lang"
+ROOT = Path(__file__).resolve().parent.parent
 HS = ROOT / "compiler/compiler/src"
 FRONT = ROOT / "internal/front/src/Geng/Front"
 SOLVE = ROOT / "internal/solve/src/Geng/Solve"

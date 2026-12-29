@@ -1,0 +1,88 @@
+-- NOT READ IN A REFINEMENT -------------------------------------- src/Main.geng
+
+This refinement holds an array, which the checker does not read:
+
+44| writtenElsewhere : (u : UInt8) -> (r : Bytes where r == Bytes.fromUInt8s [ u ]) -> Int
+                                                                             ^^^^^
+A refinement is made of `Int` arithmetic, comparisons, `&&`, `||` and `not`, of
+names and their fields, and of measures applied to them. `geng help refinements`
+says which, under "What a predicate may hold".
+
+-- SEQUENCE FUNCTION'S ARGUMENTS --------------------------------- src/Main.geng
+
+This refinement calls `Bytes.flatten` with other than an array of two:
+
+39| flattenedName : (parts : Array Bytes) -> (r : Bytes where r == Bytes.flatten parts) -> Int
+                                                                   ^^^^^^^^^^^^^
+In a refinement it joins two `Bytes`, each a name or another such call, in an
+array written in place: `Bytes.flatten [ a, b ]`.
+
+-- SEQUENCE FUNCTION'S ARGUMENTS --------------------------------- src/Main.geng
+
+This refinement calls `Bytes.flatten` with other than an array of two:
+
+34| flattenedOne : (a : Bytes) -> (r : Bytes where r == Bytes.flatten [ a ]) -> Int
+                                                        ^^^^^^^^^^^^^
+In a refinement it joins two `Bytes`, each a name or another such call, in an
+array written in place: `Bytes.flatten [ a, b ]`.
+
+-- REFINEMENT READS A NON-INTEGER -------------------------------- src/Main.geng
+
+This refinement reads `r` directly, and it is not an integer or a `Bool`:
+
+29| strings : (xs : Array String) -> (r : Array String where r == xs) -> Int
+                                                             ^
+A refinement's arithmetic and comparisons are on integers, `Int` or one of
+`Int8`, `UInt8`, `Int16`, `UInt16`, `UInt32`, `Int64`, `UInt64` and `BigInt`,
+and a `Bool` is a condition. An argument of any other type is read through a
+measure, `Array.length`, `Bytes.length`, `String.count`, `Dict.count` or
+`Set.count`, and a `Bytes` or an `Array` of integers may be compared with
+another by `==` or `/=`.
+
+-- REFINEMENT READS A NON-INTEGER -------------------------------- src/Main.geng
+
+This refinement reads `xs` directly, and it is not an integer or a `Bool`:
+
+29| strings : (xs : Array String) -> (r : Array String where r == xs) -> Int
+                                                                  ^^
+A refinement's arithmetic and comparisons are on integers, `Int` or one of
+`Int8`, `UInt8`, `Int16`, `UInt16`, `UInt32`, `Int64`, `UInt64` and `BigInt`,
+and a `Bool` is a condition. An argument of any other type is read through a
+measure, `Array.length`, `Bytes.length`, `String.count`, `Dict.count` or
+`Set.count`, and a `Bytes` or an `Array` of integers may be compared with
+another by `==` or `/=`.
+
+-- SEQUENCE FUNCTION'S ARGUMENTS --------------------------------- src/Main.geng
+
+This refinement calls `Array.pushLast` with other than 2 arguments:
+
+24| pushedNothing : (xs : Array Int) -> (r : Array Int where r == Array.pushLast xs) -> Int
+                                                                  ^^^^^^^^^^^^^^
+It takes 2, as code calls it: each an integer term where its annotation takes a
+number, and a sequence, a name of a `Bytes` or an `Array` of integers or another
+such call, where it takes one.
+
+-- SEQUENCE IN ARITHMETIC ---------------------------------------- src/Main.geng
+
+This refinement reads a sequence where it can use only a number or a condition:
+
+19| added : (xs : Array Int) -> (r : Int where r == xs + 1) -> Int
+                                                    ^^
+A `Bytes` or an `Array` of integers in a refinement is compared with another by
+`==` or `/=`, or given to `Array.append`, `Array.pushLast`, `Array.slice`,
+`Bytes.slice`, `Bytes.fromUInt8s`, `Bytes.flatten [ a, b ]`, `getProven` or a
+measure. Its size is `Array.length` or `Bytes.length` of it.
+
+-- SEQUENCE IN ARITHMETIC ---------------------------------------- src/Main.geng
+
+This refinement reads a sequence where it can use only a number or a condition:
+
+14| ordered : (xs : Array Int) -> (r : Array Int where r < xs) -> Int
+                                                       ^
+A `Bytes` or an `Array` of integers in a refinement is compared with another by
+`==` or `/=`, or given to `Array.append`, `Array.pushLast`, `Array.slice`,
+`Bytes.slice`, `Bytes.fromUInt8s`, `Bytes.flatten [ a, b ]`, `getProven` or a
+measure. Its size is `Array.length` or `Bytes.length` of it.
+
+
+Detected problems in 1 module.

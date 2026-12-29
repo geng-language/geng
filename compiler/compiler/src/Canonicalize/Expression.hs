@@ -15,6 +15,7 @@ import AST.Utils.Type qualified as Type
 import Canonicalize.Binops qualified as Binops
 import Canonicalize.Environment qualified as Env
 import Canonicalize.Environment.Dups qualified as Dups
+import Canonicalize.Lemma qualified as Lemma
 import Canonicalize.Pattern qualified as Pattern
 import Canonicalize.Prim qualified as Prim
 import Canonicalize.Type qualified as Type
@@ -347,6 +348,10 @@ addDefNodes env nodes (A.At _ def) =
             signature <- Type.toSignature env name maybeContext tipe
             let Can.Forall freeVars ctipe = Type._annotation signature
             let refinements = Type._refinements signature
+            -- a lemma is declared at the top level, so a local signature
+            -- names every refined type it writes (geng-lang @m4-lemmas.md@
+            -- §LM20, Dbee19)
+            Lemma.noUnnamed name refinements
             ((args, resultType), argBindings) <-
               Pattern.verify (Error.DPFuncArgs name) $
                 gatherTypedArgs env name (fmap snd srcArgs) ctipe Index.first []

@@ -6,7 +6,8 @@ module Test.Calls exposing (suites)
 constructor applied through the lambda Core wraps it in (`constructorCall`),
 each with the cases where it must answer nothing; and a loop's fact about
 its parameters at one call (`substitute`), refused where a compound atom
-names a parameter inside it (R19c).
+names a parameter inside it (R19c), and a fold measure's of what a fold has
+visited rewritten inside (`m4-lemmas.md` §LM49).
 -}
 
 import Expect
@@ -80,10 +81,45 @@ suites =
                 , pure "a product of another name is left alone" <| \_ ->
                     Check.substituteInts [ Lin.variable "n" ] [ Lin.variable "m" ] (F.ge (Lin.variable (Atom.productKey "n2" "k")) (Lin.variable "n"))
                         |> Expect.equal (Just (F.ge (Lin.variable (Atom.productKey "n2" "k")) (Lin.variable "m")))
+                , pure "a fold measure of what a fold has visited is of the turns given (m4-lemmas.md LM49)" <| \_ ->
+                    Check.substituteInts [ Lin.variable "t" ] [ turnAfter ] (F.eq (Lin.variable "n") (Lin.variable (Atom.foldAtom "app:Main.total" (visited (Lin.variable "t")))))
+                        |> Expect.equal (Just (F.eq (Lin.variable "n") (Lin.variable (Atom.foldAtom "app:Main.total" (visited turnAfter)))))
+                , pure "and the length of its sequence" <| \_ ->
+                    Check.substituteInts [ Lin.variable "t" ] [ turnAfter ] (F.eq (Lin.variable "n") (Lin.variable (Atom.measureKey "Bytes.length" (Atom.foldAtom "app:Main.runText" (visited (Lin.variable "t"))))))
+                        |> Expect.equal (Just (F.eq (Lin.variable "n") (Lin.variable (Atom.measureKey "Bytes.length" (Atom.foldAtom "app:Main.runText" (visited turnAfter))))))
+                , pure "a foldr's, of the last elements, at the folded array's length" <| \_ ->
+                    Check.substituteInts [ Lin.variable "t" ] [ Lin.variable "Array.length xs" ] (F.eq (Lin.variable "n") (Lin.variable (Atom.foldAtom "app:Main.total" (visitedFromTheEnd (Lin.variable "t")))))
+                        |> Expect.equal (Just (F.eq (Lin.variable "n") (Lin.variable (Atom.foldAtom "app:Main.total" (visited (Lin.variable "Array.length xs"))))))
                 ]
             ]
         }
     ]
+
+
+-- WHAT A FOLD HAS VISITED
+
+
+{-| The turn after `t`. -}
+turnAfter : Lin.Lin
+turnAfter =
+    Lin.add (Lin.variable "t") (Lin.fromInt 1)
+
+
+{-| The first `turns` elements of `xs`, as `Values.foldPrefixKey` names
+them. -}
+visited : Lin.Lin -> String
+visited turns =
+    Atom.seqName (Atom.SeqSlice { bytes = False, lo = Lin.fromInt 0, hi = turns, from = Atom.seqName (Atom.SeqNamed { bytes = False, key = "xs" }) })
+
+
+{-| The last `turns` elements of `xs`, a `foldr`'s. -}
+visitedFromTheEnd : Lin.Lin -> String
+visitedFromTheEnd turns =
+    let
+        size =
+            Lin.variable (Atom.measureKey "Array.length" "xs")
+    in
+    Atom.seqName (Atom.SeqSlice { bytes = False, lo = Lin.sub size turns, hi = size, from = Atom.seqName (Atom.SeqNamed { bytes = False, key = "xs" }) })
 
 
 -- BUILDING CORE

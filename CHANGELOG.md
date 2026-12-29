@@ -9,6 +9,13 @@ Each release's notes, with what it adds and what it breaks, are in
 - A new standard package, `unicode`.
 - New standard packages for terminal programs: `ansi`, `termui-screen`,
   `termui`, and its runners `termui-node`, `termui-os` and `termui-beam`.
+- The refinement checker proves more, by induction: a `@measure` may call
+  itself, take several arguments and fold an array; a `@lemma` is a function
+  whose annotation is a fact it proves, used by calling it; a predicate may
+  say what `Bytes` and an `Array` of integers hold; `@proofBudget(n)` gives a
+  definition's questions more work. See `geng help refinements`.
+- A build refuses a call that relies on the result refinement of a recursion
+  the checker cannot show ends.
 - `geng doc --browse [NAME]` reads the documentation in the terminal, with
   vi's `j`, `k`, Ctrl-F and Ctrl-B, a popup of a page's entries, and the
   index narrowed by a search or a platform.

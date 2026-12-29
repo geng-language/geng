@@ -39,6 +39,21 @@ suites =
                 , sat "x + y == 3, x - y == 1" [ F.eq (Lin.add x y) (n 3), F.eq (Lin.sub x y) (n 1) ]
                 , unsat "x /= x" [ F.ne x x ]
                 , sat "x /= 0 or y < 0, x == 0" [ F.any [ F.ne x zero, F.lt y zero ], F.eq x zero ]
+
+                -- found by the random problems below (seed 952006333): an `or`
+                -- whose alternative propagation dropped, by a choice above
+                -- it, failed by its other alternatives' cores alone, and the
+                -- search jumped back past that choice; x = 1, y = -1, z = 0
+                -- (m4-lemmas.md LM46)
+                , sat "an or's dropped alternative keeps the choice that dropped it in its core"
+                    (bounds
+                        ++ [ Or [ And [ AtLeastZero y, Zero (Lin.sub (Lin.negate y) (n 1)) ], And [ AtLeastZero (Lin.negate (Lin.add x y)), AtLeastZero x ] ]
+                           , Or [ And [ AtLeastZero (Lin.negate (Lin.add x y)), AtLeastZero y ], And [ AtLeastZero (Lin.sub (Lin.add x y) z), Zero (Lin.add (Lin.add (Lin.sub y x) z) (n 2)) ] ]
+                           , Or [ And [ AtLeastZero y, AtLeastZero (Lin.negate (Lin.add x y)) ], And [ NonZero (Lin.negate y), AtLeastZero (Lin.add x y) ] ]
+                           , Or [ And [ AtLeastZero zero, AtLeastZero y ], And [ AtLeastZero (Lin.add x y), AtLeastZero (Lin.add x y) ] ]
+                           , Or [ And [ NonZero (Lin.add (Lin.sub z x) (n 1)), NonZero (Lin.negate x) ], And [ AtLeastZero zero, AtLeastZero (Lin.sub x (n 1)) ] ]
+                           ]
+                    )
                 , unsat "not (x <= y || y <= x)" [ F.not (F.any [ F.le x y, F.le y x ]) ]
                 ]
             , group "validity"
@@ -69,6 +84,35 @@ suites =
                         _ ->
                             Expect.fail "expected a solution"
                 ]
+            , group "a definition's own budget (m4-lemmas.md LM47)"
+                (let
+                    -- eight names, each 0 or 1 by the sign of another: their
+                    -- sum is at least 0, case by case
+                    clamped i =
+                        F.any
+                            [ F.all [ F.lt (v ("x" ++ String.fromInt i)) zero, F.eq (v ("c" ++ String.fromInt i)) zero ]
+                            , F.all [ F.ge (v ("x" ++ String.fromInt i)) zero, F.eq (v ("c" ++ String.fromInt i)) (n 1) ]
+                            ]
+
+                    hypotheses =
+                        Array.map clamped (Array.range 0 7)
+
+                    goal =
+                        F.ge (Array.foldl (\i acc -> Lin.add acc (v ("c" ++ String.fromInt i))) zero (Array.range 0 7)) zero
+
+                    within budget =
+                        F.validCountedWithin budget hypotheses goal
+                 in
+                 [ pure "eight cases past a budget of 16 tests are undecided, and it took the 16" <| \_ ->
+                    Expect.equal { verdict = "undecided", tests = 16 } { verdict = verdictText (within 16).verdict, tests = (within 16).tests }
+                 , pure "the same eight are undecided within the checker's own budget, as corpus/refine/proof-budget's are" <| \_ ->
+                    Expect.equal "undecided" (verdictText (within F.branchBudget).verdict)
+                 , pure "and proved within 4096, which @proofBudget(4096) gives" <| \_ ->
+                    Expect.equal { verdict = "proved", past = True } { verdict = verdictText (within 4096).verdict, past = (within 4096).tests > F.branchBudget }
+                 , pure "validCounted is validCountedWithin the checker's own budget" <| \_ ->
+                    Expect.equal (within F.branchBudget).tests (F.validCounted hypotheses goal).tests
+                 ]
+                )
             , group "the cone of influence (D827)"
                 [ pure "a hypothesis sharing nothing with the goal is left out" <| \_ ->
                     Expect.equal [ 0, 2 ]
@@ -110,7 +154,24 @@ suites =
                         asked =
                             F.validCounted hypotheses (F.ge (name 59) zero)
                     in
-                    Expect.equal { verdict = "proved", few = True } { verdict = verdictText asked.verdict, few = asked.tests <= 4 }
+                    -- five since m4-lemmas.md LM45: a failed branch's
+                    -- choices are shrunk, a test each
+                    Expect.equal { verdict = "proved", few = True } { verdict = verdictText asked.verdict, few = asked.tests <= 6 }
+                , pure "twelve ors a failure does not depend on are split once, not under each other (m4-lemmas.md LM45)" <| \_ ->
+                    let
+                        -- each a /= 0, which the first values, 0, break
+                        apart i =
+                            F.any [ F.ge (v ("a" ++ String.fromInt i)) (n 1), F.le (v ("a" ++ String.fromInt i)) (n -1) ]
+
+                        -- split last, under every one of the others: y is
+                        -- within 3 of 0 and at least 5 from it
+                        hypotheses =
+                            [ F.ge y (n -3), F.le y (n 3), F.any [ F.ge y (n 5), F.le y (n -5) ] ] ++ Array.map apart (Array.range 1 12)
+
+                        asked =
+                            F.validCounted hypotheses (F.Truth False)
+                    in
+                    Expect.equal { verdict = "proved", few = True } { verdict = verdictText asked.verdict, few = asked.tests <= 100 }
                 , pure "a name its own bounds alone hold takes the value nearest 0" <| \_ ->
                     when
                         F.satisfiable
@@ -168,6 +229,11 @@ x =
 y : Lin
 y =
     v "y"
+
+
+z : Lin
+z =
+    v "z"
 
 
 at : Lin

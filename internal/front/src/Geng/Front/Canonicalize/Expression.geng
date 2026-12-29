@@ -23,6 +23,7 @@ import Geng.Front.Canonicalize.Binops as Binops
 import Geng.Front.Canonicalize.Dups as Dups exposing (Dups)
 import Geng.Front.Canonicalize.Environment as Env exposing (Env)
 import Geng.Front.Canonicalize.Error as Error exposing (Error)
+import Geng.Front.Canonicalize.Lemma as Lemma
 import Geng.Front.Canonicalize.Pattern as Pattern
 import Geng.Front.Canonicalize.Prim as Prim
 import Geng.Front.Canonicalize.Type as Type
@@ -443,7 +444,11 @@ addDefNodes env nodes def =
                     lift (Type.toSignature env name annotation.context annotation.type_)
                         |> S.andThen
                             (\signature ->
-                                Pattern.verify (funcArgs name) (gatherTypedArgs env name d.args signature.annotation.type_ 0 [])
+                                -- a lemma is declared at the top level, so a local
+                                -- signature names every refined type it writes
+                                -- (geng-lang `m4-lemmas.md` §LM20)
+                                lift (Lemma.noUnnamed name signature.refinements)
+                                    |> S.andThen (\_ -> Pattern.verify (funcArgs name) (gatherTypedArgs env name d.args signature.annotation.type_ 0 []))
                                     |> S.andThen
                                         (\verified ->
                                             lift (Env.addLocals verified.bindings signature.bodyEnv)

@@ -1,0 +1,45 @@
+module Main exposing (entries, entriesUnasked, main, readers, readersUnasked)
+
+{-| The standard library's first axioms, `Set.memberCounts` and
+`Dict.memberCounts` (`docs/m4-lemmas.md` §LM21, Dbee18): `@lemma @trusted`,
+assumed and not proved, called as a fact where a refinement needs it.
+-}
+
+import Dict exposing (Dict)
+import Set exposing (Set)
+import Task exposing (Task)
+
+
+{-| Proved with the axiom. -}
+readers : (user : String) -> (s : Set String where Set.member user s) -> (r : Int where 1 <= r)
+readers user s =
+    let
+        _ =
+            Set.memberCounts user s
+    in
+    Set.count s
+
+
+{-| Not proved without it. -}
+readersUnasked : (user : String) -> (s : Set String where Set.member user s) -> (r : Int where 1 <= r)
+readersUnasked _ s =
+    Set.count s
+
+
+entries : (key : String) -> (d : Dict String Int where Dict.member key d) -> (r : Int where 1 <= r)
+entries key d =
+    let
+        _ =
+            Dict.memberCounts key d
+    in
+    Dict.count d
+
+
+entriesUnasked : (key : String) -> (d : Dict String Int where Dict.member key d) -> (r : Int where 1 <= r)
+entriesUnasked _ d =
+    Dict.count d
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

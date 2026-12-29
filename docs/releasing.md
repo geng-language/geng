@@ -31,6 +31,10 @@ from 1. The plain `D<N>` numbers up to D1102 stay as they are and are still
 referenced by them. The other machine keeps the plain numbers from D1103, or
 takes a prefix of its own. `CLAUDE.md` says so.
 
+**Dbee1** — 2026-12-23, Gilbert. A third machine, Beelink1 (Windows, building
+in WSL), writes **`Dbee<N>`**, and commits its lemma work to the branch
+`proofs` (`m4-lemmas.md`).
+
 ## RL1 · What is true today, measured
 
 - **The toolchain is built from this checkout.** The command is the front end,

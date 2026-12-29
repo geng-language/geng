@@ -70,9 +70,10 @@ data Env = Env
     _signatures :: [Can.Enclosing],
     -- | The measures a predicate may call besides @core@'s (geng-lang
     -- @m4-refine-t1.md@ TO14): the imported modules' and this module's own,
-    -- each with whether it answers a 'Bool' rather than an 'Int', and, for
-    -- this module's own, the name of the type it measures, as written.
-    _measures :: Map.Map (ModuleName.Canonical, Name.Name) (Bool, Maybe Name.Name)
+    -- each with what it answers, an 'Int', a 'Bool' or, folding an @Array@,
+    -- a sequence (geng-lang @m4-lemmas.md@ §LM44), and, for this module's
+    -- own, the name of the type it measures, as written.
+    _measures :: Map.Map (ModuleName.Canonical, Name.Name) (Can.Type, [Maybe Name.Name])
   }
 
 type Exposed a =

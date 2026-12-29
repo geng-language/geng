@@ -18,6 +18,8 @@ import Canonicalize.Expression qualified as Expr
 import Canonicalize.Implicit qualified as Implicit
 import Canonicalize.Instance qualified as Instance
 import Canonicalize.Candidate qualified as Candidate
+import Canonicalize.Trusted qualified as Trusted
+import Canonicalize.Lemma qualified as Lemma
 import Canonicalize.Measure qualified as Measure
 import Canonicalize.Pattern qualified as Pattern
 import Canonicalize.Type qualified as Type
@@ -194,7 +196,7 @@ renderNeeds needs =
 -- | The module's canonicalization. @hiddenMethods@ are left out of the methods
 -- in scope, which only 'openImportError' asks for.
 canonicalizeBody :: Set.Set Name.Name -> Pkg.Name -> Map.Map ModuleName.Raw I.Interface -> Src.Module -> Result i [W.Warning] Can.Module
-canonicalizeBody hiddenMethods pkg ifaces modul@(Src.Module _ exports docs imports valuesWithSourceOrder classes instances unions _ (_, binops) _ _ capabilities inlines affines measuresWithSource candidates) =
+canonicalizeBody hiddenMethods pkg ifaces modul@(Src.Module _ exports docs imports valuesWithSourceOrder classes instances unions _ (_, binops) _ _ capabilities inlines affines measuresWithSource candidates trusted lemmas proofBudgets) =
   do
     checkClassesAreFirstParty pkg (fmap snd classes)
     checkInlinesAreCore pkg inlines
@@ -245,8 +247,24 @@ canonicalizeBody hiddenMethods pkg ifaces modul@(Src.Module _ exports docs impor
 
     checkClosedClassesCovered home (fmap snd classes) cclasses cinstances
     Candidate.check home cexports candidates cvalues (concatMap (Map.elems . Can._in_methods) (Map.elems cinstances))
+    Trusted.check pkg trusted cvalues
+    Lemma.check lemmas cvalues
+    budgets <- traverse proofBudget proofBudgets
 
-    return $ Can.Module home cexports docs cvalues cunions caliases cclasses cinstances cbinops (externBodies values) (Set.fromList (map A.toValue capabilities)) (Set.fromList (map A.toValue inlines)) (Set.fromList (map A.toValue affines)) ctorRefinements (Map.fromList [(A.toValue name, source) | (name, source) <- measuresWithSource]) meant (ctorDocs (fmap snd unions)) (Set.fromList (map A.toValue candidates)) ctorElements
+    return $ Can.Module home cexports docs cvalues cunions caliases cclasses cinstances cbinops (externBodies values) (Set.fromList (map A.toValue capabilities)) (Set.fromList (map A.toValue inlines)) (Set.fromList (map A.toValue affines)) ctorRefinements (Map.fromList [(A.toValue name, source) | (name, source) <- measuresWithSource]) meant (ctorDocs (fmap snd unions)) (Set.fromList (map A.toValue candidates)) ctorElements (Set.fromList (map A.toValue trusted)) (Set.fromList (map A.toValue lemmas)) (Map.fromList budgets)
+
+-- | A @\@proofBudget(n)@'s @n@, held to its range (geng-lang @m4-lemmas.md@
+-- §LM47): at least one test, and at most 'mostProofBudget', so that a slip of
+-- a digit cannot leave a build searching for hours.
+proofBudget :: (A.Located Name.Name, A.Located Integer) -> Result.Result i w Error.Error (Name.Name, Int)
+proofBudget (A.At _ name, A.At region n)
+  | n < 1 || n > mostProofBudget = Result.throw (Error.ProofBudgetOutOfRange region name n mostProofBudget)
+  | otherwise = Result.ok (name, fromInteger n)
+
+-- | The most a @\@proofBudget@ may give, 32 times the checker's own 2048.
+mostProofBudget :: Integer
+mostProofBudget =
+  65536
 
 -- | Each variant's doc comment, by its constructor's name, trimmed (geng-lang
 -- @m4-refine-t1.md@ TO24).
@@ -261,28 +279,30 @@ ctorDocs unions =
     trim = List.dropWhileEnd Char.isSpace . List.dropWhile Char.isSpace
 
 -- | This module's own measures, in the environment its predicates are read
--- in (geng-lang @m4-refine-t1.md@ TO14): each with whether its annotation
--- answers a 'Bool', read from the annotation as written, since its rules are
--- checked once its definition is canonical.
+-- in (geng-lang @m4-refine-t1.md@ TO14): each with what its annotation
+-- answers, read from the annotation as written, since its rules are checked
+-- once its definition is canonical, where an answer other than these three is
+-- refused.
 withOwnMeasures :: ModuleName.Canonical -> [A.Located Name.Name] -> [A.Located Src.Value] -> Env.Env -> Env.Env
 withOwnMeasures home measures values env =
   let named = Set.fromList (map A.toValue measures)
+      int = Can.TType ModuleName.basics Name.int []
       own =
         Map.fromList
-          [ ((home, name), maybe (False, Nothing) (\(Src.Annotation _ tipe _) -> (writesBool tipe, measuredName tipe)) annotation)
+          [ ((home, name), maybe (int, []) (\(Src.Annotation _ tipe _) -> (writtenAnswer tipe, measuredNames tipe)) annotation)
             | A.At _ (Src.Value (A.At _ name) _ _ annotation _) <- values,
               Set.member name named
           ]
    in env {Env._measures = Map.union own (Env._measures env)}
 
--- | The name of the type a measure's annotation measures, as written: its
--- first argument's.
-measuredName :: Src.Type -> Maybe Name.Name
-measuredName (A.At _ tipe) =
+-- | The names of the types a measure's annotation measures, as written: each
+-- argument's (geng-lang @m4-lemmas.md@ §LM24).
+measuredNames :: Src.Type -> [Maybe Name.Name]
+measuredNames (A.At _ tipe) =
   case tipe of
-    Src.TLambda arg _ _ -> typeName arg
-    Src.TParens inner _ -> measuredName inner
-    _ -> Nothing
+    Src.TLambda arg result _ -> typeName arg : measuredNames result
+    Src.TParens inner _ -> measuredNames inner
+    _ -> []
   where
     typeName (A.At _ t) =
       case t of
@@ -292,16 +312,31 @@ measuredName (A.At _ tipe) =
         Src.TNamed _ _ inner _ -> typeName inner
         _ -> Nothing
 
--- | Whether a type as written answers a 'Bool': its last arrow's result.
-writesBool :: Src.Type -> Bool
-writesBool (A.At _ tipe) =
+-- | What a type as written answers, its last arrow's result: a 'Bool', a
+-- sequence, @Bytes@ or an @Array@ of an integer type (geng-lang
+-- @m4-lemmas.md@ §LM44), or otherwise an 'Int'.
+writtenAnswer :: Src.Type -> Can.Type
+writtenAnswer (A.At _ tipe) =
   case tipe of
-    Src.TLambda _ result _ -> writesBool result
-    Src.TParens inner _ -> writesBool inner
-    Src.TNamed _ _ inner _ -> writesBool inner
-    Src.TType _ name [] -> name == Name.bool
-    Src.TTypeQual _ _ name [] -> name == Name.bool
-    _ -> False
+    Src.TLambda _ result _ -> writtenAnswer result
+    Src.TParens inner _ -> writtenAnswer inner
+    Src.TNamed _ _ inner _ -> writtenAnswer inner
+    Src.TType _ name args -> named name (map snd args)
+    Src.TTypeQual _ _ name args -> named name (map snd args)
+    _ -> basics Name.int
+  where
+    basics n = Can.TType ModuleName.basics n []
+    named name args
+      | name == Name.bool && null args = basics Name.bool
+      | Name.toChars name == "Bytes" && null args = Can.TType ModuleName.bytes name []
+      | Name.toChars name == "Array", [A.At _ element] <- args, Just n <- integer element = Can.TType ModuleName.array name [basics n]
+      | otherwise = basics Name.int
+    integer t =
+      case t of
+        Src.TType _ n [] | Name.toChars n `elem` integers -> Just n
+        Src.TTypeQual _ _ n [] | Name.toChars n `elem` integers -> Just n
+        _ -> Nothing
+    integers = ["Int", "Int8", "UInt8", "Int16", "UInt16", "UInt32", "Int64", "UInt64", "BigInt"]
 
 -- | Every member of a closed class this module declares has an instance here.
 --

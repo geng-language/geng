@@ -271,11 +271,20 @@ SUITES = [
     # 549 since releasing.md §RL22.18: Runtime.built is every runtime isBuilt
     # says yes to, linux and windows included, and builtNames says so.
     # 552 since releasing.md Dnene176: a name may hold ~, a host may not, and
-    # escapePath gives ~ as _t.
+    # escapePath gives ~ as _t. 555 since m4-lemmas.md §LM13: `@trusted` on an
+    # annotated value, refused without an annotation and on a custom type.
+    # 559 since m4-lemmas.md §LM20: `@lemma` on an annotated value, with no
+    # name on its answer, then `@trusted`, and refused before another
+    # attribute and on a custom type. 561 since §LM24: a measure's call of
+    # several arguments in a predicate, and one that ends before a `-`. 562
+    # since §LM29: another module's, qualified. 570 since §LM47:
+    # `@proofBudget(n)` on an annotated value, then `@lemma`, then
+    # `@candidate`, and refused as a fraction, with no number, without an
+    # annotation, before `@measure` and on a custom type.
     Suite(
         "compiler",
         "std/compiler/tests",
-        [Run("Main", {"passed": 552, "failed": 0})],
+        [Run("Main", {"passed": 570, "failed": 0})],
         beam=True,
         native=True,
     ),
@@ -337,8 +346,20 @@ SUITES = [
     # `answersParam`, `piped` and `constructorCall` sixteen (review §8.7).
     # 317 since §WR92: an atom with no word, `substitute` at a compound atom,
     # and `productsHold`, eight (R19b-d). 318 since 2026-12-03: `str_length`
-    # is read as `String.count` (stdlib-refinements.md §SR12).
-    Suite("refine", "internal/refine/tests", [Run("Main", {"passed": 318, "failed": 0})], beam=True, native=True),
+    # is read as `String.count` (stdlib-refinements.md §SR12). 319 on
+    # `proofs` since §LM42: a binder named as a fold's turns is the checker's
+    # (m4-lemmas.md). 335 since §LM44: `Test.Sequence`, 16, what a sequence
+    # holds reduced to Omega; 342 with its step 2, an equality's atom defined
+    # both ways, seven; 344 with step 3, `pushFirst`'s reads, two; 346 with
+    # step 4, an append's being `Bytes` or not, two; 351 with step 5, `get`'s
+    # answer, five; 352 with §LM45, ors a failure does not depend on split
+    # once, one; 353 with §LM46, an or a choice cut down failing by that
+    # choice, one; 357 with §LM47, a definition's own budget, four; 365
+    # with §LM48, the length of a sequence a predicate makes, eight; 368
+    # with §LM49, a fold measure of what a fold has visited carried to a
+    # call, three; 371 with §LM50, a measure's own atom held to no range,
+    # three; 372 with §LM51, a counting measure's atom held at least 0, one.
+    Suite("refine", "internal/refine/tests", [Run("Main", {"passed": 372, "failed": 0})], beam=True, native=True),
     # The ownership checker's table of primitives held to Geng.Core.Prim
     # both ways (review-2026-11-21 O3, m4-own.md §OW43).
     Suite("own", "internal/own/tests", [Run("Main", {"passed": 1, "failed": 0})]),
@@ -568,8 +589,11 @@ SUITES = [
         "std/format/tests",
         # 404 since geng-doc.md Dnene128: `Classes/MethodDoc`. 405 since
         # syntax.md Dnene139: `NegativePatterns/`. 406 since releasing.md
-        # §RL22.26 (Dgmk100): `PatternsAndLiterals/RawControlCharacters`.
-        [Run("Main", {"passed": 406, "failed": 0})],
+        # §RL22.26 (Dgmk100): `PatternsAndLiterals/RawControlCharacters`. 407
+        # since m4-lemmas.md §LM13: `Attributes/TrustedAttribute`. 408 since
+        # §LM20: `Attributes/LemmaAttribute`. 409 since §LM47:
+        # `Attributes/ProofBudgetAttribute`.
+        [Run("Main", {"passed": 409, "failed": 0})],
     ),
     # The formatter's CLI, whose suite spawns the built app as `../app`: the
     # modes that write files, `--diff`, `--show`, `--remove-unused-imports`
@@ -578,11 +602,13 @@ SUITES = [
     # removed import are refused and gone, and TrailingCommentChain's kept
     # comment sits on its own row. 91 from 2026-11-07: FieldRefinementUsage,
     # an import a record field's predicate uses and a comment after that
-    # signature, both of which the cut lost before (Dnene15).
+    # signature, both of which the cut lost before (Dnene15). 92 since
+    # m4-lemmas.md §LM24: LemmaTrustedShift, a lemma's `@trusted` row moved
+    # with the rest, which the cut left behind since §LM20.
     Suite(
         "format-cli",
         "tools/format/tests",
-        [Run("Main", {"passed": 91, "failed": 0})],
+        [Run("Main", {"passed": 92, "failed": 0})],
         kind="unit-node",
         prebuild=[("tools/format", "Main", "app")],
     ),

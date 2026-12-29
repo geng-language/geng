@@ -280,6 +280,9 @@ class Values:
         if n == "Int":
             v = rng.choice([0, 1, 1, 2, 2, 3, 4, 5, 10])
             return str(v), str(v)
+        if n == "Integer":
+            v = str(rng.choice([0, 1, 7, 2048, 65536, 65537, 3000000000, 10**24]))
+            return v, f'"{v}"'
         if n == "ZeroBased":
             v = rng.choice([0, 1, 2, 3, 5])
             return "(" + "Index.next (" * v + "Index.first" + ")" * v + ")", str(v)

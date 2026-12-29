@@ -1,0 +1,91 @@
+module Main exposing (appended, carried, commuted, firstOf, fromBytes, lastPushed, main, notSame, pushed, pushedWrong, same, sliced, unequal, wrongIndex)
+
+{-| What a sequence holds, element by element (`m4-lemmas.md` §LM44, Dbee29):
+a predicate compares a `Bytes` or an `Array` of integers with another by `==`
+or `/=`, names one `core`'s `Array.pushLast`, `Array.append`, `Array.slice`,
+`Bytes.slice` or `Bytes.fromUInt8s` made, and reads an element with
+`getProven`. The checker reasons about the reads a question reaches, said in
+integers to its own solver, and proves an equality at an index nothing
+constrains.
+-}
+
+import Bytes exposing (Bytes)
+import Task exposing (Task)
+import UInt8
+
+
+same : (xs : Array Int) -> (r : Array Int where r == xs)
+same xs =
+    xs
+
+
+pushed : (x : Int) -> (xs : Array Int) -> (r : Array Int where r == Array.pushLast x xs)
+pushed x xs =
+    Array.pushLast x xs
+
+
+{-| Refuted: the push made it one longer. -}
+pushedWrong : Int -> (xs : Array Int) -> (r : Array Int where r == xs)
+pushedWrong x xs =
+    Array.pushLast x xs
+
+
+appended : (a : Array Int) -> (b : Array Int) -> (r : Array Int where r == Array.append a b && Array.slice 0 (Array.length a) r == a)
+appended a b =
+    Array.append a b
+
+
+firstOf : (xs : Array Int where Array.length xs > 0) -> (r : Int where r == Array.getProven 0 xs)
+firstOf xs =
+    Array.getProven 0 xs
+
+
+{-| The element a push put last is the value pushed, and the others the
+array's. -}
+lastPushed : (x : Int) -> (xs : Array Int where Array.length xs > 0) -> (r : Array Int where Array.getProven (Array.length xs) r == x && Array.getProven 0 r == Array.getProven 0 xs)
+lastPushed x xs =
+    Array.pushLast x xs
+
+
+{-| Refuted: the last element is the one pushed, not the first. -}
+wrongIndex : (x : Int) -> (xs : Array Int where Array.length xs > 0) -> (r : Array Int where Array.getProven 0 r == x)
+wrongIndex x xs =
+    Array.pushLast x xs
+
+
+{-| An equality given carries to what is made of each side alike. -}
+carried : (x : Int) -> (a : Array Int) -> (b : Array Int where b == a) -> (r : Array Int where r == Array.pushLast x b)
+carried x a b =
+    Array.pushLast x a
+
+
+{-| Not decided: each read of a half lifts to both wholes at new indices,
+without end, and the reads stop at their bounds. -}
+commuted : (a : Array Int) -> (b : Array Int) -> (r : Array Int where r == Array.append b a)
+commuted a b =
+    Array.append a b
+
+
+sliced : (b : Bytes) -> (r : Bytes where r == Bytes.slice 0 (Bytes.length b) b)
+sliced b =
+    b
+
+
+fromBytes : (us : Array UInt8) -> (r : Bytes where r == Bytes.fromUInt8s us)
+fromBytes us =
+    Bytes.fromUInt8s us
+
+
+unequal : (a : Array Int) -> (b : Array Int where b /= a) -> (r : Bool where r == (a /= b))
+unequal a b =
+    True
+
+
+notSame : Int -> (xs : Array Int) -> (r : Array Int where r /= xs)
+notSame x xs =
+    Array.pushLast x xs
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

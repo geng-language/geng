@@ -206,6 +206,10 @@ data Attribute
   | AttributeInlineNotOnValue Row Col
   | AttributeMeasureNotOnValue Row Col
   | AttributeCandidateNotOnValue Row Col
+  | AttributeTrustedNotOnValue Row Col
+  | AttributeLemmaNotOnValue Row Col
+  | AttributeProofBudgetNotOnValue Row Col
+  | AttributeBudget Row Col
   | AttributeAffineNotOnCustomType Row Col
   | --
     AttributeIndentName Row Col
@@ -216,6 +220,7 @@ data Attribute
   | AttributeIndentDecl Row Col
   | AttributeIndentLanguage Row Col
   | AttributeIndentExternName Row Col
+  | AttributeIndentBudget Row Col
   deriving (Show)
 
 -- INSTANCE DECLARATIONS
@@ -1782,6 +1787,35 @@ toAttributeReport source attribute startRow startCol =
               "I was expecting a value declaration with a type annotation after this attribute.\
               \ `@candidate` asks the checker whether the refinements in a function's annotation\
               \ hold, without requiring them, so the annotation is what it asks."
+        AttributeTrustedNotOnValue row col ->
+          stuck row col "MISPLACED ATTRIBUTE" $
+            D.reflow
+              "I was expecting a value declaration with a type annotation after this attribute.\
+              \ `@trusted` has the checker assume the refinements in a function's annotation\
+              \ without proving them, so the annotation is what it trusts."
+        AttributeLemmaNotOnValue row col ->
+          stuck row col "MISPLACED ATTRIBUTE" $
+            D.reflow
+              "I was expecting a value declaration with a type annotation after this attribute,\
+              \ or `@trusted` and then one. `@lemma` declares a function answering `{}` whose\
+              \ annotation is a fact it proves, so the annotation is what it says."
+        AttributeProofBudgetNotOnValue row col ->
+          stuck row col "MISPLACED ATTRIBUTE" $
+            D.reflow
+              "I was expecting a value declaration with a type annotation after this attribute,\
+              \ or `@candidate` or `@lemma` and then one. `@proofBudget` says how many Omega\
+              \ tests each question of a function's check may take, so it is on a function the\
+              \ checker checks."
+        AttributeBudget row col ->
+          stuck row col "UNFINISHED ATTRIBUTE" $
+            D.reflow
+              "I was expecting a whole number here, the most Omega tests one question of the\
+              \ check may take: `@proofBudget(8192)`."
+        AttributeIndentBudget row col ->
+          stuck row col "UNFINISHED ATTRIBUTE" $
+            D.reflow
+              "I was expecting a whole number next, the most Omega tests one question of the\
+              \ check may take: `@proofBudget(8192)`."
         AttributeAffineNotOnCustomType row col ->
           stuck row col "MISPLACED ATTRIBUTE" $
             D.reflow

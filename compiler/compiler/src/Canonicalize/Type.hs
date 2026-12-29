@@ -638,6 +638,7 @@ throughField from record field region (Can.Expr nid _ expr) =
               Can.at region (Can.Access (Can.at region (Can.VarLocal record)) (A.At region field))
         Can.Negate inner -> Can.Expr nid region (Can.Negate (go inner))
         Can.Call func args -> Can.Expr nid region (Can.Call (go func) (map go args))
+        Can.Array items -> Can.Expr nid region (Can.Array (map go items))
         Can.Binop op target annotation left right -> Can.Expr nid region (Can.Binop op target annotation (go left) (go right))
         Can.Access inner f -> Can.Expr nid region (Can.Access (go inner) f)
         other -> Can.Expr nid region other
@@ -693,6 +694,7 @@ bareNames (A.At region expr) =
     Src.Negate inner -> bareNames inner
     Src.Binops segments final -> concatMap (\(e, _, _) -> bareNames e) segments ++ bareNames final
     Src.Call _ args -> concatMap (bareNames . snd) args
+    Src.Array entries -> concatMap (bareNames . fst) entries
     Src.Access inner _ -> bareNames inner
     Src.Parens _ inner _ -> bareNames inner
     _ -> []
@@ -732,6 +734,7 @@ throughRecord base names (A.At region expr) =
           Src.Negate inner -> Src.Negate (go inner)
           Src.Binops segments final -> Src.Binops [(go e, op, c) | (e, op, c) <- segments] (go final)
           Src.Call func args -> Src.Call (go func) [(c, go a) | (c, a) <- args]
+          Src.Array entries -> Src.Array [(go e, c) | (e, c) <- entries]
           Src.Access inner field -> Src.Access (go inner) field
           Src.Parens before inner after -> Src.Parens before (go inner) after
           other -> other
@@ -1161,7 +1164,10 @@ traverse_ f xs = () <$ traverse f xs
 
 checkDuplicates :: [Named] -> Result i w ()
 checkDuplicates named =
-  let byName = Map.fromListWith (flip (++)) [(A.toValue (_name n), [A.toRegion (_name n)]) | n <- named]
+  -- a refined type written with no name, `({} where P)`, is not a name the
+  -- signature gives: where one may be written is the lemma rules' to say
+  -- (geng-lang @m4-lemmas.md@ §LM20)
+  let byName = Map.fromListWith (flip (++)) [(A.toValue (_name n), [A.toRegion (_name n)]) | n <- named, A.toValue (_name n) /= Src.unnamed]
    in traverse_
         ( \(name, regions) ->
             case regions of
@@ -1281,6 +1287,7 @@ renamePredicate from to region (Can.Expr nid _ expr) =
           Can.VarLocal name | name == from -> Can.VarLocal to
           Can.Negate inner -> Can.Negate (go inner)
           Can.Call func args -> Can.Call (go func) (map go args)
+          Can.Array items -> Can.Array (map go items)
           Can.Binop op target annotation left right -> Can.Binop op target annotation (go left) (go right)
           Can.Access record field -> Can.Access (go record) field
           other -> other
@@ -1332,6 +1339,7 @@ predicateLocals (Can.Expr _ _ expr) =
     Can.Negate inner -> predicateLocals inner
     Can.Binop _ _ _ left right -> predicateLocals left ++ predicateLocals right
     Can.Call func args -> concatMap predicateLocals (func : args)
+    Can.Array items -> concatMap predicateLocals items
     Can.Access record _ -> predicateLocals record
     _ -> []
 
@@ -1446,6 +1454,31 @@ canonicalizePredicate env scope (A.At region expression) =
           do
             cargs <- traverse (canonicalizePredicate env scope . snd) args
             Result.ok (Can.at region (Can.Call (Can.at funcRegion (Can.VarForeign ModuleName.bigIntModule name annotation)) cargs))
+    Src.Call (A.At funcRegion (Src.VarQual Src.LowVar prefix name)) [(_, value), (_, container)]
+      | isPath value,
+        isPath container,
+        ModuleName.Canonical _ own <- Env._home env,
+        prefix == own,
+        Env._home env `elem` [ModuleName.array, ModuleName.set, ModuleName.dict],
+        Name.toChars name == Predicate.containerMember,
+        Just (Env.TopLevel _) <- Map.lookup name (Env._vars env) ->
+          -- A container's own module names its own @member@ by its own name,
+          -- as it names its measure (above), so that @Set.set@ and
+          -- @Set.remove@ can say what they do to it (geng-lang
+          -- @m4-lemmas.md@ §LM15, Dbee3). Typed from its two arguments, its
+          -- classes cleared as an imported one's are (§WR47), since the
+          -- module's own annotations are not solved yet.
+          do
+            (cvalue, valueType) <- predicatePath scope value
+            (ccontainer, containerType) <- predicatePath scope container
+            case Type.iteratedDealias containerType of
+              Can.TType typeHome _ typeArgs
+                | ownsType (Env._home env) typeHome ->
+                    let vars = Map.fromList [(v, []) | Can.TVar v <- valueType : typeArgs]
+                        annotation = Can.Forall vars (Can.TLambda valueType (Can.TLambda containerType (Can.TType ModuleName.basics Name.bool [])))
+                     in Result.ok (Can.at region (Can.Call (Can.at funcRegion (Can.VarForeign (Env._home env) name annotation)) [cvalue, ccontainer]))
+              _ ->
+                Result.throw (Error.RefinementMemberArguments funcRegion prefix name)
     Src.Call (A.At funcRegion (Src.VarQual Src.LowVar prefix name)) [(_, arg)]
       | isPath arg,
         ModuleName.Canonical _ own <- Env._home env,
@@ -1472,22 +1505,41 @@ canonicalizePredicate env scope (A.At region expression) =
                      in Result.ok (Can.at region (Can.Call (Can.at funcRegion (Can.VarForeign (Env._home env) name annotation)) [carg]))
               _ ->
                 Result.throw (Error.RefinementNotMeasure funcRegion prefix name)
-    Src.Call (A.At funcRegion (Src.Var Src.LowVar name)) [(_, arg)]
-      | isPath arg,
-        Just (Env.TopLevel _) <- Map.lookup name (Env._vars env),
-        Just (answersBool, measured) <- Map.lookup (Env._home env, name) (Env._measures env) ->
+    Src.Call (A.At funcRegion (Src.Var Src.LowVar name)) args
+      | Just (Env.TopLevel _) <- Map.lookup name (Env._vars env),
+        Just (answer, measured) <- Map.lookup (Env._home env, name) (Env._measures env),
+        length args == max 1 (length measured),
+        all (\(slot, (_, arg)) -> isPath arg || slot == Just Name.int) (zip (measured ++ repeat Nothing) args) ->
           -- This module's own measure, by its own name (geng-lang
           -- @m4-refine-t1.md@ TO14), made a foreign reference typed from its
-          -- argument as `core`'s own are above, and held to the type it
-          -- measures by name, since nothing else checks that type here.
+          -- arguments as `core`'s own are above, and each held to the type it
+          -- measures by name, since nothing else checks that type here. One
+          -- may take several arguments, and an `Int`'s may be any term,
+          -- @sumFrom (lo + 1) hi@ (geng-lang @m4-lemmas.md@ §LM24).
           do
-            (carg, argType) <- predicatePath scope arg
-            if measures_ (Env._home env) measured argType
-              then
-                let answer = if answersBool then Name.bool else Name.int
-                    annotation = Can.Forall Map.empty (Can.TLambda argType (Can.TType ModuleName.basics answer []))
-                 in Result.ok (Can.at region (Can.Call (Can.at funcRegion (Can.VarForeign (Env._home env) name annotation)) [carg]))
-              else Result.throw (Error.RefinementNotMeasure funcRegion (Name.fromChars "") name)
+            cargs <-
+              traverse
+                ( \(slot, (_, arg)) ->
+                    if isPath arg
+                      then do
+                        (carg, argType) <- predicatePath scope arg
+                        if measures_ (Env._home env) slot argType || isPlainInt argType
+                          then Result.ok (carg, argType)
+                          else Result.throw (Error.RefinementNotMeasure funcRegion (Name.fromChars "") name)
+                      else do
+                        carg <- canonicalizePredicate env scope arg
+                        Result.ok (carg, Can.TType ModuleName.basics Name.int [])
+                )
+                (zip (measured ++ repeat Nothing) args)
+            let annotation = Can.Forall Map.empty (foldr (Can.TLambda . snd) answer cargs)
+            Result.ok (Can.at region (Can.Call (Can.at funcRegion (Can.VarForeign (Env._home env) name annotation)) (map fst cargs)))
+    Src.Call (A.At funcRegion (Src.Var Src.LowVar name)) args
+      | Just (Env.Foreign home annotation) <- Map.lookup name (Env._vars env),
+        Map.member (home, name) (Env._measures env),
+        not (onePath args && takesOne annotation) ->
+          -- An imported measure the import exposes, of several arguments or
+          -- an `Int`'s term (geng-lang @m4-lemmas.md@ §LM29).
+          foreignMeasureCall env scope region funcRegion (ModuleName._module home) home name annotation args
     Src.Call (A.At funcRegion (Src.Var Src.LowVar name)) [(_, divisor), (_, dividend)] ->
       -- A remainder of two sums (geng-lang @m4-refine-wrap.md@ §WR5,
       -- Dgmk6), read by the checker as it reads one in code: a method of
@@ -1584,6 +1636,61 @@ canonicalizePredicate env scope (A.At region expression) =
                     Result.ok (Can.at region (Can.Call (Can.at funcRegion (Can.VarForeign home name annotation)) cargs))
             _ ->
               Result.throw (Error.RefinementBigIntFunction funcRegion prefix name)
+    Src.Call (A.At funcRegion (Src.VarQual Src.LowVar prefix name)) args
+      | Just (Env.Specific home annotation) <- Map.lookup name =<< Map.lookup prefix (Env._q_vars env),
+        Just arity <- sequenceArity home name ->
+          -- A sequence made of others, or an element of one (geng-lang
+          -- @m4-lemmas.md@ §LM44, Dbee29): @Array.pushLast x a@,
+          -- @Bytes.slice 0 n b@, @Array.getProven i a@. Its own annotation
+          -- types it, so the type checker holds its operands to it; each is
+          -- a predicate's term, a sequence among them ('checkShape').
+          if home == ModuleName.bytes && Name.toChars name == "flatten"
+            then case args of
+              -- two `Bytes` joined, as code writes it: `core` has no
+              -- `Bytes.append` (geng-lang @m4-lemmas.md@ §LM46)
+              [(_, A.At arrayRegion (Src.Array [(a, _), (b, _)]))] ->
+                do
+                  ca <- canonicalizePredicate env scope a
+                  cb <- canonicalizePredicate env scope b
+                  Result.ok (Can.at region (Can.Call (Can.at funcRegion (Can.VarForeign home name annotation)) [Can.at arrayRegion (Can.Array [ca, cb])]))
+              _ ->
+                Result.throw (Error.RefinementFlattenArguments funcRegion prefix)
+          else if arity /= length args
+            then Result.throw (Error.RefinementSequenceArguments funcRegion prefix name arity)
+            else do
+              cargs <- traverse (canonicalizePredicate env scope . snd) args
+              Result.ok (Can.at region (Can.Call (Can.at funcRegion (Can.VarForeign home name annotation)) cargs))
+    Src.Call (A.At funcRegion (Src.VarQual Src.LowVar prefix name)) _
+      | Map.notMember prefix (Env._q_vars env),
+        ModuleName.Canonical _ own <- Env._home env,
+        prefix /= own ->
+          -- A prefix no import gives, @Set.count s@ under @import Set as S@
+          -- (geng-lang @m4-lemmas.md@ §LM16), where "not a measure" named
+          -- a function the list after it gave as one.
+          Result.throw (Error.RefinementNoSuchImport funcRegion prefix name)
+    Src.Call (A.At funcRegion (Src.VarQual Src.LowVar prefix name)) args
+      | Just (Env.Specific home annotation) <- Map.lookup name =<< Map.lookup prefix (Env._q_vars env),
+        Map.member (home, name) (Env._measures env),
+        not (onePath args && takesOne annotation) ->
+          -- Another module's measure of several arguments, or of an `Int`
+          -- given a term, @Ints.sumFrom (lo + 1) hi@ (geng-lang
+          -- @m4-lemmas.md@ §LM29).
+          foreignMeasureCall env scope region funcRegion prefix home name annotation args
+    Src.Call (A.At funcRegion (Src.VarQual Src.LowVar prefix name)) [(_, arg)]
+      | isCall arg,
+        Just (Env.Specific home annotation) <- Map.lookup name =<< Map.lookup prefix (Env._q_vars env),
+        home `elem` [ModuleName.array, ModuleName.bytes],
+        Name.toChars name == "length" ->
+          -- The length of a sequence a predicate makes (geng-lang
+          -- @m4-lemmas.md@ §LM48): of a measure's call, @Bytes.length
+          -- (runText runs)@, or of @core@'s functions of sequences,
+          -- @Array.length (Array.pushLast x a)@. The checker reads it as the
+          -- sequence's own length, which its definition says.
+          do
+            carg <- canonicalizePredicate env scope arg
+            if scopeSequence scope carg
+              then Result.ok (Can.at region (Can.Call (Can.at funcRegion (Can.VarForeign home name annotation)) [carg]))
+              else Result.throw (Error.RefinementLengthNotSequence (A.toRegion arg) prefix)
     Src.Call (A.At funcRegion (Src.VarQual Src.LowVar prefix name)) [(_, arg)]
       | isPath arg ->
           do
@@ -1605,16 +1712,27 @@ canonicalizePredicate env scope (A.At region expression) =
                     <*> canonicalizePredicate env scope final
                 )
         folded <- foldExponents env tree
-        checkShape (scopeBool scope) folded
+        checkShape (scopeBool scope) (scopeSequence scope) folded
         Result.ok folded
+    Src.Call (A.At funcRegion function) args
+      | Just (prefix, name) <- calledName function ->
+          -- A call of a shape no case above reads (geng-lang
+          -- @m4-lemmas.md@ §LM16): an argument that is not a name, which a
+          -- measure's own call would refuse as not one, or a function that
+          -- is no measure, refused as one.
+          case [argRegion | (_, A.At argRegion arg) <- args, not (isPath (A.At argRegion arg))] of
+            argRegion : _ ->
+              Result.throw (Error.RefinementArgumentNotName argRegion prefix name)
+            [] ->
+              Result.throw (Error.RefinementNotMeasure funcRegion prefix name)
     _ ->
-      -- The parser builds nothing else (D815).
-      Result.throw (Error.RefinementNotCore region (Name.fromChars "?"))
+      -- The parser builds nothing else (D815) but the forms named here.
+      Result.throw (Error.RefinementNotReadable region (describeExpression expression))
   where
     intPath =
       do
         (cexpr, tipe) <- predicatePath scope (A.At region expression)
-        if isInteger tipe || isBool tipe
+        if isInteger tipe || isBool tipe || isSequence tipe
           then Result.ok cexpr
           else Result.throw (Error.RefinementNameNotInt region (Name.fromChars (pathText expression)))
 
@@ -1640,13 +1758,102 @@ predicatePath scope (A.At region expression) =
         tipe <- findName region scope name
         Result.ok (Can.at region (Can.VarLocal name), tipe)
     _ ->
-      Result.throw (Error.RefinementNotCore region (Name.fromChars "?"))
+      Result.throw (Error.RefinementNotReadable region (describeExpression expression))
+
+-- | Whether a measure takes one argument (geng-lang @m4-lemmas.md@ §LM29).
+takesOne :: Can.Annotation -> Bool
+takesOne (Can.Forall _ tipe) =
+  case tipe of
+    Can.TLambda _ (Can.TLambda _ _) -> False
+    _ -> True
+
+-- | Whether a call's arguments are one path, which a measure that takes one
+-- reads as before (geng-lang @m4-lemmas.md@ §LM29).
+onePath :: [([Src.Comment], Src.Expr)] -> Bool
+onePath args =
+  case args of
+    [(_, arg)] -> isPath arg
+    _ -> False
+
+-- | Another module's measure applied to its arguments (geng-lang
+-- @m4-lemmas.md@ §LM29), typed by its own annotation, which its interface
+-- carries: as many arguments as it takes, each a path of the type it names,
+-- by that type's name, or for an `Int` any term, as this module's own are
+-- held (above).
+foreignMeasureCall :: Env.Env -> Scope -> A.Region -> A.Region -> Name.Name -> ModuleName.Canonical -> Name.Name -> Can.Annotation -> [([Src.Comment], Src.Expr)] -> Result i w Can.Expr
+foreignMeasureCall env scope region funcRegion prefix home name annotation@(Can.Forall _ tipe) args =
+  let slots = argumentTypes tipe
+      sameHead slot argType =
+        case (Type.iteratedDealias slot, Type.iteratedDealias argType) of
+          (Can.TVar _, _) -> True
+          (Can.TType slotHome slotName _, Can.TType argHome argName _) -> slotHome == argHome && slotName == argName
+          (Can.TRecord _ _, Can.TRecord _ _) -> True
+          _ -> False
+      argument (slot, (_, arg@(A.At argRegion _)))
+        | isPath arg =
+            do
+              (carg, argType) <- predicatePath scope arg
+              if sameHead slot argType
+                then Result.ok carg
+                else Result.throw (Error.RefinementMeasureArguments argRegion prefix name (length slots))
+        | isPlainInt slot = canonicalizePredicate env scope arg
+        | otherwise = Result.throw (Error.RefinementMeasureArguments argRegion prefix name (length slots))
+   in if length slots /= length args
+        then Result.throw (Error.RefinementMeasureArguments funcRegion prefix name (length slots))
+        else do
+          cargs <- traverse argument (zip slots args)
+          Result.ok (Can.at region (Can.Call (Can.at funcRegion (Can.VarForeign home name annotation)) cargs))
+  where
+    argumentTypes t =
+      case t of
+        Can.TLambda arg result -> arg : argumentTypes result
+        _ -> []
+
+-- | The function a call in a predicate names, and its module's prefix, ""
+-- when it is unqualified.
+calledName :: Src.Expr_ -> Maybe (Name.Name, Name.Name)
+calledName function =
+  case function of
+    Src.Var Src.LowVar name -> Just (Name.fromChars "", name)
+    Src.VarQual Src.LowVar prefix name -> Just (prefix, name)
+    _ -> Nothing
+
+-- | What a predicate holds that the checker does not read, as an error
+-- names it (geng-lang @m4-lemmas.md@ §LM16).
+describeExpression :: Src.Expr_ -> String
+describeExpression expression =
+  case expression of
+    Src.Chr _ -> "a character"
+    Src.Str _ _ -> "a string"
+    Src.Float _ -> "a `Float` literal"
+    Src.Array _ -> "an array"
+    Src.Op op -> "the operator `(" ++ Name.toChars op ++ ")` as a function"
+    Src.Lambda {} -> "a function"
+    Src.Call {} -> "a call of something that is not a named function"
+    Src.If {} -> "an `if`"
+    Src.Let {} -> "a `let`"
+    Src.Case {} -> "a `when`"
+    Src.Accessor field -> "the accessor `." ++ Name.toChars field ++ "`"
+    Src.Update {} -> "a record update"
+    Src.Record _ -> "a record"
+    Src.Var Src.CapVar name -> "the constructor `" ++ Name.toChars name ++ "`"
+    Src.VarQual Src.CapVar prefix name -> "the constructor `" ++ Name.toChars prefix ++ "." ++ Name.toChars name ++ "`"
+    _ -> "this expression"
 
 isPath :: Src.Expr -> Bool
 isPath (A.At _ expression) =
   case expression of
     Src.Var Src.LowVar _ -> True
     Src.Access record _ -> isPath record
+    _ -> False
+
+-- | Whether a predicate's term is a call, through parentheses: what a
+-- sequence a predicate makes is (geng-lang @m4-lemmas.md@ §LM48).
+isCall :: Src.Expr -> Bool
+isCall (A.At _ expression) =
+  case expression of
+    Src.Call _ _ -> True
+    Src.Parens _ inner _ -> isCall inner
     _ -> False
 
 pathText :: Src.Expr_ -> String
@@ -1668,6 +1875,14 @@ findName region scope name =
 -- | One of the nine integer types, which a predicate may read directly
 -- (geng-lang @m4-refine-wrap.md@ §WR15, Dgmk15; D822 allowed 'Int' alone;
 -- 'BigInt', §WR36, Dgmk30).
+-- | @Int@ itself, which a measure of an @Int@ takes (geng-lang
+-- @m4-lemmas.md@ §LM19, Dbee16).
+isPlainInt :: Can.Type -> Bool
+isPlainInt tipe =
+  case Type.iteratedDealias tipe of
+    Can.TType home name [] -> home == ModuleName.basics && name == Name.int
+    _ -> False
+
 isInteger :: Can.Type -> Bool
 isInteger tipe =
   case Type.iteratedDealias tipe of
@@ -1675,6 +1890,49 @@ isInteger tipe =
       home == ModuleName.basics
         && Name.toChars name `elem` ["Int", "Int8", "UInt8", "Int16", "UInt16", "UInt32", "Int64", "UInt64", "BigInt"]
     _ -> False
+
+-- | A sequence, which a predicate may compare with another by @==@ or @/=@
+-- (geng-lang @m4-lemmas.md@ §LM44, Dbee29): a @Bytes@, or an @Array@ of one
+-- of the integer types, whose elements the checker reads as integers.
+isSequence :: Can.Type -> Bool
+isSequence tipe =
+  case Type.iteratedDealias tipe of
+    Can.TType home name [] -> home == ModuleName.bytes && Name.toChars name == "Bytes"
+    Can.TType home name [element] -> home == ModuleName.array && Name.toChars name == "Array" && isInteger element
+    _ -> False
+
+-- | The operand count of one of 'Predicate.sequenceFunctions', by its module
+-- and name.
+sequenceArity :: ModuleName.Canonical -> Name.Name -> Maybe Int
+sequenceArity home name =
+  case [arity | (m, n, arity) <- Predicate.sequenceFunctions, ModuleName.Canonical Pkg.core (Name.fromChars m) == home, n == Name.toChars name] of
+    arity : _ -> Just arity
+    [] -> Nothing
+
+-- | Whether a predicate's term is a sequence: a path of 'isSequence''s type,
+-- by the names its scope sees, or one of 'Predicate.sequenceFunctions' that
+-- makes one (all but @getProven@), or a measure that answers one, folding
+-- an @Array@ (geng-lang @m4-lemmas.md@ §LM44).
+scopeSequence :: Scope -> Can.Expr -> Bool
+scopeSequence scope e@(Can.Expr _ _ expr) =
+  case expr of
+    Can.Call (Can.Expr _ _ (Can.VarForeign home name (Can.Forall _ tipe))) _ ->
+      (Maybe.isJust (sequenceArity home name) && Name.toChars name /= "getProven")
+        || (Maybe.isNothing (sequenceArity home name) && isSequence (finalType tipe))
+    _ ->
+      case root e of
+        Just name | Seen t <- lookupName scope name -> maybe False isSequence (pathTypeIn (Map.singleton name t) e)
+        _ -> False
+  where
+    finalType t =
+      case t of
+        Can.TLambda _ result -> finalType result
+        _ -> t
+    root (Can.Expr _ _ x) =
+      case x of
+        Can.VarLocal n -> Just n
+        Can.Access inner _ -> root inner
+        _ -> Nothing
 
 -- | A 'Bool' read directly is a condition: @not keep || room > 0@ (Dnene29).
 isBool :: Can.Type -> Bool
@@ -1689,6 +1947,10 @@ isBool tipe =
 measures_ :: ModuleName.Canonical -> Maybe Name.Name -> Can.Type -> Bool
 measures_ home measured tipe =
   case (measured, tipe) of
+    -- a fold's measure of `core`'s `Array`, declared anywhere (geng-lang
+    -- @m4-lemmas.md@ §LM43)
+    (Just name, Can.TType typeHome typeName [_])
+      | typeHome == ModuleName.array && typeName == name && Name.toChars name == "Array" -> True
     (Just name, Can.TType typeHome typeName _) -> typeHome == home && typeName == name
     (Just name, Can.TAlias typeHome typeName _ _) -> typeHome == home && typeName == name
     _ -> False
@@ -1800,6 +2062,8 @@ foldExponents env e@(Can.Expr info region expr) =
       Can.Expr info region . Can.Negate <$> foldExponents env inner
     Can.Call func args ->
       Can.Expr info region . Can.Call func <$> traverse (foldExponents env) args
+    Can.Array items ->
+      Can.Expr info region . Can.Array <$> traverse (foldExponents env) items
     _ ->
       Result.ok e
 
@@ -1859,26 +2123,38 @@ remainders =
   Predicate.remainders
 
 -- | What §RF13.4's layers said that a chain does not: a @*@ multiplies at
--- most two values, @size * stride@ but not @a * b * c@, which the checker
--- reads as an atom of its own (geng-lang @m4-refine-t1.md@ TO19, Dnene21;
--- until then one side was a literal, D808), and a comparison compares
+-- most four values, @size * stride@ or @n * n * (n + 1) * (n + 1)@, each
+-- product an atom of its own to the checker (geng-lang @m4-refine-t1.md@
+-- TO19, Dnene21, two values; @m4-lemmas.md@ §LM37, four; until then one
+-- side was a literal, D808), and a comparison compares
 -- two sums, never two conditions, but that @==@ and @/=@ may compare two
 -- conditions, as @Maybe.isJust r == (Array.length a > 0)@ does (Dnene17).
-checkShape :: (Can.Expr -> Bool) -> Can.Expr -> Result i w ()
-checkShape boolAt (Can.Expr _ region expr) =
+checkShape :: (Can.Expr -> Bool) -> (Can.Expr -> Bool) -> Can.Expr -> Result i w ()
+checkShape boolAt seqAt (Can.Expr _ region expr) =
   case expr of
     Can.Binop op _ _ left right ->
       do
-        checkShape boolAt left
-        checkShape boolAt right
-        if Name.toChars op == "*" && degree left + degree right > 2
+        checkShape boolAt seqAt left
+        checkShape boolAt seqAt right
+        if Name.toChars op == "*" && degree left + degree right > 4
           then Result.throw (Error.RefinementNonlinear region)
           else Result.ok ()
-        if Name.toChars op `elem` comparisons && not (equatesConditions boolAt op left right)
-          then traverse_ checkSum [left, right]
-          else Result.ok ()
-    Can.Negate inner -> checkShape boolAt inner
-    Can.Call _ args -> traverse_ (checkShape boolAt) args
+        -- a sequence only on both sides of @==@ or @/=@ (geng-lang
+        -- @m4-lemmas.md@ §LM44, Dbee29)
+        if seqAt left || seqAt right
+          then
+            if Name.toChars op `elem` ["==", "/="] && seqAt left && seqAt right
+              then Result.ok ()
+              else Result.throw (Error.RefinementSequenceOperand (Can.exprRegion (if seqAt left then left else right)))
+          else
+            if Name.toChars op `elem` comparisons && not (equatesConditions boolAt op left right)
+              then traverse_ checkSum [left, right]
+              else Result.ok ()
+    Can.Negate inner -> checkShape boolAt seqAt inner
+    -- a measure's sequence argument is its own, and one given to anything
+    -- else is the type checker's to refuse
+    Can.Call _ args -> traverse_ (checkShape boolAt seqAt) args
+    Can.Array items -> traverse_ (checkShape boolAt seqAt) items
     _ -> Result.ok ()
   where
     checkSum operand =

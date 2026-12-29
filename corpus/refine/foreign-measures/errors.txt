@@ -1,0 +1,102 @@
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`consWrong` promises this of its result:
+
+    sumPlus k r == x + sumPlus k xs
+
+and I cannot show it here:
+
+47|     Cons { head = x, rest = xs }
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Here, with this value for its result, that is:
+
+    sumPlus $0 xs + x == sumPlus $0 (Cons { head = x, rest = xs })
+
+What I know here:
+
+    (xs is Nil && sumPlus $0 xs == 0)
+        || (xs is Cons && xs is not Nil && sumPlus $0 xs.Cons.0.rest + $0 +
+            xs.Cons.0.head == sumPlus $0 xs)
+        from the measure `sumPlus`
+    sumPlus $0 xs + $0 + x == sumPlus $0 (Cons { head = x, rest = xs })
+        from the measure `sumPlus`
+
+With `$0 = -1`, `sumPlus $0 (Cons { head = x, rest = xs }) = -1`, `sumPlus $0 xs
+= 0`, `sumPlus $0 xs.Cons.0.rest = 0`, `x = 0` and `xs.Cons.0.head = 0`, it is
+False.
+
+These values give `sumPlus $0 xs.Cons.0.rest`, `sumPlus $0 xs`, `sumPlus $0
+(Cons { head = x, rest = xs })` results I do not check the calls can answer, so
+they may be values the program cannot have.
+
+
+-- ARITHMETIC MAY WRAP ------------------------------------------- src/Main.geng
+
+I cannot show that `xs.Cons.0.head + k`, which is what `sumPlus k xs` is by its
+definition, stays inside `Int` here:
+
+52|     Ints.sumPlus k xs
+        ^^^^^^^^^^^^^^^^^
+
+What I know here:
+
+    xs is not Nil    from the definition of `sumPlus`
+    xs is Cons       from the definition of `sumPlus`
+
+With `k = -2147483648` and `xs.Cons.0.head = -1`, `xs.Cons.0.head + k` is
+-2147483649, below the smallest `Int`, -2147483648.
+
+Code's `sumPlus k xs` does this sum in `Int`, and wraps past its range, though
+in a refinement `sumPlus k xs` is exact. A refinement on the argument that
+bounds it, as `sumPlus k xs <= 1000` would, keeps the sum inside.
+
+
+-- ARITHMETIC MAY WRAP ------------------------------------------- src/Main.geng
+
+I cannot show that `(xs.Cons.0.head + k) + sumPlus k xs.Cons.0.rest`, which is
+what `sumPlus k xs` is by its definition, stays inside `Int` here:
+
+52|     Ints.sumPlus k xs
+        ^^^^^^^^^^^^^^^^^
+
+What I know here:
+
+    xs is not Nil    from the definition of `sumPlus`
+    xs is Cons       from the definition of `sumPlus`
+
+With `k = 0`, `sumPlus k xs.Cons.0.rest = -2147483649` and `xs.Cons.0.head = 0`,
+`(xs.Cons.0.head + k) + sumPlus k xs.Cons.0.rest` is -2147483649, below the
+smallest `Int`, -2147483648.
+
+`sumPlus k xs.Cons.0.rest` is outside `Int`'s range here: in a refinement every
+number is an integer, a measure's answer too, and none wraps as code's `Int`
+does. A bound this needs must be given, as a refinement on an argument gives
+one.
+
+Code's `sumPlus k xs` does this sum in `Int`, and wraps past its range, though
+in a refinement `sumPlus k xs` is exact. A refinement on the argument that
+bounds it, as `sumPlus k xs <= 1000` would, keeps the sum inside.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`spanWrong` promises this of its result:
+
+    r == Ints.span 2 7
+
+and I cannot show it here:
+
+25|     4
+        ^
+
+Here, with this value for its result, that is:
+
+    span 2 7 == 4
+
+What I know here:
+
+    span 2 7 == 5    from the measure `span`
+
+With `span 2 7 = 5`, it is False.
+

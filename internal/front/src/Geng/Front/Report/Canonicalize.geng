@@ -607,7 +607,7 @@ toReport source err =
                             ("This refinement reads `" ++ name ++ "` directly, and it is not an integer or a `Bool`:")
                     , after =
                         RD.reflow
-                            "A refinement's arithmetic and comparisons are on integers, `Int` or one of `Int8`, `UInt8`, `Int16`, `UInt16`, `UInt32`, `Int64`, `UInt64` and `BigInt`, and a `Bool` is a condition. An argument of any other type is read through a measure, `Array.length`, `Bytes.length`, `String.count`, `Dict.count` or `Set.count`."
+                            "A refinement's arithmetic and comparisons are on integers, `Int` or one of `Int8`, `UInt8`, `Int16`, `UInt16`, `UInt32`, `Int64`, `UInt64` and `BigInt`, and a `Bool` is a condition. An argument of any other type is read through a measure, `Array.length`, `Bytes.length`, `String.count`, `Dict.count` or `Set.count`, and a `Bytes` or an `Array` of integers may be compared with another by `==` or `/=`."
                     }
             }
 
@@ -684,6 +684,46 @@ toReport source err =
                     }
             }
 
+        E.RefinementMeasureArguments { region = region, name = prefix, name2 = name, int = count } ->
+            let
+                counted =
+                    when count is
+                        2 ->
+                            "two"
+
+                        3 ->
+                            "three"
+
+                        4 ->
+                            "four"
+
+                        _ ->
+                            String.fromInt count
+            in
+            { title = "NOT A MEASURE'S ARGUMENTS"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before =
+                        RD.reflow
+                            ("This refinement calls the measure `" ++ prefix ++ "." ++ name ++ "` with arguments it does not take:")
+                    , after =
+                        RD.reflow
+                            ("It takes "
+                                ++ (if count == 1 then
+                                        "one argument"
+
+                                    else
+                                        counted ++ " arguments"
+                                   )
+                                ++ ", in the order its annotation gives them: for an `Int`, any term, `lo + 1`, and for any other type a name or a name's field of that type."
+                            )
+                    }
+            }
+
         E.RefinementNoSuchField { region = region, name = record, name2 = field, names = fields } ->
             { title = "NO SUCH FIELD IN A REFINEMENT"
             , region = region
@@ -732,6 +772,86 @@ toReport source err =
                     }
             }
 
+        E.RefinementNotReadable { region = region, text = what } ->
+            { title = "NOT READ IN A REFINEMENT"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before = RD.reflow ("This refinement holds " ++ what ++ ", which the checker does not read:")
+                    , after =
+                        RD.reflow
+                            "A refinement is made of `Int` arithmetic, comparisons, `&&`, `||` and `not`, of names and their fields, and of measures applied to them. `geng help refinements` says which, under \"What a predicate may hold\"."
+                    }
+            }
+
+        E.RefinementNoSuchImport { region = region, name = prefix, name2 = name } ->
+            { title = "NO SUCH IMPORT IN A REFINEMENT"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before =
+                        RD.reflow
+                            ("This refinement calls `"
+                                ++ prefix
+                                ++ "."
+                                ++ name
+                                ++ "`, and no import here is called `"
+                                ++ prefix
+                                ++ "`:"
+                            )
+                    , after =
+                        RD.reflow
+                            "A refinement names a module as the code beside it does: by the name its import gives it, `S.count s` under `import Set as S`. Write that name, or import the module."
+                    }
+            }
+
+        E.RefinementArgumentNotName { region = region, name = prefix, name2 = name } ->
+            { title = "NOT A NAME IN A REFINEMENT"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before =
+                        RD.reflow
+                            ("This refinement applies `"
+                                ++ (if prefix == "" then
+                                        ""
+
+                                    else
+                                        prefix ++ "."
+                                   )
+                                ++ name
+                                ++ "` to something that is not a name or a name's field:"
+                            )
+                    , after =
+                        RD.reflow
+                            "The checker reads a measure of a value it can name. Name the value in the signature, `(s : Set a)`, or name a result, `(r : Set a where ...)`, and apply it to that name."
+                    }
+            }
+
+        E.RefinementLengthNotSequence { region = region, name = prefix } ->
+            { title = "NOT A SEQUENCE IN A REFINEMENT"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before = RD.reflow ("This refinement takes `" ++ prefix ++ ".length` of something that is not a sequence:")
+                    , after =
+                        RD.reflow
+                            "A length in a refinement is of a name or a name's field, of a measure's call that answers a sequence, `Bytes.length (runText runs)`, or of what `core`'s `Array.pushLast`, `Array.append`, `Array.slice`, `Bytes.slice`, `Bytes.fromUInt8s` and `Bytes.flatten` of two make of them."
+                    }
+            }
+
         E.CandidateAsksNothing { region = region, name = name } ->
             { title = "CANDIDATE ASKS NOTHING"
             , region = region
@@ -777,6 +897,107 @@ toReport source err =
                     }
             }
 
+        E.TrustedPromisesNothing { region = region, name = name } ->
+            { title = "TRUSTED PROMISES NOTHING"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before = RD.reflow ("`" ++ name ++ "` is declared `@trusted`, and its annotation refines nothing:")
+                    , after =
+                        RD.reflow
+                            "`@trusted` has the checker assume the refinements in a function's annotation without proving them. Refine something in it, as in `(r : Int where 0 <= r)`, or take the attribute away."
+                    }
+            }
+
+        E.LemmaNotUnit { region = region, name = name } ->
+            { title = "A LEMMA ANSWERS {}"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before = RD.reflow ("`" ++ name ++ "` is declared `@lemma`, and it does not answer `{}`:")
+                    , after =
+                        RD.reflow
+                            ("A lemma is a fact its annotation states and its body proves, and it is used by calling it, `_ = "
+                                ++ name
+                                ++ " ...`, so its answer means nothing. Write its result as `({} where P)`, with what it proves as `P`, or take the attribute away."
+                            )
+                    }
+            }
+
+        E.LemmaPromisesNothing { region = region, name = name } ->
+            { title = "LEMMA PROVES NOTHING"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before = RD.reflow ("`" ++ name ++ "` is declared `@lemma`, and its annotation refines nothing:")
+                    , after =
+                        RD.reflow
+                            "A lemma's annotation is what it proves. Refine its answer, as in `({} where twice n == 2 * n)`, or take the attribute away."
+                    }
+            }
+
+        E.UnnamedOutsideLemma { region = region, name = name, flag = inLemma } ->
+            { title = "REFINED TYPE WITH NO NAME"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before = RD.reflow ("`" ++ name ++ "`'s annotation refines a type and gives it no name:")
+                    , after =
+                        RD.reflow
+                            (if inLemma then
+                                "Only a lemma's answer may be written `({} where P)` with no name, since it is `{}` and nothing reads it. Name this one, as in `(n : Int where 0 <= n)`."
+
+                             else
+                                "Only a lemma's answer may be written `({} where P)` with no name, and this is not a lemma's. Name it, as in `(r : Int where 0 <= r)`, or declare the function `@lemma` if it answers `{}`."
+                            )
+                    }
+            }
+
+        E.ProofBudgetOutOfRange { region = region, name = name, integer = n, integer2 = most } ->
+            { title = "PROOF BUDGET OUT OF RANGE"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before = RD.reflow ("`" ++ name ++ "`'s `@proofBudget` gives " ++ n ++ " Omega tests a question:")
+                    , after =
+                        RD.reflow
+                            ("A proof budget is at least 1 and at most "
+                                ++ most
+                                ++ ", 32 times the checker's own. Past it, a question the checker cannot decide could keep a build searching for hours: a function of its own with the fact as a refinement is usually the better way to decide it."
+                            )
+                    }
+            }
+
+        E.TrustedOutsideStandard { region = region, name = name } ->
+            { title = "TRUSTED OUTSIDE THE STANDARD LIBRARY"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before = RD.reflow ("`" ++ name ++ "` is declared `@trusted`, outside a standard package:")
+                    , after =
+                        RD.reflow
+                            "A trusted refinement is assumed and never proved, so one that is false is a hole in every program that relies on it. For now only the standard library may write one. Take the attribute away, and show the refinement or leave it out."
+                    }
+            }
+
         E.MeasureBroken { region = region, name = name, rule = rule } ->
             { title = "NOT A MEASURE"
             , region = region
@@ -805,6 +1026,76 @@ toReport source err =
                     }
             }
 
+        E.RefinementSequenceOperand region ->
+            { title = "SEQUENCE IN ARITHMETIC"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before = RD.reflow "This refinement reads a sequence where it can use only a number or a condition:"
+                    , after =
+                        RD.reflow
+                            "A `Bytes` or an `Array` of integers in a refinement is compared with another by `==` or `/=`, or given to `Array.append`, `Array.pushLast`, `Array.slice`, `Bytes.slice`, `Bytes.fromUInt8s`, `Bytes.flatten [ a, b ]`, `getProven` or a measure. Its size is `Array.length` or `Bytes.length` of it."
+                    }
+            }
+
+        E.RefinementSequenceArguments { region = region, name = prefix, name2 = name, int = count } ->
+            { title = "SEQUENCE FUNCTION'S ARGUMENTS"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before =
+                        RD.reflow
+                            ("This refinement calls `"
+                                ++ prefix
+                                ++ "."
+                                ++ name
+                                ++ "` with "
+                                ++ (if count == 1 then
+                                        "other than one argument"
+
+                                    else
+                                        "other than " ++ String.fromInt count ++ " arguments"
+                                   )
+                                ++ ":"
+                            )
+                    , after =
+                        RD.reflow
+                            ("It takes "
+                                ++ (if count == 1 then
+                                        "one"
+
+                                    else
+                                        String.fromInt count
+                                   )
+                                ++ ", as code calls it: each an integer term where its annotation takes a number, and a sequence, a name of a `Bytes` or an `Array` of integers or another such call, where it takes one."
+                            )
+                    }
+            }
+
+        E.RefinementFlattenArguments { region = region, name = prefix } ->
+            { title = "SEQUENCE FUNCTION'S ARGUMENTS"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before = RD.reflow ("This refinement calls `" ++ prefix ++ ".flatten` with other than an array of two:")
+                    , after =
+                        RD.reflow
+                            ("In a refinement it joins two `Bytes`, each a name or another such call, in an array written in place: `"
+                                ++ prefix
+                                ++ ".flatten [ a, b ]`."
+                            )
+                    }
+            }
+
         E.RefinementNonlinear region ->
             { title = "NONLINEAR REFINEMENT"
             , region = region
@@ -813,10 +1104,10 @@ toReport source err =
                     source
                     region
                     Nothing
-                    { before = RD.reflow "This refinement multiplies more than two values:"
+                    { before = RD.reflow "This refinement multiplies more than four values:"
                     , after =
                         RD.reflow
-                            "A refinement may multiply two values, as in `rows * cols`, which the checker reads as a value of its own; a product of three, `a * b * c`, it cannot reason about. State what you need of it another way, with a product of two."
+                            "A refinement may multiply up to four values, as in `rows * cols` or `n * n * (n + 1) * (n + 1)`, each product a value of its own to the checker; a product of five it cannot reason about. State what you need of it another way, with fewer."
                     }
             }
 
@@ -2735,24 +3026,30 @@ measureProblem rule =
         E.MeasureRecursion ->
             "it calls itself here:"
 
+        E.MeasureFold ->
+            "a measure of an `Array` is not a fold of it here:"
+
 
 measureRuleText : E.MeasureRule -> String
 measureRuleText rule =
     when rule is
         E.MeasureArgument ->
-            "A measure takes one argument, named in its definition, `size tree = ...`, so that the checker can read its body with that argument's value."
+            "A measure names each argument in its definition, `size tree = ...` or `sumFrom lo hi = ...`, so that the checker can read its body with the arguments' values."
 
         E.MeasureNotOwnType ->
-            "A measure is declared in the module of the type it measures, a custom type or a record alias, so that what it says is known wherever that type is matched."
+            "A measure is declared in the module of the type it measures, a custom type or a record alias, so that what it says is known wherever that type is matched. Each of its arguments is such a type or an `Int`, or it takes one `Array` and folds it."
 
         E.MeasureAnswer ->
-            "A measure answers an `Int`, which a refinement compares, or a `Bool`, which is a condition."
+            "A measure answers an `Int`, which a refinement compares, or a `Bool`, which is a condition. One that folds an `Array` may answer a `Bytes` or an `Array` of integers, which a refinement compares with another by `==` or `/=`."
 
         E.MeasureTerm ->
-            "A measure's body is one `when` over its argument whose every branch is a refinement's term, or such a term over the argument itself: an `Int`, `True`, `False`, a name the pattern binds or its field, a measure applied to one, `not`, and the arithmetic and comparisons a refinement may use."
+            "A measure's body is one `when` over its argument whose every branch is a refinement's term or an `if` of them, or such a term over the argument itself: an `Int`, `True`, `False`, a name the pattern binds or its field, a measure applied to one, `not`, and the arithmetic and comparisons a refinement may use."
 
         E.MeasureRecursion ->
-            "A measure may not call itself yet: a recursive measure, a tree's size, is a later step."
+            "A measure may call itself, and the checker asks that its recursion end. One of an `Int` may call itself on any term, `twice (n - 1)`, and one of a custom type on a name its pattern binds, `size rest`, not on anything else. One of an `Array` is a fold, and its step does not call it."
+
+        E.MeasureFold ->
+            "A measure of an `Array` is `Array.foldl` or `Array.foldr` of a lambda over the array it is given, from a term: `total xs = Array.foldl (\\x n -> n + x) 0 xs`. The lambda names the element and what the fold has made so far, and its body is a refinement's term over them, or an `if` of such terms. A fold to a `Bytes` or an `Array` of integers starts from `Bytes.empty` or `[]`, and its step is `Array.append`, `Array.pushLast`, `Bytes.fromUInt8s` or `Bytes.flatten` of two, of those names and their fields: `text runs = Array.foldl (\\r acc -> Bytes.flatten [ acc, r.bytes ]) Bytes.empty runs`."
 
 
 listed : Array String -> Array String

@@ -88,14 +88,38 @@ chompModule projectType =
 -- CHECK MODULE
 
 checkModule :: Module -> Src.Module
-checkModule (Module maybeHeader imports infixes decls) =
-  let (values, classes, instances, unions, aliases, topLevelComments) = categorizeDecls [] [] [] [] [] [] 0 decls
+checkModule (Module maybeHeader imports infixes written) =
+  let decls = map unbudgeted written
+      (values, classes, instances, unions, aliases, topLevelComments) = categorizeDecls [] [] [] [] [] [] 0 decls
    in case maybeHeader of
         Just (Header name exports docs comments) ->
-          Src.Module (Just name) exports (toDocs docs decls) imports values classes instances unions aliases infixes topLevelComments comments (capabilities decls) (inlines decls) (affines decls) (measures decls) (candidates decls)
+          Src.Module (Just name) exports (toDocs docs decls) imports values classes instances unions aliases infixes topLevelComments comments (capabilities decls) (inlines decls) (affines decls) (measures decls) (candidates decls) (trusted decls) (lemmas decls) (proofBudgets written)
         Nothing ->
           let comments = SC.HeaderComments [] [] [] [] [] []
-           in Src.Module Nothing (A.At A.one Src.Open) (Src.NoDocs A.one) imports values classes instances unions aliases infixes topLevelComments comments (capabilities decls) (inlines decls) (affines decls) (measures decls) (candidates decls)
+           in Src.Module Nothing (A.At A.one Src.Open) (Src.NoDocs A.one) imports values classes instances unions aliases infixes topLevelComments comments (capabilities decls) (inlines decls) (affines decls) (measures decls) (candidates decls) (trusted decls) (lemmas decls) (proofBudgets written)
+
+-- | A declaration under @\@proofBudget@ as the one it is on (geng-lang
+-- @m4-lemmas.md@ §LM47); its budget is 'proofBudgets'\'.
+unbudgeted :: Decl.Decl -> Decl.Decl
+unbudgeted decl =
+  case decl of
+    Decl.Budgeted _ inner -> unbudgeted inner
+    _ -> decl
+
+-- | The values declared under @\@proofBudget(n)@, each with its @n@.
+proofBudgets :: [Decl.Decl] -> [(A.Located Name.Name, A.Located Integer)]
+proofBudgets decls =
+  [ (name, budget)
+    | Decl.Budgeted budget inner <- decls,
+      A.At _ (Src.Value name _ _ _ _) <- valueOf inner
+  ]
+  where
+    valueOf d =
+      case d of
+        Decl.Value _ v -> [v]
+        Decl.Candidate _ v -> [v]
+        Decl.Lemma _ v _ -> [v]
+        _ -> []
 
 categorizeDecls ::
   [(Src.SourceOrder, A.Located Src.Value)] ->
@@ -124,12 +148,15 @@ categorizeDecls values classes instances unions aliases topLevelComments index d
         Decl.Inline _ value -> categorizeDecls ((index, value) : values) classes instances unions aliases topLevelComments (index + 1) otherDecls
         Decl.Measure _ value _ -> categorizeDecls ((index, value) : values) classes instances unions aliases topLevelComments (index + 1) otherDecls
         Decl.Candidate _ value -> categorizeDecls ((index, value) : values) classes instances unions aliases topLevelComments (index + 1) otherDecls
+        Decl.Trusted _ value -> categorizeDecls ((index, value) : values) classes instances unions aliases topLevelComments (index + 1) otherDecls
+        Decl.Lemma _ value _ -> categorizeDecls ((index, value) : values) classes instances unions aliases topLevelComments (index + 1) otherDecls
         Decl.Class _ class_ -> categorizeDecls values ((index, class_) : classes) instances unions aliases topLevelComments (index + 1) otherDecls
         Decl.Instance _ instance_ -> categorizeDecls values classes ((index, instance_) : instances) unions aliases topLevelComments (index + 1) otherDecls
         Decl.Affine _ union -> categorizeDecls values classes instances ((index, union) : unions) aliases topLevelComments (index + 1) otherDecls
         Decl.Union _ union -> categorizeDecls values classes instances ((index, union) : unions) aliases topLevelComments (index + 1) otherDecls
         Decl.Alias _ alias -> categorizeDecls values classes instances unions ((index, alias) : aliases) topLevelComments (index + 1) otherDecls
         Decl.TopLevelComments comments -> categorizeDecls values classes instances unions aliases ((index, comments) : topLevelComments) (index + 1) otherDecls
+        Decl.Budgeted _ inner -> categorizeDecls values classes instances unions aliases topLevelComments index (inner : otherDecls)
 
 -- | The values declared under @\@capability@ (D258).
 capabilities :: [Decl.Decl] -> [A.Located Name.Name]
@@ -146,6 +173,17 @@ inlines decls =
 candidates :: [Decl.Decl] -> [A.Located Name.Name]
 candidates decls =
   [name | Decl.Candidate _ (A.At _ (Src.Value name _ _ _ _)) <- decls]
+
+-- | The values declared under @\@trusted@ (geng-lang @m4-lemmas.md@ §LM13).
+trusted :: [Decl.Decl] -> [A.Located Name.Name]
+trusted decls =
+  [name | Decl.Trusted _ (A.At _ (Src.Value name _ _ _ _)) <- decls]
+    ++ [name | Decl.Lemma _ (A.At _ (Src.Value name _ _ _ _)) True <- decls]
+
+-- | The values declared under @\@lemma@ (geng-lang @m4-lemmas.md@ §LM20).
+lemmas :: [Decl.Decl] -> [A.Located Name.Name]
+lemmas decls =
+  [name | Decl.Lemma _ (A.At _ (Src.Value name _ _ _ _)) _ <- decls]
 
 -- | The values declared under @\@measure@ (geng-lang @m4-refine-t1.md@ TO14),
 -- each with its declaration's text (review-2026-11-21 R17).
@@ -180,6 +218,8 @@ getDocComments decls comments =
         Decl.Inline c (A.At _ (Src.Value n _ _ _ _)) -> getDocComments otherDecls (addComment c n comments)
         Decl.Measure c (A.At _ (Src.Value n _ _ _ _)) _ -> getDocComments otherDecls (addComment c n comments)
         Decl.Candidate c (A.At _ (Src.Value n _ _ _ _)) -> getDocComments otherDecls (addComment c n comments)
+        Decl.Trusted c (A.At _ (Src.Value n _ _ _ _)) -> getDocComments otherDecls (addComment c n comments)
+        Decl.Lemma c (A.At _ (Src.Value n _ _ _ _)) _ -> getDocComments otherDecls (addComment c n comments)
         Decl.Class c (A.At _ (Src.Class n _ methods _)) ->
           -- a method's doc comment by the method's name, which is unique
           -- among the module's values (geng-lang @geng-doc.md@ Dnene128)
@@ -189,6 +229,7 @@ getDocComments decls comments =
         Decl.Affine c (A.At _ (Src.Union n _ _ _ _)) -> getDocComments otherDecls (addComment c n comments)
         Decl.Alias c (A.At _ (Src.Alias n _ _)) -> getDocComments otherDecls (addComment c n comments)
         Decl.TopLevelComments _ -> getDocComments otherDecls comments
+        Decl.Budgeted _ inner -> getDocComments (inner : otherDecls) comments
 
 -- | Each instance's doc comment, by the instance declaration's region
 -- (geng-lang @geng-doc.md@ Dgmk46).

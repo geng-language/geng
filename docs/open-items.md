@@ -7341,6 +7341,8 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       would too. It is not reproduced against stock yet, so there is no
       report.
 - [ ] **`String`, `Dict` and `Set`'s `isEmpty` say nothing of a count**
+      *`Dict` and `Set` closed on `proofs` by `m4-lemmas.md` §LM26, a
+      `@trusted` contract (Dbee22); `String`'s is left.*
       (`m4-refine-wrap.md` §WR101). `Array.isEmpty` and `Bytes.isEmpty`
       say `empty == (length == 0)`. `String.isEmpty` is `string == ""`,
       and `Dict`'s and `Set`'s match on a tree, so neither body shows a
@@ -11697,6 +11699,19 @@ the way to build the first Geng-written compiler from source.
       models tmux 2.7's parser; to state as a refinement on the result,
       the checker needs Z3's sequences and induction over a fold. Until
       then exhaustive small cases and the real 2.7 hold it (TK3.1, TK3.3).
+      **The first step, on `proofs`** (`m4-lemmas.md` §LM42, Dbee24): a
+      fold counts its turns, so `sendBytesPlain`'s `Array.length r <=
+      Bytes.length bytes` is proved on puritty's `proofs` branch.
+      **The second** (§LM43, Dbee26): a measure may fold an array, so
+      puritty's `runsOf` is proved to send exactly the bytes there are,
+      `runBytes r == Bytes.length bytes`. Still to do: what `deliver27`
+      gives of them in order, a fact about each element, which needs a
+      theory of sequences. **The third, begun** (§LM44, Dbee28): the
+      checker's own, not Z3's (Gilbert: "we have to keep it internal to
+      Geng"), reads instantiated and reduced to Omega, planned in six
+      steps; the solver layer of the first, `Geng.Refine.Sequence`, is
+      built and tested, not yet called by the checker. The predicate's
+      side (Dbee29) is proposed, for Gilbert to see.
 - [ ] **A model checker for pure state machines** (puritty
       `docs/tmux-checks.md` TK4): `TmuxMode` is `event -> State -> {
       state, commands }`, and an explicit-state explorer of the real code
@@ -12074,6 +12089,161 @@ the way to build the first Geng-written compiler from source.
       owed none of its 26 such in `vt`; Gilbert chose to bound them in
       puritty rather than narrow the rule. Left as the rule stands: a sum
       the cone reaches owes, whether or not the proof needs its value.
+- [x] **A recursion that never answers can promise any fact**
+      (`m4-lemmas.md` §LM4, found 2026-12-23): `claimPing n = claimPong n`
+      and `claimPong n = claimPing n`, each `(n : Int) -> (r : {} where 0
+      <= n && n < 3)`, are proved by each other's promise; a checked build
+      accepts `Array.getProven 1000000` of a three-element array after
+      `proof = claimPing x`, the backend drops the unused pure call, and
+      node prints `0`. The checker has no termination check, and reads a
+      self-recursive function as a loop only for some predicates.
+      §LM6 item 1 has the two fixes. Closed on the branch `proofs` by the
+      termination check (§LM8, §LM10, §LM12, Dbee9): both calls are refused,
+      `RECURSION MAY NOT END`, nothing going down on the way round, and so
+      is the same pair inside a `let`. Not on `main` until Gilbert ports it
+      (Dbee2).
+- [x] **A termination line proved under an inferred invariant its path
+      contradicts** (`m4-lemmas.md` §LM13, found 2026-12-23 on `proofs`):
+      McCarthy's 91 function, unattributed, is read as a loop with `n > 100`
+      inferred, and its two termination lines say `n goes down: proved` at
+      a call of `n + 11`, vacuously, on a path where `n <= 100`. The build is
+      refused for the invariant, which the outer call cannot keep, so nothing
+      unsound passes. The line should say what it was proved under, or the
+      termination question should not be asked under an inferred invariant
+      the same build refutes. Closed on `proofs` by §LM14 (Dbee14): a loop
+      nothing calls from outside gets no inferred invariant, so the
+      unattributed function is refused, `RECURSION MAY NOT END`. Called only
+      with 200, it keeps `n > 100`, and its lines say `never reached` and are
+      not refuted.
+- [ ] **`Set`'s and `Dict`'s contracts trust every `Ord`** (`m4-lemmas.md`
+      §LM15, Dbee15, on `proofs`): `Set.set`, `Set.remove`, `Dict.set` and
+      `Dict.remove` are `@trusted` to say what they do to `member` and
+      `count`. That holds only when `compare` is a total order, as it is
+      for every instance `core` writes. A hand-written `instance Ord` that
+      breaks the laws makes them false, and the checker proves what follows.
+      Asking each instance for its laws waits for `@lemma`. *§LM27: no
+      program can write an instance today, and the standard library's 17
+      are total orders, so it holds. When instances open to programs, a
+      written `Ord` withholds the callee's promise (Dbee23).*
+- [x] **A container's member and its count are not tied**
+      (`m4-lemmas.md` §LM15): a counterexample can give `Dict.count d = 0`
+      with `k` a member of `d`. Nothing says a member makes a count of at
+      least 1, nor that no value is a member of an empty one. A lemma for
+      `@lemma`. The first half is said, when asked, by §LM21's
+      `Set.memberCounts` and `Dict.memberCounts`; the second, closed on
+      `proofs` by §LM26, by `Set.emptyHasNoMember` and
+      `Dict.emptyHasNoMember`.
+- [x] **Three faults in how a refused goal is shown** (`m4-lemmas.md`
+      §LM15):
+      - a counterexample names a `Dict`'s keys `v2#keys`, where it should
+        say `Dict.member k d`;
+      - a fact line wrapped at the width breaks inside a word (`Dict.co` /
+        `unt d`);
+      - the canonicalizer's last case, `NOT CORE'S IN A REFINEMENT`, names
+        any call it cannot read `?`.
+
+      Closed on `proofs` by §LM16, which also gave a measure called through
+      a prefix no import gives an error of its own.
+- [x] **A measure's unfolding owes its arithmetic at the caller, shown
+      oddly** (`m4-lemmas.md` §LM20): `useIt` calling `twice k` with no
+      lemma has the line `Main.useIt 13:9 the sum 2 + twice ((k - 1))
+      stays within Int: refuted`. Owing it is sound. The line names the
+      caller at a span in `twice`'s body, and the argument is in two pairs
+      of parentheses. Closed on `proofs` by §LM22: the line is at
+      the call, `in twice k unfolded`, and the argument in one pair.
+- [x] **A refused goal at a measure's call names places in its body**
+      (`m4-lemmas.md` §LM22): what it knows reads `the case at 37:5` and
+      `the test on line 37`, the measure's `if`. Closed on `proofs` by
+      §LM31: a case in the body is named by the call, `the case on line 37
+      in twice (k - 1) unfolded`, its facts are from the measure's
+      definition, and a counterexample leaves it out.
+- [x] **A measure unfolded at a written value walks the arms it cannot
+      take** (`m4-lemmas.md` §LM31): `countBelow k` of a `Nil` the program
+      wrote names `the constructor at 146:67.Cons.0.head`, from the `Cons`
+      arm. Closed on `proofs` by §LM32: in an unfolding, an arm of
+      another constructor is not walked.
+- [x] **The standard library's axioms** (`m4-lemmas.md` §LM20, Dbee18):
+      `Set.memberCounts` and `Dict.memberCounts` as `@lemma @trusted`.
+      Closed on `proofs` by §LM21.
+- [x] **A product of sums is not expanded** (`m4-lemmas.md` §LM19):
+      `sumToFormula`, `2 * sumTo n == n * (n + 1)`, is undecided in
+      `corpus/refine/recursive-measures`, since its hypothesis holds
+      `(n - 1) * (n - 1)` and the checker cannot relate that to `n * n`.
+      Expanding a product whose factors are sums into products of atoms is
+      what it needs. Closed on `proofs` by §LM25: a code sum's product, and
+      a product with a factor the hypotheses fix (Dbee21).
+- [x] **The simulation gate's BEAM and native recordings are stale**
+      (`m4-lemmas.md` §LM12, §LM38): `hello-beam`, `refused-beam` and
+      `hello-native` hold `std/core`'s sources as `proofs` had them before
+      §LM12. `hello` and `refused` are recorded again (§LM38); these need
+      `erlc`, `escript` and `clang`, a machine with devbox's toolchain.
+      Closed on `proofs` by §LM40: devbox in WSL, `check.sh` 74/74.
+- [x] **A product of three values is not multiplied out** (`m4-lemmas.md`
+      §LM25): a sum of cubes needs `n * n * n`. Closed on `proofs` by
+      §LM37: up to four values, one atom however grouped, Nicomachus's
+      theorem proved in `refine/product-degrees`.
+- [x] **A counterexample shows two atoms with the same text**
+      (`m4-lemmas.md` §LM25): `sumTo (n - 1) = 0` twice, for the sum code
+      computed and the predicate's `n - 1`. Closed on `proofs` by §LM36:
+      equal by `callLemmas`, shown once.
+- [x] **A function with no result refinement owes no sum's range**
+      (`m4-lemmas.md` §LM37): `n * n` with `n` up to 100000 in a function
+      answering a plain `Int` gives no line. Not a defect: D800, an
+      obligation is raised only where a refinement depends on the value,
+      and `geng help refinements` says so ("Arithmetic that feeds no
+      refinement wraps").
+- [x] **The oracle gate was not run on §LM25** (`m4-lemmas.md` §LM25):
+      Beelink1's devbox has no `z3`; `fixedFactors` adds solver questions.
+      Closed: run with Z3 5.5.0 from the `z3-solver` wheel, 131/131, after
+      `oracle.py` built `refine/trusted` with its own `std`.
+- [x] **A recursive measure of a custom type, or answering a `Bool`**
+      (`m4-lemmas.md` §LM19, Dbee16): only a measure of one `Int` answering
+      an `Int` could call itself. Closed on `proofs` by §LM23.
+- [x] **A recursive measure of several arguments** (`m4-lemmas.md` §LM19,
+      §LM23): a measure takes one argument. Closed on `proofs` by §LM24.
+- [x] **An `if` inside a measure's `when` arm** (`m4-lemmas.md` §LM24):
+      `drop n xs`, which tests `n` in its `Cons` arm, is not a measure.
+      Closed on `proofs` by §LM28: an arm, and an `Int` measure's `if`,
+      may be an `if` of terms, `refine/measure-arms`.
+- [x] **A code call of a recursive measure stops at a known argument**
+      (`m4-lemmas.md` §LM28): `countBelow k` of a written list, with
+      `k == 3` known, is unfolded one level, where `countBelow 3` is read
+      to its end. `reentered` asks a constant, not a known value. Closed
+      on `proofs` by §LM30: an `Int` beside a known constructor unfolds
+      again (`unfoldsAgain`).
+- [x] **Another module's measure takes one argument in a predicate**
+      (`m4-lemmas.md` §LM24): its own module may give it several. Closed
+      on `proofs` by §LM29: qualified or exposed, typed from its
+      annotation, `refine/foreign-measures`.
+- [x] **A payload's field is shown by the checker's path**
+      (`m4-lemmas.md` §LM23): `length xs.Cons.0.rest`, where the
+      pattern's `rest` would read better. Closed on `proofs` by §LM33: a
+      part a program's pattern binds is shown by the binder's name. A
+      predicate's unfolding binds none, so its parts keep their paths.
+- [x] **A value the program wrote is shown by its place**
+      (`m4-lemmas.md` §LM24): `countBelow k the constructor at 146:67`,
+      where the program wrote `Nil`. Closed on `proofs` by §LM34: shown as
+      written, `(Cons { head = 5, rest = Nil })`, up to 48 characters.
+- [x] **A `Result`'s recovered value is shown by the checker's own name**
+      (`m4-lemmas.md` §LM16): `member x v6#recovered` in
+      `corpus/refine/element-rows`' errors, as a `Dict`'s keys were before
+      §LM16. Closed on `proofs` by §LM35: `the callback's answer at
+      121:48`.
+- [ ] **Two checks fail on Beelink1's WSL under load** (`m4-lemmas.md`
+      §LM42): `core-integration`'s million 10 ms sleeps must end in 2.4 s,
+      and took 3.9 s with other suites beside it. The simulation gate's
+      `each way a run ends` has a 6-second search budget, and covered 473
+      of its 729 paths with two refine runs beside it. Each passes alone.
+      A bound that scales with the machine, or a count of paths rather than
+      seconds, would hold anywhere.
+- [ ] **Two `resolve` cases wrap their path where the recording machine
+      did** (`m4-lemmas.md` §LM42): `package-name-mismatch` and
+      `workspace-unversioned` fail in WSL on Beelink1. The report is
+      wrapped at 80 columns with the real work path in it, and `{WORK}` is
+      put in after, so a path of another length breaks the title line at
+      another column. Putting `{WORK}` in before wrapping, or the
+      harness's work under a path of fixed length, would hold on every
+      machine.
 
 - [ ] **The refinement checker on one very large function**
       (`m4-refine-wrap.md` Dnene66): a generated program of about 6,300
@@ -12224,6 +12394,18 @@ the way to build the first Geng-written compiler from source.
       §SW46, Dgmk114), which is not merged into `main`. Ported to `main`
       on 2026-12-27 with 0.1.1's other fixes (`m4-test-gaps.md` §TG6.5),
       with §SW46 in `main`'s `m3-sweep.md`.
+- [ ] **The appends pass does not finish on one long chain of
+      `Result.andThen`** (`m4-self-host.md` §SH93, 2026-12-28).
+      `Geng.Core.Wire.toWire` ended in 11 `andThen` steps, each adding a
+      field to the record of the last, and each step's array made by a
+      function that may append. With 8 steps the pass walked it 10 times in
+      0.10 s; with 11 it did not finish, and passed 10 GB, so that a native
+      build of `compiler/` could not be made. `toWire` is split in four
+      functions now, which is a way round it and not a fix: a program of a
+      user's own with that shape would stop the build the same way. It is
+      not reduced yet: a chain made up of `Array.pushLast` steps, 4 to 14 of
+      them, builds in 1 to 2 s. The case to reduce is `Wire.geng` at
+      `54f227f9e`, and the pass is `Geng.Pass.InPlace`.
 
 ### M7 — before the public release (D439)
 

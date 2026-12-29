@@ -254,8 +254,10 @@ search bytes i place tries best most links =
                 Bitwise.shiftRightZfBy 16 best
 
             length =
-                -- one that is longer matches at the byte past the best
-                if byteAt (Bitwise.and 0x7FFFFFFF (place + had)) bytes == byteAt (Bitwise.and 0x7FFFFFFF (i + had)) bytes then
+                -- one that is longer matches at the byte past the best, which
+                -- is one of the bytes, `had` being below `most` and `most` no
+                -- more than what is left
+                if had < Bytes.length bytes - i && Bytes.getProven (place + had) bytes == Bytes.getProven (i + had) bytes then
                     matching bytes place i 0 most
 
                 else

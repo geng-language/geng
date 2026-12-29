@@ -1,0 +1,60 @@
+module Main exposing (main, passesIt, readsIt, twice, twiceIsDouble, useIt)
+
+{-| `@lemma` (`docs/m4-lemmas.md` §LM20, Dbee17, Dbee19): a fact its
+annotation states and its body proves, its answer written `({} where P)`
+with no name, used by calling it as a fact of its own, `_ = lemma args`.
+-}
+
+import Task exposing (Task)
+
+
+@measure
+twice : Int -> Int
+twice n =
+    if n <= 0 then
+        0
+
+    else
+        2 + twice (n - 1)
+
+
+{-| Proved by induction, its recursive call the hypothesis. -}
+@lemma
+twiceIsDouble : (n : Int where 0 <= n && n <= 1000) -> ({} where twice n == 2 * n)
+twiceIsDouble n =
+    if n == 0 then
+        {}
+
+    else
+        let
+            _ =
+                twiceIsDouble (n - 1)
+        in
+        {}
+
+
+{-| Proved with the lemma, called as a fact. -}
+useIt : (k : Int where 0 <= k && k <= 10) -> (r : Int where r == 2 * k)
+useIt k =
+    let
+        _ =
+            twiceIsDouble k
+    in
+    twice k
+
+
+{-| Refused: the lemma's answer is read. -}
+readsIt : (k : Int where 0 <= k && k <= 10) -> {}
+readsIt k =
+    twiceIsDouble k
+
+
+{-| Refused: the lemma is passed on as a value. -}
+passesIt : Array {}
+passesIt =
+    Array.map twiceIsDouble [ 1, 2 ]
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

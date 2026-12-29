@@ -37,7 +37,9 @@ import Geng.Front.Result as R exposing (OneOrMore(..))
 
 
 {-| `_measures` is keyed by the measure's home and name, as
-`{module}\u{0000}{package}\u{0000}{name}`, which orders as the Haskell's pair.
+`{module}\u{0000}{package}\u{0000}{name}`, which orders as the Haskell's pair:
+each with what it answers, and, for this module's own, the names of the
+types it measures, as written.
 -}
 type alias Env =
     { home : Can.ModuleName
@@ -53,7 +55,7 @@ type alias Env =
     , qClasses : Qualified Can.ClassDecl
     , qMethods : Qualified Method
     , signatures : Array Can.Enclosing
-    , measures : Dict String { answersBool : Bool, name : Maybe String }
+    , measures : Dict String { answer : Can.Type, measured : Array (Maybe String) }
     }
 
 

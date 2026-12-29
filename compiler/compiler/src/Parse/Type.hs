@@ -65,9 +65,26 @@ term =
               Nothing -> do
                 ((tipe, commentsBeforeClosingParen), end) <- specialize E.TParenthesisType expression
                 Space.checkIndent end E.TParenthesisIndentEnd
+                -- `({} where P)`, a refined type with no name: a lemma's
+                -- answer (geng-lang @m4-lemmas.md@ §LM20, Dbee19), which
+                -- canonicalization allows nowhere else
+                maybePredicate <-
+                  oneOfWithFallback
+                    [ do
+                        Keyword.where_ E.TParenthesisEnd
+                        _ <- Space.chompAndCheckIndent E.TParenthesisSpace E.TParenthesisPredicate
+                        (predicate, predicateEnd, text) <- withText chain
+                        Space.checkIndent predicateEnd E.TParenthesisIndentEnd
+                        return (Just (predicate, text))
+                    ]
+                    Nothing
                 word1 0x29 {-)-} E.TParenthesisEnd
-                let comments = SC.TParensComments commentsAfterOpeningParen commentsBeforeClosingParen
-                addEnd start (Src.TParens tipe comments),
+                case maybePredicate of
+                  Nothing ->
+                    let comments = SC.TParensComments commentsAfterOpeningParen commentsBeforeClosingParen
+                     in addEnd start (Src.TParens tipe comments)
+                  Just predicate ->
+                    addEnd start (Src.TNamed Nothing (A.At (A.Region start start) Src.unnamed) tipe (Just predicate)),
         -- records
         inContext E.TRecord (word1 0x7B {- { -} E.TStart) $
           do
@@ -334,16 +351,16 @@ operand =
                   -- an import, @size t@ (geng-lang @m4-refine-t1.md@ TO14).
                   -- Looked at first, so that a name followed by an operator
                   -- or the predicate's end is a name, as before.
+                  -- A measure of several arguments takes each as a
+                  -- remainder's operand, a name, a literal or a chain in
+                  -- parentheses, @sumFrom (lo + 1) hi@ (geng-lang
+                  -- @m4-lemmas.md@ §LM24), while one follows.
                   do
-                    called <- oneOfWithFallback [lookAhead (Space.chompAndCheckIndent E.TParenthesisSpace E.TParenthesisPredicate >> Var.lower E.TParenthesisPredicate) >> return True] False
+                    called <- callArgumentFollows
                     if called
                       then do
-                        comments <- Space.chompAndCheckIndent E.TParenthesisSpace E.TParenthesisPredicate
-                        argStart <- getPosition
-                        argName <- Var.lower E.TParenthesisPredicate
-                        nameEnd <- getPosition
-                        (arg, argEnd) <- predicateFields argStart (A.at argStart nameEnd (Src.Var Src.LowVar argName)) nameEnd
-                        return (A.at start argEnd (Src.Call func [(comments, arg)]), argEnd)
+                        (args, argsEnd) <- callArguments []
+                        return (A.at start argsEnd (Src.Call func args), argsEnd)
                       else predicateFields start func end
             Src.Var Src.CapVar name
               | name == Name.fromChars "True" || name == Name.fromChars "False" ->
@@ -365,16 +382,85 @@ operand =
                         (b, bEnd) <- remainderOperand
                         return (A.at start bEnd (Src.Call func [(commentsA, a), (commentsB, b)]), bEnd)
             Src.VarQual Src.LowVar _ _ ->
+              -- Another module's measure, @Bytes.length b@, takes its
+              -- arguments as this module's does, several and each a
+              -- remainder's operand, @Ints.sumFrom (lo + 1) hi@ (geng-lang
+              -- @m4-lemmas.md@ §LM29).
               do
-                comments <- Space.chompAndCheckIndent E.TParenthesisSpace E.TParenthesisPredicate
-                argStart <- getPosition
-                argName <- Var.lower E.TParenthesisPredicate
-                nameEnd <- getPosition
-                (arg, argEnd) <- predicateFields argStart (A.at argStart nameEnd (Src.Var Src.LowVar argName)) nameEnd
-                return (A.at start argEnd (Src.Call func [(comments, arg)]), argEnd)
+                (args, argsEnd) <- callArguments []
+                return (A.at start argsEnd (Src.Call func args), argsEnd)
             _ ->
               refuseAt start
       ]
+
+-- | Whether a measure's argument follows: a name, a literal or a chain in
+-- parentheses, after the space. Only looked at, so that a name followed by an
+-- operator or the predicate's end is a name, as before.
+callArgumentFollows :: Parser E.TParenthesis Bool
+callArgumentFollows =
+  oneOfWithFallback
+    [ lookAhead
+        ( do
+            _ <- Space.chompAndCheckIndent E.TParenthesisSpace E.TParenthesisPredicate
+            start <- getPosition
+            oneOf
+              E.TParenthesisPredicate
+              [ Var.lower E.TParenthesisPredicate >> return (),
+                word1 0x28 {-(-} E.TParenthesisPredicate,
+                word1 0x5B {-[-} E.TParenthesisPredicate,
+                literal start >> return ()
+              ]
+        )
+        >> return True
+    ]
+    False
+
+-- | A measure's arguments, one after another while one follows (geng-lang
+-- @m4-lemmas.md@ §LM24).
+callArguments :: [([Src.Comment], Src.Expr)] -> Parser E.TParenthesis ([([Src.Comment], Src.Expr)], A.Position)
+callArguments revArgs =
+  do
+    comments <- Space.chompAndCheckIndent E.TParenthesisSpace E.TParenthesisPredicate
+    (arg, argEnd) <- callOperand
+    let args = (comments, arg) : revArgs
+    more <- callArgumentFollows
+    if more
+      then callArguments args
+      else return (reverse args, argEnd)
+
+-- | A measure's argument: a remainder's operand, or an array written in
+-- place, each entry a chain, @Bytes.flatten [ a, b ]@ (geng-lang
+-- @m4-lemmas.md@ §LM46), which the canonicalizer allows only there.
+callOperand :: Parser E.TParenthesis (Src.Expr, A.Position)
+callOperand =
+  do
+    start <- getPosition
+    oneOf
+      E.TParenthesisPredicate
+      [ arrayOperand start,
+        remainderOperand
+      ]
+
+arrayOperand :: A.Position -> Parser E.TParenthesis (Src.Expr, A.Position)
+arrayOperand start =
+  do
+    word1 0x5B {-[-} E.TParenthesisPredicate
+    let entries revEntries =
+          do
+            before <- Space.chompAndCheckIndent E.TParenthesisSpace E.TParenthesisPredicate
+            (entry, entryEnd) <- chain
+            after <- Space.chompAndCheckIndent E.TParenthesisSpace E.TParenthesisIndentEnd
+            Space.checkIndent entryEnd E.TParenthesisIndentEnd
+            let made = (entry, SC.ArrayEntryComments before after) : revEntries
+            oneOf
+              E.TParenthesisEnd
+              [ word1 0x2C {-,-} E.TParenthesisEnd >> entries made,
+                do
+                  word1 0x5D {-]-} E.TParenthesisEnd
+                  end <- getPosition
+                  return (A.at start end (Src.Array (reverse made)), end)
+              ]
+    entries []
 
 -- | A name's fields, each @.field@ glued to what it reads, as the expression
 -- parser's @accessible@ reads them (Dnene13).

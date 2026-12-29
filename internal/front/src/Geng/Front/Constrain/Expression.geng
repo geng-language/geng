@@ -951,6 +951,9 @@ renameLocal from to expr =
                 Can.Call c ->
                     Can.Call { function = go c.function, args = Array.map go c.args }
 
+                Can.Array items ->
+                    Can.Array (Array.map go items)
+
                 Can.Binop b ->
                     Can.Binop { b | left = go b.left, right = go b.right }
 
@@ -989,6 +992,9 @@ atInt types expr =
 
                 Can.Call c ->
                     Can.Call { c | args = Array.map (atInt types) c.args }
+
+                Can.Array items ->
+                    Can.Array (Array.map (atInt types) items)
 
                 other ->
                     other

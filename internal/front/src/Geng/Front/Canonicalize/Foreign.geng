@@ -147,18 +147,18 @@ measureKey =
     Env.measureKey
 
 
-importedMeasures : Dict String Interface -> Dict String { answersBool : Bool, name : Maybe String }
+importedMeasures : Dict String Interface -> Dict String { answer : Can.Type, measured : Array (Maybe String) }
 importedMeasures ifaces =
     Dict.foldl
         (\raw iface acc ->
             Array.foldl
                 (\name d ->
                     Dict.set (measureKey { package = iface.home, module_ = raw } name)
-                        { answersBool =
+                        { answer =
                             Dict.get name iface.values
-                                |> Maybe.map answersBool
-                                |> Maybe.withDefault False
-                        , name = Nothing
+                                |> Maybe.map (\annotation -> finalType annotation.type_)
+                                |> Maybe.withDefault (Can.TType { home = { package = "core", module_ = "Basics" }, name = "Int", args = [] })
+                        , measured = []
                         }
                         d
                 )
@@ -169,23 +169,15 @@ importedMeasures ifaces =
         ifaces
 
 
-answersBool : Can.Annotation -> Bool
-answersBool annotation =
-    let
-        final t =
-            when t is
-                Can.TLambda l ->
-                    final l.result
-
-                _ ->
-                    t
-    in
-    when final annotation.type_ is
-        Can.TType t ->
-            t.home.package == "core" && t.home.module_ == "Basics" && t.name == "Bool" && Array.isEmpty t.args
+{-| What a function's type answers: its last arrow's result. -}
+finalType : Can.Type -> Can.Type
+finalType t =
+    when t is
+        Can.TLambda l ->
+            finalType l.result
 
         _ ->
-            False
+            t
 
 
 infoToVar : Env.Info Can.Annotation -> Env.Var

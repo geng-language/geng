@@ -184,6 +184,16 @@ type Table
   - `CandidateNotABinding`: an entry of `candidates` that is not the name of
     a binding in this module's `defs` (geng-lang `m4-refine-wrap.md` §WR11).
     Entries out of name order, or one named twice, are `NotAscending`.
+  - `TrustedNotABinding`: an entry of `trusted` that is not the name of a
+    binding in this module's `defs` (geng-lang `m4-lemmas.md` §LM13).
+    Entries out of name order, or one named twice, are `NotAscending`.
+  - `LemmaNotABinding`: an entry of `lemmas` that is not the name of a
+    binding in this module's `defs` (geng-lang `m4-lemmas.md` §LM20).
+  - `ProofBudgetNotABinding`: an entry of `proofBudgets` whose name is not a
+    binding in this module's `defs` (geng-lang `m4-lemmas.md` §LM47).
+  - `ProofBudgetOutOfRange`: an entry of `proofBudgets` whose tests are not
+    from 1 to 65536 (§LM47).
+    Entries out of name order, or one named twice, are `NotAscending`.
   - `AliasNotThisModule`: an entry of `aliases` named in another module (D630).
     Entries out of name order, or one named twice, are `NotAscending`.
   - `SignatureNamesNothing`: a `Signature` with no `named` (D824). Signatures
@@ -229,6 +239,10 @@ type Rule
     | InlineNotABinding
     | MeasureNotABinding
     | CandidateNotABinding
+    | TrustedNotABinding
+    | LemmaNotABinding
+    | ProofBudgetNotABinding
+    | ProofBudgetOutOfRange UInt32
     | AliasNotThisModule
     | SignatureNamesNothing
     | NamedWithoutPath
@@ -778,9 +792,27 @@ moduleBody ctx (V7.Module m) =
                                                                                                                                                                                                             (\candidates ->
                                                                                                                                                                                                                 ascending "candidates" ctx compare m.candidates
                                                                                                                                                                                                                     |> Result.andThen (\_ -> each "candidates" (candidateBinding name (Array.map (\b -> b.binder.name) defs)) ctx candidates)
-                                                                                                                                                                                                                    |> Result.map (\_ -> candidates)
+                                                                                                                                                                                                                    |> Result.andThen (\_ -> each "trusted" nameAt ctx m.trusted)
+                                                                                                                                                                                                                    |> Result.andThen
+                                                                                                                                                                                                                        (\trusted ->
+                                                                                                                                                                                                                            ascending "trusted" ctx compare m.trusted
+                                                                                                                                                                                                                                |> Result.andThen (\_ -> each "trusted" (trustedBinding name (Array.map (\b -> b.binder.name) defs)) ctx trusted)
+                                                                                                                                                                                                                                |> Result.andThen (\_ -> each "lemmas" nameAt ctx m.lemmas)
+                                                                                                                                                                                                                                |> Result.andThen
+                                                                                                                                                                                                                                    (\lemmas ->
+                                                                                                                                                                                                                                        ascending "lemmas" ctx compare m.lemmas
+                                                                                                                                                                                                                                            |> Result.andThen (\_ -> each "lemmas" (lemmaBinding name (Array.map (\b -> b.binder.name) defs)) ctx lemmas)
+                                                                                                                                                                                                                                            |> Result.andThen (\_ -> each "proofBudgets" proofBudgetOf ctx m.proofBudgets)
+                                                                                                                                                                                                                                            |> Result.andThen
+                                                                                                                                                                                                                                                (\budgets ->
+                                                                                                                                                                                                                                                    ascending "proofBudgets" ctx compare (Array.map (\(V7.ProofBudget b) -> b.name) m.proofBudgets)
+                                                                                                                                                                                                                                                        |> Result.andThen (\_ -> each "proofBudgets" (\c b -> proofBudgetBinding name (Array.map (\d -> d.binder.name) defs) c b.name) ctx budgets)
+                                                                                                                                                                                                                                                        |> Result.map (\_ -> { candidates = candidates, trusted = trusted, lemmas = lemmas, proofBudgets = budgets })
+                                                                                                                                                                                                                                                )
+                                                                                                                                                                                                                                    )
+                                                                                                                                                                                                                        )
                                                                                                                                                                                                             )
-                                                                                                                                                                                                        |> Result.map (\candidates -> { inline = inline, aliases = aliases, signatures = signatures, typed = typed, measures = measures, marks = marks, candidates = candidates })
+                                                                                                                                                                                                        |> Result.map (\found -> { inline = inline, aliases = aliases, signatures = signatures, typed = typed, measures = measures, marks = marks, candidates = found.candidates, trusted = found.trusted, lemmas = found.lemmas, proofBudgets = found.proofBudgets })
                                                                                                                                                                                                 )
                                                                                                                                                                                     )
                                                                                                                                                                         )
@@ -806,6 +838,9 @@ moduleBody ctx (V7.Module m) =
                                                                                                                                         , measures = kept.measures
                                                                                                                                         , marks = kept.marks
                                                                                                                                         , candidates = kept.candidates
+                                                                                                                                        , trusted = kept.trusted
+                                                                                                                                        , lemmas = kept.lemmas
+                                                                                                                                        , proofBudgets = kept.proofBudgets
                                                                                                                                         }
                                                                                                                                     )
                                                                                                                         )
@@ -1260,6 +1295,23 @@ measureBinding =
 candidateBinding : Core.ModuleName -> Array String -> Ctx -> Core.QualName -> Result Failure {}
 candidateBinding =
     bindingOrFail CandidateNotABinding
+
+
+{-| §LM13: a `@trusted` entry names a binding of this module. -}
+trustedBinding : Core.ModuleName -> Array String -> Ctx -> Core.QualName -> Result Failure {}
+trustedBinding =
+    bindingOrFail TrustedNotABinding
+
+
+{-| §LM20: a `@lemma` entry names a binding of this module. -}
+lemmaBinding : Core.ModuleName -> Array String -> Ctx -> Core.QualName -> Result Failure {}
+lemmaBinding =
+    bindingOrFail LemmaNotABinding
+
+
+proofBudgetBinding : Core.ModuleName -> Array String -> Ctx -> Core.QualName -> Result Failure {}
+proofBudgetBinding =
+    bindingOrFail ProofBudgetNotABinding
 
 
 bindingOrFail : Rule -> Core.ModuleName -> Array String -> Ctx -> Core.QualName -> Result Failure {}
@@ -1874,6 +1926,21 @@ alt ctx (V7.Alt a) =
             )
 
 
+{-| §LM47: a proof budget, its binding a name of the table and its tests
+from 1 to 65536. -}
+proofBudgetOf : Ctx -> V7.ProofBudget -> Result Failure Core.ProofBudget
+proofBudgetOf ctx (V7.ProofBudget b) =
+    nameAt ctx b.name
+        |> Result.andThen
+            (\name ->
+                if b.tests < 1 || b.tests > 65536 then
+                    fail (at "tests" ctx) (ProofBudgetOutOfRange b.tests)
+
+                else
+                    Ok { name = name, tests = UInt32.toInt b.tests }
+            )
+
+
 {-| TO23: a `meant` mark, its reason a name of the table and its span
 absolute. -}
 meantOf : Ctx -> V7.Meant -> Result Failure Core.Meant
@@ -2256,6 +2323,9 @@ seeModule m seen =
         |> (\s -> Array.foldl seeName s m.measures)
         |> (\s -> Array.foldl (\x acc -> seeName x.reason acc) s m.marks)
         |> (\s -> Array.foldl seeName s m.candidates)
+        |> (\s -> Array.foldl seeName s m.trusted)
+        |> (\s -> Array.foldl seeName s m.lemmas)
+        |> (\s -> Array.foldl (\b acc -> seeName b.name acc) s m.proofBudgets)
         |> (\s -> Array.foldl seeExtern s m.externs)
 
 
@@ -2749,14 +2819,7 @@ toWire m =
                                                                                                                 allOk (nameIx t) m.exports
                                                                                                                     |> Result.andThen
                                                                                                                         (\exports ->
-                                                                                                                            allOk (emitExtern t) m.externs
-                                                                                                                                |> Result.andThen (\externs -> allOk (nameIx t) m.inline |> Result.map (\inline -> { externs = externs, inline = inline }))
-                                                                                                                                |> Result.andThen (\partial -> allOk (emitAlias t) m.aliases |> Result.map (\aliases -> { externs = partial.externs, inline = partial.inline, aliases = aliases }))
-                                                                                                                                |> Result.andThen (\partial -> allOk (emitSignature t) m.signatures |> Result.map (\signatures -> { externs = partial.externs, inline = partial.inline, aliases = partial.aliases, signatures = signatures }))
-                                                                                                                                |> Result.andThen (\partial -> allOk (emitBinder t zeroBases) m.typed |> Result.map (\typed -> { externs = partial.externs, inline = partial.inline, aliases = partial.aliases, signatures = partial.signatures, typed = typed }))
-                                                                                                                                |> Result.andThen (\partial -> allOk (nameIx t) m.measures |> Result.map (\measures -> { externs = partial.externs, inline = partial.inline, aliases = partial.aliases, signatures = partial.signatures, typed = partial.typed, measures = measures }))
-                                                                                                                                |> Result.andThen (\partial -> allOk (emitMeant t) m.marks |> Result.map (\marks -> { externs = partial.externs, inline = partial.inline, aliases = partial.aliases, signatures = partial.signatures, typed = partial.typed, measures = partial.measures, marks = marks }))
-                                                                                                                                |> Result.andThen (\partial -> allOk (nameIx t) m.candidates |> Result.map (\candidates -> { externs = partial.externs, inline = partial.inline, aliases = partial.aliases, signatures = partial.signatures, typed = partial.typed, measures = partial.measures, marks = partial.marks, candidates = candidates }))
+                                                                                                                            emitLists t m
                                                                                                                                 |> Result.map
                                                                                                                                     (\emitted ->
                                                                                                                                         V7.Module
@@ -2772,14 +2835,17 @@ toWire m =
                                                                                                                                             , defsRec = defsRec
                                                                                                                                             , exports = exports
                                                                                                                                             , main = Maybe.map (\_ -> V7.Main { kind = V7.MainKindTask, unknown_fields = [] }) m.main
-                                                                                                                                            , externs = emitted.externs
-                                                                                                                                            , inline = emitted.inline
-                                                                                                                                            , aliases = emitted.aliases
-                                                                                                                                            , signatures = emitted.signatures
-                                                                                                                                            , typed = emitted.typed
-                                                                                                                                            , measures = emitted.measures
-                                                                                                                                            , marks = emitted.marks
-                                                                                                                                            , candidates = emitted.candidates
+                                                                                                                                            , externs = emitted.declared.externs
+                                                                                                                                            , inline = emitted.declared.inline
+                                                                                                                                            , aliases = emitted.declared.aliases
+                                                                                                                                            , signatures = emitted.declared.signatures
+                                                                                                                                            , typed = emitted.checked.typed
+                                                                                                                                            , measures = emitted.checked.measures
+                                                                                                                                            , marks = emitted.checked.marks
+                                                                                                                                            , candidates = emitted.checked.candidates
+                                                                                                                                            , trusted = emitted.promised.trusted
+                                                                                                                                            , lemmas = emitted.promised.lemmas
+                                                                                                                                            , proofBudgets = emitted.promised.proofBudgets
                                                                                                                                             , unknown_fields = []
                                                                                                                                             }
                                                                                                                                     )
@@ -2793,6 +2859,61 @@ toWire m =
                                     )
                         )
             )
+
+
+{-| The lists a module ends with, in three groups. One chain that carried
+every list so far to the next step, each step copying the record, was more
+than `appends` could walk: from eight lists to eleven it went from 0.1 s to
+past 10 GB (geng-lang `m4-self-host.md` §SH93). -}
+emitLists : Tables -> Core.Module -> Result String { declared : DeclaredLists, checked : CheckedLists, promised : PromisedLists }
+emitLists t m =
+    Result.map3 (\declared checked promised -> { declared = declared, checked = checked, promised = promised })
+        (emitDeclared t m)
+        (emitChecked t m)
+        (emitPromised t m)
+
+
+type alias DeclaredLists =
+    { externs : Array V7.Extern, inline : Array UInt32, aliases : Array V7.Alias, signatures : Array V7.Signature }
+
+
+emitDeclared : Tables -> Core.Module -> Result String DeclaredLists
+emitDeclared t m =
+    map4 (\externs inline aliases signatures -> { externs = externs, inline = inline, aliases = aliases, signatures = signatures })
+        (allOk (emitExtern t) m.externs)
+        (allOk (nameIx t) m.inline)
+        (allOk (emitAlias t) m.aliases)
+        (allOk (emitSignature t) m.signatures)
+
+
+map4 : (a -> b -> c -> d -> value) -> Result x a -> Result x b -> Result x c -> Result x d -> Result x value
+map4 func ra rb rc rd =
+    Result.map3 func ra rb rc |> Result.andThen (\make -> Result.map make rd)
+
+
+type alias CheckedLists =
+    { typed : Array V7.Binder, measures : Array UInt32, marks : Array V7.Meant, candidates : Array UInt32 }
+
+
+emitChecked : Tables -> Core.Module -> Result String CheckedLists
+emitChecked t m =
+    map4 (\typed measures marks candidates -> { typed = typed, measures = measures, marks = marks, candidates = candidates })
+        (allOk (emitBinder t zeroBases) m.typed)
+        (allOk (nameIx t) m.measures)
+        (allOk (emitMeant t) m.marks)
+        (allOk (nameIx t) m.candidates)
+
+
+type alias PromisedLists =
+    { trusted : Array UInt32, lemmas : Array UInt32, proofBudgets : Array V7.ProofBudget }
+
+
+emitPromised : Tables -> Core.Module -> Result String PromisedLists
+emitPromised t m =
+    Result.map3 (\trusted lemmas proofBudgets -> { trusted = trusted, lemmas = lemmas, proofBudgets = proofBudgets })
+        (allOk (nameIx t) m.trusted)
+        (allOk (nameIx t) m.lemmas)
+        (allOk (emitProofBudget t) m.proofBudgets)
 
 
 emitModuleName : Tables -> Core.ModuleName -> Result String V7.ModuleName
@@ -3166,6 +3287,12 @@ emitExpr t bases e =
 
 
 {-| TO23: a `meant` mark, its span absolute. -}
+emitProofBudget : Tables -> Core.ProofBudget -> Result String V7.ProofBudget
+emitProofBudget t b =
+    nameIx t b.name
+        |> Result.map (\name -> V7.ProofBudget { name = name, tests = UInt32.fromInt b.tests, unknown_fields = [] })
+
+
 emitMeant : Tables -> Core.Meant -> Result String V7.Meant
 emitMeant t x =
     nameIx t x.reason

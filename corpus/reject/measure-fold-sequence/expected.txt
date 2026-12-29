@@ -1,0 +1,18 @@
+-- NOT A MEASURE ------------------------------------------------- src/Main.geng
+
+`flat` is declared `@measure`, and a measure of an `Array` is not a fold of it
+here:
+
+18|     Array.foldl (\xs acc -> Array.append acc xs) [ 0 ] xss
+                                                     ^^^^^
+A measure of an `Array` is `Array.foldl` or `Array.foldr` of a lambda over the
+array it is given, from a term: `total xs = Array.foldl (\x n -> n + x) 0 xs`.
+The lambda names the element and what the fold has made so far, and its body is
+a refinement's term over them, or an `if` of such terms. A fold to a `Bytes` or
+an `Array` of integers starts from `Bytes.empty` or `[]`, and its step is
+`Array.append`, `Array.pushLast`, `Bytes.fromUInt8s` or `Bytes.flatten` of two,
+of those names and their fields: `text runs = Array.foldl (\r acc ->
+Bytes.flatten [ acc, r.bytes ]) Bytes.empty runs`.
+
+
+Detected problems in 1 module.

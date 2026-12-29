@@ -1,0 +1,102 @@
+module Geng.Front.Canonicalize.Lemma exposing (check, noUnnamed)
+
+{-| `Canonicalize/Lemma.hs`: the rules a `@lemma` is held to (geng-lang
+`m4-lemmas.md` §LM20). It is a function answering `{}` whose annotation is
+a fact it proves, used by calling it, `_ = lemma args`. It refines
+something, or it proves nothing. Its answer may be written `({} where P)`
+with no name, which nothing else may write.
+
+@docs check, noUnnamed
+
+-}
+
+import Geng.Front.Canonical as Can
+import Geng.Front.Canonicalize.Error as Error exposing (Error)
+import Geng.Front.Result as R
+import Geng.Front.Src as Src
+
+
+type alias Res w a =
+    R.Result w Error a
+
+
+{-| Every value the module declares, against whether it is a lemma. -}
+check : Array (Can.Located String) -> Array Can.Def -> Res w {}
+check lemmas defs =
+    let
+        named =
+            Array.map .value lemmas
+    in
+    R.foldM (\_ d -> checkDef named d) {} defs
+
+
+checkDef : Array String -> Can.Def -> Res w {}
+checkDef named def =
+    when def is
+        Can.TypedDef d ->
+            let
+                name =
+                    d.name.value
+            in
+            if not (Array.member name named) then
+                noUnnamed name d.refinements
+
+            else if not (isUnit d.result) then
+                R.throw (Error.LemmaNotUnit { region = d.name.region, name = name })
+
+            else if not (Array.any (\r -> r.predicate /= Nothing) d.refinements) then
+                R.throw (Error.LemmaPromisesNothing { region = d.name.region, name = name })
+
+            else
+                R.foldM (\_ r -> unnamedOnlyAnswer name r) {} d.refinements
+
+        Can.Def d ->
+            if Array.member d.name.value named then
+                R.throw (Error.LemmaNotUnit { region = d.name.region, name = d.name.value })
+
+            else
+                R.ok {}
+
+
+{-| A lemma's refinement with no name is its answer's, `({} where P)`. -}
+unnamedOnlyAnswer : String -> Can.Refinement -> Res w {}
+unnamedOnlyAnswer def refinement =
+    if isUnnamed refinement && not (Array.all (\step -> step == Can.Result) refinement.path) then
+        R.throw (Error.UnnamedOutsideLemma { region = refinement.region, name = def, flag = True })
+
+    else
+        R.ok {}
+
+
+{-| A signature that is not a lemma's names every refined type it writes. -}
+noUnnamed : String -> Array Can.Refinement -> Res w {}
+noUnnamed def refinements =
+    when Array.findFirst isUnnamed refinements is
+        Just found ->
+            R.throw (Error.UnnamedOutsideLemma { region = found.value.region, name = def, flag = False })
+
+        Nothing ->
+            R.ok {}
+
+
+isUnnamed : Can.Refinement -> Bool
+isUnnamed refinement =
+    refinement.name.value == Src.unnamed
+
+
+isUnit : Can.Type -> Bool
+isUnit tipe =
+    when tipe is
+        Can.TRecord r ->
+            Array.isEmpty r.fields && r.extension == Nothing
+
+        Can.TAlias a ->
+            when a.aliasType is
+                Can.Filled f ->
+                    isUnit f.type_
+
+                Can.Holey h ->
+                    isUnit h.type_
+
+        _ ->
+            False

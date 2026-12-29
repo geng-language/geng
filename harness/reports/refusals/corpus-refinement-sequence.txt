@@ -1,0 +1,96 @@
+=== color output, exit 1
+Compiling ...
+Detected problems in 1 module.
+
+=== color error
+\e[0;36m-- NOT READ IN A REFINEMENT -------------------------------------- src/Main.geng\e[0m
+
+This refinement holds an array, which the checker does not read:
+
+44| writtenElsewhere : (u : UInt8) -> (r : Bytes where r == Bytes.fromUInt8s [ u ]) -> Int
+                                                                             \e[0;91m^^^^^\e[0m
+A refinement is made of `Int` arithmetic, comparisons, `&&`, `||` and `not`, of
+names and their fields, and of measures applied to them. `geng help refinements`
+says which, under "What a predicate may hold".
+
+\e[0;36m-- SEQUENCE FUNCTION'S ARGUMENTS --------------------------------- src/Main.geng\e[0m
+
+This refinement calls `Bytes.flatten` with other than an array of two:
+
+39| flattenedName : (parts : Array Bytes) -> (r : Bytes where r == Bytes.flatten parts) -> Int
+                                                                   \e[0;91m^^^^^^^^^^^^^\e[0m
+In a refinement it joins two `Bytes`, each a name or another such call, in an
+array written in place: `Bytes.flatten [ a, b ]`.
+
+\e[0;36m-- SEQUENCE FUNCTION'S ARGUMENTS --------------------------------- src/Main.geng\e[0m
+
+This refinement calls `Bytes.flatten` with other than an array of two:
+
+34| flattenedOne : (a : Bytes) -> (r : Bytes where r == Bytes.flatten [ a ]) -> Int
+                                                        \e[0;91m^^^^^^^^^^^^^\e[0m
+In a refinement it joins two `Bytes`, each a name or another such call, in an
+array written in place: `Bytes.flatten [ a, b ]`.
+
+\e[0;36m-- REFINEMENT READS A NON-INTEGER -------------------------------- src/Main.geng\e[0m
+
+This refinement reads `r` directly, and it is not an integer or a `Bool`:
+
+29| strings : (xs : Array String) -> (r : Array String where r == xs) -> Int
+                                                             \e[0;91m^\e[0m
+A refinement's arithmetic and comparisons are on integers, `Int` or one of
+`Int8`, `UInt8`, `Int16`, `UInt16`, `UInt32`, `Int64`, `UInt64` and `BigInt`,
+and a `Bool` is a condition. An argument of any other type is read through a
+measure, `Array.length`, `Bytes.length`, `String.count`, `Dict.count` or
+`Set.count`, and a `Bytes` or an `Array` of integers may be compared with
+another by `==` or `/=`.
+
+\e[0;36m-- REFINEMENT READS A NON-INTEGER -------------------------------- src/Main.geng\e[0m
+
+This refinement reads `xs` directly, and it is not an integer or a `Bool`:
+
+29| strings : (xs : Array String) -> (r : Array String where r == xs) -> Int
+                                                                  \e[0;91m^^\e[0m
+A refinement's arithmetic and comparisons are on integers, `Int` or one of
+`Int8`, `UInt8`, `Int16`, `UInt16`, `UInt32`, `Int64`, `UInt64` and `BigInt`,
+and a `Bool` is a condition. An argument of any other type is read through a
+measure, `Array.length`, `Bytes.length`, `String.count`, `Dict.count` or
+`Set.count`, and a `Bytes` or an `Array` of integers may be compared with
+another by `==` or `/=`.
+
+\e[0;36m-- SEQUENCE FUNCTION'S ARGUMENTS --------------------------------- src/Main.geng\e[0m
+
+This refinement calls `Array.pushLast` with other than 2 arguments:
+
+24| pushedNothing : (xs : Array Int) -> (r : Array Int where r == Array.pushLast xs) -> Int
+                                                                  \e[0;91m^^^^^^^^^^^^^^\e[0m
+It takes 2, as code calls it: each an integer term where its annotation takes a
+number, and a sequence, a name of a `Bytes` or an `Array` of integers or another
+such call, where it takes one.
+
+\e[0;36m-- SEQUENCE IN ARITHMETIC ---------------------------------------- src/Main.geng\e[0m
+
+This refinement reads a sequence where it can use only a number or a condition:
+
+19| added : (xs : Array Int) -> (r : Int where r == xs + 1) -> Int
+                                                    \e[0;91m^^\e[0m
+A `Bytes` or an `Array` of integers in a refinement is compared with another by
+`==` or `/=`, or given to `Array.append`, `Array.pushLast`, `Array.slice`,
+`Bytes.slice`, `Bytes.fromUInt8s`, `Bytes.flatten [ a, b ]`, `getProven` or a
+measure. Its size is `Array.length` or `Bytes.length` of it.
+
+\e[0;36m-- SEQUENCE IN ARITHMETIC ---------------------------------------- src/Main.geng\e[0m
+
+This refinement reads a sequence where it can use only a number or a condition:
+
+14| ordered : (xs : Array Int) -> (r : Array Int where r < xs) -> Int
+                                                       \e[0;91m^\e[0m
+A `Bytes` or an `Array` of integers in a refinement is compared with another by
+`==` or `/=`, or given to `Array.append`, `Array.pushLast`, `Array.slice`,
+`Bytes.slice`, `Bytes.fromUInt8s`, `Bytes.flatten [ a, b ]`, `getProven` or a
+measure. Its size is `Array.length` or `Bytes.length` of it.
+
+
+=== json output, exit 1
+
+=== json error
+{"type":"compile-errors","errors":[{"path":"<case>/project/src/Main.geng","name":"Main","problems":[{"title":"NOT READ IN A REFINEMENT","region":{"start":{"line":44,"column":74},"end":{"line":44,"column":79}},"message":["This refinement holds an array, which the checker does not read:\n\n44| writtenElsewhere : (u : UInt8) -> (r : Bytes where r == Bytes.fromUInt8s [ u ]) -> Int\n                                                                             ^^^^^\nA refinement is made of `Int` arithmetic, comparisons, `&&`, `||` and `not`, of\nnames and their fields, and of measures applied to them. `geng help refinements`\nsays which, under \"What a predicate may hold\"."]},{"title":"SEQUENCE FUNCTION'S ARGUMENTS","region":{"start":{"line":39,"column":64},"end":{"line":39,"column":77}},"message":["This refinement calls `Bytes.flatten` with other than an array of two:\n\n39| flattenedName : (parts : Array Bytes) -> (r : Bytes where r == Bytes.flatten parts) -> Int\n                                                                   ^^^^^^^^^^^^^\nIn a refinement it joins two `Bytes`, each a name or another such call, in an\narray written in place: `Bytes.flatten [ a, b ]`."]},{"title":"SEQUENCE FUNCTION'S ARGUMENTS","region":{"start":{"line":34,"column":53},"end":{"line":34,"column":66}},"message":["This refinement calls `Bytes.flatten` with other than an array of two:\n\n34| flattenedOne : (a : Bytes) -> (r : Bytes where r == Bytes.flatten [ a ]) -> Int\n                                                        ^^^^^^^^^^^^^\nIn a refinement it joins two `Bytes`, each a name or another such call, in an\narray written in place: `Bytes.flatten [ a, b ]`."]},{"title":"REFINEMENT READS A NON-INTEGER","region":{"start":{"line":29,"column":58},"end":{"line":29,"column":59}},"message":["This refinement reads `r` directly, and it is not an integer or a `Bool`:\n\n29| strings : (xs : Array String) -> (r : Array String where r == xs) -> Int\n                                                             ^\nA refinement's arithmetic and comparisons are on integers, `Int` or one of\n`Int8`, `UInt8`, `Int16`, `UInt16`, `UInt32`, `Int64`, `UInt64` and `BigInt`,\nand a `Bool` is a condition. An argument of any other type is read through a\nmeasure, `Array.length`, `Bytes.length`, `String.count`, `Dict.count` or\n`Set.count`, and a `Bytes` or an `Array` of integers may be compared with\nanother by `==` or `/=`."]},{"title":"REFINEMENT READS A NON-INTEGER","region":{"start":{"line":29,"column":63},"end":{"line":29,"column":65}},"message":["This refinement reads `xs` directly, and it is not an integer or a `Bool`:\n\n29| strings : (xs : Array String) -> (r : Array String where r == xs) -> Int\n                                                                  ^^\nA refinement's arithmetic and comparisons are on integers, `Int` or one of\n`Int8`, `UInt8`, `Int16`, `UInt16`, `UInt32`, `Int64`, `UInt64` and `BigInt`,\nand a `Bool` is a condition. An argument of any other type is read through a\nmeasure, `Array.length`, `Bytes.length`, `String.count`, `Dict.count` or\n`Set.count`, and a `Bytes` or an `Array` of integers may be compared with\nanother by `==` or `/=`."]},{"title":"SEQUENCE FUNCTION'S ARGUMENTS","region":{"start":{"line":24,"column":63},"end":{"line":24,"column":77}},"message":["This refinement calls `Array.pushLast` with other than 2 arguments:\n\n24| pushedNothing : (xs : Array Int) -> (r : Array Int where r == Array.pushLast xs) -> Int\n                                                                  ^^^^^^^^^^^^^^\nIt takes 2, as code calls it: each an integer term where its annotation takes a\nnumber, and a sequence, a name of a `Bytes` or an `Array` of integers or another\nsuch call, where it takes one."]},{"title":"SEQUENCE IN ARITHMETIC","region":{"start":{"line":19,"column":49},"end":{"line":19,"column":51}},"message":["This refinement reads a sequence where it can use only a number or a condition:\n\n19| added : (xs : Array Int) -> (r : Int where r == xs + 1) -> Int\n                                                    ^^\nA `Bytes` or an `Array` of integers in a refinement is compared with another by\n`==` or `/=`, or given to `Array.append`, `Array.pushLast`, `Array.slice`,\n`Bytes.slice`, `Bytes.fromUInt8s`, `Bytes.flatten [ a, b ]`, `getProven` or a\nmeasure. Its size is `Array.length` or `Bytes.length` of it."]},{"title":"SEQUENCE IN ARITHMETIC","region":{"start":{"line":14,"column":52},"end":{"line":14,"column":53}},"message":["This refinement reads a sequence where it can use only a number or a condition:\n\n14| ordered : (xs : Array Int) -> (r : Array Int where r < xs) -> Int\n                                                       ^\nA `Bytes` or an `Array` of integers in a refinement is compared with another by\n`==` or `/=`, or given to `Array.append`, `Array.pushLast`, `Array.slice`,\n`Bytes.slice`, `Bytes.fromUInt8s`, `Bytes.flatten [ a, b ]`, `getProven` or a\nmeasure. Its size is `Array.length` or `Bytes.length` of it."]}]}]}

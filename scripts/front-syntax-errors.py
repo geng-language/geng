@@ -10,7 +10,7 @@ then format it, as every module of the tree is formatted."""
 import re, sys
 from pathlib import Path
 
-ROOT = Path.home() / "prj/geng-lang"
+ROOT = Path(__file__).resolve().parent.parent
 src = (ROOT / "compiler/compiler/src/Reporting/Error/Syntax.hs").read_text()
 sym = (ROOT / "compiler/compiler/src/Parse/Symbol.hs").read_text()
 num = (ROOT / "compiler/compiler/src/Gren/Number.hs").read_text()

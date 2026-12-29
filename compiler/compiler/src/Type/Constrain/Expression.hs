@@ -781,6 +781,7 @@ renameLocal from to (Can.Expr nid region expr) =
           Can.VarLocal n | n == from -> Can.VarLocal to
           Can.Negate inner -> Can.Negate (go inner)
           Can.Call func args -> Can.Call (go func) (map go args)
+          Can.Array items -> Can.Array (map go items)
           Can.Binop op target annotation left right -> Can.Binop op target annotation (go left) (go right)
           Can.Access inner f -> Can.Access (go inner) f
           other -> other
@@ -807,6 +808,7 @@ atInt types (Can.Expr nid region expr) =
         Can.Binop op target (maybe annotation id (intSignature op)) (atInt types left) (atInt types right)
       Can.Negate inner -> Can.Negate (atInt types inner)
       Can.Call func args -> Can.Call func (map (atInt types) args)
+      Can.Array items -> Can.Array (map (atInt types) items)
       _ -> expr
 
 boolSignature :: Can.Annotation

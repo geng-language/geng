@@ -371,7 +371,11 @@ indexedKeepIf fn array =
 It costs O(n).
 
 -}
-mapAndKeepJust : (a -> Maybe b) -> Array a -> Array b
+-- At most one value for each element, which the checker cannot see through
+-- `mapAndFlatten`, whose callback's arrays it does not count: trusted
+-- (geng-lang `m4-lemmas.md` §LM42).
+@trusted
+mapAndKeepJust : (a -> Maybe b) -> (array : Array a) -> (r : Array b where Array.length r <= Array.length array)
 mapAndKeepJust mapper array =
     mapAndFlatten
         (\v ->

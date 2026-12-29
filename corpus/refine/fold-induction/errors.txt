@@ -1,0 +1,70 @@
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`countWrong` promises this of its result:
+
+    r == Array.length xs + 1
+
+and I cannot show it here:
+
+27|     Array.foldl (\_ n -> n + 1) 0 xs
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Here, with this value for its result, that is:
+
+    foldl's step's result at 27:5 == Array.length xs + 1
+
+What I know here:
+
+    0 <= Array.length xs
+        from the invariant of `foldl's step`, whose result is its parameter
+    Array.length xs == foldl's step's result at 27:5
+        from the invariant of `foldl's step`, whose result is its parameter
+
+With `Array.length xs = 0` and `foldl's step's result at 27:5 = 0`, it is False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`doubled` promises this of its result:
+
+    Array.length r <= Array.length xs
+
+and I cannot show it here:
+
+48|     Array.foldl (\x acc -> Array.pushLast x (Array.pushLast x acc)) [] xs
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Here, with this value for its result, that is:
+
+    Array.length (foldl's step's result at 48:5) <= Array.length xs
+
+What I know here:
+
+    0 <= Array.length xs
+        from the invariant of `foldl's step`, whose result is its parameter
+    Array.length xs <= Array.length (foldl's step's result at 48:5)
+        from the invariant of `foldl's step`, whose result is its parameter
+
+With `Array.length (foldl's step's result at 48:5) = 1` and `Array.length xs =
+0`, it is False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`need` requires this of its argument `k`:
+
+    0 <= k
+
+and I cannot show it here:
+
+151|                 need m
+                     ^^^^^^
+
+Here, with this call's values for its names, that is:
+
+    0 <= m
+
+I know nothing here that bears on it.
+
+With `m = -1`, it is False.
+

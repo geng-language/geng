@@ -29,8 +29,9 @@ import Geng.Front.Src as Src
 
 
 {-| A declaration and its doc comment. A value under `@capability`,
-`@inline`, `@measure` (with its declaration's text, R17) or `@candidate`,
-and a custom type under `@affine`, are ordinary declarations that
+`@inline`, `@measure` (with its declaration's text, R17), `@candidate`,
+`@trusted` or `@lemma` (and whether `@trusted` follows it, an axiom), and
+a custom type under `@affine`, are ordinary declarations that
 `Parse.Module` also collects by name. -}
 type Decl
     = Value { docs : Maybe Src.DocComment, value : Can.Located Src.Value }
@@ -38,7 +39,10 @@ type Decl
     | Inline { docs : Maybe Src.DocComment, value : Can.Located Src.Value }
     | Measure { docs : Maybe Src.DocComment, value : Can.Located Src.Value, source : String }
     | Candidate { docs : Maybe Src.DocComment, value : Can.Located Src.Value }
+    | Trusted { docs : Maybe Src.DocComment, value : Can.Located Src.Value }
+    | Lemma { docs : Maybe Src.DocComment, value : Can.Located Src.Value, isAxiom : Bool }
     | Affine { docs : Maybe Src.DocComment, value : Can.Located Src.Union }
+    | Budgeted { budget : Can.Located String, decl : Decl }
     | Class { docs : Maybe Src.DocComment, value : Can.Located Src.Class }
     | Instance { docs : Maybe Src.DocComment, value : Can.Located Src.Instance }
     | Union { docs : Maybe Src.DocComment, value : Can.Located Src.Union }
@@ -49,8 +53,8 @@ type alias Ended =
     { value : Decl, end : Can.Position }
 
 
-{-| An annotated value: what `@capability`, `@inline`, `@measure` and
-`@candidate` must be on. -}
+{-| An annotated value: what `@capability`, `@inline`, `@measure`,
+`@candidate`, `@trusted` and `@lemma` must be on. -}
 annotatedValue : Decl -> Maybe { docs : Maybe Src.DocComment, value : Can.Located Src.Value }
 annotatedValue decl =
     when decl is
@@ -156,6 +160,88 @@ afterAttribute maybeDocs start attribute =
                 , refuseAt start E.attributeCandidateNotOnValue
                 ]
 
+        Just TrustedAttribute ->
+            P.oneOf E.declStart
+                [ valueDecl maybeDocs start
+                    |> P.andThen
+                        (\decl ->
+                            when annotatedValue decl.value is
+                                Just v ->
+                                    P.succeed { value = Trusted v, end = decl.end }
+
+                                Nothing ->
+                                    refuseAt start E.attributeTrustedNotOnValue
+                        )
+                , refuseAt start E.attributeTrustedNotOnValue
+                ]
+
+        Just LemmaAttribute ->
+            -- perhaps after `@trusted`, which makes it an axiom (geng-lang
+            -- `m4-lemmas.md` §LM20)
+            chompAttribute
+                |> P.andThen
+                    (\next ->
+                        when next is
+                            Nothing ->
+                                P.succeed False
+
+                            Just TrustedAttribute ->
+                                P.succeed True
+
+                            Just _ ->
+                                refuseAt start E.attributeLemmaNotOnValue
+                    )
+                |> P.andThen
+                    (\isAxiom ->
+                        P.getPosition
+                            |> P.andThen
+                                (\valueStart ->
+                                    P.oneOf E.declStart
+                                        [ valueDecl maybeDocs valueStart
+                                            |> P.andThen
+                                                (\decl ->
+                                                    when annotatedValue decl.value is
+                                                        Just v ->
+                                                            P.succeed { value = Lemma { docs = v.docs, value = v.value, isAxiom = isAxiom }, end = decl.end }
+
+                                                        Nothing ->
+                                                            refuseAt start E.attributeLemmaNotOnValue
+                                                )
+                                        , refuseAt start E.attributeLemmaNotOnValue
+                                        ]
+                                )
+                    )
+
+        Just (ProofBudgetAttribute budget) ->
+            -- the attribute row, then what follows it as though it stood
+            -- alone (geng-lang `m4-lemmas.md` §LM47)
+            chompAttribute
+                |> P.andThen
+                    (\next ->
+                        P.getPosition
+                            |> P.andThen
+                                (\valueStart ->
+                                    when next is
+                                        Nothing ->
+                                            P.oneOf E.declStart
+                                                [ valueDecl maybeDocs valueStart
+                                                , refuseAt start E.attributeProofBudgetNotOnValue
+                                                ]
+                                                |> P.andThen (budgeted budget start)
+
+                                        Just CandidateAttribute ->
+                                            afterAttribute maybeDocs valueStart next
+                                                |> P.andThen (budgeted budget start)
+
+                                        Just LemmaAttribute ->
+                                            afterAttribute maybeDocs valueStart next
+                                                |> P.andThen (budgeted budget start)
+
+                                        Just _ ->
+                                            refuseAt start E.attributeProofBudgetNotOnValue
+                                )
+                    )
+
         Just AffineAttribute ->
             -- a custom type and nothing else (D944)
             P.oneOf E.declStart
@@ -181,6 +267,36 @@ afterAttribute maybeDocs start attribute =
                 ]
 
 
+{-| The declaration under `@proofBudget`, an annotated value: a plain one,
+a candidate or a lemma, its budget kept with it. -}
+budgeted : Can.Located String -> Can.Position -> Ended -> Space.Parser E.Decl Decl
+budgeted budget start ended =
+    let
+        kept =
+            P.succeed { value = Budgeted { budget = budget, decl = ended.value }, end = ended.end }
+
+        refused =
+            refuseAt start E.attributeProofBudgetNotOnValue
+    in
+    when ended.value is
+        Value _ ->
+            when annotatedValue ended.value is
+                Just _ ->
+                    kept
+
+                Nothing ->
+                    refused
+
+        Candidate _ ->
+            kept
+
+        Lemma _ ->
+            kept
+
+        _ ->
+            refused
+
+
 {-| A misplaced attribute, reported where the declaration starts. -}
 refuseAt : Can.Position -> (Int -> Int -> E.Attribute) -> P.Parser E.Decl a
 refuseAt position toProblem =
@@ -204,6 +320,9 @@ type Attribute
     | AffineAttribute
     | MeasureAttribute
     | CandidateAttribute
+    | TrustedAttribute
+    | LemmaAttribute
+    | ProofBudgetAttribute (Can.Located String)
 
 
 chompAttribute : P.Parser E.Decl (Maybe Attribute)
@@ -236,6 +355,15 @@ chompAttribute =
                                         "candidate" ->
                                             chompBareAttributeEnd |> P.map (\_ -> Just CandidateAttribute)
 
+                                        "trusted" ->
+                                            chompBareAttributeEnd |> P.map (\_ -> Just TrustedAttribute)
+
+                                        "lemma" ->
+                                            chompBareAttributeEnd |> P.map (\_ -> Just LemmaAttribute)
+
+                                        "proofBudget" ->
+                                            chompBudgetArg |> P.map (\budget -> Just (ProofBudgetAttribute budget))
+
                                         "prim" ->
                                             chompPrimArg |> P.map (\primName -> Just (Prim primName))
 
@@ -259,6 +387,41 @@ chompBareAttributeEnd : P.Parser E.Attribute {}
 chompBareAttributeEnd =
     Space.chomp E.attributeSpace
         |> P.skip (Space.checkFreshLine E.attributeIndentDecl)
+
+
+{-| `(8192)`: a whole number, the tests a question may take (geng-lang
+`m4-lemmas.md` §LM47). -}
+chompBudgetArg : P.Parser E.Attribute (Can.Located String)
+chompBudgetArg =
+    Space.chompAndCheckIndent E.attributeSpace E.attributeIndentOpen
+        |> P.skip (P.word1 0x28 E.attributeOpen)
+        |> P.skip (Space.chompAndCheckIndent E.attributeSpace E.attributeIndentBudget)
+        |> P.skip P.getPosition
+        |> P.andThen
+            (\start ->
+                Number.number E.attributeBudget (\_ -> E.attributeBudget)
+                    |> P.andThen
+                        (\number ->
+                            P.getPosition
+                                |> P.andThen
+                                    (\end ->
+                                        when number is
+                                            Number.Int i ->
+                                                P.succeed { region = { start = start, end = end }, value = i.value }
+
+                                            Number.Float _ ->
+                                                P.Parser (\_ -> P.Cerr { row = start.row, col = start.col, toError = E.attributeBudget })
+                                    )
+                        )
+            )
+        |> P.andThen
+            (\budget ->
+                Space.chompAndCheckIndent E.attributeSpace E.attributeIndentEnd
+                    |> P.skip (P.word1 0x29 E.attributeEnd)
+                    |> P.skip (Space.chomp E.attributeSpace)
+                    |> P.skip (Space.checkFreshLine E.attributeIndentDecl)
+                    |> P.map (\_ -> budget)
+            )
 
 
 chompDeriveArgs : P.Parser E.Attribute (Array (Can.Located String))

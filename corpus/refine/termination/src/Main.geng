@@ -1,0 +1,272 @@
+module Main exposing (main, down, upTo, size, drop, isEven, ping, loopBack, climb, bounded, plain, handed, countDown, localHole, Rose(..), count, eight, nine)
+
+{-| The termination check (`m4-lemmas.md` §LM10, §LM12): whether each
+recursion whose result refinement a call inside it assumes ends. Each
+function here but `plain` promises something of its result, so each call
+inside its own group owes that the recursion ends; the report says what goes
+down there, and a call where nothing is shown to is refused, saying why.
+-}
+
+import Task exposing (Task)
+
+
+{-| An `Int` that goes down, held at least 0 by the test: ends. -}
+down : Int -> (r : Int where r >= 0)
+down n =
+    if n <= 0 then
+        0
+
+    else
+        down (n - 1)
+
+
+{-| Counting up to a bound: `n - i` goes down. Ends. -}
+upTo : Int -> Int -> (r : Int where r >= 0)
+upTo i n =
+    if i < n then
+        upTo (i + 1) n
+
+    else
+        0
+
+
+type Tree
+    = Leaf
+    | Node { left : Tree, value : Int, right : Tree }
+
+
+{-| On the parts of the value matched: ends. -}
+size : Tree -> (r : Int where r >= 0)
+size tree =
+    when tree is
+        Leaf ->
+            0
+
+        Node { left, right } ->
+            let
+                l =
+                    size left
+
+                rr =
+                    size right
+            in
+            if l < 1000000 && rr < 1000000 then
+                l + rr + 1
+
+            else
+                0
+
+
+{-| An array that gets shorter: ends. -}
+drop : Array Int -> (r : Int where r >= 0)
+drop a =
+    if Array.length a == 0 then
+        0
+
+    else
+        drop (Array.dropFirst 1 a)
+
+
+{-| Two functions that call each other on a smaller number: ends. -}
+isEven : Int -> (r : Int where r >= 0)
+isEven n =
+    if n <= 0 then
+        1
+
+    else
+        isOdd (n - 1)
+
+
+isOdd : Int -> (r : Int where r >= 0)
+isOdd n =
+    if n <= 0 then
+        0
+
+    else
+        isEven (n - 1)
+
+
+{-| §LM4's pair: nothing goes down, and its promise is about `n`, which
+holds after the call whether or not the call answers. Not shown to end. -}
+ping : (n : Int) -> (r : {} where 0 <= n && n < 3)
+ping n =
+    pong n
+
+
+pong : (n : Int) -> (r : {} where 0 <= n && n < 3)
+pong n =
+    ping n
+
+
+{-| A call written with `|>`, read as the call it is: the same array goes
+round, so not shown to end, and it does not when the array is long. -}
+loopBack : (t : Array Int) -> (r : Array Int where Array.length r == Array.length t)
+loopBack t =
+    Array.map (\x -> x) t |> keep
+
+
+keep : (t : Array Int) -> (r : Array Int where Array.length r == Array.length t)
+keep t =
+    if Array.length t > 100 then
+        loopBack t
+
+    else
+        t
+
+
+{-| Counts up with no bound: nothing goes down. Not shown to end. -}
+climb : Int -> (r : Int where r >= 0)
+climb i =
+    if i > 0 && i < 2000000000 then
+        climb (i + 1)
+
+    else
+        0
+
+
+{-| Counts up to a bound written as a number, not a parameter: it ends, but
+`1000 - i` is not one of its quantities, so not shown to. -}
+bounded : Int -> (r : Int where r >= 0)
+bounded i =
+    if i < 1000 then
+        bounded (i + 1)
+
+    else
+        0
+
+
+{-| Itself handed to another function as a value: its calls there are not
+seen, so not shown to end, though the one written out goes down. -}
+handed : Array Int -> (r : Int where r >= 0)
+handed xs =
+    if Array.length xs == 0 then
+        0
+
+    else
+        let
+            rest =
+                handed (Array.dropFirst 1 xs)
+        in
+        if applyTo handed xs > 0 then
+            rest
+
+        else
+            0
+
+
+applyTo : (Array Int -> Int) -> Array Int -> Int
+applyTo f xs =
+    f xs
+
+
+{-| A `let` loop that counts down: ends. -}
+countDown : Int -> Int
+countDown start =
+    let
+        go : Int -> (r : Int where r >= 0)
+        go k =
+            if k <= 0 then
+                0
+
+            else
+                go (k - 1)
+    in
+    go start
+
+
+{-| §LM4's pair inside a `let`: not shown to end. -}
+localHole : Int -> Int
+localHole n =
+    let
+        claimPing : (m : Int) -> (r : {} where 0 <= m && m < 3)
+        claimPing m =
+            claimPong m
+
+        claimPong : (m : Int) -> (r : {} where 0 <= m && m < 3)
+        claimPong m =
+            claimPing m
+    in
+    when claimPing n is
+        {} ->
+            n
+
+
+type Rose
+    = Rose (Array Rose)
+
+
+{-| Its calls are made inside a lambda, which may run after `count` has
+answered for all the walk can tell: not shown to end, though it does. -}
+count : Rose -> (r : Int where r >= 1)
+count (Rose kids) =
+    if Array.isEmpty (Array.map (\k -> count k) kids) then
+        1
+
+    else
+        2
+
+
+{-| No result refinement: owes nothing, and has no line. -}
+plain : Int -> Int
+plain n =
+    if n <= 0 then
+        0
+
+    else
+        plain (n - 1)
+
+
+{-| McCarthy's 91 function, which nothing calls: no call establishes an
+invariant for it (m4-lemmas.md §LM14), and what goes down is `101 - n`, a
+bound written as a number, which the check does not take (Dbee11): both calls
+refused. -}
+mcCarthy : Int -> (r : Int where 91 <= r)
+mcCarthy n =
+    if n > 100 then
+        n - 10
+
+    else
+        mcCarthy (mcCarthy (n + 11))
+
+
+{-| The same, called only with 200: `n > 100` is inferred, under which the
+recursive calls are never reached, so each line says so and none is refused
+(§LM14). -}
+mcCarthyHigh : Int -> (r : Int where 91 <= r)
+mcCarthyHigh n =
+    if n > 100 then
+        n - 10
+
+    else
+        mcCarthyHigh (mcCarthyHigh (n + 11))
+
+
+twoHundred : Int
+twoHundred =
+    mcCarthyHigh 200
+
+
+{-| Eight integers, an `Int64` among them: the difference of each two is still
+compared, so `n - i` is seen to go down (m4-self-host.md §SH93). -}
+eight : Int -> Int -> Int -> Int -> Int -> Int64 -> Int -> Int -> (r : Int where r >= 0)
+eight a b c d e w n i =
+    if i < n then
+        eight a b c d e w n (i + 1)
+
+    else
+        0
+
+
+{-| Nine: no difference is compared, and the same loop is refused. -}
+nine : Int -> Int -> Int -> Int -> Int -> Int -> Int64 -> Int -> Int -> (r : Int where r >= 0)
+nine a b c d e f w n i =
+    if i < n then
+        nine a b c d e f w n (i + 1)
+
+    else
+        0
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

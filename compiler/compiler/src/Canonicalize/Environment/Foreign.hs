@@ -40,21 +40,19 @@ createInitialEnv home ifaces imports =
 
 -- | Every imported module's measures (geng-lang @m4-refine-t1.md@ TO14),
 -- whether or not the import exposes them, as a predicate names a measure by
--- its module: each with whether it answers a 'Bool'.
-importedMeasures :: Map.Map ModuleName.Raw I.Interface -> Map.Map (ModuleName.Canonical, Name.Name) (Bool, Maybe Name.Name)
+-- its module: each with what it answers.
+importedMeasures :: Map.Map ModuleName.Raw I.Interface -> Map.Map (ModuleName.Canonical, Name.Name) (Can.Type, [Maybe Name.Name])
 importedMeasures ifaces =
   Map.fromList
-    [ ((ModuleName.Canonical (I._home iface) raw, name), (maybe False answersBool (Map.lookup name (I._values iface)), Nothing))
+    [ ((ModuleName.Canonical (I._home iface) raw, name), (maybe (Can.TType ModuleName.basics Name.int []) answerOf (Map.lookup name (I._values iface)), []))
     | (raw, iface) <- Map.toList ifaces,
       name <- Set.toList (I._measures iface)
     ]
 
--- | Whether a function's annotation answers a 'Bool'.
-answersBool :: Can.Annotation -> Bool
-answersBool (Can.Forall _ tipe) =
-  case final tipe of
-    Can.TType home name [] -> home == ModuleName.basics && name == Name.bool
-    _ -> False
+-- | What a function's annotation answers: its last arrow's result.
+answerOf :: Can.Annotation -> Can.Type
+answerOf (Can.Forall _ tipe) =
+  final tipe
   where
     final t =
       case t of

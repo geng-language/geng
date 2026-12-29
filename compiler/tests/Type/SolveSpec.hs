@@ -6,6 +6,7 @@ import AST.Canonical qualified as Can
 import Data.Map qualified as Map
 import Data.Name qualified as Name
 import Data.NonEmptyList qualified as NE
+import Data.Set qualified as Set
 import Gren.ModuleName qualified as ModuleName
 import Reporting.Annotation qualified as A
 import Reporting.Error.Type qualified as E
@@ -102,7 +103,7 @@ usedAtIntAndFloat name =
 solve :: Constraint -> IO (Either [String] (Map.Map Name.Name Can.Annotation))
 solve constraint =
   do
-    result <- Solve.run constraint
+    result <- Solve.run Set.empty constraint
     return $
       case result of
         Right solved -> Right (Solve._annotations solved)

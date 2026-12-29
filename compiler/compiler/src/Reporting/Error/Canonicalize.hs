@@ -69,13 +69,37 @@ data Error
   | -- | A container's @member@ in a predicate not given a name and the
     -- container's name (geng-lang @m4-refine-wrap.md@ §WR47).
     RefinementMemberArguments A.Region Name.Name Name.Name
+  | RefinementMeasureArguments A.Region Name.Name Name.Name Int
   | RefinementNoSuchField A.Region Name.Name Name.Name [Name.Name]
   | RefinementNotCore A.Region Name.Name
+  | -- | Something a predicate holds that the checker does not read, named
+    -- as it was written: a string, a lambda, an @if@ (geng-lang
+    -- @m4-lemmas.md@ §LM16, where it was a @NOT CORE'S@ naming @?@).
+    RefinementNotReadable A.Region String
+  | -- | A call in a predicate given an argument that is not a name or a
+    -- name's field (§LM16): the argument, and the function.
+    RefinementArgumentNotName A.Region Name.Name Name.Name
+  | -- | A length in a predicate of a term that is no sequence (§LM48): the
+    -- term, and the module, @Array@ or @Bytes@.
+    RefinementLengthNotSequence A.Region Name.Name
+  | -- | A call in a predicate through a prefix no import here gives (§LM16).
+    RefinementNoSuchImport A.Region Name.Name Name.Name
   | RefinementNonlinear A.Region
   | -- | A @^@ in a predicate the checker cannot read (geng-lang
     -- @m4-refine-wrap.md@ §WR37, §WR38): the operand at fault, and why.
     RefinementExponent A.Region ExponentProblem
   | RefinementComparesConditions A.Region
+  | -- | A sequence where a predicate reads a number, or compared by an
+    -- operator but @==@ and @/=@, or with what is not one (geng-lang
+    -- @m4-lemmas.md@ §LM44, Dbee29): the sequence.
+    RefinementSequenceOperand A.Region
+  | -- | A sequence's function given another count of operands than it
+    -- takes (§LM44): where, its module's prefix and name, and the count.
+    RefinementSequenceArguments A.Region Name.Name Name.Name Int
+  | -- | @Bytes.flatten@ in a refinement given other than an array of two
+    -- written in place (geng-lang @m4-lemmas.md@ §LM46): where, and the
+    -- prefix written.
+    RefinementFlattenArguments A.Region Name.Name
   | -- | A @\@measure@ that breaks one of its rules (geng-lang
     -- @m4-refine-t1.md@ TO14): where, the measure's name, and the rule.
     MeasureBroken A.Region Name.Name MeasureRule
@@ -84,6 +108,20 @@ data Error
     CandidateAsksNothing A.Region Name.Name
   | CandidateExposed A.Region Name.Name
   | CandidateUsed A.Region Name.Name
+  | -- | A @\@trusted@ whose annotation refines nothing, and one outside a
+    -- standard package (geng-lang @m4-lemmas.md@ §LM13, Dbee8).
+    TrustedPromisesNothing A.Region Name.Name
+  | TrustedOutsideStandard A.Region Name.Name
+  | -- | A @\@proofBudget(n)@ whose @n@ is out of range (geng-lang
+    -- @m4-lemmas.md@ §LM47): where, the value's name, @n@, and the most.
+    ProofBudgetOutOfRange A.Region Name.Name Integer Integer
+  | -- | A @\@lemma@ that does not answer @{}@, one whose annotation refines
+    -- nothing, and a refined type with no name outside a lemma's answer
+    -- (geng-lang @m4-lemmas.md@ §LM20, Dbee19): the 'Bool' is whether it is
+    -- in a lemma.
+    LemmaNotUnit A.Region Name.Name
+  | LemmaPromisesNothing A.Region Name.Name
+  | UnnamedOutsideLemma A.Region Name.Name Bool
   | ConstraintNotAClass A.Region Name.Name
   | ConstraintVarUnbound A.Region Name.Name Name.Name
   | -- | A constraint on a variable the type uses only as a record's extension
@@ -187,6 +225,7 @@ data MeasureRule
   | MeasureAnswer
   | MeasureTerm
   | MeasureRecursion
+  | MeasureFold
   deriving (Show)
 
 -- | Why a predicate's @^@ does not fold (geng-lang @m4-refine-wrap.md@
@@ -618,7 +657,7 @@ toReport source err =
           ( D.reflow $
               "This refinement reads `" ++ Name.toChars name ++ "` directly, and it is not an integer or a `Bool`:",
             D.reflow $
-              "A refinement's arithmetic and comparisons are on integers, `Int` or one of `Int8`, `UInt8`, `Int16`, `UInt16`, `UInt32`, `Int64`, `UInt64` and `BigInt`, and a `Bool` is a condition. An argument of any other type is read through a measure, `Array.length`, `Bytes.length`, `String.count`, `Dict.count` or `Set.count`."
+              "A refinement's arithmetic and comparisons are on integers, `Int` or one of `Int8`, `UInt8`, `Int16`, `UInt16`, `UInt32`, `Int64`, `UInt64` and `BigInt`, and a `Bool` is a condition. An argument of any other type is read through a measure, `Array.length`, `Bytes.length`, `String.count`, `Dict.count` or `Set.count`, and a `Bytes` or an `Array` of integers may be compared with another by `==` or `/=`."
           )
     RefinementNotMeasure region prefix name ->
       Report.Report "NOT A MEASURE" region [] $
@@ -657,6 +696,24 @@ toReport source err =
                 D.reflow "A callback whose argument says so, `(x : a where Array.member x items) -> b`, is handed only values read out of `items`, and a caller's lambda knows what `items`' elements are known to be."
               ]
           )
+    RefinementMeasureArguments region prefix name count ->
+      -- another module's measure given what it does not take (geng-lang
+      -- @m4-lemmas.md@ §LM29)
+      let counted = case count of
+            2 -> "two"
+            3 -> "three"
+            4 -> "four"
+            _ -> show count
+       in Report.Report "NOT A MEASURE'S ARGUMENTS" region [] $
+            Code.toSnippet
+              source
+              region
+              Nothing
+              ( D.reflow $
+                  "This refinement calls the measure `" ++ Name.toChars prefix ++ "." ++ Name.toChars name ++ "` with arguments it does not take:",
+                D.reflow $
+                  "It takes " ++ (if count == 1 then "one argument" else counted ++ " arguments") ++ ", in the order its annotation gives them: for an `Int`, any term, `lo + 1`, and for any other type a name or a name's field of that type."
+              )
     RefinementNoSuchField region record field fields ->
       Report.Report "NO SUCH FIELD IN A REFINEMENT" region [] $
         Code.toSnippet
@@ -685,6 +742,50 @@ toReport source err =
               "This refinement uses `" ++ Name.toChars name ++ "`, and it does not name core's:",
             D.reflow $
               "In a refinement, `not`, `modBy`, `divFloor`, `remainderBy`, `True`, `False` and the operators mean what core's Basics defines, since the checker reads them as that. Make sure nothing in this module hides them."
+          )
+    RefinementNotReadable region what ->
+      Report.Report "NOT READ IN A REFINEMENT" region [] $
+        Code.toSnippet
+          source
+          region
+          Nothing
+          ( D.reflow $
+              "This refinement holds " ++ what ++ ", which the checker does not read:",
+            D.reflow $
+              "A refinement is made of `Int` arithmetic, comparisons, `&&`, `||` and `not`, of names and their fields, and of measures applied to them. `geng help refinements` says which, under \"What a predicate may hold\"."
+          )
+    RefinementNoSuchImport region prefix name ->
+      Report.Report "NO SUCH IMPORT IN A REFINEMENT" region [] $
+        Code.toSnippet
+          source
+          region
+          Nothing
+          ( D.reflow $
+              "This refinement calls `" ++ Name.toChars prefix ++ "." ++ Name.toChars name ++ "`, and no import here is called `" ++ Name.toChars prefix ++ "`:",
+            D.reflow $
+              "A refinement names a module as the code beside it does: by the name its import gives it, `S.count s` under `import Set as S`. Write that name, or import the module."
+          )
+    RefinementArgumentNotName region prefix name ->
+      Report.Report "NOT A NAME IN A REFINEMENT" region [] $
+        Code.toSnippet
+          source
+          region
+          Nothing
+          ( D.reflow $
+              "This refinement applies `" ++ (if Name.toChars prefix == "" then "" else Name.toChars prefix ++ ".") ++ Name.toChars name ++ "` to something that is not a name or a name's field:",
+            D.reflow $
+              "The checker reads a measure of a value it can name. Name the value in the signature, `(s : Set a)`, or name a result, `(r : Set a where ...)`, and apply it to that name."
+          )
+    RefinementLengthNotSequence region prefix ->
+      Report.Report "NOT A SEQUENCE IN A REFINEMENT" region [] $
+        Code.toSnippet
+          source
+          region
+          Nothing
+          ( D.reflow $
+              "This refinement takes `" ++ Name.toChars prefix ++ ".length` of something that is not a sequence:",
+            D.reflow $
+              "A length in a refinement is of a name or a name's field, of a measure's call that answers a sequence, `Bytes.length (runText runs)`, or of what `core`'s `Array.pushLast`, `Array.append`, `Array.slice`, `Bytes.slice`, `Bytes.fromUInt8s` and `Bytes.flatten` of two make of them."
           )
     CandidateAsksNothing region name ->
       Report.Report "CANDIDATE ASKS NOTHING" region [] $
@@ -719,6 +820,74 @@ toReport source err =
             D.reflow $
               "A candidate's refinements are asked, not proved, so nothing may call it, pass it on or otherwise use it: a refinement it could not show would become a fact its user relied on. Use a function without the attribute here."
           )
+    TrustedPromisesNothing region name ->
+      Report.Report "TRUSTED PROMISES NOTHING" region [] $
+        Code.toSnippet
+          source
+          region
+          Nothing
+          ( D.reflow $
+              "`" ++ Name.toChars name ++ "` is declared `@trusted`, and its annotation refines nothing:",
+            D.reflow $
+              "`@trusted` has the checker assume the refinements in a function's annotation without proving them. Refine something in it, as in `(r : Int where 0 <= r)`, or take the attribute away."
+          )
+    LemmaNotUnit region name ->
+      Report.Report "A LEMMA ANSWERS {}" region [] $
+        Code.toSnippet
+          source
+          region
+          Nothing
+          ( D.reflow $
+              "`" ++ Name.toChars name ++ "` is declared `@lemma`, and it does not answer `{}`:",
+            D.reflow $
+              "A lemma is a fact its annotation states and its body proves, and it is used by calling it, `_ = " ++ Name.toChars name ++ " ...`, so its answer means nothing. Write its result as `({} where P)`, with what it proves as `P`, or take the attribute away."
+          )
+    LemmaPromisesNothing region name ->
+      Report.Report "LEMMA PROVES NOTHING" region [] $
+        Code.toSnippet
+          source
+          region
+          Nothing
+          ( D.reflow $
+              "`" ++ Name.toChars name ++ "` is declared `@lemma`, and its annotation refines nothing:",
+            D.reflow $
+              "A lemma's annotation is what it proves. Refine its answer, as in `({} where twice n == 2 * n)`, or take the attribute away."
+          )
+    UnnamedOutsideLemma region name inLemma ->
+      Report.Report "REFINED TYPE WITH NO NAME" region [] $
+        Code.toSnippet
+          source
+          region
+          Nothing
+          ( D.reflow $
+              "`" ++ Name.toChars name ++ "`'s annotation refines a type and gives it no name:",
+            D.reflow $
+              if inLemma
+                then "Only a lemma's answer may be written `({} where P)` with no name, since it is `{}` and nothing reads it. Name this one, as in `(n : Int where 0 <= n)`."
+                else "Only a lemma's answer may be written `({} where P)` with no name, and this is not a lemma's. Name it, as in `(r : Int where 0 <= r)`, or declare the function `@lemma` if it answers `{}`."
+          )
+    ProofBudgetOutOfRange region name n most ->
+      Report.Report "PROOF BUDGET OUT OF RANGE" region [] $
+        Code.toSnippet
+          source
+          region
+          Nothing
+          ( D.reflow $
+              "`" ++ Name.toChars name ++ "`'s `@proofBudget` gives " ++ show n ++ " Omega tests a question:",
+            D.reflow $
+              "A proof budget is at least 1 and at most " ++ show most ++ ", 32 times the checker's own. Past it, a question the checker cannot decide could keep a build searching for hours: a function of its own with the fact as a refinement is usually the better way to decide it."
+          )
+    TrustedOutsideStandard region name ->
+      Report.Report "TRUSTED OUTSIDE THE STANDARD LIBRARY" region [] $
+        Code.toSnippet
+          source
+          region
+          Nothing
+          ( D.reflow $
+              "`" ++ Name.toChars name ++ "` is declared `@trusted`, outside a standard package:",
+            D.reflow $
+              "A trusted refinement is assumed and never proved, so one that is false is a hole in every program that relies on it. For now only the standard library may write one. Take the attribute away, and show the refinement or leave it out."
+          )
     MeasureBroken region name rule ->
       Report.Report "NOT A MEASURE" region [] $
         Code.toSnippet
@@ -741,6 +910,39 @@ toReport source err =
             D.reflow $
               "A comparison in a refinement compares two `Int`s, or with `==` and `/=` two conditions, never a condition and an `Int`. Conditions are joined with `&&`, `||` and `not`."
           )
+    RefinementSequenceOperand region ->
+      Report.Report "SEQUENCE IN ARITHMETIC" region [] $
+        Code.toSnippet
+          source
+          region
+          Nothing
+          ( D.reflow $
+              "This refinement reads a sequence where it can use only a number or a condition:",
+            D.reflow $
+              "A `Bytes` or an `Array` of integers in a refinement is compared with another by `==` or `/=`, or given to `Array.append`, `Array.pushLast`, `Array.slice`, `Bytes.slice`, `Bytes.fromUInt8s`, `Bytes.flatten [ a, b ]`, `getProven` or a measure. Its size is `Array.length` or `Bytes.length` of it."
+          )
+    RefinementSequenceArguments region prefix name count ->
+      Report.Report "SEQUENCE FUNCTION'S ARGUMENTS" region [] $
+        Code.toSnippet
+          source
+          region
+          Nothing
+          ( D.reflow $
+              "This refinement calls `" ++ Name.toChars prefix ++ "." ++ Name.toChars name ++ "` with " ++ (if count == 1 then "other than one argument" else "other than " ++ show count ++ " arguments") ++ ":",
+            D.reflow $
+              "It takes " ++ (if count == 1 then "one" else show count) ++ ", as code calls it: each an integer term where its annotation takes a number, and a sequence, a name of a `Bytes` or an `Array` of integers or another such call, where it takes one."
+          )
+    RefinementFlattenArguments region prefix ->
+      Report.Report "SEQUENCE FUNCTION'S ARGUMENTS" region [] $
+        Code.toSnippet
+          source
+          region
+          Nothing
+          ( D.reflow $
+              "This refinement calls `" ++ Name.toChars prefix ++ ".flatten` with other than an array of two:",
+            D.reflow $
+              "In a refinement it joins two `Bytes`, each a name or another such call, in an array written in place: `" ++ Name.toChars prefix ++ ".flatten [ a, b ]`."
+          )
     RefinementNonlinear region ->
       Report.Report "NONLINEAR REFINEMENT" region [] $
         Code.toSnippet
@@ -748,9 +950,9 @@ toReport source err =
           region
           Nothing
           ( D.reflow $
-              "This refinement multiplies more than two values:",
+              "This refinement multiplies more than four values:",
             D.reflow $
-              "A refinement may multiply two values, as in `rows * cols`, which the checker reads as a value of its own; a product of three, `a * b * c`, it cannot reason about. State what you need of it another way, with a product of two."
+              "A refinement may multiply up to four values, as in `rows * cols` or `n * n * (n + 1) * (n + 1)`, each product a value of its own to the checker; a product of five it cannot reason about. State what you need of it another way, with fewer."
           )
     RefinementExponent region problem ->
       Report.Report "EXPONENT IN A REFINEMENT" region [] $
@@ -2306,20 +2508,23 @@ measureProblem rule =
     MeasureAnswer -> "it does not answer an `Int` or a `Bool`:"
     MeasureTerm -> "this is not something a refinement can say:"
     MeasureRecursion -> "it calls itself here:"
+    MeasureFold -> "a measure of an `Array` is not a fold of it here:"
 
 measureRuleText :: MeasureRule -> String
 measureRuleText rule =
   case rule of
     MeasureArgument ->
-      "A measure takes one argument, named in its definition, `size tree = ...`, so that the checker can read its body with that argument's value."
+      "A measure names each argument in its definition, `size tree = ...` or `sumFrom lo hi = ...`, so that the checker can read its body with the arguments' values."
     MeasureNotOwnType ->
-      "A measure is declared in the module of the type it measures, a custom type or a record alias, so that what it says is known wherever that type is matched."
+      "A measure is declared in the module of the type it measures, a custom type or a record alias, so that what it says is known wherever that type is matched. Each of its arguments is such a type or an `Int`, or it takes one `Array` and folds it."
     MeasureAnswer ->
-      "A measure answers an `Int`, which a refinement compares, or a `Bool`, which is a condition."
+      "A measure answers an `Int`, which a refinement compares, or a `Bool`, which is a condition. One that folds an `Array` may answer a `Bytes` or an `Array` of integers, which a refinement compares with another by `==` or `/=`."
     MeasureTerm ->
-      "A measure's body is one `when` over its argument whose every branch is a refinement's term, or such a term over the argument itself: an `Int`, `True`, `False`, a name the pattern binds or its field, a measure applied to one, `not`, and the arithmetic and comparisons a refinement may use."
+      "A measure's body is one `when` over its argument whose every branch is a refinement's term or an `if` of them, or such a term over the argument itself: an `Int`, `True`, `False`, a name the pattern binds or its field, a measure applied to one, `not`, and the arithmetic and comparisons a refinement may use."
     MeasureRecursion ->
-      "A measure may not call itself yet: a recursive measure, a tree's size, is a later step."
+      "A measure may call itself, and the checker asks that its recursion end. One of an `Int` may call itself on any term, `twice (n - 1)`, and one of a custom type on a name its pattern binds, `size rest`, not on anything else. One of an `Array` is a fold, and its step does not call it."
+    MeasureFold ->
+      "A measure of an `Array` is `Array.foldl` or `Array.foldr` of a lambda over the array it is given, from a term: `total xs = Array.foldl (\\x n -> n + x) 0 xs`. The lambda names the element and what the fold has made so far, and its body is a refinement's term over them, or an `if` of such terms. A fold to a `Bytes` or an `Array` of integers starts from `Bytes.empty` or `[]`, and its step is `Array.append`, `Array.pushLast`, `Bytes.fromUInt8s` or `Bytes.flatten` of two, of those names and their fields: `text runs = Array.foldl (\\r acc -> Bytes.flatten [ acc, r.bytes ]) Bytes.empty runs`."
 
 -- | An exposing list as words to fill a line with: @(a,@ @b,@ @C(..))@.
 listed :: [String] -> [String]

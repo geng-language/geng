@@ -7,6 +7,7 @@ module Geng.Front.Canonicalize.Module exposing (canonicalize)
 
 -}
 
+import BigInt
 import Dict exposing (Dict)
 import Geng.Front.Canonical as Can
 import Geng.Front.Canonical.Dealias as Dealias
@@ -20,9 +21,11 @@ import Geng.Front.Canonicalize.Extern as Extern
 import Geng.Front.Canonicalize.Foreign as Foreign
 import Geng.Front.Canonicalize.Implicit as Implicit
 import Geng.Front.Canonicalize.Instance as Instance exposing (Instances)
+import Geng.Front.Canonicalize.Lemma as Lemma
 import Geng.Front.Canonicalize.Local as Local
 import Geng.Front.Canonicalize.Measure as Measure
 import Geng.Front.Canonicalize.Pattern as Pattern
+import Geng.Front.Canonicalize.Trusted as Trusted
 import Geng.Front.Canonicalize.Type as Type
 import Geng.Front.Graph as Graph
 import Geng.Front.Interface as I exposing (Interface)
@@ -497,8 +500,11 @@ canonicalizeBody hiddenMethods pkg ifaces modul =
                                                             (\cinstances ->
                                                                 checkClosedClassesCovered home (Array.map .value modul.classes) added.classes cinstances
                                                                     |> R.andThen (\_ -> Candidate.check home cexports modul.candidates (Measure.defs cvalues) (Instance.toPairs cinstances |> Array.mapAndFlatten (\i -> Array.map .value i.value.methods)))
+                                                                    |> R.andThen (\_ -> Trusted.check (isStandardName pkg) modul.trusted (Measure.defs cvalues))
+                                                                    |> R.andThen (\_ -> Lemma.check modul.lemmas (Measure.defs cvalues))
+                                                                    |> R.andThen (\_ -> R.traverse proofBudget modul.proofBudgets)
                                                                     |> R.map
-                                                                        (\_ ->
+                                                                        (\budgets ->
                                                                             { name = home
                                                                             , exports = cexports
                                                                             , docs = docs modul.docs
@@ -518,6 +524,9 @@ canonicalizeBody hiddenMethods pkg ifaces modul =
                                                                             , ctorDocs = toPairs (ctorDocs (Array.map .value modul.unions))
                                                                             , candidates = nameSet (Array.map .value modul.candidates)
                                                                             , ctorElements = toPairs added.ctorElements
+                                                                            , trusted = nameSet (Array.map .value modul.trusted)
+                                                                            , lemmas = nameSet (Array.map .value modul.lemmas)
+                                                                            , proofBudgets = toPairs (Array.foldl (\b acc -> Dict.set b.key b.value acc) Dict.empty budgets)
                                                                             }
                                                                         )
                                                             )
@@ -838,10 +847,10 @@ withOwnMeasures home measures values env =
                         Dict.set (Env.measureKey home v.value.name.value)
                             (when v.value.annotation is
                                 Just a ->
-                                    { answersBool = writesBool a.type_, name = measuredName a.type_ }
+                                    { answer = writtenAnswer a.type_, measured = measuredNames a.type_ }
 
                                 Nothing ->
-                                    { answersBool = False, name = Nothing }
+                                    { answer = basicsType "Int", measured = [] }
                             )
                             acc
 
@@ -854,8 +863,10 @@ withOwnMeasures home measures values env =
     { env | measures = Dict.foldl (\k v acc -> Dict.set k v acc) env.measures own }
 
 
-measuredName : Src.Type -> Maybe String
-measuredName t =
+{-| The names of the types a measure's annotation measures, as written: each
+argument's (geng-lang `m4-lemmas.md` §LM24). -}
+measuredNames : Src.Type -> Array (Maybe String)
+measuredNames t =
     let
         typeName inner =
             when inner.value is
@@ -876,35 +887,117 @@ measuredName t =
     in
     when t.value is
         Src.TLambda l ->
-            typeName l.argument
+            Array.pushFirst (typeName l.argument) (measuredNames l.result)
 
         Src.TParens inner ->
-            measuredName inner
+            measuredNames inner
+
+        _ ->
+            []
+
+
+{-| What a type as written answers, its last arrow's result: a `Bool`, a
+sequence, `Bytes` or an `Array` of an integer type (geng-lang
+`m4-lemmas.md` §LM44), or otherwise an `Int`. -}
+writtenAnswer : Src.Type -> Can.Type
+writtenAnswer t =
+    when t.value is
+        Src.TLambda l ->
+            writtenAnswer l.result
+
+        Src.TParens inner ->
+            writtenAnswer inner
+
+        Src.TNamed n ->
+            writtenAnswer n.type_
+
+        Src.TType tt ->
+            answerNamed tt.name tt.args
+
+        Src.TTypeQual tt ->
+            answerNamed tt.name tt.args
+
+        _ ->
+            basicsType "Int"
+
+
+answerNamed : String -> Array Src.Type -> Can.Type
+answerNamed name args =
+    if name == "Bool" && Array.isEmpty args then
+        basicsType "Bool"
+
+    else if name == "Bytes" && Array.isEmpty args then
+        Can.TType { home = { package = "core", module_ = "Bytes" }, name = name, args = [] }
+
+    else
+        when args is
+            [ element ] ->
+                when { isArray = name == "Array", element = integerName element } is
+                    { isArray = True, element = Just n } ->
+                        Can.TType { home = { package = "core", module_ = "Array" }, name = name, args = [ basicsType n ] }
+
+                    _ ->
+                        basicsType "Int"
+
+            _ ->
+                basicsType "Int"
+
+
+basicsType : String -> Can.Type
+basicsType name =
+    Can.TType { home = { package = "core", module_ = "Basics" }, name = name, args = [] }
+
+
+integerName : Src.Type -> Maybe String
+integerName t =
+    let
+        named name args =
+            if Array.isEmpty args && Array.member name [ "Int", "Int8", "UInt8", "Int16", "UInt16", "UInt32", "Int64", "UInt64", "BigInt" ] then
+                Just name
+
+            else
+                Nothing
+    in
+    when t.value is
+        Src.TType tt ->
+            named tt.name tt.args
+
+        Src.TTypeQual tt ->
+            named tt.name tt.args
 
         _ ->
             Nothing
 
 
-writesBool : Src.Type -> Bool
-writesBool t =
-    when t.value is
-        Src.TLambda l ->
-            writesBool l.result
+{-| A `@proofBudget(n)`'s `n`, held to its range (geng-lang `m4-lemmas.md`
+§LM47): at least one test, and at most `mostProofBudget`. -}
+proofBudget : { name : Can.Located String, budget : Can.Located String } -> R.Result w Error { key : String, value : Int }
+proofBudget given =
+    let
+        inRange =
+            when BigInt.fromString given.budget.value is
+                Just n ->
+                    if BigInt.compare n (BigInt.fromInt 1) == LT || BigInt.compare n (BigInt.fromInt mostProofBudget) == GT then
+                        Nothing
 
-        Src.TParens inner ->
-            writesBool inner
+                    else
+                        BigInt.toInt n
 
-        Src.TNamed n ->
-            writesBool n.type_
+                Nothing ->
+                    Nothing
+    in
+    when inRange is
+        Just n ->
+            R.ok { key = given.name.value, value = n }
 
-        Src.TType tt ->
-            tt.name == "Bool" && Array.isEmpty tt.args
+        Nothing ->
+            R.throw (Error.ProofBudgetOutOfRange { region = given.budget.region, name = given.name.value, integer = given.budget.value, integer2 = String.fromInt mostProofBudget })
 
-        Src.TTypeQual tt ->
-            tt.name == "Bool" && Array.isEmpty tt.args
 
-        _ ->
-            False
+{-| The most a `@proofBudget` may give, 32 times the checker's own 2048. -}
+mostProofBudget : Int
+mostProofBudget =
+    65536
 
 
 {-| A constructor's doc comment, its text trimmed.

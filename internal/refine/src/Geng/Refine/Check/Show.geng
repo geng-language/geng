@@ -12,6 +12,7 @@ module Geng.Refine.Check.Show exposing
     , operand
     , pathShown
     , tagShown
+    , writtenShown
     )
 
 {-| How the checker writes what it reasons about for a person: a `Lin` and an
@@ -43,21 +44,155 @@ callArgShown state v =
                 written =
                     operand state l
             in
-            -- a call or a remainder as an argument, in parentheses
-            if isAtom l && String.contains " " written then
+            -- a call or a remainder as an argument, in parentheses, which
+            -- a written sum's atom has already (`m4-lemmas.md` §LM22)
+            if isAtom l && String.contains " " written && Basics.not (Array.any (isWrittenSum state) (Lin.variables l)) then
                 "(" ++ written ++ ")"
 
             else
                 written
 
         VContainer key ->
-            displayOf state key
+            asArgument (displayOf state key)
 
         VRecord r ->
-            displayOf state r.key
+            asArgument (displayOf state r.key)
+
+        -- a custom type's value by its key's name (`m4-lemmas.md` §LM23)
+        VCustom c ->
+            asArgument (keyDisplay state c.key)
 
         _ ->
             "_"
+
+
+{-| A value's name as a call's argument: in parentheses when it has a space,
+`countBelow 3 (the constructor at 101:18)`, as code writes an argument, but
+not when it is one parenthesized group already, `(Cons { head = 5, rest =
+Nil })` (`m4-lemmas.md` §LM41).
+-}
+asArgument : String -> String
+asArgument shown =
+    if String.contains " " shown && Basics.not (isOneGroup shown) then
+        "(" ++ shown ++ ")"
+
+    else
+        shown
+
+
+{-| Whether `shown` is one group in parentheses: its first `(` closes at its
+last character. -}
+isOneGroup : String -> Bool
+isOneGroup shown =
+    let
+        step c acc =
+            if acc.closedEarly then
+                acc
+
+            else
+                let
+                    depth =
+                        if c == '(' then
+                            acc.depth + 1
+
+                        else if c == ')' then
+                            acc.depth - 1
+
+                        else
+                            acc.depth
+                in
+                { depth = depth, seen = acc.seen + 1, closedEarly = depth == 0 && acc.seen + 1 < length }
+
+        length =
+            String.foldl (\_ n -> n + 1) 0 shown
+    in
+    if String.startsWith "(" shown && String.endsWith ")" shown then
+        Basics.not (String.foldl step { depth = 0, seen = 0, closedEarly = False } shown).closedEarly
+
+    else
+        False
+
+
+{-| A constructor the program wrote, as it wrote it, from what its parts are
+shown as (`m4-lemmas.md` §LM34): `Nil`, `(Cons { head = 5, rest = Nil })`,
+in parentheses when it has a space, so that it reads as a call's argument,
+`countBelow k (Cons { head = 5, rest = Nil })`. Nothing when a part has no
+name to show, or past `writtenWidth`, where its place names it instead.
+-}
+writtenShown : State -> String -> Array Value -> Maybe String
+writtenShown state ctor values =
+    let
+        bare shown =
+            if String.startsWith "(" shown && String.endsWith ")" shown then
+                String.dropFirst 1 (String.dropLast 1 shown)
+
+            else
+                shown
+
+        part v =
+            when v is
+                VInt _ ->
+                    let
+                        shown =
+                            callArgShown state v
+                    in
+                    -- a negative constant in parentheses, `Ok (-5)`
+                    if String.startsWith "-" shown then
+                        Just ("(" ++ shown ++ ")")
+
+                    else
+                        Just shown
+
+                VBool (F.Truth True) ->
+                    Just "True"
+
+                VBool (F.Truth False) ->
+                    Just "False"
+
+                VCustom c ->
+                    Dict.get c.key state.display
+
+                VContainer k ->
+                    Dict.get k state.display
+
+                VRecord r ->
+                    let
+                        fields =
+                            Dict.foldl (\field value acc -> Array.pushLast { field = field, shown = part value |> Maybe.map bare } acc) [] r.known
+                    in
+                    if Array.isEmpty fields || Array.any (\f -> f.shown == Nothing) fields then
+                        Nothing
+
+                    else
+                        Just ("{ " ++ String.join ", " (Array.map (\f -> f.field ++ " = " ++ Maybe.withDefault "" f.shown) fields) ++ " }")
+
+                _ ->
+                    Nothing
+
+        parts =
+            Array.map part values
+
+        written =
+            Array.pushFirst ctor (Array.mapAndKeepJust identity parts) |> String.join " "
+    in
+    if Array.any (\p -> p == Nothing) parts then
+        Nothing
+
+    else if Array.isEmpty values then
+        Just ctor
+
+    else if String.count written > writtenWidth then
+        Nothing
+
+    else
+        Just ("(" ++ written ++ ")")
+
+
+{-| The longest constructor shown as written; a longer one is named by its
+place. -}
+writtenWidth : Int
+writtenWidth =
+    48
 
 
 {-| A call of `name` as the program writes it, each argument an operand, a
@@ -80,6 +215,11 @@ callShown state name values =
 
                     else
                         shown
+
+                -- a value known by its key, by that key's name, `length
+                -- rest` (`m4-lemmas.md` §LM23)
+                VContainer key ->
+                    asArgument (keyDisplay state key)
 
                 _ ->
                     "_"
@@ -197,7 +337,11 @@ atomIndex atom =
 -}
 isWrittenSum : State -> String -> Bool
 isWrittenSum state atom =
-    isSum atom && String.contains " " (displayOf state atom)
+    -- a measure's call in code, `length rest`, is a sum's atom too
+    -- (`m4-lemmas.md` §LM51), and is written as a call is
+    isSum atom
+        && String.contains " " (displayOf state atom)
+        && (Dict.get atom state.sums |> Maybe.map (\s -> s.kind /= "the call") |> Maybe.withDefault True)
 
 
 {-| A remainder as it is written: `modBy 8 (head + size)`, `n // 4`; one
@@ -305,17 +449,140 @@ displayOf : State -> String -> String
 displayOf state atom =
     when productFactors atom is
         Just f ->
-            displayOf state f.left ++ " * " ++ displayOf state f.right
+            -- a factor that is a sum in parentheses, `(n - 1) * (n - 1)`
+            -- (`m4-lemmas.md` §LM19)
+            factorShown (displayOf state f.left) ++ " * " ++ factorShown (displayOf state f.right)
 
         Nothing ->
             remainderDisplay state atom |> Maybe.withDefault (displayOfAtom state atom)
 
 
+factorShown : String -> String
+factorShown shown =
+    if String.contains " + " shown || String.contains " - " shown then
+        "(" ++ shown ++ ")"
+
+    else
+        shown
+
+
 displayOfAtom : State -> String -> String
 displayOfAtom state atom =
+    when sequenceDisplay state atom is
+        Just shown ->
+            shown
+
+        Nothing ->
+            displayOfAtomAsMember state atom
+
+
+{-| A sequence's atom (`m4-lemmas.md` §LM44) as a predicate writes it: an
+equality `a == b`, a read `Array.getProven i a`, a made sequence's length
+`Array.length (Array.pushLast x a)`, and an equality's witness as the index
+where its two differ. -}
+sequenceDisplay : State -> String -> Maybe String
+sequenceDisplay state atom =
+    let
+        lengthOf name =
+            (if Atom.seqIsBytes name then
+                "Bytes.length "
+
+             else
+                "Array.length "
+            )
+                ++ asArgument (sequenceShown state name)
+
+        inner =
+            Width.strip atom
+    in
+    when { same = Atom.seqSameParts atom, read = Atom.seqReadParts atom } is
+        { same = Just p } ->
+            Just (sequenceShown state p.left ++ " == " ++ sequenceShown state p.right)
+
+        { read = Just r } ->
+            Just
+                ((if Atom.seqIsBytes r.seq then
+                    "Bytes.getProven "
+
+                  else
+                    "Array.getProven "
+                 )
+                    ++ asArgument (renderLin state r.index)
+                    ++ " "
+                    ++ asArgument (sequenceShown state r.seq)
+                )
+
+        _ ->
+            if String.startsWith "len[" inner && String.endsWith "]" inner then
+                Just (lengthOf (Atom.unescapeAtom (inner |> String.dropFirst 4 |> String.dropLast 1)))
+
+            else if String.startsWith "w[" inner && String.endsWith "]" inner then
+                Atom.seqSameParts (Atom.unescapeAtom (inner |> String.dropFirst 2 |> String.dropLast 1))
+                    |> Maybe.map (\p -> "the index where " ++ sequenceShown state p.left ++ " and " ++ sequenceShown state p.right ++ " differ")
+
+            else
+                Nothing
+
+
+{-| A sequence by its name (`Atom.seqName`), as code writes it. -}
+sequenceShown : State -> String -> String
+sequenceShown state name =
+    let
+        arg n =
+            asArgument (sequenceShown state n)
+
+        lin l =
+            asArgument (renderLin state l)
+    in
+    when Atom.seqOf name is
+        Just (Atom.SeqNamed n) ->
+            keyDisplay state n.key
+
+        Just (Atom.SeqPush p) ->
+            "Array.pushLast " ++ lin p.value ++ " " ++ arg p.onto
+
+        Just (Atom.SeqAppend p) ->
+            -- two `Bytes` joined are shown as code joins them, `core`
+            -- having no `Bytes.append` (`m4-lemmas.md` §LM46)
+            if Atom.seqIsBytes p.left then
+                "Bytes.flatten [ " ++ sequenceShown state p.left ++ ", " ++ sequenceShown state p.right ++ " ]"
+
+            else
+                "Array.append " ++ arg p.left ++ " " ++ arg p.right
+
+        Just (Atom.SeqSlice p) ->
+            (if p.bytes then
+                "Bytes.slice "
+
+             else
+                "Array.slice "
+            )
+                ++ lin p.lo
+                ++ " "
+                ++ lin p.hi
+                ++ " "
+                ++ arg p.from
+
+        Just (Atom.SeqOf p) ->
+            "Bytes.fromUInt8s " ++ arg p.from
+
+        Nothing ->
+            name
+
+
+displayOfAtomAsMember : State -> String -> String
+displayOfAtomAsMember state atom =
     when memberParts atom is
         Just m ->
-            "member " ++ memberValueDisplay state m.id ++ " " ++ keyDisplay state m.container
+            -- a dictionary's keys are a container of their own, its key
+            -- and `#keys` (§WR46): a membership of them is `Dict.member`
+            -- of the dictionary, as the predicate wrote it (`m4-lemmas.md`
+            -- §LM16)
+            if String.endsWith "#keys" m.container then
+                "Dict.member " ++ memberValueDisplay state m.id ++ " " ++ asArgument (keyDisplay state (String.dropLast 5 m.container))
+
+            else
+                "member " ++ memberValueDisplay state m.id ++ " " ++ asArgument (keyDisplay state m.container)
 
         Nothing ->
             displayOfAtomBy state atom
@@ -344,7 +611,7 @@ displayOfAtomBy : State -> String -> String
 displayOfAtomBy state atom =
     when String.split " " atom is
         [ measure, key ] ->
-            measureShown state measure ++ " " ++ keyDisplay state key
+            measureShown state measure ++ " " ++ asArgument (keyDisplay state key)
 
         _ ->
             keyDisplay state atom
@@ -360,11 +627,21 @@ keyDisplay state key =
             shown
 
         Nothing ->
-            when String.split "." (Width.strip key) is
-                [ only ] ->
+            when { fold = Atom.foldAtomParts key, parts = String.split "." (Width.strip key), sequence = Atom.seqOf key } is
+                -- what a fold has visited, a slice of the folded array
+                -- (`m4-lemmas.md` §LM49)
+                { sequence = Just _ } ->
+                    sequenceShown state key
+
+                -- a fold measure's of an array, `flat xss` (`m4-lemmas.md`
+                -- §LM44), whose sequence is named by it
+                { fold = Just f } ->
+                    (String.split "." f.measure |> Array.last |> Maybe.withDefault f.measure) ++ " " ++ asArgument (keyDisplay state f.key)
+
+                { parts = [ only ] } ->
                     only
 
-                parts ->
+                { parts } ->
                     let
                         record =
                             Array.dropLast 1 parts |> String.join "."

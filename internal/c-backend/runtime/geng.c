@@ -1264,6 +1264,12 @@ static int scan(char *object, geng_header h, int old) {
     case GENG_KIND_BYTES: {
         /* `data` is in this struct, in `buffer`, in `block`, or in none of
          * the nursery (geng.h), and moves with the one it is in. */
+#ifdef GENG_GC_STRESS
+        /* Text a row allocated with a `geng_bytes`'s header, which is RAW's:
+         * its characters would be read as the struct's pointers (geng-lang
+         * m4-self-host.md §SH93). */
+        if (h >> 3 < sizeof(geng_bytes)) geng_crash("geng-c-gc: a BYTES object too small for a geng_bytes; raw text is GENG_HEADER_RAW");
+#endif
         geng_bytes *b = (geng_bytes *) object;
         uintptr_t data = (uintptr_t) b->data;
         uintptr_t inside = data - ((uintptr_t) object + sizeof(geng_bytes));

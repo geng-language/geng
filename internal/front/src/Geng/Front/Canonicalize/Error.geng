@@ -135,15 +135,29 @@ type Error
     | RefinementNotMeasure { region : Can.Region, name : String, name2 : String }
     | RefinementBigIntFunction { region : Can.Region, name : String, name2 : String }
     | RefinementMemberArguments { region : Can.Region, name : String, name2 : String }
+    | RefinementMeasureArguments { region : Can.Region, name : String, name2 : String, int : Int }
     | RefinementNoSuchField { region : Can.Region, name : String, name2 : String, names : Array String }
     | RefinementNotCore { region : Can.Region, name : String }
+    | RefinementNotReadable { region : Can.Region, text : String }
+    | RefinementArgumentNotName { region : Can.Region, name : String, name2 : String }
+    | RefinementLengthNotSequence { region : Can.Region, name : String }
+    | RefinementNoSuchImport { region : Can.Region, name : String, name2 : String }
     | RefinementNonlinear Can.Region
     | RefinementExponent { region : Can.Region, problem : ExponentProblem }
     | RefinementComparesConditions Can.Region
+    | RefinementSequenceOperand Can.Region
+    | RefinementSequenceArguments { region : Can.Region, name : String, name2 : String, int : Int }
+    | RefinementFlattenArguments { region : Can.Region, name : String }
     | MeasureBroken { region : Can.Region, name : String, rule : MeasureRule }
     | CandidateAsksNothing { region : Can.Region, name : String }
     | CandidateExposed { region : Can.Region, name : String }
     | CandidateUsed { region : Can.Region, name : String }
+    | TrustedPromisesNothing { region : Can.Region, name : String }
+    | TrustedOutsideStandard { region : Can.Region, name : String }
+    | ProofBudgetOutOfRange { region : Can.Region, name : String, integer : String, integer2 : String }
+    | LemmaNotUnit { region : Can.Region, name : String }
+    | LemmaPromisesNothing { region : Can.Region, name : String }
+    | UnnamedOutsideLemma { region : Can.Region, name : String, flag : Bool }
     | ConstraintNotAClass { region : Can.Region, name : String }
     | ConstraintVarUnbound { region : Can.Region, name : String, name2 : String }
     | ConstraintOnRow { region : Can.Region, name : String, name2 : String }
@@ -300,11 +314,26 @@ show error =
         RefinementMemberArguments x ->
             S.constructor "RefinementMemberArguments" [ region x.region, S.utf8 x.name, S.utf8 x.name2 ]
 
+        RefinementMeasureArguments x ->
+            S.constructor "RefinementMeasureArguments" [ region x.region, S.utf8 x.name, S.utf8 x.name2, S.int x.int ]
+
         RefinementNoSuchField x ->
             S.constructor "RefinementNoSuchField" [ region x.region, S.utf8 x.name, S.utf8 x.name2, names x.names ]
 
         RefinementNotCore x ->
             S.constructor "RefinementNotCore" [ region x.region, S.utf8 x.name ]
+
+        RefinementNotReadable x ->
+            S.constructor "RefinementNotReadable" [ region x.region, S.haskellString x.text ]
+
+        RefinementArgumentNotName x ->
+            S.constructor "RefinementArgumentNotName" [ region x.region, S.utf8 x.name, S.utf8 x.name2 ]
+
+        RefinementLengthNotSequence x ->
+            S.constructor "RefinementLengthNotSequence" [ region x.region, S.utf8 x.name ]
+
+        RefinementNoSuchImport x ->
+            S.constructor "RefinementNoSuchImport" [ region x.region, S.utf8 x.name, S.utf8 x.name2 ]
 
         RefinementNonlinear a0 ->
             S.constructor "RefinementNonlinear" [ region a0 ]
@@ -314,6 +343,15 @@ show error =
 
         RefinementComparesConditions a0 ->
             S.constructor "RefinementComparesConditions" [ region a0 ]
+
+        RefinementSequenceOperand a0 ->
+            S.constructor "RefinementSequenceOperand" [ region a0 ]
+
+        RefinementSequenceArguments x ->
+            S.constructor "RefinementSequenceArguments" [ region x.region, S.utf8 x.name, S.utf8 x.name2, S.int x.int ]
+
+        RefinementFlattenArguments x ->
+            S.constructor "RefinementFlattenArguments" [ region x.region, S.utf8 x.name ]
 
         MeasureBroken x ->
             S.constructor "MeasureBroken" [ region x.region, S.utf8 x.name, showMeasureRule x.rule ]
@@ -326,6 +364,24 @@ show error =
 
         CandidateUsed x ->
             S.constructor "CandidateUsed" [ region x.region, S.utf8 x.name ]
+
+        TrustedPromisesNothing x ->
+            S.constructor "TrustedPromisesNothing" [ region x.region, S.utf8 x.name ]
+
+        TrustedOutsideStandard x ->
+            S.constructor "TrustedOutsideStandard" [ region x.region, S.utf8 x.name ]
+
+        ProofBudgetOutOfRange x ->
+            S.constructor "ProofBudgetOutOfRange" [ region x.region, S.utf8 x.name, CShow.integer x.integer, CShow.integer x.integer2 ]
+
+        LemmaNotUnit x ->
+            S.constructor "LemmaNotUnit" [ region x.region, S.utf8 x.name ]
+
+        LemmaPromisesNothing x ->
+            S.constructor "LemmaPromisesNothing" [ region x.region, S.utf8 x.name ]
+
+        UnnamedOutsideLemma x ->
+            S.constructor "UnnamedOutsideLemma" [ region x.region, S.utf8 x.name, S.bool x.flag ]
 
         ConstraintNotAClass x ->
             S.constructor "ConstraintNotAClass" [ region x.region, S.utf8 x.name ]
@@ -659,6 +715,7 @@ type MeasureRule
     | MeasureAnswer
     | MeasureTerm
     | MeasureRecursion
+    | MeasureFold
 
 
 {-| -}
@@ -679,6 +736,9 @@ showMeasureRule v =
 
         MeasureRecursion ->
             S.constructor "MeasureRecursion" []
+
+        MeasureFold ->
+            S.constructor "MeasureFold" []
 
 
 {-| `VarKind`. -}

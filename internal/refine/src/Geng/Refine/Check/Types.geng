@@ -11,6 +11,7 @@ module Geng.Refine.Check.Types exposing
     , ElementFact
     , Env
     , Fact
+    , FoldMeasure
     , Handed
     , Identity(..)
     , Inline
@@ -30,6 +31,9 @@ module Geng.Refine.Check.Types exposing
     , PrimWrapper
     , Readers
     , Record
+    , Recursion
+    , RecursiveCall
+    , SizeArc
     , State
     , Sum
     , SumUse(..)
@@ -54,6 +58,7 @@ import Geng.Core as Core exposing (Expr, Node(..), Pattern(..), Step(..))
 import Geng.Refine.Formula as F exposing (Formula)
 import Geng.Refine.Goal exposing (About(..), Goal, Outcome, Query, TypeInvariant)
 import Geng.Refine.Lin as Lin exposing (Lin)
+import Geng.Refine.Sequence as Sequence
 import Geng.Refine.Width as Width exposing (Width)
 
 
@@ -157,6 +162,9 @@ type alias Loop =
     , queries : Array Query
     , wrapped : Array Lost
     , answers : Maybe Int
+    -- a fold's loop: the parameter that counts its turns, the folded
+    -- value's size where the loop ends (`m4-lemmas.md` §LM42)
+    , turns : Maybe Int
     }
 
 
@@ -222,6 +230,69 @@ type alias Context =
     , rowResults : Dict String {}
     -- the walk's own `eval` and `definition`, for the modules split from it
     , walker : Walker
+    -- each function of a recursive group whose calls inside the group are
+    -- recorded for the termination report, by its key: a top-level one's
+    -- qualified name, a `let` one's `l:` and its binder's key
+    -- (`m4-lemmas.md` §LM8, §LM12): empty unless the report is asked for
+    , recursion : Dict String Recursion
+    -- the calls of a function of a followed group made inside a function
+    -- value, a lambda or a `let` function used as a value, which may run
+    -- after the group's function that made it has answered: each by its
+    -- span and the callee's group, a call with no arcs (§LM12)
+    , indirect : Dict String {}
+    -- the module's `@trusted` functions, by name: each one's promise of its
+    -- result is assumed and not asked (`m4-lemmas.md` §LM13)
+    , trusted : Dict String {}
+    }
+
+
+{-| A function of a recursive group the termination report follows
+(`m4-lemmas.md` §LM8): its group, which is the same for every function of one
+strongly connected component of the module's calls or of one `let`'s, the types of the
+parameters its definition binds, which say what its quantities are at every
+call alike; for a `let` function, the `Int` and container values its group
+reads from outside it, the same at every call inside the group, which its
+quantities may be measured against (`m4-lemmas.md` §LM12, Dbee12); and its
+name as the report shows it.
+-}
+type alias Recursion =
+    { group : String
+    , params : Array { name : String, type_ : Core.Type }
+    , captured : Array { name : String, type_ : Core.Type }
+    , name : String
+    }
+
+
+{-| A call inside a recursive group, as the termination report reads it
+(`m4-lemmas.md` §LM8): who calls whom, where, whether the checker assumed the
+callee's result refinement there, and the size-change arcs the facts at the
+call show, from the caller's quantities to the callee's. `callerQuantities`
+and `calleeQuantities` name each side's, for the report. A call whose
+arguments the walk does not see, a function of the group used as a value,
+has no arcs, and `unseen` says why.
+-}
+type alias RecursiveCall =
+    { caller : String
+    , callee : String
+    , definition : String
+    , span : Core.Span
+    , assumes : Bool
+    , arcs : Array SizeArc
+    , callerQuantities : Array String
+    , calleeQuantities : Array String
+    , unseen : String
+    -- why no value reaches the call, "" when one may (`m4-lemmas.md` §LM14):
+    -- such a call adds no way round
+    , unreached : String
+    }
+
+
+{-| One size-change arc (Lee, Jones and Ben-Amram's): the callee's quantity
+`to` is at most the caller's quantity `from`, and below it when `strict`. -}
+type alias SizeArc =
+    { from : Int
+    , to : Int
+    , strict : Bool
     }
 
 
@@ -256,8 +327,54 @@ definitionWith ctx =
 {-| A `@measure`: its parameter's name and its body, which a call of it
 walks with the parameter bound to the argument (`m4-refine-t1.md` TO14). -}
 type alias MeasureDef =
-    { param : String
+    { params : Array String
     , body : Expr
+    -- whether the body calls the measure itself (`m4-lemmas.md` §LM19,
+    -- Dbee16): its call is then an atom, and its body one level of what
+    -- that atom is
+    , recursive : Bool
+    -- whether its call is an atom of its own, defined by its body one level
+    -- down: a recursive measure's, or one of several arguments, whose call
+    -- no one value's key names (`m4-lemmas.md` §LM24)
+    , atomic : Bool
+    -- a measure of an `Array` that is `core`'s fold of it (`m4-lemmas.md`
+    -- §LM43)
+    , fold : Maybe FoldMeasure
+    -- whether code's call of it may wrap where its answer does not: its
+    -- body does a fixed width's arithmetic, or calls a measure that may
+    -- (`m4-lemmas.md` §LM51, Dbee37)
+    , wraps : Bool
+    -- whether every answer it gives is at least 0, by its body: each arm a
+    -- constant at least 0, its own call or another such measure's, or their
+    -- sums and products (`m4-lemmas.md` §LM51)
+    , nonNegative : Bool
+    -- whether code's call of it is its value at every depth: no value its
+    -- body looks at, a test's or a call's argument, may wrap where the
+    -- measure's does not, and no measure it calls is one whose call is not
+    -- (`m4-lemmas.md` §LM52, Dbee38)
+    , shared : Bool
+    }
+
+
+{-| A measure of an `Array` that folds it (`m4-lemmas.md` §LM43): the step's
+two names, the element and what the fold has made so far, its body, what it
+starts from, whether it is `foldl`'s, which grows at the array's last end,
+the element's type and the measure's own, and whether the step adds to what
+it has made a term of the element alone, so that either end is known too.
+One that folds to a sequence (§LM44) says whether it is a `Bytes`; its step
+makes one of what the fold has made and the element.
+-}
+type alias FoldMeasure =
+    { measure : Core.QualName
+    , element : String
+    , made : String
+    , step : Expr
+    , start : Maybe Lin
+    , left : Bool
+    , elementType : Core.Type
+    , resultType : Core.Type
+    , additive : Bool
+    , sequence : Maybe Bool
     }
 
 
@@ -284,6 +401,14 @@ type alias Env =
     , inLoops : Dict String {}
     , notes : Array String
     , scope : Array Int
+    -- the functions of followed recursive groups the walk is inside, the
+    -- innermost last, and the `let` ones in scope by name, for the
+    -- termination report (`m4-lemmas.md` §LM12)
+    , recursing : Array String
+    , recursiveLocals : Dict String String
+    -- in a recursive measure's own body, whose values it looks at are asked
+    -- of (`m4-lemmas.md` §LM52): a measure's call there is its value
+    , looking : Bool
     }
 
 
@@ -298,6 +423,12 @@ type alias Known =
 
 type alias State =
     { fresh : Int
+    -- the most Omega tests one question of the definition being checked may
+    -- take, its `@proofBudget` or `Formula.branchBudget`, and each
+    -- definition's own, by name, for a question asked after its walk
+    -- (`m4-lemmas.md` §LM47)
+    , budget : Int
+    , budgets : Dict String Int
     , goals : Array Goal
     , known : Array Known
     -- `known` indexed for questions (§WR50), and the definitions in
@@ -305,9 +436,18 @@ type alias State =
     , knownIndex : KnownIndex
     , readers : Readers
     , display : Dict String String
+    -- the names a pattern gave a part, and the texts written constructors
+    -- are shown as, each with what it names, a part's key or a place, so
+    -- that two values are never shown alike (`m4-lemmas.md` §LM33, §LM34);
+    -- a constructor walked twice, as a measure's argument is, is one place
+    , partNames : Dict String String
     , sums : Dict String Sum
     , owed : Dict String {}
     , probing : Bool
+    -- in the probe walk, while a loop's call's arguments are walked: a
+    -- branching value there is merged, as outside the probe, since it is
+    -- what the loop's invariant is asked of (`m4-lemmas.md` §LM42)
+    , probeMerges : Bool
     , recorded : Array Recorded
     , paramsOf : Dict String (Array { name : String, value : Value })
     , escaped : Dict String {}
@@ -319,7 +459,16 @@ type alias State =
     , recording : Bool
     , queries : Array Query
     , unfolding : Array String
+    -- each measure's call being unfolded, as `unfolding` holds their keys:
+    -- the call as shown, `countBelow k xs`, and the measure's name, which a
+    -- case in its body is named by (`m4-lemmas.md` §LM31)
+    , unfoldedAs : Array { call : String, measure : String }
     , measureDefs : Dict String MeasureDef
+    -- what the walk saw make each sequence, by its name (`Atom.seqName`):
+    -- a `pushLast`, an `append`, a slice, `Bytes.fromUInt8s`, a `get`'s
+    -- `Just`, the lemmas of a question that reaches it (`m4-lemmas.md`
+    -- §LM44)
+    , sequenceDefs : Array Sequence.Def
     -- Each refined record alias's invariant, by the alias's key, and the
     -- records known to be an alias's, by their keys: assumed to keep its
     -- invariant or asked to (`m4-refine-t1.md` TO17, Dnene67)
@@ -361,6 +510,18 @@ type alias State =
     -- holds: always at the end it pushed onto, and at the other end where the
     -- array it was given was empty (§WR98)
     , ends : Dict String { first : Maybe { value : Value, holds : Formula }, last : Maybe { value : Value, holds : Formula } }
+    -- the calls inside recursive groups, for the termination report
+    -- (`m4-lemmas.md` §LM8), and each such function's parameters as its
+    -- definition bound them, with their types, by its key
+    , recursiveCalls : Array RecursiveCall
+    , recursiveParams : Dict String (Array { name : String, value : Value, type_ : Core.Type })
+    -- a followed `let` group's captured values, as they are where the `let`
+    -- is, by the group (§LM12)
+    , recursiveCaptured : Dict String (Array Value)
+    -- code's calls of a measure whose call is not its value, by the key of
+    -- the value code's call answers: the measure and the call as shown
+    -- (`m4-lemmas.md` §LM52)
+    , unshared : Dict String { measure : String, call : String }
     }
 
 
@@ -406,6 +567,10 @@ type alias Sum =
     , parts : Maybe { left : Lin, right : Lin }
     , use : Maybe SumUse
     , power : Maybe { base : BigInt, exponent : Lin, top : Int, later : Array PowerSite }
+    -- the measure's call, `twice k`, whose unfolding did the sum, its `span`
+    -- then that call's, or "" for a sum the program writes where it is
+    -- owed (`m4-lemmas.md` §LM22)
+    , unfolded : String
     }
 
 

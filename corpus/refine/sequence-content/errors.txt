@@ -1,0 +1,75 @@
+-- CANNOT DECIDE A REFINEMENT ------------------------------------ src/Main.geng
+
+`commuted` promises this of its result:
+
+    r == Array.append b a
+
+and I could not decide whether it holds here:
+
+66|     Array.append a b
+        ^^^^^^^^^^^^^^^^
+
+Here, with this value for its result, that is:
+
+    append's result at 66:5 == Array.append b a
+
+What I know here:
+
+    Array.length a + Array.length b == Array.length (append's result at 66:5)
+        from the result refinement of `append`
+
+I cannot decide it: it is about what sequences hold, and reading them at the
+indices the question reaches did not end within 96 reads, each through at most 6
+of what made them: as when two sequences are appended in either order. A shorter
+chain of what makes them, or a fact about an element, can settle it.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`pushedWrong` promises this of its result:
+
+    r == xs
+
+and I cannot show it here:
+
+30|     Array.pushLast x xs
+        ^^^^^^^^^^^^^^^^^^^
+
+Here, with this value for its result, that is:
+
+    xs == pushLast's result at 30:5
+
+What I know here:
+
+    Array.length (pushLast's result at 30:5) == Array.length xs + 1
+        from the result refinement of `pushLast`
+
+With `(xs == pushLast's result at 30:5) = False`, `Array.length (pushLast's
+result at 30:5) = 1`, `Array.length xs = 0` and `x = 0`, it is False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`wrongIndex` promises this of its result:
+
+    Array.getProven 0 r == x
+
+and I cannot show it here:
+
+53|     Array.pushLast x xs
+        ^^^^^^^^^^^^^^^^^^^
+
+Here, with this value for its result, that is:
+
+    x == Array.getProven 0 (pushLast's result at 53:5)
+
+What I know here:
+
+    0 < Array.length xs    from the refinement on `xs`
+    Array.length (pushLast's result at 53:5) == Array.length xs + 1
+        from the result refinement of `pushLast`
+
+With `Array.getProven 0 (pushLast's result at 53:5) = -1`, `Array.length
+(pushLast's result at 53:5) = 2`, `Array.length xs = 1` and `x = 0`, it is
+False.
+

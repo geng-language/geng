@@ -1,0 +1,35 @@
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`closedWrong` promises this of its result:
+
+    items r == Array.append (items runs) text
+
+and I cannot show it here:
+
+49|         runs
+            ^^^^
+
+Here, with this value for its result, that is:
+
+    items runs == Array.append (items runs) text
+
+What I know here:
+
+    not (isEmpty text)    from the test on line 45
+    isEmpty text == (Array.length text == 0)
+        from the result refinement of `isEmpty`
+    0 < Array.length runs || Array.length (items runs) == 0
+        from the measure `items`
+    0 < Array.length (pushLast's result at 46:9)
+        || Array.length (items (pushLast's result at 46:9)) == 0
+        from the measure `items`
+
+With `(items runs == Array.append (items runs) text) = False`, `Array.length
+(Array.append (items runs) text) = 1`, `Array.length (items (pushLast's result
+at 46:9)) = 1`, `Array.length (items runs) = 0`, `Array.length (pushLast's
+result at 46:9) = 1`, `Array.length runs = 0`, `Array.length text = 1` and
+`isEmpty text = False`, it is False.
+
+These values give `isEmpty text` a result I do not check the call can answer, so
+they may be values the program cannot have.
+

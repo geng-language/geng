@@ -283,8 +283,11 @@ write codes =
                 size =
                     parameters code
             in
-            if acc.size + size > mostParameters && not (Array.isEmpty acc.group) then
+            if acc.size > mostParameters - size && not (Array.isEmpty acc.group) then
                 { done = Array.pushLast (sequence acc.group) acc.done, group = [ code ], size = size }
+
+            else if Array.isEmpty acc.group then
+                { acc | group = [ code ], size = size }
 
             else
                 { acc | group = Array.pushLast code acc.group, size = acc.size + size }
@@ -301,10 +304,11 @@ sequence group =
 
 
 {-| How many parameters a code is to a terminal's parser: `38;2;1;2;3` five,
-`4:3` two. -}
-parameters : String -> Int
+`4:3` two; one past `mostParameters` for any with more, which is alone in its
+sequence whatever its count. -}
+parameters : String -> (r : Int where 1 <= r)
 parameters code =
-    1 + String.count (String.replace ";" ":" code |> String.keepIf (\c -> c == ':'))
+    1 + min mostParameters (String.count (String.replace ";" ":" code |> String.keepIf (\c -> c == ':')))
 
 
 mostParameters : Int

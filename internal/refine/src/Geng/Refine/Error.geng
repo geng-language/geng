@@ -22,7 +22,6 @@ the line and column instead of showing them.
 
 import BigInt
 import Geng.Core as Core
-import Geng.Refine.Formula as F
 import Geng.Refine.Goal exposing (About(..), Goal, Outcome(..))
 import Geng.Refine.Width as Width
 import UInt32
@@ -66,6 +65,12 @@ title goal =
         { about = ReasonWithoutWords _, outcome = _ } ->
             "REASON WITHOUT WORDS"
 
+        { about = Termination _, outcome = _ } ->
+            "RECURSION MAY NOT END"
+
+        { about = LemmaAnswerRead _, outcome = _ } ->
+            "A LEMMA'S ANSWER IS READ"
+
         _ ->
             titleOf goal
 
@@ -103,6 +108,17 @@ blocks source goal =
                 , [ Prose "`meant` marks a fallback a program means to run: the whole value of a `Nothing` or `Err` branch, or of a `_` after `Just` or `Ok`, or the whole default of `Maybe.withDefault`, `Maybe.withDefaultLazy` or `Result.withDefault`. Anywhere else it says nothing, so it is refused. Move it to the fallback, or take it out." ]
                 ]
 
+        LemmaAnswerRead name ->
+            -- m4-lemmas.md §LM20, Dbee17: a lemma's `{}` means nothing
+            Array.flatten
+                [ [ Prose ("The lemma `" ++ name ++ "` is used here other than as a fact:") ]
+                , shown
+                , [ Prose ("A lemma answers `{}`, which means nothing, and what it proves is known after a call of it written as a fact of its own:")
+                  , Code [ "let", "    _ =", "        " ++ name ++ " ...", "in", "..." ]
+                  , Prose "Call it so, or, if its answer is meant to be read, take `@lemma` away."
+                  ]
+                ]
+
         ReasonWithoutWords reason ->
             -- TO24: a reason says why, or it is not one
             let
@@ -115,6 +131,25 @@ blocks source goal =
                 , [ Prose ("A reason says why a fallback runs, in words the checks report shows beside each `meant`. Give `" ++ name ++ "` a doc comment where its type declares it:")
                   , Code [ "type Reason", "    = {-| what tmux, a file or the network sent was short or missing -}", "      " ++ name ]
                   ]
+                ]
+
+        Termination callee ->
+            -- m4-lemmas.md §LM12, Dbee9: a promise a recursion relies on is
+            -- only true of a recursion that answers
+            Array.flatten
+                [ [ Prose ("This call relies on what `" ++ callee ++ "` promises of its result, inside a recursion through it that I cannot show ends:") ]
+                , shown
+                , when goal.outcome is
+                    Undecided reason ->
+                        if reason == "" then
+                            []
+
+                        else
+                            [ Prose ("The reason: " ++ reason ++ ".") ]
+
+                    _ ->
+                        []
+                , [ Prose "A recursion that never answers could promise anything, and a promise about an argument would hold after the call whether or not it answered. Make something go down at each call on the way round: an `Int` the path to the call holds at least 0, the difference of two `Int` parameters, an array's length, or a part of the value matched. Or take out the result refinement the call relies on." ]
                 ]
 
         _ ->
@@ -156,16 +191,7 @@ outcomeBlocks shown goal =
                 , shown
                 , reading goal
                 , known goal
-                , [ Prose
-                        (if reason == "" then
-                            "The facts here need more cases than I try for one goal ("
-                                ++ String.fromInt F.branchBudget
-                                ++ "). A test of the values it is about just before it, or a function of its own with the fact as a refinement, makes it one I can decide."
-
-                         else
-                            "I cannot decide it: " ++ reason ++ "."
-                        )
-                  ]
+                , [ Prose ("I cannot decide it: " ++ reason ++ ".") ]
                 , rewritten goal
                 ]
 
@@ -196,6 +222,9 @@ opening goal undecided =
         Result name ->
             stated ("`" ++ name ++ "` promises this of its result:")
 
+        Lemma name ->
+            stated ("The lemma `" ++ name ++ "` states this:")
+
         CallbackResult callee ->
             stated ("`" ++ callee ++ "` requires this of the result of the function it is given:")
 
@@ -205,13 +234,23 @@ opening goal undecided =
         TypeInvariant name ->
             stated ("Every `" ++ name ++ "` keeps this, so one made here must:")
 
-        Obligation { text, width = intType } ->
+        Obligation { text, width = intType, unfolded } ->
+            let
+                -- a sum a measure's unfolding does, shown at the call
+                -- (`m4-lemmas.md` §LM22)
+                what =
+                    if unfolded == "" then
+                        "`" ++ text ++ "`"
+
+                    else
+                        "`" ++ text ++ "`, which is what `" ++ unfolded ++ "` is by its definition,"
+            in
             [ Prose
                 (if undecided then
-                    "I could not decide whether `" ++ text ++ "` stays inside `" ++ intType ++ "` here:"
+                    "I could not decide whether " ++ what ++ " stays inside `" ++ intType ++ "` here:"
 
                  else
-                    "I cannot show that `" ++ text ++ "` stays inside `" ++ intType ++ "` here:"
+                    "I cannot show that " ++ what ++ " stays inside `" ++ intType ++ "` here:"
                 )
             ]
 
@@ -334,6 +373,44 @@ broken text =
         )
         []
         parts
+        |> Array.mapAndFlatten fitWords
+
+
+{-| A line of a broken fact still past the width, one part of it that is
+long on its own, wrapped between words and indented once more, where the
+report's layout would cut it inside a word (`m4-lemmas.md` §LM16).
+-}
+fitWords : String -> Array String
+fitWords line =
+    if String.count line <= width then
+        [ line ]
+
+    else
+        let
+            trimmed =
+                String.trimLeft line
+
+            lead =
+                String.repeat (String.count line - String.count trimmed) " "
+
+            next =
+                lead ++ "    "
+        in
+        Array.foldl
+            (\word acc ->
+                when Array.popLast acc is
+                    Just { last, initial } ->
+                        if String.count last + 1 + String.count word <= width then
+                            Array.pushLast (last ++ " " ++ word) initial
+
+                        else
+                            Array.pushLast (next ++ word) acc
+
+                    Nothing ->
+                        [ lead ++ word ]
+            )
+            []
+            (String.split " " trimmed)
 
 
 {-| `text` cut before each ` && ` and ` || ` outside parentheses, each cut
@@ -439,6 +516,12 @@ uncheckedPhrase about =
         Result name ->
             "`" ++ name ++ "`'s result refinement"
 
+        Lemma name ->
+            "what the lemma `" ++ name ++ "` states"
+
+        LemmaAnswerRead name ->
+            "that the lemma `" ++ name ++ "` is called as a fact"
+
         CallbackResult callee ->
             "the result refinement of `" ++ callee ++ "`'s callback"
 
@@ -463,6 +546,9 @@ uncheckedPhrase about =
         InvariantLost { text, width = intType } ->
             "that `" ++ text ++ "` stays inside `" ++ intType ++ "`"
 
+        MeasureLooksAt { text, width = intType } ->
+            "that `" ++ text ++ "` stays inside `" ++ intType ++ "`"
+
         Fallback { kind, text } ->
             "that " ++ kind ++ " " ++ text ++ " is unreachable"
 
@@ -474,6 +560,12 @@ uncheckedPhrase about =
 
         ReasonWithoutWords reason ->
             "that the reason `" ++ reason ++ "` says why"
+
+        Termination callee ->
+            "that the recursion through `" ++ callee ++ "` ends"
+
+        Trusted name ->
+            "what `" ++ name ++ "` promises of its result"
 
 
 {-| The excerpt, or where it is when the source is not at hand. -}

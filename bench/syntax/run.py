@@ -14,6 +14,7 @@ and as Geng, against the front. Each program prints every report's
 title, region, plain text and colored text, and the two outputs are
 compared report by report."""
 import argparse
+import re
 import shutil
 import subprocess
 import importlib.util
@@ -64,7 +65,8 @@ def error_types():
 
 run = benchdoc.run
 WORK = REPO / ".harness-work" / "bench-syntax"
-LIBRARY = "gren-0.1.0-inplace-common"
+# the library as the binary's build registers it, of this tree's version
+LIBRARY = "gren-" + re.search(r"^Version:\s*(\S+)", (REPO / "compiler" / "gren.cabal").read_text(), re.M)[1] + "-inplace-common"
 
 LINES = [
     "module Main exposing (..)", "import Dict exposing (Dict)", "type alias Point = { x : Int }", "x = 1", "  y = 2",

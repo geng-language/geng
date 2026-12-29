@@ -1,0 +1,67 @@
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`packWrong` promises this of its result:
+
+    size r == Array.length us
+
+and I cannot show it here:
+
+161|     closeText done
+         ^^^^^^^^^^^^^^
+
+Here, with this value for its result, that is:
+
+    Array.length us == size r
+
+What I know here:
+
+    0 <= Array.length us
+        from the invariant of `foldl's step`, whose result is its parameter
+    Array.length done.runs <= Array.length us
+        from the invariant of `foldl's step`, whose result is its parameter
+    Array.length done.text <= Array.length us
+        from the invariant of `foldl's step`, whose result is its parameter
+    size acc.runs <= Array.length us
+        from the invariant of `foldl's step`, whose result is its parameter
+    Array.length done.runs + Array.length done.text <= Array.length us
+        from the invariant of `foldl's step`, whose result is its parameter
+    size acc.runs + Array.length done.text <= Array.length us
+        from the invariant of `foldl's step`, whose result is its parameter
+    size acc.runs + Array.length done.text == size r
+        from the result refinement of `closeText`
+    0 < Array.length done.runs || size acc.runs == 0    from the measure `size`
+    0 < Array.length (closeText's result at 161:5) || size r == 0
+        from the measure `size`
+
+With `Array.length (closeText's result at 161:5) = 1`, `Array.length done.runs =
+1`, `Array.length done.text = 0`, `Array.length us = 1`, `size acc.runs = 0` and
+`size r = 0`, it is False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`pushedWrong` promises this of its result:
+
+    total r == total xs
+
+and I cannot show it here:
+
+50|     Array.pushLast 5 xs
+        ^^^^^^^^^^^^^^^^^^^
+
+Here, with this value for its result, that is:
+
+    total xs == total r
+
+What I know here:
+
+    Array.length (pushLast's result at 50:5) == Array.length xs + 1
+        from the result refinement of `pushLast`
+    0 < Array.length xs || total xs == 0    from the measure `total`
+    total r == total xs + 5
+        && (0 < Array.length (pushLast's result at 50:5) || total r == 0)
+        from the measure `total`'s step
+
+With `Array.length (pushLast's result at 50:5) = 2`, `Array.length xs = 1`,
+`total r = 0` and `total xs = -5`, it is False.
+

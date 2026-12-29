@@ -26,9 +26,10 @@ The short version:
 3. At a call, the compiler proves the predicate from what it knows there:
    the tests on the way to the call, the caller's own refinements, and the
    invariants of loops it works out for itself.
-4. `Int` is 32 bits and wraps, and the checker knows it: `at + 8` that
-   feeds a refined fact must be shown not to wrap, and a loop's inferred
-   facts hold in 32 bits.
+4. Inside `where`, every number is an integer and nothing wraps, a
+   measure's answer included. In code, `Int` is 32 bits and wraps, and the
+   checker knows it: `at + 8` that feeds a refined fact must be shown not
+   to wrap, and a loop's inferred facts hold in 32 bits.
 5. An error names the requirement, the call, each fact it had and where
    from, values that break it, and a rewrite when there is a safe one.
 6. In a package, changing a refinement is a semver change like changing a
@@ -103,8 +104,9 @@ firstOf : (a : Array x where Array.length a > 0) -> x
 - a measure of your own, a function declared `@measure`, applied to a name
   or a field of the type it measures: `isEmpty s`, `Shape.corners s`
   (below);
-- `+`, `-`, unary `-`, and `*` of two values at most, `2 * n` or
-  `rows * cols` but not `a * b * c` (below);
+- `+`, `-`, unary `-`, and `*` of four values at most, `2 * n`,
+  `rows * cols` or `n * n * (n + 1) * (n + 1)`, but not a product of five
+  (below);
 - `^` between two literals, `a < 2 ^ 128`, read as the number it makes,
   and of a literal base and an `Int` exponent a value names, `a < 2 ^ k`
   (below);
@@ -130,20 +132,59 @@ firstOf : (a : Array x where Array.length a > 0) -> x
 - `Array.member`, `Set.member` and `Dict.member` of two names or fields, a
   value and its container: `(x : a where Array.member x items)`, that the
   value was read out of the container (below);
+- a `Bytes` or an `Array` of integers compared with another by `==` or
+  `/=`, element by element, `r == Array.pushLast x xs`; each side a name or
+  field, or `core`'s `Array.pushLast`, `Array.append`, `Array.slice`,
+  `Bytes.slice` or `Bytes.fromUInt8s` of one, or `Bytes.flatten [ a, b ]`
+  of two, and `Array.getProven i xs` or `Bytes.getProven i b` an element,
+  an integer (below); `Array.length` or `Bytes.length` of any of these, or
+  of a measure's call that answers a sequence, `Bytes.length (text runs)`,
+  is that sequence's length;
 - `<`, `<=`, `>`, `>=`, `==` and `/=`, each comparing two numbers, and `==`
   and `/=` comparing two conditions, never a condition and a number;
 - `&&`, `||`, `not`, `True`, `False` and parentheses.
 
 Nothing else: no call of a function of your own that is not a measure
 (`NOT A MEASURE`), no record built in a predicate and no floats (`BAD
-REFINEMENT`), no product of three values (`NONLINEAR REFINEMENT`), and no
-`^` but those above (`EXPONENT IN A REFINEMENT`). The compiler refuses
+REFINEMENT`), no product of five values (`NONLINEAR REFINEMENT`), no
+`^` but those above (`EXPONENT IN A REFINEMENT`), no sequence in
+arithmetic or an order (`SEQUENCE IN ARITHMETIC`), and a sequence's
+function with its own arguments only (`SEQUENCE FUNCTION'S ARGUMENTS`),
+and a length of a sequence only (`NOT A SEQUENCE IN A REFINEMENT`). The compiler refuses
 anything outside the list where it stands.
 
 A predicate's arithmetic is exact. It is never run, so
 `at + 4 <= Bytes.length b` means what it says over the integers, and is
 the same refinement as `at <= Bytes.length b - 4`. It is the program's own
 arithmetic that wraps, and the checker that watches it (below).
+
+A measure's answer is an integer too. `total xs`, `size t` and
+`Bytes.length (text runs)` are what the measure's arithmetic makes,
+exactly, with no `Int` range to stay in, though the measure's type says
+`Int`. So `total r <= 2147483647` of a push is not proved, since
+`total [2147483647, 1]` is 2147483648, and an error may show a measure
+past `Int`'s range, `size r = 2147483649`, and say why. A bound a proof
+needs, `total xs <= 10`, is one a refinement must give.
+
+Code's own call of a measure computes in `Int`, and wraps where the
+measure's answer would pass `Int`'s range. So a call of one that does
+arithmetic, `length xs`, must be shown to stay within `Int` wherever a
+goal relies on it, as any of the program's sums must: `counted xs =
+length xs` promising `r == length xs` is refused, since on a list of
+2147483648 elements code's `length` wraps, and it is proved once the
+argument says `length xs <= 100`. A measure that only counts, whose every
+answer is `0`, `1 + length rest` or `size l + size r + 1`, is known to be
+at least 0, so a bound on the top is all it needs.
+
+Code's call of a recursive measure is the measure's only where each value
+its body tests, or passes on to a call, stays within `Int` under the body's
+own conditions, since code branches on what it computes at every level:
+`twice (n - 1)` after `n <= 0` keeps it, and `if size l > 1000`, or
+`ascending (head + 1) rest` with no bound on `head`, does not. Each such
+value is a goal of the measure in `geng report proofs`. One that is not
+proved refuses nothing, and the measure means what it says in a
+refinement; but code's call of it is then a value of its type and no more,
+and a claim that it is the measure, `r == deep t`, is refused, saying why.
 
 ### Where you may write one
 
@@ -200,18 +241,141 @@ branch by branch.
 A measure is held to rules, each refused with the rule it breaks, `NOT A
 MEASURE`:
 
-- it takes one argument, named in its definition, and is declared in the
-  module of the type it measures, a custom type or a record alias, so what
-  it says is known wherever that type is matched;
+- it names each argument in its definition, and is declared in the module
+  of the type it measures, a custom type or a record alias, so what it says
+  is known wherever that type is matched; each argument is such a type or
+  an `Int`, and there may be several, `sumFrom lo hi`;
 - it answers an `Int` or a `Bool`;
-- its body is one `when` over its argument, each branch a predicate's term
-  over what the pattern binds, or such a term over the argument itself, an
-  accessor such as `b.used` or `Array.length b.items`;
-- it does not call itself. A recursive measure, such as a tree's size, is
-  not available yet.
+- its body is one `when` over one of its arguments, each branch a
+  predicate's term over what the pattern binds and the other arguments, or
+  such a term over the arguments themselves, an accessor such as `b.used` or
+  `Array.length b.items`; a branch may be an `if` of such terms,
+  `if head < k then 1 + countBelow k rest else countBelow k rest`, and a
+  measure with an `Int` argument may be one `if`, `else if` and all;
+- it may call itself (below): a measure of an `Int` on any term,
+  `twice (n - 1)`, and one of a custom type on a name its pattern binds,
+  `size left`.
 
 Its own module names it bare, `isEmpty s`; another module names it as it
 names `Array.length`, `Shape.isEmpty s`, or bare when the import exposes it.
+A predicate may give it several arguments, and an `Int`'s any term:
+`sumFrom (lo + 1) hi` in its own module, `Ints.sumFrom (lo + 1) hi` in
+another, each argument of the type its annotation names.
+
+### A measure that calls itself, and a proof by induction
+
+A measure of an `Int` may call itself. The checker reads each call of it
+one level down: `twice n` is `0` where `n <= 0` and `2 + twice (n - 1)`
+otherwise, with `twice (n - 1)` a value of its own. Its recursion must end,
+as a function's must when its promise is relied on, or the build is
+refused, `RECURSION MAY NOT END`.
+
+A measure of a custom type may call itself on a part of the value it
+matched, which is how a list's length or a tree's size is written. A value
+the program builds, `Cons { head = x, rest = Nil }`, is read through to its
+end, so its length is known to be 1. What it answers is an integer, as
+every measure's is: a tree's size is not held below the largest `Int`, and
+a proof that needs it held there, code's `size t` handed to a refinement
+among them, needs a refinement that says so.
+
+A lemma, declared `@lemma`, is then proved by induction. Its recursive
+call, `_ = twiceIsDouble (n - 1)`, is the hypothesis: what it promises of
+`n - 1` is known after it.
+
+```geng
+@measure
+twice : Int -> Int
+twice n =
+    if n <= 0 then
+        0
+
+    else
+        2 + twice (n - 1)
+
+
+-- proved: at 0 from the definition, above it from the hypothesis
+@lemma
+twiceIsDouble :
+    (n : Int where 0 <= n && n <= 1000)
+    -> ({} where twice n == 2 * n)
+twiceIsDouble n =
+    if n == 0 then
+        {}
+
+    else
+        let
+            _ =
+                twiceIsDouble (n - 1)
+        in
+        {}
+```
+
+A product in the fact is multiplied out where it meets the hypothesis: for
+`2 * sumTo n == n * (n + 1)`, with `sumTo` adding `n` to `sumTo (n - 1)`,
+the hypothesis at `n - 1` is about `(n - 1) * (n - 1)`, which is
+`n * n - 2 * n + 1`, and the base case's `n == 0` makes `n * n` 0, so both
+are proved.
+
+Over a custom type the induction follows the value's shape, a hypothesis
+for each part:
+
+```geng
+type Tree
+    = Leaf
+    | Node { left : Tree, right : Tree }
+
+
+@measure
+size : Tree -> Int
+size t =
+    when t is
+        Leaf ->
+            1
+
+        Node { left, right } ->
+            1 + size left + size right
+
+
+-- proved: for a `Leaf` from the definition, for a `Node` from both
+-- hypotheses
+@lemma
+sizePositive : (t : Tree) -> ({} where 1 <= size t)
+sizePositive t =
+    when t is
+        Leaf ->
+            {}
+
+        Node { left, right } ->
+            let
+                _ =
+                    sizePositive left
+
+                _ =
+                    sizePositive right
+            in
+            {}
+```
+
+A caller uses the lemma by calling it, `_ = twiceIsDouble k`, and nothing
+of it runs: the call is pure and its answer is read by nothing. The checker
+applies no lemma unasked.
+
+A lemma is held to rules, each refused with its own error:
+
+- it answers `{}`, `A LEMMA ANSWERS {}`, and refines something, `LEMMA
+  PROVES NOTHING`;
+- its answer may be written `({} where P)` with no name, and no other
+  refined type may, `REFINED TYPE WITH NO NAME`. A named `(r : {} where P)`
+  is accepted too;
+- a call of it is a fact of its own, `_ = lemma args`, and nothing else: a
+  call whose answer is read, or the lemma passed on as a value, is refused,
+  `A LEMMA'S ANSWER IS READ`;
+- a recursion through it must end, as a function's must when its promise
+  is relied on.
+
+`geng report proofs` lists what each lemma proves as `what the lemma
+twiceIsDouble proves`. In a standard package, `@lemma` and then `@trusted`
+on the next line is an axiom: what it states is assumed, not proved.
 
 ### Which constructor a value is
 
@@ -743,6 +907,87 @@ where 0 <= n && n <= 100) -> (r : Int where 0 <= r && r <= 100)` keeps
 the step asks of the accumulator is among the facts tried, as a loop's own
 comparisons are.
 
+A fold also counts its turns, the elements it has taken so far, and ends
+when they reach the folded value's length or count. So an invariant may
+compare the accumulator with the turns, and what it says holds of the
+result against the length. `Array.foldl (\_ n -> n + 1) 0 xs` keeps `n ==
+the turns`, so it answers `Array.length xs`. A step that pushes at most
+one element keeps `Array.length acc <= the turns`, so its result is no
+longer than `xs`. A record's arrays are counted field by field, and
+together: `Array.length acc.runs + Array.length acc.text <= the turns`. A
+`let`'s step with no signature is walked at the fold, as a call of it is.
+
+A measure of an `Array` is a fold of it, from a term, by a lambda whose body
+is a term over the element and what the fold has made, or an `if` of such:
+
+```geng
+@measure
+total : Array Int -> Int
+total xs =
+    Array.foldl (\x n -> n + x) 0 xs
+
+
+-- proved: `pushLast` is `foldl`'s step
+pushed : (xs : Array Int) -> (r : Array Int where total r == total xs + 5)
+pushed xs =
+    Array.pushLast 5 xs
+```
+
+An empty array's measure is what the fold starts from, and an element put
+at an end makes the step's value of it and the array before: `pushLast`
+for `foldl`, `pushFirst` for `foldr`, and either when the step adds a term
+of the element alone, as `total`'s does. A fold that builds an array is
+proved by the measure against its turns: `Array.foldl (\_ acc ->
+Array.pushLast 1 acc) [] xs` keeps `total acc == the turns`, so its
+`total` is `Array.length xs`. Of an array the checker does not see built,
+`Array.map`'s or a `filter`'s, nothing is known.
+
+A measure may also fold an array to a sequence, a `Bytes` or an `Array` of
+integers, from the empty one, by a step that appends to what the fold has
+made: `Array.append`, `Array.pushLast`, `Bytes.fromUInt8s`, or
+`Bytes.flatten` of two, since `core` has no `Bytes.append`. A predicate
+compares what it answers as any sequence (see "What a sequence holds"
+below):
+
+```geng
+@measure
+text : Array Run -> Bytes
+text runs =
+    Array.foldl (\r acc -> Bytes.flatten [ acc, r.bytes ]) Bytes.empty runs
+
+
+-- proved: the run's bytes are the text
+textOne : (b : Bytes) -> (r : Array Run where text r == b)
+textOne b =
+    Array.pushLast { control = False, bytes = b } []
+
+
+-- proved: a run pushed never makes the text shorter
+textLonger :
+    (runs : Array Run)
+    -> Run
+    -> (r : Array Run where Bytes.length (text r) >= Bytes.length (text runs))
+textLonger runs run =
+    Array.pushLast run runs
+```
+
+A push defines the new array's sequence as the step's of the old one's,
+and an empty array's is empty. `Bytes.length (text r)` is the length of
+that sequence, which its definitions say: a push is as long as the old
+text and the run's bytes.
+
+A count kept beside a fold is the measure of what the fold has visited.
+Each turn defines the measure of the first `the turns + 1` elements, a
+`foldr`'s last, from the element and the first `the turns`, and the checker
+offers each `Int` accumulator `n == m (Array.slice 0 (the turns) xs)` as an
+invariant, for each fold measure `m` of the elements' type. So a fold that
+counts the control runs is proved to be a measure that counts them, from
+either end when the measure's step adds a term of the element alone. The
+invariant is kept only where the step's sum stays within `Int`:
+`Array.foldl (\r n -> n + Bytes.length r.bytes) 0 runs` is not proved to be
+`Bytes.length (text runs)`, since two runs may share one `Bytes` as long as
+the largest `Int`, and the sum can wrap.
+
 ### `Int` is 32 bits
 
 Where the program's `+` or `-` feeds a refined fact, the checker must also
@@ -892,7 +1137,7 @@ indexes a table of 33 slots, and not one of 32. A predicate may name it of
 one operand, `Bitwise.popCount flags <= 1` for at most one flag set, read
 bit by bit as `Bitwise` between values is.
 
-### Products of two values
+### Products
 
 `rows * cols` may be written in a refinement and in code, and the checker
 reads it as a value of its own, with three things it knows of every
@@ -900,8 +1145,15 @@ product: two values at least 0 multiply to one at least 0; a row's cells
 end before the next row's begin, `y < rows` giving
 `y * cols + cols <= rows * cols`; and two products of equal values are
 equal, in either order, so that a record a helper gives back with the same
-`rows` and `cols` keeps its cells' length `rows * cols`. That is what a
-grid kept in one flat array needs:
+`rows` and `cols` keeps its cells' length `rows * cols`. A product of sums
+is multiplied out, `(n - 1) * (n + 2)` being `n * n + n - 2`, in a
+predicate and of the sums code computed; and a product one of whose values
+is known to be one number is that number times the other, `n * m` being
+`3 * m` after `n == 3`. A product of three or four values is one value
+however it is grouped, `(n * m) * n` being `n * (n * m)`, and is multiplied
+out too, so that `4 * sumCubes n == n * n * (n + 1) * (n + 1)` can be
+proved by induction. A product of two is what a grid kept in one flat array
+needs:
 
 ```geng
 cell :
@@ -946,6 +1198,47 @@ see inside, one whose result carries no refinement, is still known to give
 the same answer to the same question: `mix k == mix k` is proved, and so is
 `modBy 64 (mix a) == modBy 64 (mix b)` when `b == a` is known. Geng's
 functions are pure, which is what makes it so.
+
+### What a sequence holds
+
+A `Bytes`, or an `Array` of integers, may be compared with another in a
+refinement, element by element: `r == xs` says `r` has `xs`'s length and,
+at each index, its element. Either side may be what `core` makes of one,
+`Array.pushLast x xs`, `Array.append a b`, `Array.slice lo hi xs`,
+`Bytes.slice lo hi b` or `Bytes.fromUInt8s us`, or two `Bytes` joined as
+code joins them, `Bytes.flatten [ a, b ]`, an array of two written in
+place, since `core` has no `Bytes.append`; and an element is
+`Array.getProven i xs` or `Bytes.getProven i b`, an integer:
+
+```geng
+pushed :
+    (x : Int)
+    -> (xs : Array Int)
+    -> (r : Array Int where r == Array.pushLast x xs)
+pushed x xs =
+    Array.pushLast x xs
+
+
+lastOf :
+    (x : Int)
+    -> (xs : Array Int)
+    -> (r : Array Int where Array.getProven (Array.length xs) r == x)
+lastOf x xs =
+    Array.pushLast x xs
+```
+
+The checker knows what `pushLast`, `append`, a slice and `fromUInt8s` hold
+where code calls them, and where a predicate names them. It proves an
+equality at one index nothing else constrains, so that it holds at every
+index, and reads each sequence at the few indices a question reaches. A
+known `b == a` carries to what is made of each alike: `Array.pushLast x a`
+is then `Array.pushLast x b`. A slice holds its part only in range,
+`0 <= lo <= hi <= length`, since `core` clamps one past the ends.
+
+A question that needs more reads than a few, as `Array.append a b` against
+`Array.append b a`, is not decided, and the checker says so rather than
+guess. A sequence is not a number: `xs < ys` and `xs + 1` are refused
+(`SEQUENCE IN ARITHMETIC`).
 
 ### What the checker can see
 
@@ -1028,6 +1321,36 @@ and what is inside it by refining the payload: a helper that answers
 `Maybe (i : Int where 0 <= i && i < Array.length a)` keeps what it tested
 for its caller, known where a match finds `Just`.
 
+### A recursion that relies on its own promise
+
+A call's result refinement is taken as true where the call is, and that is
+only so of a call that answers. Two functions that call each other forever
+could promise anything, and a promise about an argument, `(r : {} where
+0 <= n)`, would hold after the call whether or not the call answered. So
+where a call relies on the result refinement of a function in a recursion
+with it, top-level or inside a `let`, the checker asks that the recursion
+ends, and refuses the call otherwise (`RECURSION MAY NOT END`).
+
+It ends when something goes down at each call on every way round, and
+nothing goes down forever:
+
+- an `Int` that the path to the call holds at least 0, as `n` in
+  `if n <= 0 then 0 else down (n - 1)`;
+- the difference of two `Int` parameters, as `n - i` in a loop counting `i`
+  up to `n`, or an array's length less one, `Array.length items - at`; a
+  `let` function's loop may count up to a value it reads from outside it,
+  which is the same at every call;
+- an array's length, as in `drop (Array.dropFirst 1 a)`;
+- a part of the value matched, as `left` in `Node { left, right } -> size left`.
+
+A recursion whose functions refine no result owes nothing, and neither does
+a call out of the recursion. A call written inside a lambda, or inside a
+`let` function used as a value, may run after the function it is written in
+has answered, so nothing is known to go down there; nor at a function of the
+recursion handed somewhere as a value. A bound written as a number,
+`if i < 1000 then up (i + 1)`, is not yet one: give the loop the bound as a
+parameter.
+
 ## `core`'s refined functions
 
 `core` has two reads with a refined index and no test of it:
@@ -1090,9 +1413,39 @@ Elsewhere in `core`:
 - `Char.fromCode` answers a `Just` exactly for a code in `0` to `0xD7FF`
   or `0xE000` to `0x10FFFF`, so `Char.fromCode (0x61 + n)` for `n` from 0
   to 25 is a character.
+- `Set.set x s` answers a set `x` is a member of, one larger unless `x`
+  was a member already, and `Set.remove x s` one without `x`, one smaller
+  unless `x` was not a member. `Dict.set` and `Dict.remove` say the same of
+  a key. These four are `@trusted` (below): they hold of every `Ord` that
+  is a total order, as `Set` and `Dict` need anyway, and a hand-written
+  `compare` that is not one makes them false.
+- A set with `x` in it has at least one member, and a dictionary with a
+  key at least one entry, but only where you say so: `_ =
+  Set.memberCounts x s` and `_ = Dict.memberCounts key d` are axioms,
+  lemmas the standard library assumes (`@lemma @trusted`, below), and
+  after one the checker knows `1 <= Set.count s` or `1 <= Dict.count d`.
+- A set or a dictionary with a count of 0 has nothing in it, again where
+  you say so: `_ = Set.emptyHasNoMember x s` asks `Set.count s == 0` and
+  gives `not (Set.member x s)`, and `Dict.emptyHasNoMember key d` the same
+  of a key. `Set.isEmpty s` answers whether `Set.count s == 0`, and
+  `Dict.isEmpty d` whether `Dict.count d == 0`, so either branch of an `if`
+  on one knows the count. These hold whatever `Ord` the members have.
+- A `member` call in code, `Set.member x s`, answers what a refinement says
+  of it: after `(s : Set String where Set.member x s)`, `if Set.member x s`
+  takes its first branch.
 - Two strings, arrays or dictionaries that are equal have one size, and
   two empty ones are equal: `sep == ""` is `String.count sep == 0` to the
   checker.
+
+```geng
+-- proved: `Set.set` makes `user` a reader
+share :
+    (user : String)
+    -> Set String
+    -> (r : Set String where Set.member user r)
+share user readers =
+    Set.set user readers
+```
 
 ```geng
 -- proved: `reverse` keeps the length, and `indexedMap` gives `i` inside `a`
@@ -1161,7 +1514,9 @@ Each refused goal is an error of its own, all of them in one report:
 3. the requirement as it reads there, with the call's values for its
    names, when that reads differently;
 4. what the checker knew there, each fact with where it came from;
-5. values that break it, and for arithmetic the value they reach;
+5. values that break it, and for arithmetic the value they reach; a
+   measure's value past `Int`'s range is said to be one, since in a
+   refinement it is an integer;
 6. what to write instead, but only when the rewrite is one the checker can
    prove means the same and cannot wrap.
 
@@ -1226,12 +1581,14 @@ and I could not decide whether it holds here:
             ^^^^^^^^^
 ...
 
-The facts here need more cases than I try for one goal (1024). A test of the
-values it is about just before it, or a function of its own with the fact as a
-refinement, makes it one I can decide.
+I cannot decide it: the facts here need more cases than I try for one question
+(2048 tests). A test of the values it is about just before it, or a function of
+its own with the fact as a refinement, can settle it. Failing those,
+`@proofBudget` above the definition gives each of its questions more tests, up
+to 65536.
 ```
 
-The other limits say which they are, after "I cannot decide it:". Finding
+The other limits say which they are, after "I cannot decide it:" too. Finding
 whole numbers that fit the facts can need more cases than the checker
 tries for one bound (4096), or more work than it does for one question: a
 mask of bits shifted and masked again can be that. The bits of the values
@@ -1274,6 +1631,49 @@ halfFull r =
 A candidate must refine something, may not be exposed, and nothing may
 name it, so it never runs and no caller relies on what it could not show.
 
+### Assumed without proof: `@trusted`
+
+`@trusted` before an annotated value of a standard package has the checker
+assume what its annotation promises of its result, without showing it:
+every caller relies on the promise, as on any signature's, and the report's
+line for it says `not checked: it is declared @trusted`, which refuses
+nothing.
+
+```geng
+@trusted
+indexOfLargest :
+    (xs : Array Int where 1 <= Array.length xs)
+    -> (r : Int where 0 <= r && r < Array.length xs)
+```
+
+Only the promise is trusted. What the arguments must be is still asked of
+each caller, and everything the body asks of what it calls is still
+checked. A trusted function is trusted to answer, too, so its recursion is
+not followed. A false promise is a hole in every program that relies on
+it, so a trusted value must refine something, and only the standard
+library may write one.
+
+### More tests for one definition: `@proofBudget`
+
+Each question the checker asks of a definition takes at most 2,048 Omega
+tests, one run of the solver each, and one that needs more is undecided.
+Facts that split into cases, each `if` or `when` a value went through,
+double the tests a question can need, so eight values each made by an `if`
+can be past it. `@proofBudget(n)` before an annotated value gives each of
+its questions `n` tests instead, from 1 to 65536; before `@candidate` or
+`@lemma`, the candidate's or the lemma's:
+
+```geng
+@proofBudget(4096)
+clampedSum : Int -> Int -> Int -> Int -> Int -> Int -> Int -> Int -> (r : Int where r >= 0)
+```
+
+Try the other ways first: a test of the values just before the question,
+or a function of its own whose refinement is the fact, makes the question
+smaller, where a budget only lets it take longer. `GENG_REFINE_PROFILE`
+says what each definition's questions took. A budget covers the whole
+definition, its loops' invariants and the functions in its `let` with it.
+
 ### The report as JSON, for tools
 
 `GENG_REFINE_JSON=<file>` has `geng make` write every goal it checked,
@@ -1299,8 +1699,9 @@ group first, each with its places: ninety errors are often five causes.
 When the check is slow, `GENG_REFINE_PROFILE` names a file for its work by
 definition, the questions each put to the solver and the Omega tests they
 took, most first, and the costliest questions. A test is one run of the
-solver; a question may take 1,024 before it is undecided. These are
-counts, not seconds, so two builds compare exactly.
+solver; a question may take 2,048 before it is undecided, or what its
+definition's `@proofBudget` gives. These are counts, not seconds, so two
+builds compare exactly.
 
 When an error says "I know nothing here that bears on it" where you
 expected a fact, `GENG_REFINE_EXPLAIN=1` has each error name the values in
