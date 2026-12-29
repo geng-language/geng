@@ -501,10 +501,10 @@ NODE_STANDARD = ["node", "web-streams", "url", "log", "crypto", "protobuf", "tes
 
 
 # The pages whose examples are whole declarations, compiled (Dgmk54): the
-# language guide, testing's (releasing.md §RL17.7), `--llm`'s summary and the
-# hints. The pages moved from
+# language guide, testing's (releasing.md §RL17.7), overflow's, `--llm`'s
+# summary and the hints. The pages moved from
 # geng-lang's docs/user/ show fragments too, and wait for piece 5 (§DC9, §DC18).
-GATED_PAGES = ["language.md", "testing.md", "simulation.md", "llm.md"]
+GATED_PAGES = ["language.md", "testing.md", "simulation.md", "llm.md", "overflow.md"]
 
 # The packages a gated page's examples use beyond the standard library, by
 # path. None now: the simulation guide's, `simulation`, is standard since

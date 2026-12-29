@@ -12366,12 +12366,10 @@ the way to build the first Geng-written compiler from source.
       `Builder.update` and `swap`. A fix is an element place with its index
       or a "take out" primitive. Each is large, and the pattern reaches four
       functions in puritty, none hot. Not built until a hot path needs it.
-- [ ] **An opt-in to owe every sum** (`m4-refine-wrap.md` §WR99, Dnene74):
-      a `geng.toml` setting under which every `Int` `+`, `-` and `*` in the
-      project's own code must be shown not to wrap, or the build is refused.
-      Today a sum owes only where it feeds a refinement, and `geng checks`
-      shows the ones that cost a loop an invariant. Measure puritty's count
-      under it before deciding.
+- [x] **An opt-in to owe every sum** (`m4-refine-wrap.md` §WR99, Dnene74):
+      measured, about 2,350 sums in puritty, and not built. In its place
+      `geng report overflow` lists the ones that ordinary values overflow,
+      15 lines there, and refuses nothing (§WR104, Dgmk144).
 - [ ] **The refinement checker reads a class method by its first witness,
       and `a == a` by `Eq` being reflexive** (review-2026-11-21 R19g,
       `m4-refine-wrap.md` §WR92): `operation` (`Check/Ops.geng`) identifies

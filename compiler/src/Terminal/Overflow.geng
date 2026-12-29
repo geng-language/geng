@@ -1,0 +1,164 @@
+module Terminal.Overflow exposing (Config, report)
+
+{-| `geng report overflow` (geng-lang `m4-refine-wrap.md` §WR104, Dgmk144): the
+sums of a program's own code that pass their type's range when each value in
+them is of ordinary size, from the goals `Geng.Refine.Check.Overflow` raises.
+
+The text goes to standard output: how many there are, then each module's, by
+line, with values that overflow it. `--json FILE` writes the same as data. It
+never fails: a sum here is a question for the author, not an error.
+Compiler-written definitions (a `$` in the name) are left out.
+-}
+
+import Bytes
+import Cli.PrettyPrinter as PP
+import Cli.Report as Report exposing (Report)
+import Dict exposing (Dict)
+import FileSystem
+import FileSystem.Path exposing (Path)
+import Geng.Refine.Goal as Goal
+import Json.Encode as Encode
+import Task exposing (Task)
+import Terminal.Output as Output exposing (Output)
+import UInt32
+
+
+type alias Config =
+    { fs : FileSystem.Permission
+    , stdout : Output
+    , fromString : String -> Path
+    , program : String
+    , json : Maybe String
+    }
+
+
+type alias Item =
+    { module_ : String
+    , package : String
+    , definition : String
+    , row : Int
+    , col : Int
+    , sum : String
+    , type_ : String
+    , values : Array { name : String, value : String }
+    }
+
+
+report : Config -> Array Goal.Goal -> Task Report {}
+report config goals =
+    let
+        items =
+            Array.mapAndKeepJust item goals
+    in
+    Output.string config.stdout (render config.program items)
+        |> Task.onError (\_ -> Task.succeed {})
+        |> Task.andThen (\_ -> writeJson config items)
+
+
+item : Goal.Goal -> Maybe Item
+item g =
+    when { about = g.about, outcome = g.outcome, written = String.contains "$" g.definition } is
+        { about = Goal.Overflow o, outcome = Goal.Refuted values, written = False } ->
+            Just
+                { module_ = g.module_
+                , package = g.package
+                , definition = g.definition
+                , row = UInt32.toInt g.span.startRow
+                , col = UInt32.toInt g.span.startCol
+                , sum = o.kind ++ " " ++ o.text
+                , type_ = o.width
+                , values = values
+                }
+
+        _ ->
+            Nothing
+
+
+byModule : Array Item -> Dict String (Array Item)
+byModule items =
+    Array.foldl (\i acc -> Dict.updateWithDefault i.module_ [] (Array.pushLast i) acc) Dict.empty items
+        |> Dict.map (\_ its -> Array.sortBy (\i -> [ i.row, i.col ]) its)
+
+
+render : String -> Array Item -> String
+render program items =
+    let
+        n =
+            Array.length items
+
+        found =
+            if n == 0 then
+                "  Nothing overflows with every value between -32768 and 32768, as far as the compiler can show."
+
+            else
+                "  "
+                    ++ String.fromInt n
+                    ++ (if n == 1 then
+                            " result does"
+
+                        else
+                            " results do"
+                       )
+                    ++ " not fit with every value between -32768 and 32768"
+
+        line width i =
+            "  " ++ String.padRight width ' ' (place i) ++ " " ++ i.sum ++ " overflows " ++ i.type_ ++ valuesText i.values
+
+        lines name its =
+            let
+                width =
+                    Array.foldl (\i w -> max w (String.count (place i))) 12 its
+            in
+            [ "", name ] ++ Array.map (line width) its
+    in
+    String.join "\n"
+        ([ "geng report overflow: " ++ program, "", found ]
+            ++ Dict.foldl (\name its acc -> acc ++ lines name its) [] (byModule items)
+        )
+        ++ "\n"
+
+
+place : Item -> String
+place i =
+    i.definition ++ ":" ++ String.fromInt i.row
+
+
+valuesText : Array { name : String, value : String } -> String
+valuesText values =
+    if Array.isEmpty values then
+        ""
+
+    else
+        " when " ++ String.join ", " (Array.map (\v -> v.name ++ " = " ++ v.value) values)
+
+
+writeJson : Config -> Array Item -> Task Report {}
+writeJson config items =
+    when config.json is
+        Nothing ->
+            Task.succeed {}
+
+        Just file ->
+            Encode.object
+                [ { key = "program", value = Encode.string config.program }
+                , { key = "limit", value = Encode.int 32768 }
+                , { key = "overflows", value = Encode.array itemJson (Dict.foldl (\_ its acc -> acc ++ its) [] (byModule items)) }
+                ]
+                |> Encode.encode 2
+                |> (\text -> FileSystem.writeFile config.fs (Bytes.fromString (text ++ "\n")) (config.fromString file))
+                |> Task.map (\_ -> {})
+                |> Task.mapError (\e -> Report.create "CANNOT WRITE THE OVERFLOW REPORT" Nothing (PP.words ("I cannot write " ++ file ++ ": " ++ FileSystem.errorToString e)))
+
+
+itemJson : Item -> Encode.Value
+itemJson i =
+    Encode.object
+        [ { key = "module", value = Encode.string i.module_ }
+        , { key = "package", value = Encode.string i.package }
+        , { key = "definition", value = Encode.string i.definition }
+        , { key = "row", value = Encode.int i.row }
+        , { key = "col", value = Encode.int i.col }
+        , { key = "sum", value = Encode.string i.sum }
+        , { key = "type", value = Encode.string i.type_ }
+        , { key = "values", value = Encode.array (\v -> Encode.object [ { key = "name", value = Encode.string v.name }, { key = "value", value = Encode.string v.value } ]) i.values }
+        ]

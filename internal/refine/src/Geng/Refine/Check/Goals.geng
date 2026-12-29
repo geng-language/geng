@@ -11,6 +11,7 @@ module Geng.Refine.Check.Goals exposing
     , gather
     , gatherFrom
     , holdsQuietly
+    , indexKnown
     , isProved
     , markTaken
     , meantReason
@@ -22,6 +23,7 @@ module Geng.Refine.Check.Goals exposing
     , requireEach
     , solve
     , spanKey
+    , sumIndex
     , unreachableHere
     )
 
@@ -124,7 +126,8 @@ decideHow always env span about source goal state =
                     ++ Array.map (\f -> { candidate = { formula = f, text = renderFormula state f }, inLoops = env.inLoops, asked = True }) (conjuncts goal)
         }
 
-    else if state.probing || Basics.not (Array.isEmpty state.unfolding) then
+    else if state.probing || state.overflow || Basics.not (Array.isEmpty state.unfolding) then
+        -- `geng report overflow` asks only of sums (§WR104)
         state
 
     else

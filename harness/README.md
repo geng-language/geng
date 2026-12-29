@@ -456,6 +456,11 @@ functions it may call, with their operand counts, from one module,
 signatures, and the canonicalizer's types for `BigInt`'s functions to
 `core`'s (`m4-refine-wrap.md` §WR85, review-2026-11-21 §8.8).
 
+The cases in `corpus/refine/overflow/` are applications that `geng report
+overflow Main` runs in (`m4-refine-wrap.md` §WR104, Dgmk144). `expected.txt`
+is what it prints, with the exit status, and its `--json` must list the same
+sums as the text.
+
 Each case is built a second time with `GENG_REFINE_EVERY_MODULE=1`, which
 stages and walks every module, and its refusals outside `core` must be the
 default build's (review-2026-11-21 §8.2): the compiler decides which modules

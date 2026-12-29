@@ -8,6 +8,7 @@ module Geng.Refine.Check.Results exposing
     , isFallback
     , isInvariantLost
     , isMeasureLooksAt
+    , isOverflow
     , isTopLevel
     , isTrusted
     , isUnusedReason
@@ -452,6 +453,18 @@ isMeasureLooksAt : About -> Bool
 isMeasureLooksAt about =
     when about is
         MeasureLooksAt _ ->
+            True
+
+        _ ->
+            False
+
+
+{-| Whether a goal is a sum that overflows with values of ordinary size
+(`m4-refine-wrap.md` §WR104). -}
+isOverflow : About -> Bool
+isOverflow about =
+    when about is
+        Overflow _ ->
             True
 
         _ ->

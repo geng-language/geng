@@ -1,0 +1,70 @@
+module Main exposing (main)
+
+{-| What `geng report overflow` lists of each kind (`docs/m4-refine-wrap.md`
+§WR104): a product, a sum that passes only as a whole, a difference, an
+`Int64`, a step of a fold, and a `let` function's. Two it misses are here
+too: `three`, which the solver cannot decide, and `generic`, a `let` function
+without an annotation, whose product is of any `Num`.
+-}
+
+import Console
+import Int64
+import Task exposing (Task)
+
+
+product : Int -> Int
+product mb =
+    mb * 1048576
+
+
+whole : Int -> Int -> Int
+whole a b =
+    a * 40000 + b * 40000
+
+
+difference : Int -> Int
+difference n =
+    -2147483000 - n
+
+
+wide : Int64 -> Int64
+wide n =
+    n * 1000000000000000
+
+
+three : Int -> Int -> Int -> Int
+three a b c =
+    a * b * c
+
+
+hashed : Array Int -> Int
+hashed ns =
+    Array.foldl (\n acc -> acc * 16777619 + n) 7 ns
+
+
+local : Int -> Int
+local seconds =
+    let
+        toMicros : Int -> Int
+        toMicros s =
+            s * 1000000
+    in
+    toMicros seconds
+
+
+generic : Int -> Int
+generic seconds =
+    let
+        toMicros s =
+            s * 1000000
+    in
+    toMicros seconds
+
+
+main : Task Never {}
+main =
+    Console.write
+        (String.fromInt (product 1 + whole 1 1 + difference 1 + three 1 2 3 + hashed [ 1 ] + local 1 + generic 1)
+            ++ inspect (wide (Int64.fromInt 1))
+            ++ "\n"
+        )

@@ -1,0 +1,46 @@
+module Main exposing (main)
+
+{-| Arithmetic that `geng report overflow` does not list
+(`docs/m4-refine-wrap.md` §WR104): sums that pass `Int` only from its end,
+a product of two ordinary values, one whose factor's range is written, one
+under a test that keeps it small, and types the report does not ask about.
+-}
+
+import Console
+import Task exposing (Task)
+import UInt8
+
+
+next : Int -> Int
+next selected =
+    selected + 1
+
+
+area : Int -> Int -> Int
+area width height =
+    width * height
+
+
+bytes : (mb : Int where 4 <= mb && mb <= 1024) -> Int
+bytes mb =
+    mb * 1024 * 1024
+
+
+tested : Int -> Int
+tested n =
+    if n >= 0 && n <= 1000 then
+        n * 1000000
+
+    else
+        0
+
+
+checksum : UInt8 -> UInt8 -> UInt8
+checksum a b =
+    a + b
+
+
+main : Task Never {}
+main =
+    Console.write
+        (String.fromInt (next 1 + area 2 3 + bytes 4 + tested 5 + UInt8.toInt (checksum (UInt8.fromInt 1) (UInt8.fromInt 2))) ++ "\n")

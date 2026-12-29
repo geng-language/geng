@@ -8,6 +8,7 @@ module Terminal.Parser exposing
     , FormatFlags
     , HelpOptions
     , MakeFlags
+    , OverflowOptions
     , PreviewFlags
     , ProfileOptions
     , ProtobufFlags
@@ -52,6 +53,7 @@ type Command
     | Profile ProfileOptions
     | Checks ChecksOptions
     | Decisions DecisionsOptions
+    | Overflow OverflowOptions
     | Test TestOptions
     | Format FormatFlags
     | Protobuf ProtobufFlags
@@ -164,6 +166,14 @@ type alias ChecksOptions =
     , html : Maybe String
     , baseline : Maybe String
     , update : Bool
+    }
+
+
+{-| `geng report overflow` (geng-lang `m4-refine-wrap.md` §WR104, Dgmk144):
+the modules to build, as `make` takes them, and the report's file. -}
+type alias OverflowOptions =
+    { entryPoints : Array ModuleName
+    , json : Maybe String
     }
 
 
@@ -949,6 +959,29 @@ reportCommands =
                         , new = args.new
                         , top = flags.top
                         }
+            }
+        |> Argparse.Parser.withCommand
+            { word = "overflow"
+            , arguments = Argparse.Parser.zeroOrMoreArgs { value = moduleNameParser, help = "A module whose program to report on, as Main." }
+            , flags =
+                Argparse.Parser.initFlags (\json -> { json = json })
+                    |> Argparse.Parser.flag (Argparse.Parser.LongOnly "json") fileParser "Write the report as JSON too, to this file."
+            , commonDescription = Nothing
+            , summary = "The `report overflow` command lists the arithmetic in your program that overflows with values of ordinary size:"
+            , example =
+                PP.verticalBlock
+                    [ PP.words "For example:"
+                    , PP.empty
+                    , PP.words "geng report overflow Main"
+                        |> PP.indent
+                        |> PP.color PP.Green
+                    , PP.empty
+                    , PP.words
+                        """
+                        This goes through all of your own code, as geng report proofs does, and lists each +, - and * on Int or Int64 whose result does not fit its type when every value in it is between -32768 and 32768, with values that overflow it. Each is worth a look, and some are not wrong: the value may be kept small somewhere the compiler does not see. An empty list does not say that nothing overflows. It fails no build, and nothing is built.
+                        """
+                    ]
+            , builder = \args flags -> Overflow { entryPoints = args, json = flags.json }
             }
 
 

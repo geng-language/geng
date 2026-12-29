@@ -18,6 +18,7 @@ There is no help topic `nothing`.
   native       Running Geng natively
   profile      Profiling a native program
   ast          The syntax tree, for tools
+  overflow     Arithmetic that overflows: `geng report overflow`
   hint NAME    A page an error message names; `geng help hint` lists them
 
 `geng help --llm` prints what a language model should read first: the syntax in

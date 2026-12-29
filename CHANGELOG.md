@@ -16,6 +16,9 @@ Each release's notes, with what it adds and what it breaks, are in
   definition's questions more work. See `geng help refinements`.
 - A build refuses a call that relies on the result refinement of a recursion
   the checker cannot show ends.
+- `geng report overflow` lists the arithmetic on `Int` and `Int64` that
+  overflows with every value between -32768 and 32768, with values that do
+  it. It fails no build. See `geng help overflow`.
 - `geng doc --browse [NAME]` reads the documentation in the terminal, with
   vi's `j`, `k`, Ctrl-F and Ctrl-B, a popup of a page's entries, and the
   index narrowed by a search or a platform.
