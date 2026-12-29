@@ -1,0 +1,143 @@
+module Case
+
+-- exports
+  Case.results
+
+-- aliases
+  Case.Held = { f : (Basics.Int -> Basics.Int), n : Basics.Int, s : String.String }
+
+-- files
+  0 Case
+
+-- typed
+  made
+  ignores
+  results
+
+ignores : (a -> String.String)
+ignores =
+  \$0 ->
+    "ignored"
+
+made : (String.String -> { f : (Basics.Int -> Basics.Int), n : Basics.Int, s : String.String } as Case.Held)
+made =
+  \s ->
+    let
+      $fn =
+        app
+          String.count
+          s
+    in
+      let
+        $fs =
+          s
+      in
+        let
+          $ff =
+            \x ->
+              app
+                Basics.$i$Num$Int$add
+                x
+                1i32
+        in
+          record
+            .f =
+              $ff
+            .n =
+              $fn
+            .s =
+              $fs
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "a lambda ignoring a field of a record made by a lambda"
+      .value =
+        app
+          \p ->
+            "ignored"
+          app
+            \$r ->
+              access .n
+                $r
+            app
+              Basics.apL
+              \q ->
+                record
+                  .f =
+                    \r ->
+                      36i32
+                  .n =
+                    15i32
+                  .s =
+                    "bc"
+              app
+                String.$i$Appendable$String$append
+                "a"
+                ""
+    record
+      .name =
+        "in a condition"
+      .value =
+        case
+          app
+            \p ->
+              Basics.False#1
+            app
+              \$r ->
+                access .n
+                  $r
+              app
+                \q ->
+                  record
+                    .f =
+                      \r ->
+                        36i32
+                    .n =
+                      15i32
+                    .s =
+                      "bc"
+                "a"
+        of
+          Basics.True#0 ->
+            "yes"
+          Basics.False#1 ->
+            "no"
+
+    record
+      .name =
+        "a function ignoring a field of a record a function made"
+      .value =
+        app
+          Case.ignores
+          access .n
+            app
+              Case.made
+              "abc"
+    record
+      .name =
+        "a field read in a let and not used"
+      .value =
+        let
+          unused =
+            access .s
+              app
+                Case.made
+                "ab"
+        in
+          "unused"
+    record
+      .name =
+        "the record's function, still called"
+      .value =
+        app
+          String.fromInt
+          app
+            access .f
+              app
+                Case.made
+                "ab"
+            41i32
+

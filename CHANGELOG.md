@@ -16,6 +16,8 @@ Each release's notes, with what it adds and what it breaks, are in
   `ExperimentalWarning` on Node.js 20.0 to 20.19.2 and 22.0 to 22.12.
 - Fixed: a crashed compiler backend is reported as a crash, with its signal,
   and not as a refused program.
+- Fixed: BEAM: a field read passed to a function that ignores it no longer
+  makes `erlc` warn.
 
 ## 0.1.1
 

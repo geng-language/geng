@@ -6014,3 +6014,13 @@ What is on the branch, in order:
    non-zero status, so a crash counted as the refusal asked for; a crash now
    fails both kinds of case as one. Gates: `resolve` 37 of 37, `geng-hs`'s
    reject cases 164 pass and 7 skip of 171.
+16. **`erlc` warns about an ignored field read** (`main`'s 1e03483f8,
+   `m3-sweep.md` §SW52 there). `main`'s generator of well-typed programs
+   found it: a field read of a record that holds a function, passed to a
+   function that ignores the argument, is `V = maps:get(n, R)` with `V`
+   never read, and `erlc` warns "the result of calling map_get/2 is
+   ignored". The emitter's preamble turns it off with `nowarn_ignored`,
+   which OTP 27 has. `accept/ignored-read-of-a-record-holding-a-function`,
+   with its goldens from `main`, failed here on `geng-beam` with that
+   warning before. Gates: the case on 22 targets, `geng-beam` 490
+   case-runs (397 pass, 89 skip, 4 diverges), `core-golden` on the case.

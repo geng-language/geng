@@ -1,0 +1,52 @@
+module Case exposing (results)
+
+{-| A field read for an argument that a function ignores, of a record that
+holds a function (`docs/m3-sweep.md` §SW52). On the BEAM the read is bound
+to a variable nothing reads, and `erlc` warned that its result is ignored,
+since the function in the record keeps it from folding the read away. The P1
+generator's first run found it (`docs/m4-test-gaps.md` §TG6.12).
+-}
+
+
+type alias Held =
+    { n : Int, s : String, f : Int -> Int }
+
+
+made : String -> Held
+made s =
+    { n = String.count s, s = s, f = \x -> x + 1 }
+
+
+ignores : a -> String
+ignores _ =
+    "ignored"
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "a lambda ignoring a field of a record made by a lambda"
+      , value = (\p -> "ignored") (.n ((\q -> { n = 15, s = "bc", f = \r -> 36 }) <| ("a" ++ "")))
+      }
+    , { name = "in a condition"
+      , value =
+            if (\p -> False) (.n ((\q -> { n = 15, s = "bc", f = \r -> 36 }) "a")) then
+                "yes"
+
+            else
+                "no"
+      }
+    , { name = "a function ignoring a field of a record a function made"
+      , value = ignores (made "abc").n
+      }
+    , { name = "a field read in a let and not used"
+      , value =
+            let
+                unused =
+                    (made "ab").s
+            in
+            "unused"
+      }
+    , { name = "the record's function, still called"
+      , value = String.fromInt ((made "ab").f 41)
+      }
+    ]
