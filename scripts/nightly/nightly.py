@@ -202,7 +202,14 @@ def mail(summary: dict) -> None:
     cfg = configparser.ConfigParser()
     cfg.read(MAIL)
     m = cfg["mail"]
-    password = Path(os.path.expanduser(m["password_file"])).read_text().strip()
+    secret = Path(os.path.expanduser(m["password_file"]))
+    if not secret.is_file():
+        log(f"no {secret}: not mailed")
+        return
+    if secret.stat().st_mode & 0o077:
+        log(f"{secret} can be read by others (chmod 600 it): not mailed")
+        return
+    password = secret.read_text().strip()
     c, r = summary["commit"], summary["result"]
     hours = summary["wall"] / 3600
     msg = EmailMessage()
