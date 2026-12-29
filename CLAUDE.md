@@ -132,7 +132,7 @@ rule). The plain `D<N>` numbers up to D1102 stay, and no machine adds more.
 ## The gate
 
 `./harness/run.py` is the criterion: one corpus program, every target, compare
-observable output. Twenty-three gates, and two more before a release, each with its section in
+observable output. Twenty-three gates, and three more before a release, each with its section in
 `harness/README.md` (which says what it holds and why):
 
 | gate | holds |
@@ -150,7 +150,7 @@ observable output. Twenty-three gates, and two more before a release, each with 
 | `quad` | the quadratic shapes report |
 | `browser` | `corpus/browser/` in Chromium, Firefox and WebKit |
 | `docs` | `geng generate docs` on every standard package, `corpus/docs/`, `geng generate ast` on `corpus/ast/` and every standard module, `geng doc` on `corpus/doc/` and every standard module, `geng package preview` on `rough`, and `geng help`'s pages, examples and `--llm` budget |
-| `suites` | the ported packages' own suites, their counts and give-ups (D356) |
+| `suites` | the ported packages' own suites and puritty's `vt`, on node and where they run on the BEAM and natively, their counts and give-ups (D356) |
 | `beam` | the BEAM runtime, linker, prims, `-file` rows and `dialyzer` |
 | `embed` | every pure case as a host library, from C and Go |
 | `scaling` | how instructions and bytes grow over three sizes (D726) |
@@ -160,9 +160,10 @@ observable output. Twenty-three gates, and two more before a release, each with 
 | `fmt-fuzz` | the formatter's fuzzers, 35 minutes: only when Geng's syntax changed |
 | `gen` | release set: 200 generated programs on geng-hs, geng-beam, geng-c with Core.Lint |
 | `semver-oracle` | release set: `geng package diff` held to a consumer of every exposed thing |
+| `suites-optimize` | release set: every suite a `make` builds, `vt`'s too, with `--optimize`, held to the same counts |
 
 `./harness/gates.py` runs them all but the release set (`suites` alone first,
-since some suites time themselves; `--release` adds `gen` and `semver-oracle`,
-which run before a release, Dgmk139), each into `.harness-work/gates/<gate>.log`; `--remote
+since some suites time themselves; `--release` adds `gen`, `semver-oracle` and
+`suites-optimize`, which run before a release, Dgmk139 and Dgmk142), each into `.harness-work/gates/<gate>.log`; `--remote
 gmktec7` runs them there. A change that moves any of them without an
 explanation in the same commit is not finished.

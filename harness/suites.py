@@ -86,6 +86,11 @@ REPO = HERE.parent
 FORK = REPO / "compiler"
 DEVBOX_BIN = REPO / ".devbox" / "nix" / "profile" / "default" / "bin"
 WORK = REPO / ".harness-work" / "suites"
+# `--optimize`'s set adds the flag to every build (Dgmk142), into a work
+# directory of its own.
+OPTIMIZE: list[str] = []
+# The kinds a `make` builds and a count holds, which `--optimize`'s set takes.
+OPTIMIZABLE = ("test-runner-node", "beam", "native", "unit-node", "unit-node-native")
 TOML_TEST = REPO / "std" / "toml" / "toml-test" / ".bin" / "toml-test"
 
 
@@ -125,6 +130,16 @@ class Suite:
     # Source files a `beam` build must not see: they do not parse, and only a
     # node build, which reads what `main` imports, never meets them.
     beam_skip: list[str] = field(default_factory=list)
+    # A `beam` derivation of only the modules its runs reach by imports, as a
+    # native build reads them, for a suite whose directories hold node-only
+    # modules nothing it runs imports (m4-test-gaps.md §TG6.18, Dgmk142).
+    beam_reachable: bool = False
+    # Built with `--optimize` too, in `--optimize`'s set (Dgmk142); `test`'s
+    # suite calls `Debug`, which `--optimize` refuses.
+    optimize: bool = True
+    # A suite outside this repository, under `$GENG_PURITTY` (default
+    # ~/prj/puritty): skipped, saying so, where it is not checked out.
+    outside: bool = False
     # Lines a `geng-test` run's output must have, each before the first result.
     announced: list[str] = field(default_factory=list)
     # Text a `geng-test` run's output must have anywhere.
@@ -204,6 +219,7 @@ SUITES = [
         # Elm's syntax, which its Tests.geng leaves out: "intentionally uncaught
         # failing tests".
         beam_skip=["src/PerformanceRegressionTests.geng"],
+        optimize=False,
     ),
     # 428 since 2026-10-06: a literal keeps its text (D602, m1a-fmt.md §F22),
     # which three tests pin for a char, a string and a multi-line string, and a
@@ -292,6 +308,9 @@ SUITES = [
         # gone, geng's command line is argparse's, and its tests are argparse's
         # suite; what is left is Cli.PrettyPrinter's.
         [Run("Main", {"passed": 24, "failed": 0})],
+        beam=True,
+        native=True,
+        beam_reachable=True,
     ),
     # 5 since releasing.md Dnene118 deleted FileSystem.Lock and its six
     # tests: geng.toml found and parsed. 6 since Dgmk73: a [sources] key
@@ -341,10 +360,10 @@ SUITES = [
     Suite("refine", "internal/refine/tests", [Run("Main", {"passed": 318, "failed": 0})], beam=True, native=True),
     # The ownership checker's table of primitives held to Geng.Core.Prim
     # both ways (review-2026-11-21 O3, m4-own.md §OW43).
-    Suite("own", "internal/own/tests", [Run("Main", {"passed": 1, "failed": 0})]),
+    Suite("own", "internal/own/tests", [Run("Main", {"passed": 1, "failed": 0})], beam=True, native=True),
     # The BEAM backend's own (review-2026-11-21 E6): `Geng.Beam.Range`, which
     # the corpus reaches only through whole programs.
-    Suite("beam-backend", "internal/beam-backend/tests", [Run("Main", {"passed": 15, "failed": 0})]),
+    Suite("beam-backend", "internal/beam-backend/tests", [Run("Main", {"passed": 15, "failed": 0})], beam=True, native=True),
     # The SAT solver the checker gives questions encoded as clauses
     # (m4-refine-wrap.md §WR23, Dgmk21): small random problems against brute
     # force, every model checked, pigeonhole and parity, the budget and the
@@ -400,7 +419,7 @@ SUITES = [
     # against TermUi's runtime over a lookup the tests write, and the front end
     # itself in a tmux on a socket of its own, outside a project, where it
     # shows the standard library.
-    Suite("browse", "compiler/browse-tests", [Run("BrowseTests", {"passed": 44, "failed": 0})]),
+    Suite("browse", "compiler/browse-tests", [Run("BrowseTests", {"passed": 44, "failed": 0})], beam=True, native=True, beam_reachable=True),
     Suite("browse-pty", "compiler/browse-tests", [Run("pty.py", {"passed": 11, "failed": 0})], kind="pty"),
     Suite("node", "std/node/tests", [Run("Main", {"passed": 36, "failed": 0})]),
     Suite(
@@ -485,6 +504,8 @@ SUITES = [
         "std/core/bigint_tests",
         [Run("Main", {"passed": 208, "failed": 0})],
         kind="unit-node",
+        # natively it is `bigint-native`, below, a project of its own
+        beam=True,
     ),
     # The same suite natively, where `BigInt` is the C runtime's limbs.
     Suite(
@@ -503,6 +524,8 @@ SUITES = [
             Run("Probe", {"passed": 3, "failed": 0}),
         ],
         kind="unit-node",
+        beam=True,
+        native=True,
     ),
     Suite(
         "unicode",
@@ -516,6 +539,8 @@ SUITES = [
         # (41), Unicode.Case's folding and matching (24).
         [Run("Main", {"passed": 227, "failed": 0})],
         kind="unit-node",
+        beam=True,
+        native=True,
     ),
     Suite(
         "toml",
@@ -672,14 +697,21 @@ SUITES += [
     ),
 ]
 
+# puritty's `vt`, the terminal core: its own suite, the largest program in Geng
+# and the one most like a user's (m4-test-gaps.md §TG6.18, Dgmk142). Its
+# project is a member of puritty's workspace; `derive` gives it a Geng range
+# and `vt` by path for the BEAM and natively.
+PURITTY = Path(os.environ.get("GENG_PURITTY", str(Path.home() / "prj" / "puritty")))
+SUITES.append(Suite("vt", str(PURITTY / "vt" / "tests"), [Run("Main", {"passed": 269, "failed": 0})], beam=True, native=True, outside=True))
+
 # Each suite marked `beam`, again, for the BEAM (D459), and each marked
 # `native`, again, as a native executable (D759).
 SUITES += [
-    Suite(f"{s.name}-beam", s.project, s.runs, kind="beam", beam_skip=s.beam_skip)
+    Suite(f"{s.name}-beam", s.project, s.runs, kind="beam", beam_skip=s.beam_skip, beam_reachable=s.beam_reachable, optimize=s.optimize, outside=s.outside)
     for s in SUITES
     if s.beam
 ] + [
-    Suite(f"{s.name}-native", s.project, s.runs, kind="native", beam_skip=s.beam_skip)
+    Suite(f"{s.name}-native", s.project, s.runs, kind="native", beam_skip=s.beam_skip, optimize=s.optimize, outside=s.outside)
     for s in SUITES
     if s.native
 ]
@@ -715,7 +747,10 @@ def derive(suite: Suite, work: Path, platform: Platform) -> Path:
     `node` and `test-runner-node` replaced by the platform's packages, and its
     runner directory among its source directories; a path in `[sources]` is
     made absolute, and a source directory relative to where the project is
-    now. A suite with `beam_skip` gets a copy of its sources without those.
+    now. A suite with `beam_skip` gets a copy of its sources without those, and
+    one with `beam_reachable`, for the BEAM, a copy of only what its runs
+    reach by imports. A member of a workspace is given the workspace's Geng
+    range, and each `"workspace"` dependency its member by path (Dgmk142).
     """
     project = REPO / suite.project
     out = work / "project"
@@ -725,6 +760,8 @@ def derive(suite: Suite, work: Path, platform: Platform) -> Path:
     found = re.search(r"^source-directories = \[(.*?)\]", text, re.M)
     dirs = [d.strip().strip('"') for d in found.group(1).split(",") if d.strip()] if found else ["src"]
     roots = [(project / d).resolve() for d in dirs]
+    if suite.beam_reachable and platform.target == "beam":
+        roots = reachable_copy(suite, roots, out)
     if suite.beam_skip:
         copies = []
         for i, root in enumerate(roots):
@@ -737,6 +774,7 @@ def derive(suite: Suite, work: Path, platform: Platform) -> Path:
             copies.append(copy)
         roots = copies
     roots.append(platform.runner)
+    text = from_workspace(project, text)
     lines, section = [], None
     for line in text.splitlines():
         if line.startswith("["):
@@ -757,6 +795,66 @@ def derive(suite: Suite, work: Path, platform: Platform) -> Path:
     text = "\n".join(lines) + "\n"
     (out / "geng.toml").write_text(text)
     return out
+
+
+def from_workspace(project: Path, text: str) -> str:
+    """A workspace member's manifest made one of its own: the workspace's
+    `geng` range, and each `"workspace"` dependency its member by path, at a
+    range of the member's version."""
+    workspace = next((d for d in project.resolve().parents if (d / "geng.toml").exists() and (d / "geng.toml").read_text().startswith("[workspace]")), None)
+    if workspace is None:
+        return text
+    top = (workspace / "geng.toml").read_text()
+    if not re.search(r"^geng =", text, re.M):
+        geng = re.search(r"^geng = .*$", top, re.M)
+        text = text.replace("[application]\n", f"[application]\n{geng.group(0)}\n", 1)
+    members = re.search(r"^members = \[(.*?)\]", top, re.M | re.S)
+    names = {}
+    for m in re.findall(r'"([^"]+)"', members.group(1) if members else ""):
+        manifest = workspace / m / "geng.toml"
+        if manifest.exists():
+            found = re.search(r'^name = "(.*?)"\s*\nversion = "(\d+)\.(\d+)\.(\d+)"', manifest.read_text(), re.M)
+            if found:
+                names[found.group(1)] = (workspace / m, int(found.group(2)), int(found.group(3)), found.group(0).split('version = "')[1].rstrip('"'))
+    paths = []
+    for name in re.findall(r'^"([^"]+)" = "workspace"$', text, re.M):
+        where, major, minor, version = names[name]
+        upper = f"{major + 1}.0.0" if major else f"0.{minor + 1}.0"
+        text = text.replace(f'"{name}" = "workspace"', f'"{name}" = "{version} <= v < {upper}"')
+        paths.append(f'"{name}" = {{ path = "{where}" }}')
+    if paths:
+        if "[sources]" not in text:
+            text = text.rstrip("\n") + "\n\n[sources]\n"
+        text = text.replace("[sources]\n", "[sources]\n" + "\n".join(paths) + "\n", 1)
+    return text
+
+
+def reachable_copy(suite: Suite, roots: list[Path], out: Path) -> list[Path]:
+    """Copies of `roots` holding only the modules the suite's runs reach by
+    their imports, as a native build reads them."""
+    where = {}
+    for root in roots:
+        for f in root.rglob("*.geng"):
+            where.setdefault(".".join(f.relative_to(root).with_suffix("").parts), (root, f))
+    seen, todo = set(), [r.module for r in suite.runs]
+    while todo:
+        m = todo.pop()
+        if m in seen or m not in where:
+            continue
+        seen.add(m)
+        todo += re.findall(r"^import ([A-Z][\w.]*)", where[m][1].read_text(), re.M)
+    copies = []
+    for i, root in enumerate(roots):
+        copy = out / f"reach{i}"
+        for m in seen:
+            r, f = where[m]
+            if r == root:
+                target = copy / f.relative_to(root)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(f, target)
+        copy.mkdir(parents=True, exist_ok=True)
+        copies.append(copy)
+    return copies
 
 
 def env(report: Path | None = None) -> dict[str, str]:
@@ -856,6 +954,8 @@ def warns(label: str, text: str, run: bool, lines: list[str]) -> bool:
 def run_suite(suite: Suite, verbose: bool) -> tuple[Suite, bool, list[str], float]:
     start = time.monotonic()
     project = REPO / suite.project
+    if suite.outside and not project.exists():
+        return suite, True, [f"skipped: {project} is not checked out (GENG_PURITTY)"], 0.0
     work = WORK / suite.name
     work.mkdir(parents=True, exist_ok=True)
     if suite.kind in PLATFORMS:
@@ -868,7 +968,7 @@ def run_suite(suite: Suite, verbose: bool) -> tuple[Suite, bool, list[str], floa
         # A native application is built as a native suite is.
         native = 'target = "native"' in (REPO / where / "geng.toml").read_text()
         build = subprocess.run(
-            [str(DEVBOX_BIN / "node"), str(FORK / "app"), "make", module, f"--output={output}"],
+            [str(DEVBOX_BIN / "node"), str(FORK / "app"), "make", module, f"--output={output}", *OPTIMIZE],
             cwd=REPO / where,
             env=native_env(env(report)) if native else env(report),
             capture_output=True,
@@ -903,7 +1003,7 @@ def run_suite(suite: Suite, verbose: bool) -> tuple[Suite, bool, list[str], floa
         report = work / f"{run.module}.unspecialized"
         report.unlink(missing_ok=True)
         build = subprocess.run(
-            [str(DEVBOX_BIN / "node"), str(FORK / "app"), "make", run.module, f"--output={exe}"],
+            [str(DEVBOX_BIN / "node"), str(FORK / "app"), "make", run.module, f"--output={exe}", *OPTIMIZE],
             cwd=project,
             env=native_env(env(report)) if suite.kind in ("native", "unit-node-native") else env(report),
             capture_output=True,
@@ -1102,9 +1202,15 @@ def main() -> int:
     ap.add_argument("-s", "--suite", action="append", choices=[s.name for s in SUITES], help="suite(s) to run")
     ap.add_argument("-j", "--jobs", type=int, default=3, help="suites at once (default 3)")
     ap.add_argument("-v", "--verbose", action="store_true", help="print each run's output")
+    ap.add_argument("--optimize", action="store_true", help="every suite a make builds, with --optimize (the release set's suites-optimize)")
     args = ap.parse_args()
 
     chosen = [s for s in SUITES if not args.suite or s.name in args.suite]
+    if args.optimize:
+        global WORK
+        OPTIMIZE.append("--optimize")
+        WORK = WORK.parent / "suites-optimize"
+        chosen = [s for s in chosen if s.kind in OPTIMIZABLE and s.optimize]
     start = time.monotonic()
     failed = []
     with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, args.jobs)) as ex:

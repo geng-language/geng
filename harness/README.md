@@ -787,6 +787,22 @@ The same five are built as native executables and run as `NAME-native`
 the runner `test-runner-os` through `harness/os-runner/`, and the program is
 compiled as `run.py`'s `geng-c` compiles the corpus, clang under UBSan with
 `-Werror` and `GENG_MONO_STRICT=1`, and run capped at 4 GB.
+Since Dgmk142 (`docs/m4-test-gaps.md` §TG6.18) the BEAM and native set has
+twelve more: `own`'s, `beam-backend`'s, `unicode`'s and `civil-time`'s on both,
+`bigint`'s on the BEAM (natively it is `bigint-native`), and `cli`'s and
+`browse`'s on both. `cli` and `browse` hold node-only modules beside what they
+run, and a BEAM build reads every module of its project, so they are
+`beam_reachable`: their BEAM project is a copy of only the modules their runs
+reach by imports, as a native build reads them. And puritty's `vt`, the
+terminal core's 269 tests, is a suite on all three targets, from
+`$GENG_PURITTY` (default `~/prj/puritty`, which `scripts/pull.sh` keeps), and
+skipped, saying so, where it is not checked out. Its project is a member of
+puritty's workspace, so `derive` gives its BEAM and native projects the
+workspace's Geng range and `vt` by path at a range of its version.
+`suites.py --optimize` is the release set's `suites-optimize`: every suite a
+`make` builds, with `--optimize`, into `.harness-work/suites-optimize/`, held
+to the same counts. `test`'s suite is left out (`optimize=False`): it calls
+`Debug`, which `--optimize` refuses.
 `geng test` is held here too (D461, `docs/m2-beam-toptier.md` §TT34): the
 `geng-test` kind runs the command in `harness/geng-test/beam` and
 `harness/geng-test/node`, each held to its count, and the `beam` fixture's tree
@@ -1269,10 +1285,14 @@ Run it by itself: `suites.py`'s timing tests are among what it runs.
 
 ### The release set (Dgmk139, 2026-12-28)
 
-Two gates are for a release, not for every change: `gen`, the generated
+Three gates are for a release, not for every change: `gen`, the generated
 programs (`gen.py`: 200 of seed 3 on `geng-hs`, `geng-beam` and `geng-c` with
 `Core.Lint`, about 40 minutes at `-j 3`, §TG6.12), and `semver-oracle`
-(`semver_oracle.py`, about 90 s, §TG6.13). `gates.py` leaves them out unless
+(`semver_oracle.py`, about 90 s, §TG6.13), and since Dgmk142 `suites-optimize`
+(`suites.py --optimize`: every suite a `make` builds, `vt`'s too, with
+`--optimize` and held to its count, `test`'s left out since its suite calls
+`Debug`, which the flag refuses; it runs alone, as `suites` does,
+`docs/m4-test-gaps.md` §TG6.18). `gates.py` leaves them out unless
 `--release` asks for the set or `-g` names one. `./harness/gen.py --seed N
 --count M` is the long run on new seeds.
 

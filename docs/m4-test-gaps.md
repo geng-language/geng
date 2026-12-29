@@ -1201,3 +1201,38 @@ BEAM and 127 to 129 s natively.
    the flag and held to the same count. Its runs took 1,391 s in all, about 8
    minutes over three workers, so a `suites-optimize` gate in the release set beside `gen` and
    `semver-oracle` (Dgmk139), not in every commit's.
+
+### TG6.18 · Dgmk142: the suites on every target they build on, `vt` among them, and `suites-optimize` (2026-12-28, on gmktec7)
+
+Gilbert took §TG6.17's three proposals.
+
+**Dgmk142 · `suites` builds every suite on each target it builds on, puritty's
+`vt` among them, and the release set's `suites-optimize` builds every suite a
+`make` builds with `--optimize`, held to the same counts.**
+
+- **Thirteen more variants.** `own`, `beam-backend`, `unicode` and
+  `civil-time` are `beam` and `native`; `bigint` is `beam` (natively it is
+  `bigint-native` already, a project of its own, and a derived one would
+  take its name); `cli` and `browse` are both. The `unit-node` kind derives
+  as `test-runner-node` does: its suites' `main` is `Test.Runner.Node`'s too.
+- **`beam_reachable`.** `cli` and `browse` hold node-only modules
+  (`Cli.Report`, the front end's 37 of 55 that import `node`'s modules) beside
+  what they run. A BEAM build reads every module of its project, which D414's
+  callback modules need, so for these two only the BEAM project is a copy of
+  the modules their runs reach by imports, as a native build reads them. With
+  it both pass on the BEAM, which the survey could not build.
+- **`vt`.** A suite from `$GENG_PURITTY` (default `~/prj/puritty`), marked
+  `outside`, and skipped, saying "is not checked out", where it is not there.
+  Its project is a member of puritty's workspace, so `derive` now gives a
+  member's BEAM or native project the workspace's `geng` range and each
+  `"workspace"` dependency its member by path, at a range of its version.
+- **`suites-optimize`.** `suites.py --optimize` adds the flag to every `make`,
+  into `.harness-work/suites-optimize/`, over the kinds a `make` builds and a
+  count holds; `test`'s three are `optimize=False`, since its suite calls
+  `Debug`. In `gates.py` it is in the release set (`--release`), alone as
+  `suites` is, and local, as `suites` is.
+
+**Measured.** `suites` 77 of 77 in 726 s, where it was 61 in 657 s.
+`suites-optimize` 57 of 57 in 553 s. With `vt`'s count made 270, `vt-beam`
+fails "passed: expected 270, got 269"; with `GENG_PURITTY=/nonexistent`, `vt`
+is skipped, saying so.

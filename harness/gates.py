@@ -2,7 +2,7 @@
 """Run every gate at once, each into a log of its own.
 
     ./harness/gates.py                    # all twenty-three, fmt-fuzz among them
-    ./harness/gates.py --release          # and the release set: gen, semver-oracle
+    ./harness/gates.py --release          # and the release set: gen, semver-oracle, suites-optimize
     ./harness/gates.py --build            # `devbox run build` in the fork first
     ./harness/gates.py -g core-golden -g fmt
     ./harness/gates.py -j 4               # each job's own worker count (default 3)
@@ -120,14 +120,15 @@ GATES = {
     # ships to (§TG6.12), and `geng package diff` held to a consumer (§TG6.13).
     "gen": ["gen.py"],
     "semver-oracle": ["semver_oracle.py"],
+    "suites-optimize": ["suites.py", "--optimize"],
 }
 # The gates a run leaves out unless `--release` or `-g` names them.
-RELEASE = ("gen", "semver-oracle")
-TAKES_JOBS = {"run", "optimize", "core-golden", "fmt", "wire", "cache", "suites", "beam", "embed", "scaling", "outputs", "rehearse", "fmt-fuzz", "gen"}
+RELEASE = ("gen", "semver-oracle", "suites-optimize")
+TAKES_JOBS = {"run", "optimize", "core-golden", "fmt", "wire", "cache", "suites", "beam", "embed", "scaling", "outputs", "rehearse", "fmt-fuzz", "gen", "suites-optimize"}
 
 
 # Gates that measure wall-clock time, and so run alone before the rest.
-QUIET = ("suites",)
+QUIET = ("suites", "suites-optimize")
 
 
 def last_line(path: Path) -> str:
@@ -143,7 +144,7 @@ FIRST_WALL = {
     "wire": 1182, "cache": 1692, "proto": 16, "resolve": 62, "refine": 211,
     "oracle": 214, "own": 207, "quad": 50, "browser": 310, "docs": 120, "suites": 135,
     "beam": 1080, "embed": 2137, "scaling": 2113, "simulation": 600, "outputs": 600, "rehearse": 3800, "fmt-fuzz": 2100,
-    "gen": 1500, "semver-oracle": 90,
+    "gen": 1500, "semver-oracle": 90, "suites-optimize": 600,
 }  # fmt: skip
 
 # The two gates split into a job per target: `run.py` runs its targets one
@@ -173,7 +174,7 @@ WARMED_BY = {
 # The gates whose work runs in systemd scopes of their own, outside their
 # job's cgroup (`scaling`'s measured runs are `sweep.capped`'s), so what their
 # history says they used is less than they use.
-ESCAPES = {"native", "oracle", "own", "suites", "scaling"}
+ESCAPES = {"native", "oracle", "own", "suites", "suites-optimize", "scaling"}
 
 # A job that would take more than about half the shortest run the machine
 # allows gets more workers, as many as bring it under that, up to this many:
@@ -190,7 +191,7 @@ PARTS = LOGS / "parts"
 # Playwright's browsers, installed here. Every other gate, and each part of
 # `run` and `optimize`, reads the repository and writes only its work
 # directory and its log, so it may run in a mirror there (Dnene28).
-LOCAL_ONLY = {"suites", "scaling", "wire", "browser"}
+LOCAL_ONLY = {"suites", "suites-optimize", "scaling", "wire", "browser"}
 # What the mirror leaves out: the vendored checkouts' git history (this one's
 # is kept, 51 MB: `fmt` lists its files with `git ls-files`), the compilers'
 # caches, the gates' work, and this machine's devbox: the mirror has its own,
