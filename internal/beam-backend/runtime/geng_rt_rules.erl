@@ -322,6 +322,23 @@ scope_rows() ->
             {R, log_read(5)}
         end),
 
+    %% bracket-killed-after-acquire (Dnene251, §E19): the acquisition is
+    %% answered in the batch its sibling fails in, so it is killed before it
+    %% goes on. What it acquired is released, and what waits a second time had
+    %% acquired nothing.
+    row("concurrent, a sibling fails as an acquisition is answered: it is released",
+        {{error, boom}, [{released, now}]},
+        fun() ->
+            Now = fun(V) -> {binding, fun(Answer) -> Answer({succeed, V}), none end} end,
+            Held = fun(Acquire) ->
+                task_bracket(Acquire,
+                             fun(N) -> log_task(L, {released, N}) end,
+                             fun(_) -> log_task(L, body) end)
+            end,
+            R = run(task_concurrent([Held(Now(now)), Held(then(Now(once), sleep(1000))), task_fail(boom)])),
+            {R, log_read(1)}
+        end),
+
     %% concurrent [] is SUCCEED [] without a scope (§E18.6).
     row("concurrent of nothing", {ok, []}, fun() -> run(task_concurrent([])) end),
 
@@ -1091,7 +1108,58 @@ witness() ->
 released(L, T) ->
     task_bracket(task_succeed(r), fun(_) -> log_task(L, released) end, fun(_) -> T end).
 
+%% Dnene252 (§E20): the tree is killed while a release handler waits in place.
+%% The wait goes on, the handler ends, the bracket around it releases, and only
+%% then is the killer answered.
+killed_releasing(What, Wait) ->
+    row("a kill while a release handler waits lets it end: " ++ What,
+        {[{ended, true}, released], normal},
+        fun() ->
+            L = logger(),
+            T = task_bracket(task_succeed(r),
+                             fun(_) -> task_and_then(fun(V) -> log_task(L, {ended, V =/= late}) end, Wait) end,
+                             fun(_) -> task_succeed(#{}) end),
+            Tree = geng_rt:spawn_tree(then(released(L, T), log_task(L, went_on)), fun(_) -> ok end),
+            M = monitor(process, Tree),
+            timer:sleep(20),
+            ok = geng_rt:kill_tree(Tree),
+            {messages, Now} = process_info(self(), messages),
+            Lines = [X || {log, X} <- Now],
+            [] = log_read(0) -- Lines,
+            receive {'DOWN', M, _, _, Why} -> {Lines, Why} end
+        end).
+
+%% Replies 42 after 100 ms.
+slow() ->
+    spawn(fun() -> receive {'$gen_call', {Caller, Tag}, _} -> timer:sleep(100), Caller ! {Tag, 42} end end).
+
+releasing_rows() ->
+    killed_releasing("a sleep", nap(100)),
+    killed_releasing("a declared sleep", declared_nap(100)),
+    killed_releasing("a call", call(slow(), 5000)),
+    killed_releasing("a call that times out", call(mute(), 100)),
+    killed_releasing("a direct call", direct_call(slow(), 5000)),
+    killed_releasing("a wait of the scheduler's", sleep(100)),
+    killed_releasing("two processes", task_concurrent([sleep(100), call(slow(), 5000)])),
+    %% The handler is begun by the kill, and its call is answered then too.
+    row("a release handler a kill begins may make a call",
+        {[{called, {reply, 42}}], normal},
+        fun() ->
+            L = logger(),
+            Tree = geng_rt:spawn_tree(
+                task_bracket(task_succeed(r),
+                             fun(_) -> task_and_then(fun(V) -> log_task(L, {called, V}) end, call(slow(), 5000)) end,
+                             fun(_) -> nap(60000) end),
+                fun(_) -> ok end),
+            M = monitor(process, Tree),
+            timer:sleep(20),
+            Tree ! {geng_kill, self(), make_ref()},
+            Lines = log_read(1),
+            receive {'DOWN', M, _, _, Why} -> {Lines, Why} after 1000 -> exit(Tree, kill), {Lines, hung} end
+        end).
+
 inplace_rows() ->
+    releasing_rows(),
     row("a tree of one waits for a reply in place, entering no request",
         {ok, {reply, {entered, false}}},
         fun() -> run(call(witness(), 5000)) end),

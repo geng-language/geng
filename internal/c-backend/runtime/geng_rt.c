@@ -86,7 +86,7 @@ static geng_array *pointers_alloc(int32_t length) { return geng_array_alloc(leng
 
 enum { A_READ = 1, A_CARRIED = 2 };
 enum { T_SUCCEED = 0, T_FAIL = 1, T_BINDING = 2, T_AND_THEN = 3, T_ON_ERROR = 4, T_BRACKET = 5, T_CONTEXT = 7, T_WITH = 8 };
-enum { F_SUCCEED = 0, F_FAIL = 1, F_RELEASE = 6, F_RESTORE = 7 };
+enum { F_SUCCEED = 0, F_FAIL = 1, F_ACQUIRING = 5, F_RELEASE = 6, F_RESTORE = 7, F_RELEASING = 9, F_RELEASED = 10 };
 
 /* A continuation: a Geng closure called through its adapter, or one of the
  * scheduler's own. */
@@ -145,10 +145,12 @@ typedef struct {
     geng_cont cont;
 } geng_task_then;
 
+/* `task` acquires, and `bracket` is a `geng_bracket`: what releases and what
+ * uses what it acquires. */
 typedef struct {
     geng_task t;
     geng_task *task;
-    geng_thunk release;
+    void *bracket;
 } geng_task_bracketed;
 
 typedef struct {
@@ -157,9 +159,20 @@ typedef struct {
     void *context;
 } geng_task_with;
 
+typedef struct geng_ending {
+    geng_wait *wait;
+    struct geng_ending *next;
+} geng_ending;
+
 #define VALUE(x) (((geng_task_settled *) (x))->value)
 #define INNER(x) (((geng_task_then *) (x))->task)
 
+/* `context` is what an F_RESTORE puts back, and an F_ACQUIRING's `bracket`.
+ *
+ * An F_RELEASING is a release handler running (Dnene252): `cont.env` is the
+ * outcome the process goes on with, `context` its context, and `release.env`
+ * the kills waiting for the handler's end, a list of `geng_ending`. It is an
+ * F_RELEASED from then on. */
 typedef struct geng_frame {
     int32_t tag;
     geng_cont cont;
@@ -205,7 +218,7 @@ static _Alignas(8) const uint32_t answer_layout[] = {
 #define H_ANSWER GENG_HEADER_LAYOUT(answer_layout)
 #define H_BOUND WORDS1(geng_task_bound, env)
 #define H_THEN WORDS4(geng_task_then, task, cont.env, cont.closure, cont.adapter)
-#define H_BRACKETED WORDS2(geng_task_bracketed, task, release.env)
+#define H_BRACKETED WORDS2(geng_task_bracketed, task, bracket)
 #define H_WITH WORDS2(geng_task_with, task, context)
 #define H_CONTEXT GENG_HEADER_WORDS(geng_task)
 #define H_FRAME                                                                                               \
@@ -363,14 +376,17 @@ static geng_task *bracket_release(void *env) {
     return b->release.adapter->call(b->release.closure, &b->resource).v.p;
 }
 
-static geng_task *bracket_acquired(void *env, geng_slot resource) {
+/* What releases `resource`, which `bracket`'s acquisition answered. */
+static geng_thunk releasing_resource(void *bracket, geng_slot resource) {
     geng_bracket *b = geng_alloc(sizeof *b, GENG_HEADER_LAYOUT(bracket_layout));
-    *b = *(geng_bracket *) env;
+    *b = *(geng_bracket *) bracket;
     b->resource = resource;
-    geng_task_bracketed *it = node(T_BRACKET, sizeof *it, H_BRACKETED);
-    it->release = (geng_thunk) {bracket_release, b};
-    SET(it, task, b->use.adapter->call(b->use.closure, &resource).v.p);
-    return &it->t;
+    return (geng_thunk) {bracket_release, b};
+}
+
+static geng_task *bracket_use(void *bracket, geng_slot resource) {
+    geng_bracket *b = bracket;
+    return b->use.adapter->call(b->use.closure, &resource).v.p;
 }
 
 geng_task *geng_task_bracket(geng_task *acquire, void *release, geng_adapter *release_adapter, void *use,
@@ -379,7 +395,10 @@ geng_task *geng_task_bracket(geng_task *acquire, void *release, geng_adapter *re
     b->release = (geng_fn) {release, release_adapter};
     b->use = (geng_fn) {use, use_adapter};
     b->resource = geng_slot_U(0);
-    return then(T_AND_THEN, c_cont(bracket_acquired, b), acquire);
+    geng_task_bracketed *it = node(T_BRACKET, sizeof *it, H_BRACKETED);
+    it->bracket = b;
+    it->task = acquire;
+    return &it->t;
 }
 
 geng_task *geng_task_context(void) { return node(T_CONTEXT, sizeof(geng_task), H_CONTEXT); }
@@ -389,16 +408,6 @@ geng_task *geng_task_with_context(void *context, geng_task *task) {
     it->context = context;
     it->task = task;
     return &it->t;
-}
-
-/* Run one release handler, then carry on with the outcome that reached it. */
-static geng_task *outcome_again(void *env, geng_slot ignored) {
-    (void) ignored;
-    return env;
-}
-
-static geng_task *releasing(geng_thunk release, geng_task *outcome) {
-    return then(T_AND_THEN, c_cont(outcome_again, outcome), release.fn(release.env));
 }
 
 /* ---- in order: what a cancellation leaves to do ---------------------------- */
@@ -471,6 +480,14 @@ static void enqueue(geng_process *p) {
     working = 0;
 }
 
+static geng_frame *frame_on(int32_t tag, geng_frame *rest) {
+    geng_frame *f = geng_alloc(sizeof *f, H_FRAME);
+    memset(f, 0, sizeof *f);
+    f->tag = tag;
+    f->rest = rest;
+    return f;
+}
+
 static geng_process *raw_spawn(geng_task *task) {
     geng_process *p = geng_alloc(sizeof *p, H_PROCESS);
     memset(p, 0, sizeof *p);
@@ -481,17 +498,104 @@ static geng_process *raw_spawn(geng_task *task) {
     return p;
 }
 
+/* A process answered and not stepped since may have acquired what a `bracket`
+ * is to release (Dnene251, `docs/m1b-bracket.md` §E19). If it is acquiring,
+ * this runs what is pure between the answer and the resource, and adds the
+ * resource's release to the steps. A wait is not begun: what needs one had not
+ * acquired. The release handlers it passes are innermost, so they go first. */
+static void acquired(geng_task *root, geng_frame *stack, void *context, geng_steps *steps) {
+    int32_t acquiring = 0;
+    for (geng_frame *f = stack; f; f = f->rest) acquiring += f->tag == F_ACQUIRING;
+    while (acquiring > 0) {
+        int32_t tag = root->tag;
+        if (tag == T_SUCCEED || tag == T_FAIL) {
+            geng_frame *f = stack;
+            stack = f->rest;
+            if (f->tag == tag) {
+                root = call(&f->cont, VALUE(root));
+            } else if (f->tag == F_ACQUIRING) {
+                if (tag == T_SUCCEED) {
+                    steps_push(steps, releasing_resource(f->context, VALUE(root)));
+                    return;
+                }
+                acquiring--;
+            } else if (f->tag == F_RELEASE && f->release.fn) {
+                steps_push(steps, f->release);
+                f->release.fn = NULL;
+            } else if (f->tag == F_RESTORE) {
+                context = f->context;
+            }
+        } else if (tag == T_AND_THEN || tag == T_ON_ERROR) {
+            stack = frame_on(tag == T_AND_THEN ? F_SUCCEED : F_FAIL, stack);
+            stack->cont = ((geng_task_then *) root)->cont;
+            root = INNER(root);
+        } else if (tag == T_CONTEXT) {
+            root = geng_task_succeed(geng_slot_P(context));
+        } else if (tag == T_WITH) {
+            stack = frame_on(F_RESTORE, stack);
+            stack->context = context;
+            context = ((geng_task_with *) root)->context;
+            root = INNER(root);
+        } else {
+            return;
+        }
+    }
+}
+
+static void releases(geng_frame *stack, geng_steps *steps) {
+    for (geng_frame *f = stack; f; f = f->rest) {
+        if (f->tag == F_RELEASE && f->release.fn) {
+            steps_push(steps, f->release);
+            f->release.fn = NULL;
+        }
+    }
+}
+
+/* A task that ends when the release handler of an F_RELEASING has. */
+static geng_cancel end_run(void *env, geng_wait *wait) {
+    geng_frame *handler = env;
+    if (handler->tag == F_RELEASED) {
+        geng_answer(wait, geng_task_succeed(geng_slot_U(0)));
+    } else {
+        geng_ending *it = geng_alloc(sizeof *it, WORDS2(geng_ending, wait, next));
+        it->wait = wait;
+        it->next = handler->release.env;
+        SET(handler, release.env, it);
+    }
+    return (geng_cancel) {0};
+}
+
+static geng_task *end_of(void *handler) { return geng_task_binding(end_run, handler); }
+
 /* What this cancellation has left to do, or NULL if it is finished. A
  * process killed with an answer it has not stepped, which a race's loser can
  * be when two branches answer in one drain, hands it back first (D377,
- * D1045). */
+ * D1045).
+ *
+ * One killed inside a release handler, the outermost if one is inside another,
+ * runs on to its end, wait and all, with nothing after it (Dnene252). What was
+ * after it is done from here, from the outcome the handler was run on. */
 static geng_task *raw_kill(geng_process *p) {
     geng_steps steps = {0};
+    geng_frame *handler = NULL;
+    for (geng_frame *f = p->stack; f; f = f->rest) {
+        if (f->tag == F_RELEASING) handler = f;
+    }
+    if (handler) {
+        geng_frame *below = handler->rest;
+        handler->rest = NULL;
+        steps_push(&steps, (geng_thunk) {end_of, handler});
+        acquired(handler->cont.env, below, handler->context, &steps);
+        releases(below, &steps);
+        return in_order(&steps);
+    }
     if (p->root && p->root->answer && ((geng_task_answer *) p->root)->give_back && !p->wait) {
         geng_task_answer *a = (geng_task_answer *) p->root;
         void (*give_back)(void *, geng_slot) = a->give_back;
         a->give_back = NULL;
         give_back(a->env, a->given);
+    } else if (p->root && !p->wait) {
+        acquired(p->root, p->stack, p->context, &steps);
     }
     if (p->wait) {
         geng_cancel cancel = p->cancel;
@@ -500,12 +604,7 @@ static geng_task *raw_kill(geng_process *p) {
         geng_task *pending = cancel.fn ? cancel.fn(cancel.env) : NULL;
         if (pending) steps_push(&steps, (geng_thunk) {always, pending});
     }
-    for (geng_frame *f = p->stack; f; f = f->rest) {
-        if (f->tag == F_RELEASE && f->release.fn) {
-            steps_push(&steps, f->release);
-            f->release.fn = NULL;
-        }
-    }
+    releases(p->stack, &steps);
     p->root = NULL;
     return in_order(&steps);
 }
@@ -541,13 +640,39 @@ static void step_in(geng_process *p) {
             while (p->stack && p->stack->tag != tag) {
                 if (p->stack->tag == F_RELEASE) {
                     geng_thunk release = p->stack->release;
-                    SET(p, stack, p->stack->rest);
-                    if (release.fn) {
-                        SET(p, root, releasing(release, p->root));
-                        unwound = 1;
-                        break;
-                    }
-                    continue;
+                    geng_frame *f = frame_on(F_RELEASING, p->stack->rest);
+                    f->cont.env = p->root;
+                    f->context = p->context;
+                    SET(p, stack, f);
+                    SET(p, root, release.fn(release.env));
+                    unwound = 1;
+                    break;
+                }
+                /* The handler is a `Task Never {}`, so the outcome cannot be
+                 * lost to a second failure on the way out. */
+                if (p->stack->tag == F_RELEASING) {
+                    geng_frame *handler = p->stack;
+                    SET(p, root, (geng_task *) handler->cont.env);
+                    SET(p, context, handler->context);
+                    SET(p, stack, handler->rest);
+                    handler->tag = F_RELEASED;
+                    for (geng_ending *e = handler->release.env; e; e = e->next) geng_answer(e->wait, geng_task_succeed(geng_slot_U(0)));
+                    unwound = 1;
+                    break;
+                }
+                /* Acquired: the release handler is in place from here on. A
+                 * failed acquisition passes the frame, with nothing to
+                 * release. */
+                if (p->stack->tag == F_ACQUIRING && tag == T_SUCCEED) {
+                    void *bracket = p->stack->context;
+                    geng_slot resource = VALUE(p->root);
+                    geng_frame *f = frame_on(F_RELEASE, p->stack->rest);
+                    f->release = releasing_resource(bracket, resource);
+                    geng_write_barrier(f, &f->release.env, f->release.env);
+                    SET(p, stack, f);
+                    SET(p, root, bracket_use(bracket, resource));
+                    unwound = 1;
+                    break;
                 }
                 if (p->stack->tag == F_RESTORE) SET(p, context, p->stack->context);
                 SET(p, stack, p->stack->rest);
@@ -568,30 +693,21 @@ static void step_in(geng_process *p) {
             if (p->wait == wait) set_cancel(p, cancel);
             return;
         } else if (tag == T_BRACKET) {
-            geng_frame *f = geng_alloc(sizeof *f, H_FRAME);
-            memset(f, 0, sizeof *f);
-            f->tag = F_RELEASE;
-            f->release = ((geng_task_bracketed *) p->root)->release;
-            f->rest = p->stack;
+            geng_frame *f = frame_on(F_ACQUIRING, p->stack);
+            f->context = ((geng_task_bracketed *) p->root)->bracket;
             SET(p, stack, f);
             SET(p, root, INNER(p->root));
         } else if (tag == T_CONTEXT) {
             SET(p, root, geng_task_succeed(geng_slot_P(p->context)));
         } else if (tag == T_WITH) {
-            geng_frame *f = geng_alloc(sizeof *f, H_FRAME);
-            memset(f, 0, sizeof *f);
-            f->tag = F_RESTORE;
+            geng_frame *f = frame_on(F_RESTORE, p->stack);
             f->context = p->context;
-            f->rest = p->stack;
             SET(p, stack, f);
             SET(p, context, ((geng_task_with *) p->root)->context);
             SET(p, root, INNER(p->root));
         } else {
-            geng_frame *f = geng_alloc(sizeof *f, H_FRAME);
-            memset(f, 0, sizeof *f);
-            f->tag = tag == T_AND_THEN ? F_SUCCEED : F_FAIL;
+            geng_frame *f = frame_on(tag == T_AND_THEN ? F_SUCCEED : F_FAIL, p->stack);
             f->cont = ((geng_task_then *) p->root)->cont;
-            f->rest = p->stack;
             SET(p, stack, f);
             SET(p, root, INNER(p->root));
         }
@@ -623,6 +739,11 @@ static geng_task *answer_unit(void *env, geng_slot ignored) {
 static geng_cancel kill_run(void *env, geng_wait *wait) {
     geng_task *pending = raw_kill(env);
     if (!pending) {
+        geng_answer(wait, geng_task_succeed(geng_slot_U(0)));
+    } else if (env == current) {
+        /* A release handler that kills its own process: it cannot wait for
+         * its own end, so the kill takes effect when it gets there. */
+        raw_spawn(pending);
         geng_answer(wait, geng_task_succeed(geng_slot_U(0)));
     } else {
         raw_spawn(then(T_AND_THEN, c_cont(answer_unit, wait), pending));

@@ -32,6 +32,9 @@ Each release's notes, with what it adds and what it breaks, are in
 - Fixed: natively, a large literal of records or `Maybe`s holding arrays, or
   an array three deep, no longer takes the C compiler minutes and gigabytes:
   it is filled by small functions of its own.
+- Fixed: a `Task.bracket`'s release is no longer lost when its process is
+  killed just after the acquisition answers, or while a release handler
+  waits, on JavaScript, the BEAM and natively.
 
 ## 0.1.1
 

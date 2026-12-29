@@ -3687,6 +3687,18 @@ from a run.
       costs an ordering rather than a release. Closing it wants a scheduler
       that can join a process, which is M3's shape anyway (§N7.2).
 
+- [x] **A kill between an acquisition's answer and the body leaked what was
+      acquired** (Dnene251, `m1b-bracket.md` §E19), on all three schedulers.
+      *Fixed 2026-12-28: the frame is there from before the acquisition;
+      `bracket-killed-after-acquire`.*
+
+- [x] **A kill while a release handler waited abandoned the rest of it**
+      (Dnene252, `m1b-bracket.md` §E20), on all three schedulers.
+      *Fixed 2026-12-28: a handler once begun runs to its end and the kill
+      waits for it; `bracket-killed-while-releasing`. With it, a release
+      handler that calls a `gen_server` while its whole BEAM tree is killed no
+      longer hangs.*
+
 ### M1b close-out — before M2
 
 The order the pre-M2 review agreed on 2026-09-13 (`state-of-geng.md` §6 item 1).

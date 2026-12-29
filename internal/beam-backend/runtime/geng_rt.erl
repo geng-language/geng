@@ -85,9 +85,13 @@
 %%   {extern, Label, Start}  an `erlang` row's start function (D387, `extern/2`)
 %%   {and_then, K, T}        a continuation and a task
 %%   {on_error, K, T}        a continuation and a task
-%%   {bracket, Rel, T}       a release thunk and a task
+%%   {bracket, Release, Use, T}  what releases a resource, what uses it, and
+%%                           the task that acquires it
 %%   {map, F, T}             a function and a task (D477): F applied to T's
 %%                           value, as a frame `{map, F}` a failure passes
+%%
+%%   {kill, Gid}             `Process.kill`, a wait that knows whose it is
+%%                           (Dnene252)
 %%
 %% and four for a `Source` (D567, Dnene122):
 %%
@@ -127,10 +131,12 @@ task_on_error(K, T) -> {on_error, K, T}.
 task_context() -> {context}.
 task_with_context(Context, T) -> {with_context, Context, T}.
 
-%% `bracket acquire release use` is `acquire` followed by a BRACKET over
-%% `use resource`, so a failed acquisition never pushes a frame (§E2 clause 3).
-task_bracket(Acquire, Release, Use) ->
-    {and_then, fun(R) -> {bracket, fun() -> Release(R) end, Use(R)} end, Acquire}.
+%% `bracket acquire release use` is a BRACKET over `acquire`, whose frame,
+%% `{acquiring, Release, Use}`, becomes `{release, Rel}` over `use resource`
+%% when the resource reaches it. A failure passes it, so a failed acquisition
+%% releases nothing (§E2 clause 3), and a kill that comes when the acquisition
+%% has been answered finds it (Dnene251, `acquired/4`).
+task_bracket(Acquire, Release, Use) -> {bracket, Release, Use, Acquire}.
 
 %% A start function is called with an answer function and returns a cancel
 %% function or the atom `none`.
@@ -305,8 +311,9 @@ run_tree(Task, Stack, Context, Parent) ->
 %% D470 · Until then a wait may be made in place: `geng_inplace` says so, and
 %% `request/4` and `sleep/2` receive their answer themselves, inside the start
 %% function, where there is nothing else to run. A kill or the parent's exit
-%% met there is thrown back to the clause that called the start function
-%% (`started/6`), which escalates and is killed as `one_wait` is.
+%% met there is put back in the mailbox and the wait becomes the one it would
+%% have been, so `one_wait` takes it with that wait still made: a release handler
+%% that is waiting runs on to its end (Dnene252).
 %% ---------------------------------------------------------------------------
 
 one({succeed, V}, S, P, Done, C) -> one_unwind(ok, V, S, P, Done, C);
@@ -314,6 +321,8 @@ one({source_answer, _, V}, S, P, Done, C) -> one_unwind(ok, [V], S, P, Done, C);
 one({carried_answer, _, _, V}, S, P, Done, C) -> one_unwind(ok, V, S, P, Done, C);
 one({source_next, {geng_source, Pid, _}}, S, P, Done, C) ->
     one({binding, fun(Answer) -> next_from(Pid, Answer) end}, S, P, Done, C);
+one({kill, Gid}, S, P, Done, C) ->
+    one({binding, fun(Answer) -> killing(Gid, false, Answer) end}, S, P, Done, C);
 one({source_pass, T}, S, P, Done, C) ->
     source_pass([T, S, C]),
     one(T, S, P, Done, C);
@@ -321,7 +330,7 @@ one({fail, E}, S, P, Done, C) -> one_unwind(error, E, S, P, Done, C);
 one({and_then, K, T}, S, P, Done, C) -> one(T, [{ok, K} | S], P, Done, C);
 one({map, F, T}, S, P, Done, C) -> one(T, [{map, F} | S], P, Done, C);
 one({on_error, K, T}, S, P, Done, C) -> one(T, [{error, K} | S], P, Done, C);
-one({bracket, Rel, T}, S, P, Done, C) -> one(T, [{release, Rel} | S], P, Done, C);
+one({bracket, Release, Use, T}, S, P, Done, C) -> one(T, [{acquiring, Release, Use} | S], P, Done, C);
 one({and_then_sys, K, T}, S, P, Done, C) -> one(T, [{sys, ok, K} | S], P, Done, C);
 one({on_error_sys, K, T}, S, P, Done, C) -> one(T, [{sys, error, K} | S], P, Done, C);
 one({context}, S, P, Done, C) -> one_unwind(ok, C, S, P, Done, C);
@@ -333,17 +342,14 @@ one({extern, Label, Start, Direct}, S, P, Done, C) ->
         T -> one(T, S, P, Done, C)
     catch
         throw:geng_adopt ->
-            one({extern, Label, Start}, S, P, Done, C);
-        throw:{geng_inplace, From, KRef, Why} ->
-            escalate(make_ref(), none, S, Done, C),
-            killed(P, From, KRef, Why)
+            one({extern, Label, Start}, S, P, Done, C)
     end;
 one({extern, Label, Start}, S, P, Done, C) ->
     Token = make_ref(),
     Self = self(),
     Succeed = fun(V) -> extern_answer(Self, Token, Label, {succeed, V}) end,
     Fail = fun(E) -> extern_answer(Self, Token, Label, {fail, E}) end,
-    Cancel = started(fun() -> Start(Succeed, Fail) end, Token, S, P, Done, C),
+    Cancel = started(fun() -> Start(Succeed, Fail) end, C),
     Cancels = case is_function(Cancel, 0) of true -> Cancel; false -> none end,
     case get(geng_queue) of
         [] ->
@@ -367,7 +373,7 @@ one({binding, Start}, S, P, Done, C) ->
         end,
         ok
     end,
-    Cancel = started(fun() -> Start(Answer) end, Token, S, P, Done, C),
+    Cancel = started(fun() -> Start(Answer) end, C),
     Cancels = case is_function(Cancel, 0) of true -> Cancel; false -> none end,
     case get(geng_queue) of
         [] ->
@@ -381,10 +387,10 @@ one({binding, Start}, S, P, Done, C) ->
 %% record the outcome, under `geng_direct`, rather than the pair `one/5` makes
 %% for an answer that may come later or from elsewhere, with its token and
 %% slot. The row has answered when it returns, and the outcome is stepped on at
-%% once. A `sys` request met by a wait inside it hands the request back
-%% (`geng_adopt`, `in_place/5`), and the row runs again as an ordinary extern,
-%% whose `request/4` enters the request already sent rather than sending
-%% another; a kill or the parent's exit unwinds as `started/6`'s does. A row
+%% once. A `sys` request, a kill or the parent's exit met by a wait inside it
+%% hands the request back (`geng_adopt`, `in_place/5`), and the row runs again as
+%% an ordinary extern, whose `request/4` enters the request already sent rather
+%% than sending another. A row
 %% that answers twice, or does not answer, broke its declaration, and ends the
 %% tree naming it.
 direct(Label, Start, S, P, Done, C) ->
@@ -398,11 +404,7 @@ direct(Label, Start, S, P, Done, C) ->
     catch
         throw:geng_adopt ->
             erase(geng_direct),
-            one({extern, Label, Start}, S, P, Done, C);
-        throw:{geng_inplace, From, KRef, Why} ->
-            erase(geng_direct),
-            escalate(make_ref(), none, S, Done, C),
-            killed(P, From, KRef, Why)
+            one({extern, Label, Start}, S, P, Done, C)
     end.
 
 direct_succeed(V) -> directly({succeed, V}).
@@ -417,19 +419,9 @@ directly(T) ->
         _ -> ok
     end.
 
-%% A start function of a tree of one, under the process's context (D449), and
-%% a wait it made in place and was killed in (D470).
-started(F, Token, S, P, Done, C) ->
-    try
-        case C of
-            {} -> F();
-            _ -> started_with(C, fun(_) -> F() end, none)
-        end
-    catch
-        throw:{geng_inplace, From, KRef, Why} ->
-            escalate(Token, none, S, Done, C),
-            killed(P, From, KRef, Why)
-    end.
+%% A start function of a tree of one, under the process's context (D449).
+started(F, {}) -> F();
+started(F, C) -> started_with(C, fun(_) -> F() end, none).
 
 one_unwind(ok, V, [{map, F} | Rest], P, Done, C) ->
     one_unwind(ok, F(V), Rest, P, Done, C);
@@ -437,8 +429,12 @@ one_unwind(Kind, V, [{Kind, K} | Rest], P, Done, C) ->
     one(K(V), Rest, P, Done, C);
 one_unwind(Kind, V, [{sys, Kind, K} | Rest], P, Done, C) ->
     one(K(V), Rest, P, Done, C);
+one_unwind(ok, V, [{acquiring, Release, Use} | Rest], P, Done, C) ->
+    one(Use(V), [{release, fun() -> Release(V) end} | Rest], P, Done, C);
 one_unwind(Kind, V, [{release, Rel} | Rest], P, Done, C) ->
-    one({and_then, fun(_) -> outcome(Kind, V) end, Rel()}, Rest, P, Done, C);
+    one(Rel(), [{releasing, outcome(Kind, V), C} | Rest], P, Done, C);
+one_unwind(_, _, [{releasing, Outcome, Before} | Rest], P, Done, _) ->
+    one(Outcome, Rest, P, Done, Before);
 one_unwind(Kind, V, [{context, Before} | Rest], P, Done, _) ->
     one_unwind(Kind, V, Rest, P, Done, Before);
 one_unwind(Kind, V, [_ | Rest], P, Done, C) ->
@@ -722,7 +718,7 @@ drain() ->
 %% cancelled first. What `request/4` answers is the cancel function.
 %% ---------------------------------------------------------------------------
 
--dialyzer({no_improper_lists, [sched/1, request/4, in_place/5, call/3, called/4, drop_alias/1, drop_request/1]}).
+-dialyzer({no_improper_lists, [sched/1, sched_to_end/1, request/4, in_place/5, call/3, called/4, drop_alias/1, drop_request/1]}).
 
 request(Server, Request, Milliseconds, OnAnswer) ->
     case erase(geng_adopt) of
@@ -760,11 +756,10 @@ requested(R, Milliseconds, OnAnswer) ->
 %% rather than entering the request and returning to `one_wait`: there is no
 %% other Geng process to run meanwhile. The receive takes what `one_wait`'s
 %% would have: the reply and the monitor's `'DOWN'` by the request only
-%% (D404), the time limit, a kill and the parent's exit, which unwind to
-%% `one/5` as a throw so its brackets release as `one_wait`'s kill does, and a
-%% `sys` request, which is put back in the mailbox while the call becomes the
-%% entered request it would have been, so the scheduler answers `sys` and the
-%% reply still reaches the call. A message that is none of these stays where it
+%% (D404), the time limit, and a kill, the parent's exit and a `sys` request,
+%% which are put back in the mailbox while the call becomes the entered request
+%% it would have been, so the scheduler answers `sys` and kills, and the reply
+%% still reaches the call. A message that is none of these stays where it
 %% is for the next `one_wait`, which is also where a second answer from an
 %% extern is reported (D447).
 in_place(R, Ms, OnAnswer, Parent, Owned) ->
@@ -776,40 +771,43 @@ in_place(R, Ms, OnAnswer, Parent, Owned) ->
         {'DOWN', R, process, Server, Reason} ->
             OnAnswer({error, {Reason, Server}}),
             none;
-        {geng_kill, From, KRef} ->
-            drop_alias(R),
-            throw({geng_inplace, From, KRef, normal});
-        {'EXIT', Parent, Why} when Parent =/= undefined ->
-            drop_alias(R),
-            throw({geng_inplace, undefined, undefined, Why});
+        {geng_kill, _, _} = Msg ->
+            entered(Msg, R, Ms, OnAnswer);
+        {'EXIT', Parent, _} = Msg when Parent =/= undefined ->
+            entered(Msg, R, Ms, OnAnswer);
         {'EXIT', _, normal} ->
             in_place(R, Ms, OnAnswer, Parent, Owned);
         {'EXIT', _, Reason} ->
             exit(Reason);
         {system, _, _} = Msg when Owned ->
-            self() ! Msg,
-            case get(geng_direct) of
-                {waiting, _} ->
-                    %% D476: the row's continuations only record, so the
-                    %% request goes back to the row's ordinary start, whose
-                    %% `request/4` enters it; the time it had is kept.
-                    put(geng_adopt, {R, Ms}),
-                    throw(geng_adopt);
-                _ ->
-                    requested(R, Ms, OnAnswer)
-            end
+            entered(Msg, R, Ms, OnAnswer)
     after Ms ->
         drop_alias(R),
         OnAnswer(timeout),
         none
     end.
 
+%% The call as the entered request it would have been, and `Msg` for the
+%% scheduler's receive.
+entered(Msg, R, Ms, OnAnswer) ->
+    self() ! Msg,
+    case get(geng_direct) of
+        {waiting, _} ->
+            %% D476: the row's continuations only record, so the request goes
+            %% back to the row's ordinary start, whose `request/4` enters it;
+            %% the time it had is kept.
+            put(geng_adopt, {R, Ms}),
+            throw(geng_adopt);
+        _ ->
+            requested(R, Ms, OnAnswer)
+    end.
+
 %% D476 · A call's direct function's wait (`geng_client:call_direct`): the
 %% request sent and its answer received here, in a tree of one, as the shape
 %% `request/4`'s `OnAnswer` is handed: `{reply, Reply}`, `timeout` or
-%% `{error, {Reason, Server}}`. A kill or the parent's exit is thrown to
-%% `one/5`, and a `sys` request hands the request to the row's ordinary start,
-%% whose `request/4` enters it (`geng_adopt`).
+%% `{error, {Reason, Server}}`. A kill, the parent's exit or a `sys` request
+%% hands the request to the row's ordinary start, whose `request/4` enters it
+%% (`geng_adopt`).
 call(Server, Request, Milliseconds) ->
     R = erlang:monitor(process, Server, [{alias, demonitor}]),
     _ = erlang:send(Server, {'$gen_call', {self(), [alias | R]}, Request}, [noconnect]),
@@ -823,24 +821,25 @@ called(R, Ms, Parent, Owned) ->
             {reply, Reply};
         {'DOWN', R, process, Server, Reason} ->
             {error, {Reason, Server}};
-        {geng_kill, From, KRef} ->
-            drop_alias(R),
-            throw({geng_inplace, From, KRef, normal});
-        {'EXIT', Parent, Why} when Parent =/= undefined ->
-            drop_alias(R),
-            throw({geng_inplace, undefined, undefined, Why});
+        {geng_kill, _, _} = Msg ->
+            adopted(Msg, R, Ms);
+        {'EXIT', Parent, _} = Msg when Parent =/= undefined ->
+            adopted(Msg, R, Ms);
         {'EXIT', _, normal} ->
             called(R, Ms, Parent, Owned);
         {'EXIT', _, Reason} ->
             exit(Reason);
         {system, _, _} = Msg when Owned ->
-            self() ! Msg,
-            put(geng_adopt, {R, Ms}),
-            throw(geng_adopt)
+            adopted(Msg, R, Ms)
     after Ms ->
         drop_alias(R),
         timeout
     end.
+
+adopted(Msg, R, Ms) ->
+    self() ! Msg,
+    put(geng_adopt, {R, Ms}),
+    throw(geng_adopt).
 
 drop_alias(R) ->
     erlang:demonitor(R, [flush]),
@@ -848,9 +847,9 @@ drop_alias(R) ->
 
 %% D470 · `Done` called after `Milliseconds`, or `infinity`, unless cancelled
 %% first: in place in a tree of one, as `in_place` waits for a reply, and
-%% otherwise in a timer process whose cancel is the answer. A `sys` request
-%% met in place hands the time that is left to a timer, as a call hands its
-%% request to the scheduler.
+%% otherwise in a timer process whose cancel is the answer. A `sys` request, a
+%% kill or the parent's exit met in place hands the time that is left to a
+%% timer, as a call hands its request to the scheduler.
 sleep(Milliseconds, Done) ->
     case erase(geng_adopt_sleep) of
         undefined ->
@@ -864,29 +863,32 @@ sleep(Milliseconds, Done) ->
 
 slept(Ms, Deadline, Done, Parent, Owned) ->
     receive
-        {geng_kill, From, KRef} ->
-            throw({geng_inplace, From, KRef, normal});
-        {'EXIT', Parent, Why} when Parent =/= undefined ->
-            throw({geng_inplace, undefined, undefined, Why});
+        {geng_kill, _, _} = Msg ->
+            timed(Msg, deadline(Ms, Deadline), Done);
+        {'EXIT', Parent, _} = Msg when Parent =/= undefined ->
+            timed(Msg, deadline(Ms, Deadline), Done);
         {'EXIT', _, normal} ->
             D = deadline(Ms, Deadline),
             slept(left(D), D, Done, Parent, Owned);
         {'EXIT', _, Reason} ->
             exit(Reason);
         {system, _, _} = Msg when Owned ->
-            self() ! Msg,
-            case get(geng_direct) of
-                {waiting, _} ->
-                    %% D476: as `in_place`, the rest of the sleep is the
-                    %% ordinary start's, a timer for the time left.
-                    put(geng_adopt_sleep, left(deadline(Ms, Deadline))),
-                    throw(geng_adopt);
-                _ ->
-                    timer(left(deadline(Ms, Deadline)), Done)
-            end
+            timed(Msg, deadline(Ms, Deadline), Done)
     after Ms ->
         Done(),
         none
+    end.
+
+timed(Msg, Deadline, Done) ->
+    self() ! Msg,
+    case get(geng_direct) of
+        {waiting, _} ->
+            %% D476: as `in_place`, the rest of the sleep is the ordinary
+            %% start's, a timer for the time left.
+            put(geng_adopt_sleep, left(Deadline)),
+            throw(geng_adopt);
+        _ ->
+            timer(left(Deadline), Done)
     end.
 
 deadline(infinity, _) -> infinity;
@@ -984,14 +986,20 @@ sched_to_end(Parent) ->
     case get(geng_result) of
         undefined ->
             Owned = owned(),
+            Reqs = requests(),
             receive
                 {geng_answer, Gid, Token, T} -> deliver(Gid, Token, T), sched_to_end(Parent);
+                {[alias | R], _} = Msg when is_map_key(R, Reqs) -> answered(R, Msg), sched_to_end(Parent);
+                {'DOWN', R, process, _, _} = Msg when is_map_key(R, Reqs) -> answered(R, Msg), sched_to_end(Parent);
                 {'EXIT', _, normal} -> sched_to_end(Parent);
                 {'EXIT', Parent, _} -> sched_to_end(Parent);
                 {'EXIT', _, Reason} -> exit(Reason);
                 {system, From, Req} when Owned ->
                     sys:handle_system_msg(Req, From, Parent, ?MODULE, [], {sched_to_end, Parent});
                 _ when Owned -> sched_to_end(Parent)
+            after next_deadline(Reqs) ->
+                expire(Reqs),
+                sched_to_end(Parent)
             end;
         R ->
             R
@@ -1019,8 +1027,10 @@ system_code_change(Misc, _Module, _Vsn, _Extra) -> {ok, Misc}.
 %%   root    the task this process is working on, or none once it is finished;
 %%           `waiting` while it waits, or `{reading, Pid}` while it waits on
 %%           the source `Pid` (D567)
-%%   stack   frames, innermost first: {ok, K}, {error, K}, {map, F} (D477) or
-%%           {release, Rel}
+%%   stack   frames, innermost first: {ok, K}, {error, K}, {map, F} (D477),
+%%           {acquiring, Release, Use} (Dnene251), {release, Rel}, or
+%%           {releasing, Outcome, Ctx}, whose release handler is running and
+%%           which goes on with the outcome under the context (Dnene252)
 %%   wait    the identity of the wait in progress, or none
 %%   cancel  that wait's cancel function, or none
 %%   done    the identity of the wait it last finished, or none (D447)
@@ -1069,6 +1079,8 @@ step(Gid, P, {carried_answer, Src, Given, V}, Stack) ->
 %% pass can tell a reader nothing reaches from any other wait.
 step(Gid, P, {source_next, {geng_source, Pid, _}}, Stack) ->
     wait_on(Gid, P, fun(Answer) -> next_from(Pid, Answer) end, Stack, {reading, Pid});
+step(Gid, P, {kill, Killed}, Stack) ->
+    wait_on(Gid, P, fun(Answer) -> killing(Killed, Killed =:= Gid, Answer) end, Stack, waiting);
 step(Gid, P, {source_pass, T}, Stack) ->
     source_pass([P, T, Stack]),
     step(Gid, P, T, Stack);
@@ -1088,8 +1100,8 @@ step(Gid, P, {and_then_sys, K, T}, Stack) ->
     step(Gid, P, T, [{sys, ok, K} | Stack]);
 step(Gid, P, {on_error_sys, K, T}, Stack) ->
     step(Gid, P, T, [{sys, error, K} | Stack]);
-step(Gid, P, {bracket, Rel, T}, Stack) ->
-    step(Gid, P, T, [{release, Rel} | Stack]);
+step(Gid, P, {bracket, Release, Use, T}, Stack) ->
+    step(Gid, P, T, [{acquiring, Release, Use} | Stack]);
 step(Gid, P, {extern, Label, Start, _}, Stack) ->
     step(Gid, P, {extern, Label, Start}, Stack);
 step(Gid, P, {extern, Label, Start}, Stack) ->
@@ -1158,10 +1170,14 @@ unwind(Gid, P, Kind, V, [{sys, Kind, K} | Rest]) ->
         undefined -> ok;
         P2 -> step(Gid, P2, Next, Rest)
     end;
+unwind(Gid, P, ok, V, [{acquiring, Release, Use} | Rest]) ->
+    step(Gid, P, Use(V), [{release, fun() -> Release(V) end} | Rest]);
 unwind(Gid, P, Kind, V, [{release, Rel} | Rest]) ->
     %% A release handler is a `Task Never {}`, so the outcome cannot be
     %% replaced by a second failure.
-    step(Gid, P, {and_then, fun(_) -> outcome(Kind, V) end, Rel()}, Rest);
+    step(Gid, P, Rel(), [{releasing, outcome(Kind, V), maps:get(ctx, P)} | Rest]);
+unwind(Gid, P, _, _, [{releasing, Outcome, Before} | Rest]) ->
+    step(Gid, P#{ctx := Before}, Outcome, Rest);
 unwind(Gid, P, Kind, V, [_ | Rest]) ->
     unwind(Gid, P, Kind, V, Rest).
 
@@ -1179,14 +1195,56 @@ rawkill(Gid) ->
     case get({gp, Gid}) of
         undefined ->
             none;
-        #{stack := Stack, wait := W, cancel := C, root := Root} = P ->
+        #{stack := Stack} = P ->
+            case lists:keymember(releasing, 1, Stack) of
+                true -> rawkill_releasing(Gid, P, Stack);
+                false -> rawkill(Gid, P)
+            end
+    end.
+
+%% Dnene252 · Inside a release handler, the outermost if one is inside another,
+%% the process runs on to its end, wait and all, with nothing after it: no
+%% frames below, and nobody told of its outcome but the kills waiting for it
+%% (`end_of/1`). What was after it is done from here, from the outcome the
+%% handler was run on.
+rawkill_releasing(Gid, P, Stack) ->
+    {Outer, [{releasing, Outcome, C} | _] = Inner} =
+        lists:splitwith(fun(F) -> element(1, F) =/= releasing end, lists:reverse(Stack)),
+    Cut = P#{stack := lists:reverse(Inner)},
+    put({gp, Gid}, case Cut of
+        #{cut := true} -> Cut;
+        _ -> Cut#{cut => true, on_done := none}
+    end),
+    {Acquired, Left} = acquired(Outcome, lists:reverse(Outer), C, []),
+    seq([end_of(Gid) | Acquired ++ [Rel() || {release, Rel} <- Left]]).
+
+%% A task that ends when a process cut at its release handler has.
+end_of(Gid) ->
+    {binding, fun(Answer) ->
+        case get({gp, Gid}) of
+            undefined ->
+                Answer({succeed, #{}});
+            #{on_done := Before} = P ->
+                put({gp, Gid}, P#{on_done := fun(R) ->
+                    Answer({succeed, #{}}),
+                    case Before of none -> ok; _ -> Before(R) end
+                end})
+        end,
+        none
+    end}.
+
+rawkill(Gid, P) ->
+    case P of
+        #{stack := Stack, wait := W, cancel := C, root := Root} ->
             %% Answered by its source but not yet stepped: nobody read the
             %% event, so it goes back to the front of the source's queue
-            %% (D377, §BM16).
-            case {W, Root} of
-                {none, {source_answer, Src, V}} -> Src ! {push_front, V};
-                {none, {carried_answer, Src, Given, _}} -> Src ! {push_front, Given};
-                _ -> ok
+            %% (D377, §BM16). Any other answer may have acquired what a
+            %% bracket is to release (Dnene251).
+            {Acquired, Left} = case {W, Root} of
+                {none, {source_answer, Src, V}} -> Src ! {push_front, V}, {[], Stack};
+                {none, {carried_answer, Src, Given, _}} -> Src ! {push_front, Given}, {[], Stack};
+                {none, _} -> acquired(Root, Stack, maps:get(ctx, P), []);
+                _ -> {[], Stack}
             end,
             %% The wait and its cancel are cleared first, so a late answer is
             %% ignored whether or not the wait could be cancelled. What the
@@ -1207,7 +1265,7 @@ rawkill(Gid) ->
                 end,
             %% Each RELEASE frame's thunk is taken and the frame cleared, so a
             %% second kill releases nothing twice.
-            Rels = [Rel() || {release, Rel} <- Stack],
+            Rels = Acquired ++ [Rel() || {release, Rel} <- Left],
             case W of
                 none ->
                     put({gp, Gid},
@@ -1220,6 +1278,37 @@ rawkill(Gid) ->
             seq(First ++ Rels)
     end.
 
+%% Dnene251 · A process answered and not stepped since may have acquired what a
+%% `bracket` is to release (m1b-bracket.md §E19). If it is acquiring, this runs
+%% what is pure between the answer and the resource, and answers the releases it
+%% comes to, innermost first and the resource's last, and the stack that is left.
+%% A wait is not begun: what needs one had not acquired.
+acquired(T, Stack, C, Rels) ->
+    case lists:keymember(acquiring, 1, Stack) of
+        true -> acquiring(T, Stack, C, Rels);
+        false -> {lists:reverse(Rels), Stack}
+    end.
+
+acquiring({succeed, V}, [{acquiring, Release, _} | S], _, Rels) ->
+    {lists:reverse(Rels, [Release(V)]), S};
+acquiring({fail, _} = T, [{acquiring, _, _} | S], C, Rels) -> acquired(T, S, C, Rels);
+acquiring({succeed, V}, [{ok, K} | S], C, Rels) -> acquiring(K(V), S, C, Rels);
+acquiring({succeed, V}, [{map, F} | S], C, Rels) -> acquiring({succeed, F(V)}, S, C, Rels);
+acquiring({fail, E}, [{error, K} | S], C, Rels) -> acquiring(K(E), S, C, Rels);
+acquiring(T, [Frame | S], C, Rels) when element(1, T) =:= succeed; element(1, T) =:= fail ->
+    case Frame of
+        {release, Rel} -> acquiring(T, S, C, [Rel() | Rels]);
+        {context, Before} -> acquiring(T, S, Before, Rels);
+        _ -> acquiring(T, S, C, Rels)
+    end;
+acquiring({and_then, K, T}, S, C, Rels) -> acquiring(T, [{ok, K} | S], C, Rels);
+acquiring({map, F, T}, S, C, Rels) -> acquiring(T, [{map, F} | S], C, Rels);
+acquiring({on_error, K, T}, S, C, Rels) -> acquiring(T, [{error, K} | S], C, Rels);
+acquiring({context}, S, C, Rels) -> acquiring({succeed, C}, S, C, Rels);
+acquiring({with_context, C2, T}, S, C, Rels) -> acquiring(T, [{context, C} | S], C2, Rels);
+acquiring({source_pass, T}, S, C, Rels) -> acquiring(T, S, C, Rels);
+acquiring(_, S, _, Rels) -> {lists:reverse(Rels), S}.
+
 seq([]) -> none;
 seq([T]) -> T;
 seq([T | Ts]) -> {and_then, fun(_) -> seq(Ts) end, T}.
@@ -1229,17 +1318,23 @@ seq([T | Ts]) -> {and_then, fun(_) -> seq(Ts) end, T}.
 task_kill({geng_id, Gid, _}) ->
     task_kill(Gid);
 task_kill(Gid) ->
-    {binding, fun(Answer) ->
-        case rawkill(Gid) of
-            none ->
-                Answer({succeed, #{}});
-            Pending ->
-                new_proc({and_then,
-                          fun(_) -> Answer({succeed, #{}}), {succeed, #{}} end,
-                          Pending})
-        end,
-        none
-    end}.
+    {kill, Gid}.
+
+killing(Gid, Itself, Answer) ->
+    case rawkill(Gid) of
+        none ->
+            Answer({succeed, #{}});
+        Pending when Itself ->
+            %% A release handler that kills its own process: it cannot wait for
+            %% its own end, so the kill takes effect when it gets there.
+            new_proc(Pending),
+            Answer({succeed, #{}});
+        Pending ->
+            new_proc({and_then,
+                      fun(_) -> Answer({succeed, #{}}), {succeed, #{}} end,
+                      Pending})
+    end,
+    none.
 
 %% `Process.spawn`: a fiber of this scheduler, answered at once (D283).
 %%

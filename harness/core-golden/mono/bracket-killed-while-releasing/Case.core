@@ -1,0 +1,685 @@
+module Case
+
+-- exports
+  Case.run
+
+-- aliases
+  Case.Gate = { begun : Source.Source {  }, opened : Source.Source {  } }
+
+-- files
+  0 Case
+  1 Basics
+  2 Source
+
+-- typed
+  run
+  release
+  section
+  slowly
+  ends
+  killedInside
+  succeeded
+  failed
+  around
+  within
+  acquired
+  twice
+  raced
+  itself
+  handler
+  newGate
+  waitAt
+  whenBegun
+
+newGate : Task.Internal.Task x { begun : Source.Source {  }, opened : Source.Source {  } }
+newGate =
+  app
+    Task.map2
+    \begun, opened ->
+      record
+        .begun =
+          begun
+        .opened =
+          opened
+    Source.new
+    Source.new
+
+newGate$kP : Task.Internal.Task Basics.$P { begun : Source.Source {  }, opened : Source.Source {  } }
+newGate$kP =
+  app
+    Task.map2$kPPPP
+    \begun, opened ->
+      record
+        .begun =
+          begun
+        .opened =
+          opened
+    Source.new$kUP
+    Source.new$kUP
+
+waitAt : ({ begun : Source.Source {  }, opened : Source.Source {  } } -> Task.Internal.Task x {  })
+waitAt =
+  \gate ->
+    app
+      Task.map
+      \$0 ->
+        record
+      app
+        Task.andThen
+        \$0 ->
+          app
+            Task.map
+            Array.first
+            app
+              Source.nextPrim
+              access .opened
+                gate
+        app
+          Source.emit
+          access .begun
+            gate
+          record
+
+waitAt$kP : ({ begun : Source.Source {  }, opened : Source.Source {  } } -> Task.Internal.Task Basics.$P {  })
+waitAt$kP =
+  \gate ->
+    app
+      Task.map$kPUP
+      \$0 ->
+        record
+      app
+        Task.andThen$kUPP
+        \$0 ->
+          app
+            Task.map$kPPP
+            Array.first$kU
+            app
+              Source.nextPrim$kUP
+              access .opened
+                gate
+        app
+          Source.emit$kUP
+          access .begun
+            gate
+          record
+
+whenBegun : ({ begun : Source.Source {  }, opened : Source.Source {  } }, Task.Internal.Task x a -> Task.Internal.Task x a)
+whenBegun =
+  \gate, task ->
+    app
+      Task.andThen
+      \$0 ->
+        task
+      app
+        Task.andThen
+        \$0 ->
+          app
+            Process.spawn
+            app
+              Task.andThen
+              \$0 ->
+                app
+                  Source.emit
+                  access .opened
+                    gate
+                  record
+              app
+                Process.sleep
+                5.0f64
+        app
+          Task.map
+          Array.first
+          app
+            Source.nextPrim
+            access .begun
+              gate
+
+whenBegun$kPP : ({ begun : Source.Source {  }, opened : Source.Source {  } }, Task.Internal.Task Basics.$P Basics.$P -> Task.Internal.Task Basics.$P Basics.$P)
+whenBegun$kPP =
+  \gate, task ->
+    app
+      Task.andThen$kPPP
+      \$0 ->
+        task
+      app
+        Task.andThen$kPPP
+        \$0 ->
+          app
+            Process.spawn$kUUP
+            app
+              Task.andThen$kUUU
+              \$0 ->
+                app
+                  Source.emit$kUU
+                  access .opened
+                    gate
+                  record
+              app
+                Process.sleep
+                5.0f64
+        app
+          Task.map$kPPP
+          Array.first$kU
+          app
+            Source.nextPrim$kUP
+            access .begun
+              gate
+
+whenBegun$kUP : ({ begun : Source.Source {  }, opened : Source.Source {  } }, Task.Internal.Task Basics.$P {  } -> Task.Internal.Task Basics.$P {  })
+whenBegun$kUP =
+  \gate, task ->
+    app
+      Task.andThen$kPUP
+      \$0 ->
+        task
+      app
+        Task.andThen$kPPP
+        \$0 ->
+          app
+            Process.spawn$kUUP
+            app
+              Task.andThen$kUUU
+              \$0 ->
+                app
+                  Source.emit$kUU
+                  access .opened
+                    gate
+                  record
+              app
+                Process.sleep
+                5.0f64
+        app
+          Task.map$kPPP
+          Array.first$kU
+          app
+            Source.nextPrim$kUP
+            access .begun
+              gate
+
+run : ((String.String -> Task.Internal.Task Basics.Never {  }) -> Task.Internal.Task Basics.Never {  })
+run =
+  \write ->
+    let
+      release =
+        \name ->
+          app
+            write
+            prim str_append
+              "release "
+              name
+    in
+      let
+        section =
+          \name, task ->
+            app
+              Task.andThen$kPUP
+              task
+              app
+                Task.andThen$kUPP
+                \$0 ->
+                  Case.newGate$kP
+                app
+                  write
+                  prim str_append
+                    "-- "
+                    name
+      in
+        let
+          slowly =
+            \gate, name ->
+              app
+                Task.andThen$kUUP
+                \$0 ->
+                  app
+                    release
+                    name
+                app
+                  Case.waitAt$kP
+                  gate
+        in
+          let
+            ends$kUU =
+              \gate, name, body ->
+                app
+                  Task.bracket$kUPU
+                  app
+                    Task.succeed$kPU
+                    name
+                  app
+                    slowly
+                    gate
+                  \$0 ->
+                    body
+            ends$kUP =
+              \gate, name, body ->
+                app
+                  Task.bracket$kUPP
+                  app
+                    Task.succeed$kPP
+                    name
+                  app
+                    slowly
+                    gate
+                  \$0 ->
+                    body
+            ends$kPU =
+              \gate, name, body ->
+                app
+                  Task.bracket$kPPU
+                  app
+                    Task.succeed$kPU
+                    name
+                  app
+                    slowly
+                    gate
+                  \$0 ->
+                    body
+            ends$kPP =
+              \gate, name, body ->
+                app
+                  Task.bracket$kPPP
+                  app
+                    Task.succeed$kPP
+                    name
+                  app
+                    slowly
+                    gate
+                  \$0 ->
+                    body
+          in
+            let
+              killedInside$kUU =
+                \gate, task ->
+                  app
+                    Task.andThen$kUUP
+                    \$0 ->
+                      app
+                        write
+                        "killed"
+                    app
+                      Task.andThen$kPUP
+                      \id ->
+                        app
+                          Case.whenBegun$kUP
+                          gate
+                          app
+                            Process.kill$kP
+                            id
+                      app
+                        Process.spawn$kUUP
+                        app
+                          Task.andThen$kUUU
+                          \$0 ->
+                            app
+                              Task.onError$kUPU
+                              Basics.never$kP
+                              app
+                                write
+                                "it went on"
+                          task
+              killedInside$kUP =
+                \gate, task ->
+                  app
+                    Task.andThen$kUUP
+                    \$0 ->
+                      app
+                        write
+                        "killed"
+                    app
+                      Task.andThen$kPUP
+                      \id ->
+                        app
+                          Case.whenBegun$kUP
+                          gate
+                          app
+                            Process.kill$kP
+                            id
+                      app
+                        Process.spawn$kUPP
+                        app
+                          Task.andThen$kUUP
+                          \$0 ->
+                            app
+                              Task.onError$kUPP
+                              Basics.never$kP
+                              app
+                                write
+                                "it went on"
+                          task
+            in
+              let
+                succeeded =
+                  \gate ->
+                    app
+                      killedInside$kUU
+                      gate
+                      app
+                        ends$kUU
+                        gate
+                        "after a success"
+                        app
+                          Task.succeed$kUU
+                          record
+              in
+                let
+                  failed =
+                    \gate ->
+                      app
+                        killedInside$kUP
+                        gate
+                        app
+                          ends$kUP
+                          gate
+                          "after a failure"
+                          app
+                            Task.fail$kUP
+                            "a failure"
+                in
+                  let
+                    around =
+                      \gate ->
+                        app
+                          killedInside$kUU
+                          gate
+                          app
+                            Task.bracket$kUPU
+                            app
+                              Task.succeed$kPU
+                              "outer"
+                            release
+                            \$0 ->
+                              app
+                                ends$kUU
+                                gate
+                                "inner"
+                                app
+                                  Task.succeed$kUU
+                                  record
+                  in
+                    let
+                      within =
+                        \gate ->
+                          app
+                            killedInside$kUU
+                            gate
+                            app
+                              Task.bracket$kUPU
+                              app
+                                Task.succeed$kPU
+                                "the handler"
+                              \name ->
+                                app
+                                  Task.andThen$kUUP
+                                  \$0 ->
+                                    app
+                                      release
+                                      name
+                                  app
+                                    ends$kUP
+                                    gate
+                                    "a handler's own"
+                                    app
+                                      Task.succeed$kUP
+                                      record
+                              \$0 ->
+                                app
+                                  Task.succeed$kUU
+                                  record
+                    in
+                      let
+                        acquired =
+                          \gate ->
+                            app
+                              killedInside$kUU
+                              gate
+                              app
+                                Task.bracket$kUPU
+                                app
+                                  Task.map$kPPU
+                                  \name ->
+                                    prim str_append
+                                      name
+                                      ", mapped"
+                                  app
+                                    ends$kPU
+                                    gate
+                                    "the lock"
+                                    app
+                                      Task.succeed$kPU
+                                      "the file"
+                                release
+                                \$0 ->
+                                  app
+                                    Task.onError$kUPU
+                                    Basics.never$kP
+                                    app
+                                      write
+                                      "a body ran"
+                      in
+                        let
+                          twice =
+                            \gate ->
+                              app
+                                Task.andThen$kUUP
+                                \$0 ->
+                                  app
+                                    write
+                                    "killed twice"
+                                app
+                                  Task.andThen$kPUP
+                                  \id ->
+                                    app
+                                      Case.whenBegun$kUP
+                                      gate
+                                      app
+                                        Task.andThen$kPUP
+                                        \$0 ->
+                                          app
+                                            Process.kill$kP
+                                            id
+                                        app
+                                          Task.concurrent$kUP
+                                          array
+                                            app
+                                              Process.kill$kP
+                                              id
+                                            app
+                                              Process.kill$kP
+                                              id
+                                  app
+                                    Process.spawn$kUUP
+                                    app
+                                      Task.bracket$kUPU
+                                      app
+                                        Task.succeed$kPU
+                                        "outer"
+                                      release
+                                      \$0 ->
+                                        app
+                                          ends$kUU
+                                          gate
+                                          "once"
+                                          app
+                                            Task.succeed$kUU
+                                            record
+                        in
+                          let
+                            raced =
+                              \gate ->
+                                app
+                                  Task.andThen$kPUP
+                                  write
+                                  app
+                                    Task.onError$kPPP
+                                    \error ->
+                                      app
+                                        Task.succeed$kPP
+                                        prim str_append
+                                          "failed: "
+                                          error
+                                    app
+                                      Task.race$kPP
+                                      app
+                                        ends$kPP
+                                        gate
+                                        "a race's loser"
+                                        app
+                                          Task.succeed$kPP
+                                          "won"
+                                      array
+                                        app
+                                          Case.whenBegun$kPP
+                                          gate
+                                          app
+                                            Task.fail$kPP
+                                            "lost"
+                          in
+                            let
+                              itself =
+                                \gate ->
+                                  app
+                                    Task.andThen$kPUP
+                                    \ids ->
+                                      let
+                                        handler =
+                                          \name ->
+                                            app
+                                              Task.andThen$kUUP
+                                              \$0 ->
+                                                app
+                                                  release
+                                                  name
+                                              app
+                                                Task.andThen$kPUP
+                                                \id ->
+                                                  case
+                                                    id
+                                                  of
+                                                    Maybe.Nothing#1 ->
+                                                      app
+                                                        write
+                                                        "no id"
+                                                    (Maybe.Just#0 _) ->
+                                                      case
+                                                        id
+                                                      of
+                                                        (Maybe.Just#0 own) ->
+                                                          app
+                                                            Process.kill$kP
+                                                            own
+
+
+                                                app
+                                                  Task.map$kPPP
+                                                  Array.first$kP
+                                                  app
+                                                    Source.nextPrim$kPP
+                                                    ids
+                                      in
+                                        app
+                                          Task.map$kPUP
+                                          \$0 ->
+                                            record
+                                          app
+                                            Task.andThen$kUPP
+                                            \$0 ->
+                                              app
+                                                Task.map$kPPP
+                                                Array.first$kU
+                                                app
+                                                  Source.nextPrim$kUP
+                                                  access .begun
+                                                    gate
+                                            let
+                                              $n0 =
+                                                app
+                                                  Task.andThen$kUUP
+                                                  \$0 ->
+                                                    app
+                                                      write
+                                                      "it went on"
+                                                  app
+                                                    Task.bracket$kUPP
+                                                    app
+                                                      Task.succeed$kPP
+                                                      "outer"
+                                                    \name ->
+                                                      app
+                                                        Task.andThen$kUUP
+                                                        \$0 ->
+                                                          app
+                                                            Source.emit$kUP
+                                                            access .begun
+                                                              gate
+                                                            record
+                                                        app
+                                                          release
+                                                          name
+                                                    \$0 ->
+                                                      app
+                                                        Task.bracket$kUPP
+                                                        app
+                                                          Task.succeed$kPP
+                                                          "itself"
+                                                        handler
+                                                        \$0 ->
+                                                          app
+                                                            Task.succeed$kUP
+                                                            record
+                                              $q97 =
+                                                app
+                                                  Process.spawn$kUPP
+                                                  $n0
+                                            in
+                                              app
+                                                Task.andThen$kPUP
+                                                app
+                                                  Source.emit$kPP
+                                                  ids
+                                                $q97
+                                    Source.new$kPP
+                            in
+                              app
+                                Task.map$kPUP
+                                \$0 ->
+                                  record
+                                let
+                                  $n2 =
+                                    array
+                                      app
+                                        section
+                                        "a body that succeeded"
+                                        succeeded
+                                      app
+                                        section
+                                        "a body that failed"
+                                        failed
+                                      app
+                                        section
+                                        "a bracket around it"
+                                        around
+                                      app
+                                        section
+                                        "a handler inside a handler"
+                                        within
+                                      app
+                                        section
+                                        "a bracket that acquired"
+                                        acquired
+                                      app
+                                        section
+                                        "killed twice"
+                                        twice
+                                      app
+                                        section
+                                        "a race"
+                                        raced
+                                      app
+                                        section
+                                        "a handler that kills its own process"
+                                        itself
+                                in
+                                  app
+                                    Task.sequence$kUP
+                                    $n2
+

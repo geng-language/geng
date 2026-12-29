@@ -69,7 +69,8 @@ Four clauses, and the corpus holds the first three:
    not running it at all. `bracket` acquires first, so this is the boundary of
    the guarantee rather than a hole in it.
 4. **The task was cancelled.** Release runs. §E7 is what that cost and what it
-   does not yet promise.
+   does not yet promise, and §E19 and §E20 are a cancellation between two of
+   its steps.
 
 Nested brackets release **innermost-first** — the acquisition order reversed.
 It is the clause that makes `bracket` compose rather than merely exist: the
@@ -623,7 +624,7 @@ A task is an immutable tree of six kinds of node:
 | BINDING | a *start* function (§E18.4) | `source_*`, every `Task` extern, `spawn`, `kill`, the scopes |
 | AND_THEN | a continuation and a task | `task_andThen` |
 | ON_ERROR | a continuation and a task | `task_onError` |
-| BRACKET | a release thunk and a task | `task_bracket` |
+| BRACKET | *release*, *use* and the task that acquires what they take (§E19) | `task_bracket` |
 
 A node is a value and may be run by any number of processes at once, even
 the same node: an extern with no arguments is one BINDING for the whole
@@ -633,28 +634,36 @@ to the process running it:
 | process field | meaning |
 |---|---|
 | `root` | the task this process is working on, or *nothing* once it is killed or finished |
-| `stack` | a list of frames, innermost first: CONTINUE-SUCCESS *k*, CONTINUE-FAILURE *k*, or RELEASE *r* |
+| `stack` | a list of frames, innermost first: CONTINUE-SUCCESS *k*, CONTINUE-FAILURE *k*, ACQUIRING *release* *use* (§E19), RELEASE *r*, or RELEASING *outcome* *context* (§E20) |
 | `wait` | the identity of the wait in progress, or *nothing* |
 | `cancel` | that wait's cancel function, or *nothing* |
 
-`bracket acquire release use` is `acquire` followed by a BRACKET node over
-`use resource` whose release thunk is `release resource`. So a failed
-acquisition never pushes a frame, which is §E2's clause 3.
+`bracket acquire release use` is a BRACKET node over `acquire`. Its ACQUIRING
+frame becomes a RELEASE of `release resource`, over `use resource`, when the
+resource reaches it. A failed acquisition passes the frame, so it releases
+nothing, which is §E2's clause 3. *Amended by Dnene251: it was `acquire`
+followed by a BRACKET over `use resource`, so a process killed between the two
+had no frame (§E19).*
 
 ### E18.2 · The step
 
 A process advances by repeating, while `root` is not nothing:
 
 1. **SUCCEED or FAIL.** Pop frames until the top is a CONTINUE of the same
-   outcome. A popped RELEASE frame is not discarded. The root becomes "run the
-   release, then this outcome unchanged", `andThen (\_ -> outcome) (release
-   ())`, the frame is popped, and the step continues. A release handler is a
+   outcome. A popped RELEASE frame is not discarded. RELEASING, which holds this
+   outcome and the context, takes its place, `release ()` becomes the root, and
+   the step continues. When the handler's end reaches RELEASING, the frame is
+   popped, its outcome is the root again, and the kills waiting for it are
+   answered (§E20). A release handler is a
    `Task Never {}`, so the outcome cannot be replaced by a second failure. If
-   the stack empties first, the process is finished. Otherwise apply the frame's continuation to the value,
+   the stack empties first, the process is finished. A SUCCEED that reaches an
+   ACQUIRING frame replaces it with RELEASE, `release resource`, and `use
+   resource` becomes the root. Otherwise apply the frame's continuation to the value,
    make the result the root, and pop the frame.
 2. **AND_THEN or ON_ERROR.** Push CONTINUE-SUCCESS or CONTINUE-FAILURE with its
    continuation. The inner task becomes the root.
-3. **BRACKET.** Push RELEASE with its thunk. The inner task becomes the root.
+3. **BRACKET.** Push ACQUIRING with its two functions. The inner task becomes
+   the root.
 4. **BINDING.** Begin a wait (§E18.4) and **stop stepping this process.**
 
 RELEASE matches neither outcome, so both unwinds reach it. That is §E2's
@@ -711,13 +720,16 @@ First the process gets a fresh wait identity (`wait := new token`,
 ### E18.5 · Cancellation hands back a task
 
 `rawKill process` answers the task that the cancellation still has to run, or
-nothing if there is nothing left:
+nothing if there is nothing left. A process with a RELEASING frame is §E20's.
+Otherwise:
 
 1. If the process is waiting, clear `wait` and `cancel` **first**, so that a
    late answer is ignored whether or not the wait can be cancelled. Then call
    the cancel function if there was one, and put what it returns first in the
    list of steps. That orders an inner scope's releases before this process's
-   own.
+   own. If it is not waiting, it has an answer it has not stepped: give the
+   answer back if it can be (D377), and otherwise find what it had acquired
+   (§E19), whose release and any inside it come first.
 2. Walk the stack from the innermost frame. Each RELEASE frame with a thunk
    adds the thunk to the steps and **clears it**, so that a second kill
    releases nothing twice.
@@ -857,3 +869,131 @@ Two behaviours stay open, as X5 said. A kill racing a settle inside the same
 `concurrent` is not waited for (§E12), and `map2` is unexplainedly slow (X5,
 §1.8). A backend that finds either is expected to report it rather than copy
 it.
+
+## E19 · Killed between the acquisition and the body — **Dnene251**
+
+> **An acquisition that has been answered has acquired. If its process is
+> killed before it goes on, what is pure between the answer and the resource is
+> run to find the resource, and the resource is released. A wait there is not
+> begun, and then nothing was acquired.**
+
+*2026-12-28.* A process is answered in one batch of the run queue and goes on
+in the next (§E18.3), and a kill can come between. The specification made
+`bracket` an `andThen` after `acquire`, whose continuation pushed the RELEASE
+frame, so in that state the resource was open and no frame said so. Nothing
+released it. It was found writing the JVM's scheduler from §E18, and it was in
+all three that were already there, since they are the same specification:
+
+```gren
+Process.spawn (Task.bracket (say "acquired") (\_ -> say "released") (\_ -> Process.sleep 50))
+    |> Task.andThen Process.kill
+```
+
+printed `acquired` and never `released` on JavaScript, the BEAM and natively. A
+scope does it with no `Process` in sight: a `race` or a `concurrent` whose
+settle comes in the batch that answered a sibling's acquisition kills the
+sibling there. That is §E2's clause 4 not held.
+
+**The frame is there from the start.** BRACKET now holds `acquire` and pushes
+ACQUIRING before it, which becomes RELEASE when the resource arrives. A kill
+that finds a process with an answer it has not stepped, and an ACQUIRING frame
+on its stack, goes on from the answer as the step would, through continuations,
+`map`s and contexts:
+
+- **It reaches the frame with a success.** That value is the resource, and
+  `release resource` joins the steps.
+- **It reaches the frame with a failure.** Nothing was acquired. If another
+  ACQUIRING frame is further out, the failure may still be recovered from inside
+  that one's acquisition, so it goes on. If none is, it stops, and nothing
+  outside a bracket's acquisition is ever run by a kill.
+- **It comes to a wait, or to a bracket of its own.** It stops, and nothing was
+  acquired.
+- **It passes a RELEASE frame**, which is an acquisition that is itself a
+  `bracket`. That handler joins the steps first, so a lock is given up before
+  the file it was held to open is closed, as without a kill.
+
+The rest of the stack's releases follow, so the order is innermost first
+throughout.
+
+**Not chosen: release only when the answer is the resource itself.** It is
+simpler, and `open path |> Task.map wrap` would leak. Running the pure steps is
+running what the process was about to run, and they can have no effect.
+
+**Not chosen: let the process run on to its next wait and kill it there.** It
+is the same rule, but a kill would then finish in a later batch than the one it
+came in, for every process and not only one that is acquiring.
+
+**An event is given back and not released.** An acquisition that is
+`Source.next`, or a race that carries one, keeps D377 and Dnene122: the event was
+never read, so it goes back to its source.
+
+**What is still the program's.** An acquisition that waits twice is two
+acquisitions, and a kill at the second wait releases neither: each wants a
+`bracket` of its own. And an operation that has not answered has not acquired by
+this rule, though its host may finish it later; the answer is dropped (D286),
+and what it carried is the row's to close.
+
+`bracket-killed-after-acquire` holds each line of the rule, and failed in its
+eight releasing rows on the three targets before the change. A row of
+`geng_rt_rules.erl` holds the BEAM's own.
+
+## E20 · Killed inside a release handler — **Dnene252**
+
+> **A release handler that has begun runs to its end. A kill that comes while
+> it waits lets it, and waits for it, and then runs the releases of the
+> brackets around it.**
+
+*2026-12-28, the same day.* The step took the RELEASE frame off the stack to run
+its handler, as `andThen (\_ -> outcome) (release ())`. So a kill that came
+while the handler waited found no frame, cancelled the wait, and answered. A
+handler that flushes and then closes did not close. Measured with a handler that
+is `Process.sleep 100` and then a write, killed at 30 ms: JavaScript, the BEAM
+and native all answered at once and never wrote. The frame was cleared so that
+no handler runs twice, and what it cost was that one might not run once.
+
+A handler begun *by* a kill never had this: it runs in a process that nothing
+has a handle to (§E12). This is the same promise for one begun by the body's own
+end.
+
+**RELEASING says that a handler is running, and for what.** It stays under the
+handler with the outcome the handler was run on and the context to go back to.
+`rawKill` of a process that has one:
+
+1. Finds the **outermost** RELEASING frame, since a handler may hold a bracket
+   whose own handler is running, and it is the whole handler that runs to its
+   end.
+2. Cuts the stack below it. The process is not otherwise touched: its wait
+   stands, an answer it has not stepped is not given back, and it goes on until
+   it reaches the frame, and there it ends.
+3. Answers these steps: wait for that end; then what a kill of a process with
+   RELEASING's outcome and the frames below would do, §E19's first. So a file
+   opened under a lock is closed after the lock that was being given up is.
+
+A second kill finds the frame again with nothing below it, and waits for the
+handler as the first does.
+
+**A handler that kills its own process** cannot wait for its own end. That kill
+answers at once and takes effect when the handler ends. Two handlers that each
+kill the other's process, or one that waits for a child that kills it, do wait
+for each other for ever, as two tasks that each await the other do.
+
+**What it costs.** A kill may now take as long as a handler that had begun, as it
+always took as long as one that had not. A handler that never ends is a kill
+that never answers, in both.
+
+**On the BEAM a wait may be made in place** (D470, D476), inside the start
+function, and a kill met there was thrown out through it, which lost the wait. It
+is now put back in the mailbox while the wait becomes the scheduler's, which is
+what a `sys` request met there already did, so every kill finds its process
+waiting on a wait that still stands.
+
+**Found on the way: a tree being killed did not take a server's reply.**
+`sched_to_end`, the BEAM's loop from a tree's kill to its end, took answers and
+not D445's requests or their time limits. A release handler that called a
+`gen_server` when its whole tree was killed waited for ever, and so did the
+killer. It takes both now.
+
+`bracket-killed-while-releasing` holds the rule on every target and failed in
+every section before. Eight rows of `geng_rt_rules.erl` hold the BEAM's waits in
+place, the time limit and the reply: before, seven lost the handler's end and one
+hung.

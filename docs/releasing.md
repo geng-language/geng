@@ -6084,3 +6084,18 @@ What is on the branch, in order:
    b0fa1f556, so that `scaling` holds the fix here too. Gates: `native` 14 of
    14, `scaling` on the probe 7 series and 0 failures, the largest
    function 158 or 612 statements at every size.
+21. **A bracket's release lost to a kill at its edges** (`main`'s 0b9e1387c,
+   `m1b-bracket.md` §E19 and §E20, Dnene251 and Dnene252). A kill between
+   an acquisition's answer and the body leaked what was acquired, since the
+   frame was pushed only by the continuation after `acquire`; BRACKET now
+   pushes an ACQUIRING frame before it. A kill while a release handler
+   waited abandoned the rest of the handler; a RELEASING frame now stays
+   under it, and the kill waits for it to end. On the BEAM, a kill met in a
+   wait made in place goes back to the mailbox, and `sched_to_end` takes
+   replies and time limits. `accept/bracket-killed-after-acquire` and
+   `bracket-killed-while-releasing` failed on all three targets here and
+   pass now. With this item the generated files the ports moved are
+   recorded again: `core-golden`'s two `deps.sha256`, `core-proved`, the
+   wire's counts and the five backend recordings, which items 14 and 19
+   moved as well. Gates: the bracket cases 105 pass and 5 skip of 110,
+   `beam` and `native` hold, `refine`'s `core` case.
