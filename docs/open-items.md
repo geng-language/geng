@@ -1811,7 +1811,7 @@ from a run.
       did to `\p{Ll}` in `compiler-common`; and whether matching is linear
       time or backtracking, and how backtracking is bounded if it is.
 
-- [ ] **Three places in the Haskell tree still ask `Data.Char` what a letter
+- [x] **Three places in the Haskell tree still ask `Data.Char` what a letter
       is** (§T23.2, 2026-09-13). `Parse/Variable.hs` reads the pinned table
       since D165, so the parser no longer does. What is left:
       - `builder/src/Build.hs:1059` accepts a module name with `Char.isUpper` and
@@ -1842,7 +1842,7 @@ from a run.
       names, refused by both parsers at the declaration. What remains here is
       `Build.hs`'s `isGoodName`, which `geng make` does not reach, and the REPL's
       and the error renderer's `Data.Char` calls.*
-
+      *Closed 2026-12-29 (`m4-self-host.md` §SH94): that tree is gone.*
 - [ ] **The formatter carries a second, hand-written definition of
       "printable"** (§T19.5, 2026-09-12). `gren-format-lib`'s
       `Formatter/Logical/LiteralFormat.gren` decides whether a `\u{...}` escape
@@ -7326,13 +7326,16 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       the runtime cannot undo an emit to a reader or a write to a pipe in
       general. `Task.race`'s documentation says to act on an item once the
       race has answered.
-- [ ] **The fork's Haskell suite is not gated** (`geng-doc.md` §DC21,
+- [x] **The fork's Haskell suite is not gated** (`geng-doc.md` §DC21,
       2026-12-07). `cabal test gren-tests` had not compiled since Dgmk48
       (2026-12-04), when `PkgOutline` gained a `TargetRule` that
       `tests/Gren/DetailsSpec.hs` did not give, and nothing noticed. It
       builds again, and only the new `Json.DecodeSpec` was run. Whether the
       rest pass is not known, and a gate that builds and runs it is the
       fix.
+      *Closed 2026-12-29 (`m4-self-host.md` §SH94): the suite went with the
+      Haskell. What it held that nothing else did, the Core lint's own tests
+      and the table of primitives, is `internal/passes/tests`, in `suites`.*
 - [ ] **Does stock Gren lose a JSON string's type past column 65,536?**
       (`geng-doc.md` §DC21). `Json.Decode.customString` is stock Gren's,
       and it parsed a string from the string's own place in the file, with
@@ -9048,8 +9051,9 @@ every milestone piece starts (a survey that is meant to find things):
       not write the front end's map within 48 GB; §SH18 withdraws that: it
       writes it in 7.4 s and 1.26 GB.) Fix in the Geng backend after the cut, when nothing has to match the
       Haskell: give a mapping its span's own file, and check the map the
-      way §SH16's script does.
-- [ ] **The JavaScript hand-off costs about 4 s a build of `compiler/` on
+      way §SH16's script does (`bench/js/check-map.js`). *Nothing has to match
+      the Haskell since §SH94, so this is ready to be done.*
+- [x] **The JavaScript hand-off costs about 4 s a build of `compiler/` on
       node** (`m4-self-host.md` §SH18). Measured on nene: a warm build is
       12.1 s against 8.3 s with `GENG_JS_BACKEND=binary`, a cold one 25.8 s
       against 22.3 s. The binary takes 0.6 s more (writing the stage costs
@@ -9059,6 +9063,8 @@ every milestone piece starts (a survey that is meant to find things):
       (§SH8); the worker's work natively is 1.35 s, which a build gets at
       the end, when the host is native (Dnene187). Nothing to do before
       then unless a build's time is held to it.
+      *Closed 2026-12-29 (`m4-self-host.md` §SH94): there is no hand-off; one
+      process writes the JavaScript from the Core in memory (§SH78).*
 - [ ] **The native compiler wants a 32 MiB nursery** (`m4-self-host.md`
       §SH33, §SH34). Measured on nene, `appends` alone on the front end's Core in
       the scratch native driver: 34.4 s with the runtime's 4 MiB budget,
@@ -9168,7 +9174,7 @@ every milestone piece starts (a survey that is meant to find things):
       Not yet looked into: which is wrong, and whether a backend that does
       not rename locals is hurt by it. P3's `float` copies the binary, so
       the decision is made once, after the cut.
-- [ ] **How long the Haskell compiler is kept, and when the self-hosted,
+- [x] **How long the Haskell compiler is kept, and when the self-hosted,
       Geng-based compiler takes over.** The Haskell compiler is useful as a
       point of comparison with Gren; M4 already gates the self-hosted
       frontend on byte-identical Core against it, phase by phase. To decide:
@@ -9417,6 +9423,9 @@ every milestone piece starts (a survey that is meant to find things):
       dependency's error names the package and version (D861).
       `corpus/refine/package/` holds it. Left: (b) below, and `bump`/`diff`
       do not check own goals.*
+      *Closed 2026-12-29 (`m4-self-host.md` §SH94, Dnene235): the compiler is
+      the one in Geng, a native program, and the Haskell is removed; the tag
+      `haskell-last` marks the last commit with it.*
 - [x] **`Bytes`' sizes reach unchecked writes** (`m4-refine.md` §RF27.4):
       *Done 2026-10-22 (§RF32, D863, D864): every write into a bytes
       transient is proved within its length, the new measure
@@ -9448,7 +9457,7 @@ every milestone piece starts (a survey that is meant to find things):
       so that D99 recompiles its users. An alias refines its own value only,
       21 of `core`'s 132 refined places; the index shape (20) needs value
       parameters.
-- [ ] **The Haskell backend's memory on puritty's app: about 10 GB for any
+- [x] **The Haskell backend's memory on puritty's app: about 10 GB for any
       change, 16.6 GB when `Main` changes** (measured 2026-11-19 on nene,
       puritty's `app/build.sh`, every process the build starts sampled every
       0.2 s; puritty's `sftp.md` FT13). The memory is `geng`'s alone, the
@@ -9463,6 +9472,8 @@ every milestone piece starts (a survey that is meant to find things):
       for it, and puritty now builds under 24 GB. Recorded, not fixed (D761):
       a target for the Geng-based compiler, and a size a CI machine must
       have until then. Which pass holds it is not measured.
+      *Closed 2026-12-29 (`m4-self-host.md` §SH94): that backend is gone. What
+      the compiler in Geng takes on puritty is §SH92's and §SH93's to say.*
 - [ ] **What refined aliases leave** (`m4-refine.md` §RF35.3): an alias
       with value parameters (D868), which `core`'s 111 places reading
       another argument would need; an alias of
@@ -10261,7 +10272,7 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       rewriting such a function is a MINOR change.
       *Done 2026-11-26* (`m4-own.md` §OW45): a complete `g << f` is read
       as its lambda; `corpus/own/composed-callback`.
-- [ ] **The Haskell build writes and reads Core more than it needs to**
+- [x] **The Haskell build writes and reads Core more than it needs to**
       (review-2026-11-21 B9, found by reading the code, not measured): a
       module is encoded up to three times per build, `readDepArtifacts`
       decodes every module of every dependency on every build, and each
@@ -10269,6 +10280,7 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       20-line module). Not acted on: it is compile time in the Haskell
       compiler, which the Geng compiler is to replace, and runtime comes
       first. Measure it before any change.
+      *Closed 2026-12-29 (`m4-self-host.md` §SH94): that build is gone.*
 - [x] **`geng package validate` is not checked for ownership**
       (`m4-own.md` §OW27.7): it runs the binary through D855's comparison,
       which had no ownership stage; `geng make` in the package is checked.

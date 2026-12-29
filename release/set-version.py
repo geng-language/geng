@@ -5,7 +5,7 @@ docs/m4-test-gaps.md §TG6.5, §TG6.6).
     release/set-version.py VERSION [--tree DIR]
 
 The version is written in the compiler's three places (`package.json`,
-`gren.cabal`, `Meta.geng`), in `core`'s `Geng.version`, in every standard and
+`Meta.geng`), in `core`'s `Geng.version`, in every standard and
 internal package's `geng.toml`, and in every tracked `geng.lock`'s entry for
 one of them, a path dependency. 0.1.1 was set by hand in those places
 (fc4d4e685 on 0.1_fixes); this is that list as a program. A new minor or
@@ -55,7 +55,6 @@ def set_version(tree: Path, new: str) -> list[Path]:
         touched.append(path)
 
     edit("compiler/package.json", r'^(  "version": )"[^"]*"', rf'\g<1>"{new}"')
-    edit("compiler/gren.cabal", r"^Version: .*$", f"Version: {new}")
     meta = "compiler/src/Meta.geng"
     edit(meta, r"major = \d+", f"major = {major}")
     edit(meta, r"minor = \d+", f"minor = {minor}")

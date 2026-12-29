@@ -16,7 +16,7 @@ export PATH=$R/.devbox/nix/profile/default/bin:$PATH
 work=$(mktemp -d "${TMPDIR:-/tmp}/geng-simulation-check.XXXXXX")
 trap 'rm -rf "${work:?}"' EXIT
 failed=0
-geng() { GENG_BIN=$C/geng GENG_STD=$R/std "$C/app" "$@"; }
+geng() { GENG_STD=$R/std "$C/app" "$@"; }
 want() { # what, expected, actual
     if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1"; echo "     want: $2"; echo "     got:  $3"; failed=1; fi
 }
@@ -83,7 +83,9 @@ want "a simulated server listens, and a second on its address is refused" "first
 
 # Child processes (§SM16): a stand-in for each program, each way a run ends,
 # spawn, wait and kill, and the order in which two programs end as a choice.
-programs=$(cd "$work/programs" && geng simulate Main --budget=6 2>&1); status=$?
+# The search of every path stops by the clock: beside the other gates, 6 seconds
+# for all five simulations left it 32 paths short of its 729 (§SH94).
+programs=$(cd "$work/programs" && geng simulate Main --budget=60 2>&1); status=$?
 want "each way a run ends, as its stand-in says" "each way a run ends: passed, every path: 729 runs" "$(echo "$programs" | grep '^each way' | sed 's/ (.*//')"
 want "spawn, wait and kill" "spawn, wait and kill: passed, every path: 9 runs" "$(echo "$programs" | grep '^spawn' | sed 's/ (.*//')"
 want "a child's streams carry its input and output" "a child's streams: passed, every path" "$(echo "$programs" | grep "^a child's streams" | sed 's/: [0-9]* runs.*//')"
@@ -143,7 +145,7 @@ want "and the rename is refused as node refuses it" "ENOTEMPTY: directory not em
 # writeFile that fails has emptied the file; a save by rename keeps it; a
 # close that fails has closed the file; a child may not start. A failed
 # write says what node 22's does, which /dev/full shows.
-faults=$(cd "$work/faults" && geng simulate Main --budget=6 2>&1); status=$?
+faults=$(cd "$work/faults" && geng simulate Main --budget=60 2>&1); status=$?
 want "one fault empties a file saved in place" "Found by the search, 1 departure from the first choice (run 3), and the task failed: the file holds \"\"" "$(echo "$faults" | grep '^Found by')"
 want "and the fault is in its events" '         0 ms  a fault: FileSystem.writeFile "/home/simulation/work/saved.txt"' "$(echo "$faults" | grep 'a fault:')"
 for line in "a save by rename keeps the last one: passed, every path: 6 runs" "both saves in place land: passed, every path: 1 run" "both saves by rename land: passed, every path: 1 run" "a failed write says what node's says: passed, every path: 2 runs" "a close that fails has closed the file: passed, every path: 5 runs" "a child that does not start says why: passed, every path: 4 runs"; do

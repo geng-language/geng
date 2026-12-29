@@ -3,7 +3,6 @@ module Docs.Type exposing
     , Type(..)
     , below
     , inline
-    , names
     , parse
     , signature
     )
@@ -290,23 +289,6 @@ startsUpper s =
 
         Nothing ->
             False
-
-
-{-| Every qualified name the type mentions. -}
-names : Type -> Array String
-names tipe =
-    when tipe is
-        Var _ ->
-            []
-
-        Con c ->
-            Array.pushFirst c.qualified (Array.mapAndFlatten names c.args)
-
-        Fun f ->
-            Array.mapAndFlatten names (Array.pushLast f.result f.args)
-
-        Record r ->
-            Array.mapAndFlatten (\f -> names f.tipe) r.fields
 
 
 -- LAYOUT

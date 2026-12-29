@@ -12,7 +12,7 @@ work=${TMPDIR:-/tmp}/geng-simulation
 mkdir -p "$work"
 for p in order race; do
     rm -rf "$work/$p" && cp -r "$here/$p" "$work/$p"
-    (cd "$work/$p" && GENG_BIN=$C/geng GENG_STD=$R/std "$C/app" make Main --output=app.js >/dev/null)
+    (cd "$work/$p" && GENG_STD=$R/std "$C/app" make Main --output=app.js >/dev/null)
 done
 echo "order, a real run:"; node -e "require('$work/order/app.js').Geng.Main.init({})" | tr '\n' ' '; echo
 echo "order, $seeds seeds:"

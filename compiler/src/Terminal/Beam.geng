@@ -25,14 +25,12 @@ module Terminal.Beam exposing
 {-| The BEAM half of `geng make`, for a project whose outline says
 `target = "beam"`.
 
-The backend for that target is not in the compiler binary: it is
-`packages/beam-backend`, a Geng package this front end imports (D382). So a `beam`
-build is this process running the binary with `GENG_STAGE_WRITE=front:dir`,
-which stops it before the passes with the program's Core in a directory, and
-then everything else here, the passes among it (`Terminal.Passes`, §SH24) — one command for the person who typed it, and the
+The backend for that target is `internal/beam-backend` (D382). A `beam` build
+is the front end's, stopped before the passes with `GENG_STAGE_WRITE=front:dir`
+and the program's Core in a directory, and then everything else here, the passes among it (`Terminal.Passes`, §SH24) — one command for the person who typed it, and the
 seam `m2-seam.md` §DS5 built underneath (geng-lang `m2-beam.md` §BM23, §BM24).
 
-    geng make Main                  the binary, and then
+    geng make Main                  the front end, and then
       app.otp/src/*.erl             linked and emitted
       app.otp/src/geng_rt.erl, ...  the runtime, which this compiler carries
       app.otp/ebin/*.beam           erlc, over those and each package's Ext
@@ -340,7 +338,7 @@ A name with no separator in it is what a spawn resolves on `PATH`, so the
 default needs no lookup of its own. The environment layer is there because a
 toolchain is a property of the machine and not of the project — which is also
 why there is no `geng.toml` key for it, a committed file being the wrong place
-for one machine's paths — and `GENG_BIN` is the precedent.
+for one machine's paths — and `GENG_CC` is the precedent.
 -}
 toolchain : Dict String String -> { erlc : Maybe String, escript : Maybe String, debugInfo : Bool } -> Toolchain
 toolchain envVars flags =
@@ -360,7 +358,7 @@ chosen flag fromEnv fallback =
             Maybe.withDefault fallback fromEnv
 
 
-{-| What the compiler binary is run with, so that it stops before the passes and
+{-| What the front end is asked with, so that it stops before the passes and
 leaves this process the Core.
 
 **A build refuses to start when `GENG_STAGE_READ` is already set**, rather
@@ -379,7 +377,7 @@ stageEnvironment toString envVars thePlan =
                     Nothing
                     (PP.verticalBlock
                         [ PP.words
-                            (name ++ " is set in this environment, and a build for the beam target sets GENG_STAGE_WRITE itself: the backend is not in the compiler binary, so the build stops at the Core before the passes and finishes here.")
+                            (name ++ " is set in this environment, and a build for the beam target sets GENG_STAGE_WRITE itself: it stops at the Core before the passes and finishes from there.")
                         , PP.empty
                         , PP.words "Unset it, or build this project for the js target."
                         ]

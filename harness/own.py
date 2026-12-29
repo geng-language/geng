@@ -90,7 +90,6 @@ def env(work: Path, build: str) -> dict[str, str]:
     for name in ("GENG_OWN_REPORT", "GENG_OWN_ERRORS"):
         e.pop(name, None)
     e["PATH"] = f"{DEVBOX_BIN}{os.pathsep}{e.get('PATH', '')}"
-    e["GENG_BIN"] = str(FORK / "geng")
     e["GENG_STD"] = str(REPO / "std")
     e["GENG_HOME"] = str(WORK / "home")
     e["NO_COLOR"] = "1"

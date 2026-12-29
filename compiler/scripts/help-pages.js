@@ -4,9 +4,9 @@
 //
 // Every hint an error message names must have its page, help/hint/<name>.md,
 // or this fails, and with it the build: a dead link cannot ship (Dgmk55). It
-// reads the link calls themselves: the Haskell `D.link` (the name is its third
-// string), `D.reflowLink` (its second) and `D.makeLink`, and the front end's
-// `Terminal.Help.makeLink` (their first).
+// reads the link calls themselves: the front end's `RD.link` (the name is its
+// third string), `RD.reflowLink` (its second) and `RD.makeLink`, and the command
+// line's `Terminal.Help.makeLink` (their first).
 //
 // It writes src/Help/Standard.geng: the name and summary of each standard
 // package, which `geng help --llm` lists: every package in the standard
@@ -38,8 +38,7 @@ function literal(s) {
   return JSON.stringify(s).replace(/\\u([0-9a-fA-F]{4})/g, "\\u{$1}").replace(/\\b/g, "\\u{0008}").replace(/\\f/g, "\\u{000C}");
 }
 
-// The string literals of a source after a position: Haskell's and Geng's
-// alike, with Haskell's `\` gaps across lines.
+// The string literals of a source after a position.
 function stringsAfter(src, from, count) {
   const found = [];
   let i = from;
@@ -50,10 +49,6 @@ function stringsAfter(src, from, count) {
       let value = "";
       while (j < src.length && src[j] !== '"') {
         if (src[j] === "\\") {
-          if (/\s/.test(src[j + 1])) {
-            j = src.indexOf("\\", j + 1) + 1;
-            continue;
-          }
           value += src[j + 1];
           j += 2;
           continue;
@@ -86,15 +81,13 @@ function walk(dir, ext, files) {
 // Every hint an error message names, with where.
 function linkedHints() {
   const calls = [
-    { re: /\bD\.link\b/g, nth: 3 },
-    { re: /\bD\.reflowLink\b/g, nth: 2 },
-    { re: /\bD\.makeLink\b/g, nth: 1 },
+    { re: /\bRD\.link\b/g, nth: 3 },
+    { re: /\bRD\.reflowLink\b/g, nth: 2 },
+    { re: /\bRD\.makeLink\b/g, nth: 1 },
     { re: /\bTerminal\.Help\.makeLink\b/g, nth: 1 },
   ];
   const files = [
-    ...walk(path.join(root, "compiler", "src"), ".hs", []),
-    ...walk(path.join(root, "builder", "src"), ".hs", []),
-    ...walk(path.join(root, "terminal"), ".hs", []),
+    ...walk(path.join(root, "..", "internal", "front", "src"), ".geng", []),
     ...walk(path.join(root, "src"), ".geng", []),
   ];
   const linked = new Map();

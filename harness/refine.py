@@ -69,11 +69,6 @@ the application's own code (workspaces.md Dnene126). The progress lines a build 
 dropped, each line kept from its last carriage return, and the work directory
 is written `<work>` wherever it shows.
 
-**The bootstrap step** (review-2026-11-21 R13). `GENG_BOOTSTRAP` lets the
-front end's first build through `build_front_end.sh` unchecked, and nothing
-else: `power-bases`, a refused case, is built with it set, to `1` and to the
-fork's own directory, and must be refused both times.
-
 **Each case as a package** (`as_package.py`, `m4-test-gaps.md` §TG6.11). Each
 case is also made a package, `Main` its one exposed module, renamed and
 documented as a package's rules ask, and `geng package validate` there must
@@ -141,7 +136,6 @@ def env(work: Path, with_core: bool = False, explain: bool = False, std: Path = 
     if explain:
         e["GENG_REFINE_EXPLAIN"] = "1"
     e["PATH"] = f"{DEVBOX_BIN}{os.pathsep}{e.get('PATH', '')}"
-    e["GENG_BIN"] = str(FORK / "geng")
     e["GENG_STD"] = str(std)
     e["GENG_HOME"] = str(WORK / "home")
     e["NO_COLOR"] = "1"
@@ -235,35 +229,6 @@ def every_module(case: Path) -> str | None:
     return report_json.read_text()
 
 
-def bootstrap_refused() -> str | None:
-    """`GENG_BOOTSTRAP` lets only the front end's first build through
-    unchecked (review-2026-11-21 R13): `power-bases`, which is refused, built
-    with it set to `1` and to the fork's own directory, from the case's, must
-    be refused both times. None if it is, else what happened."""
-    case = CORPUS / "power-bases"
-    work = WORK / "bootstrap"
-    for value in ("1", str(FORK)):
-        shutil.rmtree(work, ignore_errors=True)
-        work.mkdir(parents=True)
-        shutil.copytree(case / "src", work / "src")
-        (work / "geng.toml").write_text(MANIFEST.format(src="src"))
-        e = env(work)
-        e.pop("GENG_UNCHECKED_REFINEMENTS", None)
-        e["GENG_BOOTSTRAP"] = value
-        proc = subprocess.run(
-            [str(FORK / "app"), "make", "Main", "--output=out.js"],
-            cwd=work,
-            env=e,
-            capture_output=True,
-            timeout=600,
-        )
-        if proc.returncode == 0:
-            return f"built with GENG_BOOTSTRAP={value}"
-        if b"CANNOT SHOW A REFINEMENT" not in proc.stdout + proc.stderr:
-            return f"failed with GENG_BOOTSTRAP={value}, but not refused by the checker"
-    return None
-
-
 SEMVER = CORPUS / "semver"
 
 PACKAGE = """[package]
@@ -284,24 +249,22 @@ exposed = ["Refined"]
 def semver_env(work: Path) -> dict[str, str]:
     e = dict(os.environ)
     e["PATH"] = f"{DEVBOX_BIN}{os.pathsep}{e.get('PATH', '')}"
-    e["GENG_BIN"] = str(FORK / "geng")
     e["GENG_STD"] = str(REPO / "std")
     e["NO_COLOR"] = "1"
     e["XDG_CACHE_HOME"] = str(work / "cache")
     e["GIT_CONFIG_GLOBAL"] = str(work / "gitconfig")
     e["GIT_CONFIG_NOSYSTEM"] = "1"
-    for name in ("GENG_REFINE_STAGE", "GENG_REFINE_VERDICTS", "GENG_UNCHECKED_REFINEMENTS"):
+    for name in ("GENG_UNCHECKED_REFINEMENTS",):
         e.pop(name, None)
     return e
 
 
 def semver(
-    case: Path, queries: Path | None = None, root: Path = WORK, inherited: dict[str, str] | None = None
+    case: Path, queries: Path | None = None, root: Path = WORK
 ) -> tuple[str | None, str]:
     """`geng package diff`'s output for the case and `bump`'s, or None and why.
     The case is built under `root`, which the oracle gives its own: run beside
-    this gate, it would otherwise share a directory with it. `inherited` is
-    set in the environment every command inherits (`leftover_handoffs`)."""
+    this gate, it would otherwise share a directory with it."""
     work = root / "semver" / case.name
     shutil.rmtree(work, ignore_errors=True)
     repo = work / "repo"
@@ -339,7 +302,6 @@ def semver(
 
     version("old")
     e = semver_env(work)
-    e.update(inherited or {})
     (work / "gitconfig").write_text(
         f'[url "file://{work / "published.git"}"]\n\tinsteadOf = https://{name}\n'
         "[user]\n\tname = refine.py\n\temail = refine.py@example.com\n"
@@ -357,7 +319,7 @@ def semver(
     def geng(*command: str, refusing: bool = False) -> str:
         try:
             proc = subprocess.run(
-                [str(FORK / ("app-node" if e.get("GENG_FRONT") == "binary" else "app")), *command],
+                [str(FORK / "app"), *command],
                 cwd=repo,
                 env=e,
                 stdin=subprocess.DEVNULL,
@@ -441,32 +403,6 @@ def unproved_core() -> str | None:
     if len(report.splitlines()) != 1:
         return f"against the proved core the report has {len(report.splitlines())} goals, not the program's one: is core-proved current?"
     return None
-
-
-def leftover_handoffs(case: Path) -> str | None:
-    """Why `geng package diff` and `bump` answered otherwise with the variables
-    the CLI hands the binary between a check's two runs left in the
-    environment it inherits, or None (review-2026-11-21 §8.6). A leftover
-    `GENG_REFINE_VERDICTS` had the binary's first run skip staging the values
-    to compare and read the leftover file as the verdicts; the CLI now hands
-    each one it does not set to the binary empty (`Main.handOffVariables`)."""
-    work = WORK / "leftover"
-    work.mkdir(parents=True, exist_ok=True)
-    verdicts = work / "verdicts"
-    verdicts.write_text("")
-    facts = work / "facts"
-    facts.mkdir(exist_ok=True)
-    inherited = {
-        "GENG_REFINE_VERDICTS": str(verdicts),
-        "GENG_REFINE_CHECKED": "1",
-        "GENG_REFINE_HOLD": "1",
-        "GENG_OWN_FACTS": str(facts),
-    }
-    diff, bump = semver(case, root=work, inherited=inherited)
-    if diff is None:
-        return bump.splitlines()[0] if bump else "failed"
-    wrong = [f for f, got in (("expected.txt", diff), ("versions.txt", bump)) if got != (case / f).read_text()]
-    return ", ".join(f"{f} differs" for f in wrong) or None
 
 
 PACKAGES = CORPUS / "package"
@@ -855,14 +791,6 @@ def main() -> int:
             failed.append("core-unproved")
         else:
             print("[  ok  ] core-unproved: a core with findIndex broken is refused, the proved one is not checked")
-    leftovers = [CORPUS / "semver" / "major"] if not args.filter or any(f in "semver/leftover-handoffs" for f in args.filter) else []
-    for major in leftovers:
-        wrong = leftover_handoffs(major)
-        if wrong:
-            print(f"[ FAIL ] semver/leftover-handoffs: semver/major {wrong}")
-            failed.append("semver/leftover-handoffs")
-        else:
-            print("[  ok  ] semver/leftover-handoffs: semver/major's answers, with every hand-off variable left set")
     packages = package_cases()
     if args.filter:
         packages = [c for c in packages if any(f in f"package/{c.name}" for f in args.filter)]
@@ -902,14 +830,6 @@ def main() -> int:
             failed.append(name)
         else:
             print(f"[  ok  ] {name}: {text.splitlines()[0]}")
-    bootstraps = [] if args.filter and not any(f in "bootstrap" for f in args.filter) else ["bootstrap"]
-    for name in bootstraps:
-        why = bootstrap_refused()
-        if why:
-            print(f"[ FAIL ] {name}: {why}")
-            failed.append(name)
-        else:
-            print(f"[  ok  ] {name}: a refused case is refused with GENG_BOOTSTRAP set")
     # the element table's rows held to core's signatures (R21, §WR78)
     tables = [] if args.filter and not any(f in "element-table" for f in args.filter) else ["element-table"]
     for name in tables:
@@ -951,7 +871,7 @@ def main() -> int:
             failed.append(name)
         else:
             print(f"[  ok  ] {name}: the parsers' and the canonicalizer's tables agree with each other and core")
-    cases = cases + unproved + versions + leftovers + packages + reports + bootstraps + tables + bits + grammars
+    cases = cases + unproved + versions + packages + reports + tables + bits + grammars
     print(f"\n{len(cases) - len(failed)}/{len(cases)} cases pass")
     if failed:
         print("failed: " + " ".join(failed))

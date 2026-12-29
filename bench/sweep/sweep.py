@@ -769,7 +769,7 @@ def compile_point(probe: "Probe", series: dict[str, str], size: int, targets: li
                 state, seconds, rss, out = make(project, t, t.env())
                 add("js-rebuild", state, seconds, rss, out)
 
-    for target, phases in (("native", {"bin": "GENG_BIN", "cc": "GENG_CC"}), ("beam", {"bin": "GENG_BIN", "erlc": "GENG_ERLC"})):
+    for target, phases in (("native", {"cc": "GENG_CC"}), ("beam", {"erlc": "GENG_ERLC"})):
         if target not in targets and not (target == "native" and "gcc" in targets):
             continue
         project = where / target
@@ -777,7 +777,7 @@ def compile_point(probe: "Probe", series: dict[str, str], size: int, targets: li
         t = run.TARGETS[TARGETS[target]]
         log = project / "phases.log"
         env = native_env(project / "cc.log") if target == "native" else t.env()
-        real = {"GENG_BIN": env["GENG_BIN"], "GENG_CC": str(run.devbox_bin() / "clang"), "GENG_ERLC": str(run.devbox_bin() / "erlc")}
+        real = {"GENG_CC": str(run.devbox_bin() / "clang"), "GENG_ERLC": str(run.devbox_bin() / "erlc")}
         env.update({var: phase_wrapper(name, real[var]) for name, var in phases.items()})
         env["GENG_PHASE_LOG"] = str(log)
         if target == "native" and "gcc" in targets:

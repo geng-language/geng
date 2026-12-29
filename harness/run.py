@@ -602,18 +602,13 @@ class StockGren(GrenJsTarget):
         return ["gren"]
 
 
-class GengHaskell(GrenJsTarget):
-    """The Haskell fork in `compiler`, on the `geng` branch.
+class GengJs(GrenJsTarget):
+    """Geng, `compiler/app`, making JavaScript for node: `internal/js-backend`
+    links the program and writes it. `devbox run build` in `compiler` makes it.
 
-    Built by `devbox run build` in that checkout, which produces the `geng`
-    backend binary and the `app` front-end bundle.
-
-    One compiler with one backend: `Generate.CoreJS` reads `Core.Program.link`'s
-    output and writes JavaScript. There were four `geng-*` targets until the old
-    pipeline was retired (`docs/m1a-js-on-core.md` §J18), because both pipelines
-    were in the binary and the corpus ran every case through each. `stock-gren`
-    is what remains of that comparison, and it is the half that was always the
-    oracle: it predates the fork.
+    The name is from when the compiler was in Haskell and one in Geng was to be
+    beside it (`docs/m4-self-host.md` §SH94). `stock-gren` is the oracle here: it
+    predates the fork.
 
     It is the compiler as it ships, so it runs the Core->Core passes, which are
     the default since D169 (`docs/m1b-classes.md` §G47.7): specialization,
@@ -840,7 +835,7 @@ class GengHaskell(GrenJsTarget):
         base = super().available()
         if base:
             return base
-        if not (self.root / "geng").exists() or not (self.root / "app").exists():
+        if not (self.root / "app").exists():
             return (
                 "not built — run `devbox run build` in compiler"
             )
@@ -848,15 +843,12 @@ class GengHaskell(GrenJsTarget):
 
     def env(self) -> dict[str, str]:
         e = super().env()
-        e["GENG_BIN"] = str(self.root / "geng")
         e["GENG_STD"] = str(FORK_STD)
         return e
 
-    def gren(self, binary: bool = False) -> list[str]:
-        """The command line, `compiler/app`. For the front end in Haskell it is
-        node's build of it, which alone can start that (m4-self-host.md §SH89)."""
-        binary = binary or os.environ.get("GENG_FRONT") == "binary"
-        return [str(self.root / ("app-node" if binary else "app"))]
+    def gren(self) -> list[str]:
+        """The command line, `compiler/app`."""
+        return [str(self.root / "app")]
 
     def core(self) -> str:
         return f"local:{FORK_CORE}"
@@ -903,7 +895,7 @@ class GengHaskell(GrenJsTarget):
         return "geng.toml", "\n".join(lines) + "\n"
 
 
-class GengNoPasses(GengHaskell):
+class GengNoPasses(GengJs):
     """The fork with every Core->Core pass turned off.
 
     `docs/core.md` C4 says decision-tree construction is an *optional* pass
@@ -928,7 +920,7 @@ class GengNoPasses(GengHaskell):
         return e
 
 
-class GengSpecialize(GengHaskell):
+class GengSpecialize(GengJs):
     """The fork with specialization on, and nothing else.
 
     `docs/m1b-classes.md` §G27 is the pass and this is its gate: the same
@@ -963,7 +955,7 @@ class GengSpecialize(GengHaskell):
         return e
 
 
-class GengMono(GengHaskell):
+class GengMono(GengJs):
     """The fork with native's passes, monomorphization among them, run on node.
 
     `Core.Pass.Mono` is the native target's (D491, `docs/m3-native.md` §NA19):
@@ -990,7 +982,7 @@ class GengMono(GengHaskell):
         return e
 
 
-class GengArrayTransient(GengHaskell):
+class GengArrayTransient(GengJs):
     """The fork with JavaScript's passes and `arraytr`, run on node.
 
     `Core.Pass.ArrayTransient` (D697, `docs/m3-pushlast.md` §PL16) is the
@@ -1013,7 +1005,7 @@ class GengArrayTransient(GengHaskell):
         return e
 
 
-class GengSimulate(GengHaskell):
+class GengSimulate(GengJs):
     """The fork with `--simulate`: every effect on the engine's virtual clock.
 
     `docs/m4-simulation.md` §SM12, Dgmk63. A simulation build takes each
@@ -1060,7 +1052,7 @@ class GengSimulate(GengHaskell):
 NODE20 = Path(os.environ.get("GENG_HARNESS_NODE20") or REPO / "harness" / "node20" / ".devbox" / "nix" / "profile" / "default" / "bin" / "node")
 
 
-class GengNode20(GengHaskell):
+class GengNode20(GengJs):
     """`geng-hs`'s programs run under Node.js 20.12.2, the oldest engine the
     release notes promise that devbox offers (Dgmk69, Dgmk137;
     m4-test-gaps.md §TG6.9, P5).
@@ -1096,7 +1088,7 @@ class GengNode20(GengHaskell):
         return [str(NODE20), output]
 
 
-class GengWire(GengHaskell):
+class GengWire(GengJs):
     """The fork with every module put through the Core wire format.
 
     `docs/core.md` C10 is the wire format and D90 is why this target exists: a
@@ -1123,7 +1115,7 @@ class GengWire(GengHaskell):
         return e
 
 
-class GengBodies(GengHaskell):
+class GengBodies(GengJs):
     """The fork with every extern that has a Geng body compiled as its body.
 
     D222 lets an `@extern` carry a Geng body, which a backend with no row in the
@@ -1151,7 +1143,7 @@ class GengBodies(GengHaskell):
         return e
 
 
-class GengStaged(GengHaskell):
+class GengStaged(GengJs):
     """The fork with the driver seam cut: a build is four processes, one of
     them Geng.
 
@@ -1178,7 +1170,7 @@ class GengStaged(GengHaskell):
     a Geng program produced, and a divergence ends the build at the stage that
     caused it rather than surviving into the answer. It is folded into this
     target rather than given one of its own because a second target would
-    re-run the same three Haskell processes for a claim this one already
+    re-run the same three processes for a claim this one already
     makes, at four times the cost of the process it is here to add.
 
     __Only accept cases are staged.__ A reject case's subject is a refusal,
@@ -1430,7 +1422,7 @@ def erlc_warnings(text: str) -> list[str]:
     ]
 
 
-class GengBeam(GengHaskell):
+class GengBeam(GengJs):
     """The fork's front end and passes, and a Geng backend that writes Erlang.
 
     `docs/m2-beam.md` §BM17.8's fourth commit, and the first target whose
@@ -1557,7 +1549,7 @@ class GengBeam(GengHaskell):
         return ["./" + output]
 
 
-class GengC(GengHaskell):
+class GengC(GengJs):
     """The fork built for `target = "native"`: `geng make`, which runs the
     front end, D320's gate and native's passes, then `internal/c-backend` and
     the C compiler in the same process (`Terminal.Native`, §NA25), and then
@@ -1765,7 +1757,7 @@ JS_PASSES = ["specialize", "foldspec", "transient", "arraypop", "inlinematch", "
 ABLATED = ["foldspec", "transient", "arraypop", "inlinematch", "float", "floatin", "case", "inplace"]
 
 
-class GengWithout(GengHaskell):
+class GengWithout(GengJs):
     """`geng-hs` with one of its passes taken out (review-2026-11-21 §8.7).
 
     No pass but `specialize` has unit tests, and nothing tests two together:
@@ -1949,7 +1941,7 @@ TARGETS: dict[str, Target] = {
     t.name: t
     for t in [
         StockGren(),
-        GengHaskell(),
+        GengJs(),
         GengNoPasses(),
         GengSpecialize(),
         GengMono(),
@@ -2486,7 +2478,7 @@ def run_reject(ws: Workspace, case: Case, timeout: int) -> Result:
 
 def canonicalize_errors(dump: Path) -> dict[str, str]:
     """What `GENG_DUMP_CANONICAL` wrote for each module canonicalize refused:
-    its name, to the errors' tree as Haskell's `show` writes it (§SH40)."""
+    its name, to the errors' tree as a derived `show` in Haskell writes it (§SH40)."""
     return {f.name[: -len(".can-errors.txt")]: f.read_text().rstrip("\n") for f in sorted(dump.rglob("*.can-errors.txt"))}
 
 

@@ -72,7 +72,6 @@ SCRIPT_PAGE = """<!DOCTYPE html>
 def env() -> dict[str, str]:
     e = dict(os.environ)
     e["PATH"] = f"{DEVBOX_BIN}{os.pathsep}{e.get('PATH', '')}"
-    e["GENG_BIN"] = str(FORK / "geng")
     e["GENG_STD"] = str(FORK_STD)
     e["GENG_HOME"] = str(WORK / "home")
     e["NO_COLOR"] = "1"

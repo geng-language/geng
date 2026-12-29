@@ -25,7 +25,7 @@ def output(host: str, program: str) -> bytes:
     where = HERE / host
     out = where / f"out-{program}"
     out.unlink(missing_ok=True)
-    env = {**os.environ, "GENG_BIN": str(COMPILER / "geng"), "GENG_STD": str(COMPILER.parent / "std")}
+    env = {**os.environ, "GENG_STD": str(COMPILER.parent / "std")}
     built = subprocess.run([str(COMPILER / "app"), "make", program, f"--output={out.name}"],
                            cwd=where, env=env, capture_output=True, text=True)
     if built.returncode != 0:

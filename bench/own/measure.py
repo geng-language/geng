@@ -9,7 +9,7 @@ change to its rules (docs/m4-own.md §OW31).
 
 `build` builds bench/memory's `self` and `fmt`, every ported suite of
 harness/suites.py on node and natively, and puritty's builder probe natively,
-with the fork's own `geng` (GENG_BIN) and each run writing its Core under
+each build writing its Core under
 `measure/dump/<program>/build-*/` (GENG_DUMP_WIRE). A program the rules
 refuse is still dumped, since its Core is written before the check; it is not
 built (D977). The suites are run as well, since suites.py builds and runs in one step.
@@ -43,6 +43,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -54,12 +55,6 @@ APP = REPO / "internal" / "own" / "report" / "app"
 DEVBOX_BIN = REPO / ".devbox" / "nix" / "profile" / "default" / "bin"
 PURITTY = Path("/home/gram/prj/puritty/probes/geng/core")
 
-DUMP_WRAP = """#!/bin/sh
-# The fork's geng, each run writing its Core to a directory of its own.
-dir=$(mktemp -d "{root}/build-XXXXXX")
-GENG_DUMP_WIRE="$dir" exec {geng} "$@"
-"""
-
 
 def load(name: str, path: Path):
     spec = importlib.util.spec_from_file_location(name, path)
@@ -69,15 +64,16 @@ def load(name: str, path: Path):
     return module
 
 
-def dumping(program: str) -> str:
-    """A `GENG_BIN` that dumps each build's Core under `dump/<program>/`."""
-    root = DUMP / program
-    shutil.rmtree(root, ignore_errors=True)
-    root.mkdir(parents=True)
-    wrap = DUMP / f"{program}.sh"
-    wrap.write_text(DUMP_WRAP.format(geng=FORK / "geng", root=root))
-    wrap.chmod(0o755)
-    return str(wrap)
+def emptied(program: str) -> str:
+    """`dump/<program>/`, made empty."""
+    shutil.rmtree(DUMP / program, ignore_errors=True)
+    (DUMP / program).mkdir(parents=True)
+    return program
+
+
+def dumped(program: str) -> dict[str, str]:
+    """What has one build write its Core, to a directory of its own."""
+    return {"GENG_DUMP_WIRE": tempfile.mkdtemp(prefix="build-", dir=DUMP / program)}
 
 
 def builds(program: str) -> int:
@@ -94,19 +90,18 @@ def build(only: set[str]) -> None:
             continue
         p = mem.BY_NAME[name]
         where = p.project("node", js)
-        mem.sh(js.gren(binary=True) + ["make", p.module, "--output=program"], where, {**js.env(), "GENG_BIN": dumping(name), "GENG_FRONT": "binary"})
+        mem.sh(js.gren() + ["make", p.module, "--output=program"], where, {**js.env(), **dumped(emptied(name))})
         print(f"{name}: {builds(name)} builds", flush=True)
     if want("puritty"):
         env = {
             **os.environ,
             "PATH": f"{DEVBOX_BIN}:{os.environ['PATH']}",
-            "GENG_BIN": dumping("puritty"),
-            "GENG_FRONT": "binary",
+            **dumped(emptied("puritty")),
             "GENG_CORE": str(REPO / "std/core"),
             "GENG_CC": str(DEVBOX_BIN / "clang"),
             "NIX_HARDENING_ENABLE": "",
         }
-        subprocess.run([str(FORK / "app-node"), "make", "Hot", f"--output={OUT / 'puritty-probe'}"], cwd=PURITTY, env=env, check=True)
+        subprocess.run([str(FORK / "app"), "make", "Hot", f"--output={OUT / 'puritty-probe'}"], cwd=PURITTY, env=env, check=True)
         print(f"puritty: {builds('puritty')} builds", flush=True)
     suites = load("suites", REPO / "harness" / "suites.py")
     plain = suites.env
@@ -114,7 +109,7 @@ def build(only: set[str]) -> None:
         name = f"suite-{suite.name}"
         if suite.kind == "beam" or not want(name):
             continue
-        suites.env = lambda report=None, geng=dumping(name): {**plain(report), "GENG_BIN": geng, "GENG_FRONT": "binary"}
+        suites.env = lambda report=None, name=emptied(name): {**plain(report), **dumped(name)}
         _, ok, lines, secs = suites.run_suite(suite, False)
         print(f"suite {suite.name}: {'ok' if ok else 'FAILED'} in {secs:.0f} s, {builds(name)} builds", flush=True)
         if not ok:

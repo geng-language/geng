@@ -5,11 +5,8 @@ module Terminal.FrontPackage exposing (ask, decoder, run)
 reads, and `geng package diff`, `bump` and `validate`. What each says is
 `Geng.Front.Package`'s; here are their builds, their checks and their order.
 
-The compiler binary ran each of these twice, stopping the first run for the
-checkers and reading what they found in the second. Here the checkers are
-asked between the build and the answer, in one request. What is printed is
-the same: `docs` still says how many modules it compiled only once nothing
-has refused them, since the binary's first run was silent.
+The checkers are asked between the build and the answer, in one request.
+`docs` says how many modules it compiled only once nothing has refused them.
 
 [run](#run) is the worker's part. `bump` ends it with a question, which
 [ask](#ask) asks on the main thread, where standard input is.
@@ -541,8 +538,7 @@ lookup work path version =
 {-| Each dependency's documentation from its directory of the cache. Its
 record says nothing of whether `docs.json` is still there and whole, so a
 package whose is not is compiled again, as one with no record is, and read
-once more. The binary's artifacts held the documentation as well, and it
-wrote the file again from those. -}
+once more. -}
 keptDocs : Work -> Version -> FrontWork.Dependencies_ -> Task Answer (Array Package.Listed)
 keptDocs work version dependencies =
     let

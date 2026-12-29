@@ -5,7 +5,7 @@
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 root="$here/../../.."
-export PATH="$root/.devbox/nix/profile/default/bin:$PATH" GENG_BIN="$root/compiler/geng"
+export PATH="$root/.devbox/nix/profile/default/bin:$PATH"
 work="$root/.harness-work/bench-f3"
 rm -rf "$work"; mkdir -p "$work/src"
 cp -r "$root/corpus/interop/library-roots/src/." "$root/corpus/interop/normalize/src/." "$work/src/"

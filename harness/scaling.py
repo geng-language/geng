@@ -107,21 +107,14 @@ CAP_DEFAULT = 0.5
 # be, by the count it is judged on. The driver's bytes repeat exactly, and the
 # passes' are mostly `core`'s (2.7 GB, natively 10.6), hence 0.05%; its
 # instructions vary by 0.3%, more than a probe adds to the passes, which are
-# judged on bytes alone. A whole native build runs on node, whose instructions
-# drift by up to 10 G of 172 G between sizes that add nothing, hence 8%
-# (`m4-self-host.md` §SH78).
+# judged on bytes alone. A whole native build ran on node when its floor was
+# chosen, whose instructions drifted by up to 10 G of 172 G between sizes that
+# add nothing, hence 8% (`m4-self-host.md` §SH78).
 COMPILE_FLOOR = {"front": ("allocated", 0.01), "passes": ("allocated", 0.0005), "native-passes": ("allocated", 0.0005), "native-make": ("instructions", 0.08)}
 # Seconds, for a build that hangs. The slowest `native-make` point takes 91 s
 # with only this running, and longer beside the other gates (§SH78).
 POINT_LIMIT = 300.0
 BASE_SIZE = {"fmt": 1, "compile": 2}
-
-# A `GENG_BIN` that keeps the command the command line gives the compiler
-# binary, one line, and compiles nothing. A held build leaves its input open.
-KEEP_COMMAND = """#!/bin/sh
-head -n 1 > "$SCALING_COMMAND"
-exit 1
-"""
 
 STUB_CC = """#!/bin/sh
 # A C compiler that compiles nothing: what -o names is made empty. With
@@ -199,7 +192,7 @@ def driver() -> Path:
             where = WORK / "driver"
             main = HERE / "scaling" / "driver" / "Main.geng"
             packages = {n: REPO / "internal" / n for n in ("core-wire", "front", "own", "passes", "refine", "sat", "solve")}
-            made_of = [main, REPO / "compiler" / "app", REPO / "compiler" / "geng"]
+            made_of = [main, REPO / "compiler" / "app"]
             for package in (REPO / "std", *packages.values()):
                 made_of += sorted(f for f in package.rglob("*") if f.suffix in (".geng", ".c", ".h", ".js", ".toml") and not {".geng", "node_modules"} & set(f.relative_to(package).parts) and f.is_file())
             digest = hashlib.sha256()
@@ -232,8 +225,8 @@ def driven(project: Path, target: str, cap: str, stage: str, checks: bool) -> di
     cmd = ["sh", "-c", f'ulimit -s 1048576 && exec "{program}"']
     if stage == "front":
         t = sweep.run.TARGETS[target]
-        asked = {**os.environ, **t.env(), "GENG_BIN": str(script("keep-command", KEEP_COMMAND)), "GENG_FRONT": "binary", "SCALING_COMMAND": str(command)}
-        subprocess.run(t.gren(binary=True) + ["make", "Main"], cwd=project, env=asked, capture_output=True, timeout=POINT_LIMIT)
+        asked = {**os.environ, **t.env(), "GENG_DUMP_COMMAND": str(command)}
+        subprocess.run(t.gren() + ["make", "Main"], cwd=project, env=asked, capture_output=True, timeout=POINT_LIMIT)
         if not command.exists():
             raise sweep.BuildFailed(f"the command line gave no command in {project}")
         with _driver_lock:
@@ -411,7 +404,7 @@ def run_point(s: Series, cmd: list[str] | None, size: int, stages: list[str], dr
                 count(t.gren() + ["make", "Main", "--output=program"], p.cap, cwd=project, extra=env)
                 shutil.rmtree(project / ".geng", ignore_errors=True)
                 _warm.add("native-make")
-        out["native-make"] = count(t.gren() + ["make", "Main", "--output=program"], p.cap, cwd=project, extra=env)
+        out["native-make"] = count(t.gren() + ["make", "Main", "--output=program"], p.cap, native=True, cwd=project, extra=env)
         shutil.rmtree(project, ignore_errors=True)
     wanted = [t for t in ("fmt-native", "fmt-node") if t in stages]
     if wanted:

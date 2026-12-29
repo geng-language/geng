@@ -991,3 +991,26 @@ collector's instructions, which the gates count; it is not done.
 `native-bin` the same in a native build. The front end and the passes are in
 Geng now, so a native driver of both is counted in their place, and `native-bin`
 is `native-passes`: `m4-self-host.md` §SH76, Dnene227, Dnene231.
+
+## SG16 · One `native-make` run three times too dear, once (2026-12-29)
+
+After the Haskell was removed (`m4-self-host.md` §SH94), one full run failed
+one series: `source/exposing - native-make instructions at 4000: 6.02, 9.61
+(bound 6)`. The build of 64,000 names took 615 G instructions and 38 s, and
+the one of 16,000 names 93 G. Every other reading of them is 212 G and 69 G:
+
+| where | readings of 64,000 | instructions |
+|---|---|---|
+| that run of the gate | 1 | 615 G |
+| the gate again, whole | 1 | 212 G |
+| the probe alone | 4 | 212 to 213 G |
+| beside 28 busy loops, and with 1 or 4 collector threads | 6 | 212 to 224 G |
+| eight at a time | 48 | 212 to 213 G |
+
+So neither a loaded processor nor the collector's threads do it, and the cause
+is not known. The two builds were in the same run, so a cause of that run's own
+is likelier than chance in the build. The gate kept no other count of
+`native-make`, since it was written for a compiler on node. It now records
+what the build allocates and promotes and its minor collections: 36.4 GB, 2.28
+GB and 7,898 for 64,000 names. If it comes again, those say whether the
+compiler did more work or the same work at a higher price.

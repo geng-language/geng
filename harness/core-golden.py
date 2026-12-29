@@ -11,7 +11,6 @@ are inherited from a container rather than written down. So this pins the bytes.
     ./harness/core-golden.py --update        # rewrite them
     ./harness/core-golden.py -f record       # only matching items
     ./harness/core-golden.py -f new --update # record one new case, and its slice of the deps manifests
-    ./harness/core-golden.py --geng-bin PATH # a different backend build
     ./harness/core-golden.py -j 8            # eight workers (default: half the CPUs)
 
 What it holds, under `harness/core-golden/`:
@@ -59,8 +58,7 @@ definitions live in `core`'s modules, so `mono/deps.sha256` is per case, as
 `passed/deps.sha256` is.
 
 **`js/` is what JavaScript's passes make** (`docs/m4-self-host.md` §SH91).
-Its list has `inlinematch`, which no other does, and only the comparison with
-the Haskell's passes saw what that wrote. It is digests alone, since the
+Its list has `inlinematch`, which no other does. It is digests alone, since the
 modules would be another 127 MB. A build with `GENG_DUMP_PASSED=DIR` writes
 the text of what a digest stands for.
 
@@ -219,18 +217,13 @@ def collect(harness, corpus: Path = None, probe_src: Path = None) -> list[Item]:
 class Runner:
     """One warm project shell, and a fresh dump directory per compile."""
 
-    def __init__(self, harness, geng_bin: str | None, work: Path, index: int, home: Path) -> None:
+    def __init__(self, harness, work: Path, index: int, home: Path) -> None:
         self.harness = harness
         self.target = harness.TARGETS["geng-hs"]
         self.env = dict(self.target.env())
         self.env["GENG_CORE_PASSES"] = harness.ALL_PASSES
         self.home = home
         self.env["GENG_HOME"] = str(harness.geng_home(home))
-        if geng_bin:
-            self.env["GENG_BIN"] = geng_bin
-            self.env["GENG_FRONT"] = "binary"
-            # and `run.py`'s targets start node's build, which can start it
-            os.environ["GENG_FRONT"] = "binary"
         self.dir = work / f"w{index}"
         self.dir.mkdir(parents=True, exist_ok=True)
         self.target.write_manifest(self.dir)
@@ -606,10 +599,10 @@ class Worker:
     @staticmethod
     def make(harness, args, k: int) -> "Worker":
         home = args.work / f"home{k}"
-        first = Runner(harness, args.geng_bin, args.work, 2 * k, home)
+        first = Runner(harness, args.work, 2 * k, home)
         second = None
         if not args.no_determinism:
-            second = Runner(harness, args.geng_bin, args.work, 2 * k + 1, home)
+            second = Runner(harness, args.work, 2 * k + 1, home)
         return Worker(first, second)
 
     def compile(self, item: Item, tmp: Path, n: int, args) -> Compiled:
@@ -676,10 +669,6 @@ def main() -> int:
     ap.add_argument("-f", "--filter", help="only items whose id contains this")
     ap.add_argument("--update", action="store_true", help="rewrite the goldens")
     ap.add_argument(
-        "--geng-bin",
-        help="backend binary to use instead of compiler/geng",
-    )
-    ap.add_argument(
         "--no-determinism",
         action="store_true",
         help="skip the second compile in a second workspace",
@@ -724,7 +713,7 @@ def main() -> int:
 
     harness = load_harness()
     why = harness.TARGETS["geng-hs"].available()
-    if why and not args.geng_bin:
+    if why:
         print(f"geng-hs is unavailable: {why}", file=sys.stderr)
         return 2
 

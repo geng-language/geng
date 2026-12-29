@@ -10,9 +10,9 @@ sources, each build cold, with an empty project cache and a `GENG_HOME` of
 its own:
 
     stage 1   stage 0 builds the compiler for node, with its own backend and
-              standard library (`GENG_BIN`, `GENG_STD` and `GENG_HELP` cleared)
+              standard library (`GENG_BIN`, which it reads, `GENG_STD` and `GENG_HELP` cleared)
     stage 2   stage 1 builds it, natively and for node, with this tree's
-              backend and `std/`
+              `std/`
     stage 3   the native stage 2 builds both, the same way
 
 and each stage 3 has to be stage 2 byte for byte (§SH89). So the native
@@ -104,9 +104,9 @@ def main() -> int:
     WORK.mkdir(parents=True, exist_ok=True)
     compiler = copy_tree(WORK / "tree")
     base = {k: v for k, v in os.environ.items()
-            if k not in ("GENG_BIN", "GENG_STD", "GENG_HELP", "GENG_BOOTSTRAP", "GENG_HOME")}
+            if k not in ("GENG_BIN", "GENG_STD", "GENG_HELP", "GENG_HOME")}
     base["PATH"] = f"{DEVBOX}{os.pathsep}{base.get('PATH', '')}"
-    tree = {**base, "GENG_BIN": str(ROOT / "compiler" / "geng"), "GENG_STD": str(WORK / "tree" / "std")}
+    tree = {**base, "GENG_STD": str(WORK / "tree" / "std")}
     tree["GENG_C_PARTS"] = "8"
     node, native = compiler, compiler / "native"
 

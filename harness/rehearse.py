@@ -50,7 +50,7 @@ ALLOWED = REPO / "harness" / "rehearse" / "allowed.txt"
 sys.path.insert(0, str(REPO / "release"))
 
 VERSION = re.compile(r"^(\d+)\.(\d+)\.(\d+)$")
-CODE = ["*.geng", "*.hs", "*.js", "*.py", "*.sh", "*.erl", "*.c", "*.h", "*.go"]
+CODE = ["*.geng", "*.js", "*.py", "*.sh", "*.erl", "*.c", "*.h", "*.go"]
 # Records and fixtures, whose numbers are their own, and the script that
 # writes the version.
 NOT_CODE = ["vendor", "docs", "corpus", "bench", "harness/simulation/backend/recordings", "release/set-version.py"]
@@ -229,7 +229,7 @@ def rehearse(version: str, now: str, jobs: int, keep: bool) -> list[str]:
     if not step("build", capped(["devbox", "run", "build"], "20G"), tree / "compiler", 1800):
         return failed
     said = subprocess.run(
-        ["compiler/app", "--version"], cwd=tree, env={**env(), "GENG_BIN": str(tree / "compiler" / "geng")}, capture_output=True, text=True
+        ["compiler/app", "--version"], cwd=tree, env=env(), capture_output=True, text=True
     ).stdout.strip()
     if said != version:
         failed.append(f"{version}: the built compiler says {said!r}")

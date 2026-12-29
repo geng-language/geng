@@ -1,0 +1,277 @@
+module Test.Lint exposing (suite)
+
+{-| Core's well-formedness (`review-2026-11-21.md` §8.5): what
+`Geng.Pass.Lint` holds a pass's Core to, each rule shown to pass when it holds
+and to be found when it does not.
+-}
+
+import Expect exposing (Expectation)
+import Geng.Core as Core
+import Geng.Core.Prim as Prim
+import Geng.Pass.Lint as Lint
+import Test exposing (Test)
+import UInt32
+
+
+suite : Test.Suite
+suite =
+    Test.suite
+        { name = "lint"
+        , setUpSuite = Test.noSuiteFixture
+        , tearDownSuite = Test.noTearDown
+        , setUp = Test.noFixture
+        , tearDown = Test.noTearDown
+        , tests = Array.flatten [ wellFormed, broken, readsAfterWrites ]
+        }
+
+
+wellFormed =
+    [ clean "a function using its parameter" [ bind "f" (lam [ "n" ] (var "n")) ]
+    , clean "a let's binder read in its body, and a global called" <|
+        [ bind "g" (lam [ "n" ] (var "n"))
+        , bind "f" (lam [ "n" ] (let_ [ bind "m" (var "n") ] (call (global "g") [ var "m" ])))
+        ]
+    ]
+
+
+broken =
+    [ finds "a variable no binder brings into scope" "not in scope" [ bind "f" (lam [ "n" ] (var "k")) ]
+    , finds "a global the program binds nowhere" "bound nowhere" [ bind "f" (lam [ "n" ] (global "missing")) ]
+    , finds "a binder shadowing one in scope" "shadows" [ bind "f" (lam [ "n" ] (lam [ "n" ] (var "n"))) ]
+    , finds "a top-level name bound twice" "bound twice" [ bind "f" one, bind "f" one ]
+    , finds "a call past its function's parameters" "gives 2 argument(s) to a function of 1" <|
+        [ bind "g" { one | node = Core.ELam { binders = [ binder "a" ], body = one }, type_ = fun [ intT ] }
+        , bind "f" (lam [ "n" ] (call (globalOf [ intT ] "g") [ var "n", var "n" ]))
+        ]
+    , clean "a call short of its function's parameters" <|
+        [ bind "g" { one | node = Core.ELam { binders = [ binder "a", binder "b" ], body = one }, type_ = fun [ intT, intT ] }
+        , bind "f" (lam [ "n" ] (call (globalOf [ intT, intT ] "g") [ var "n" ]))
+        ]
+    , finds "an argument of a type its parameter's can never be" "argument 1 is Basics.Float where its parameter is Basics.Int" (floatFor intT)
+    , finds "the same inside a type" "where its parameter is Array.Array Basics.Int" <|
+        [ bind "f" (lam [ "n" ] (call (globalOf [ arrayOf intT ] "f") [ { one | node = Core.EVar "n", type_ = arrayOf floatT } ])) ]
+    , clean "a type variable, which matches anything" (floatFor (Core.tVar "a"))
+    , clean "Mono's shape, which matches every type of its shape" (floatFor (basic "$I4"))
+    , finds "a jump to no join" "no join" [ bind "f" (lam [ "n" ] (jump "nowhere" [])) ]
+    , finds "a primitive short of an argument" "i32_add" [ bind "f" (lam [ "n" ] (prim "i32_add" [ var "n" ])) ]
+    ]
+
+
+{-| `g`, whose parameter has the type, given a `Float`. -}
+floatFor : Core.Type -> Array Core.Bind
+floatFor parameter =
+    [ bind "g" { one | node = Core.ELam { binders = [ binder "a" ], body = one }, type_ = fun [ parameter ] }
+    , bind "f" (lam [ "n" ] (call (globalOf [ parameter ] "g") [ { one | node = Core.ELit (Core.LFloat 1.5), type_ = floatT } ]))
+    ]
+
+
+{-| `edit` writes its second argument through `dict_edit`'s node, `wrap`
+writes its second by handing it to `edit`, `entry` makes an owner and so writes
+nothing it is handed, and `get` only reads (review §8.3 and P1,
+`m3-floatin.md` §FI16). -}
+readsAfterWrites =
+    let
+        readsD =
+            "the local d is read after"
+
+        writers defs =
+            Array.append
+                [ bind "edit" (lam [ "o", "n" ] (prim "dict_edit" [ var "o", var "n", one, one, one ]))
+                , bind "wrap" (lam [ "o", "d" ] (call (global "edit") [ var "o", var "d" ]))
+                , bind "entry" (lam [ "d" ] (call (global "wrap") [ prim "dict_owner" [ one ], var "d" ]))
+                , bind "get" (lam [ "d" ] (var "d"))
+                ]
+                defs
+
+        wrap o d =
+            call (global "wrap") [ var o, var d ]
+
+        get d =
+            call (global "get") [ var d ]
+
+        f params body =
+            writers [ bind "f" (lam params body) ]
+    in
+    [ clean "a read before the write" <|
+        f [ "o", "d" ] (let_ [ bind "old" (get "d"), bind "d2" (wrap "o" "d") ] (var "old"))
+    , finds "a read moved past the write, P1's" "the local d is read after it was handed to a write in place" <|
+        f [ "o", "d" ] (let_ [ bind "d2" (wrap "o" "d"), bind "old" (get "d") ] (var "old"))
+    , finds "a read of another name the written value is bound to" readsD <|
+        f [ "o", "d" ] (let_ [ bind "e" (var "d"), bind "d2" (wrap "o" "e") ] (get "d"))
+    , clean "one branch that writes and another that reads" <|
+        f [ "o", "d", "c" ] (cases (var "c") (wrap "o" "d") (get "d"))
+    , finds "a read after a case one of whose branches wrote" readsD <|
+        f [ "o", "d", "c" ] (let_ [ bind "d2" (cases (var "c") (wrap "o" "d") (var "d")) ] (get "d"))
+    , clean "a join's read of what only the branch that does not write jumps with" <|
+        f [ "o", "d", "c" ] (join [ bind "j" (get "d") ] (cases (var "c") (wrap "o" "d") (jump "j" [])))
+    , finds "a join's read when a branch that wrote jumps to it" readsD <|
+        f [ "o", "d", "c" ] (join [ bind "j" (get "d") ] (cases (var "c") (let_ [ bind "d2" (wrap "o" "d") ] (jump "j" [])) one))
+    , clean "a loop's join that rebinds the name it wrote each time round" <|
+        f [ "o0", "d0" ] <|
+            join
+                [ bind "t" (lam [ "o", "d" ] (let_ [ bind "d2" (wrap "o" "d"), bind "n" (get "d2") ] (jump "t" [ var "o", var "d2" ]))) ]
+                (jump "t" [ var "o0", var "d0" ])
+    , clean "a value handed to a loop's entry and read after" <|
+        f [ "d" ] (let_ [ bind "r" (call (global "entry") [ var "d" ]) ] (get "d"))
+    , clean "a value handed to a loop's entry the inliner opened and read after" <|
+        f [ "d" ] (let_ [ bind "r" (call (global "wrap") [ prim "dict_owner" [ one ], var "d" ]) ] (get "d"))
+    ]
+
+
+-- WHAT A TEST SAYS
+
+
+clean : String -> Array Core.Bind -> Test {}
+clean name defs =
+    Test.pure ("nothing to say of " ++ name) (\_ -> lint defs |> Expect.equal [])
+
+
+finds : String -> String -> Array Core.Bind -> Test {}
+finds name said defs =
+    Test.pure ("finds " ++ name) <| \_ ->
+        when lint defs is
+            [] ->
+                Expect.fail "the lint found nothing"
+
+            found ->
+                if Array.any (String.contains said) found then
+                    Expect.pass
+
+                else
+                    Expect.fail (String.join "\n" found)
+
+
+lint : Array Core.Bind -> Array String
+lint defs =
+    Lint.check
+        [ { name = home
+          , files = [ { id = 0, name = home } ]
+          , dataDecls = []
+          , classes = []
+          , instances = []
+          , defs = defs
+          , defsRec = []
+          , exports = []
+          , main = Nothing
+          , externs = []
+          , inline = []
+          , aliases = []
+          , signatures = []
+          , typed = []
+          , measures = []
+          , marks = []
+          , candidates = []
+          , trusted = []
+          , lemmas = []
+          , proofBudgets = []
+          }
+        ]
+
+
+-- CORE BY HAND
+
+
+home : Core.ModuleName
+home =
+    { package = "", module_ = "Main" }
+
+
+basic : String -> Core.Type
+basic name =
+    Core.tCon { name = { home = { package = "core", module_ = "Basics" }, name = name }, args = [] }
+
+
+intT : Core.Type
+intT =
+    basic "Int"
+
+
+floatT : Core.Type
+floatT =
+    basic "Float"
+
+
+arrayOf : Core.Type -> Core.Type
+arrayOf t =
+    Core.tCon { name = { home = { package = "core", module_ = "Array" }, name = "Array" }, args = [ t ] }
+
+
+fun : Array Core.Type -> Core.Type
+fun args =
+    Core.tFun { args = args, result = intT }
+
+
+span : Core.Span
+span =
+    { file = 0, startRow = 1, startCol = 1, endRow = 1, endCol = 1 }
+
+
+node : Core.Node -> Core.Expr
+node n =
+    { node = n, type_ = intT, span = span }
+
+
+binder : String -> Core.Binder
+binder name =
+    { name = name, type_ = intT, span = span }
+
+
+bind : String -> Core.Expr -> Core.Bind
+bind name value =
+    { binder = binder name, value = value }
+
+
+var : String -> Core.Expr
+var name =
+    node (Core.EVar name)
+
+
+global : String -> Core.Expr
+global name =
+    node (Core.EGlobal { home = home, name = name })
+
+
+globalOf : Array Core.Type -> String -> Core.Expr
+globalOf parameters name =
+    { node = Core.EGlobal { home = home, name = name }, type_ = fun parameters, span = span }
+
+
+one : Core.Expr
+one =
+    node (Core.ELit (Core.LInt 1))
+
+
+lam : Array String -> Core.Expr -> Core.Expr
+lam names body =
+    node (Core.ELam { binders = Array.map binder names, body = body })
+
+
+call : Core.Expr -> Array Core.Expr -> Core.Expr
+call fn args =
+    node (Core.EApp { fn = fn, args = args })
+
+
+let_ : Array Core.Bind -> Core.Expr -> Core.Expr
+let_ binds body =
+    node (Core.ELet { binds = binds, body = body })
+
+
+join : Array Core.Bind -> Core.Expr -> Core.Expr
+join binds body =
+    node (Core.EJoin { binds = binds, body = body })
+
+
+jump : String -> Array Core.Expr -> Core.Expr
+jump name args =
+    node (Core.EJump { join = name, args = args })
+
+
+prim : String -> Array Core.Expr -> Core.Expr
+prim name args =
+    node (Core.EPrim { op = Array.findIndex (\n -> n == name) Prim.names |> UInt32.fromInt, args = args })
+
+
+{-| A case with the first branch at 1 and the second for the rest. -}
+cases : Core.Expr -> Core.Expr -> Core.Expr -> Core.Expr
+cases scrutinee first rest =
+    node (Core.ECase { scrutinee = scrutinee, alts = [ { pattern = Core.PLit (Core.LInt 1), body = first }, { pattern = Core.PWild, body = rest } ], fallback = Nothing })

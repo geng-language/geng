@@ -1,8 +1,35 @@
 module Geng.Pass.Lint exposing (check, checked)
 
 {-| Core's well-formedness, checked after a pass when `GENG_CORE_LINT` is
-set: `Core/Lint.hs`, rule for rule and line for line (`m4-self-host.md`
-§SH24). Its comment gives the rules and why each is one.
+set (`review-2026-11-21.md` §8.5): what every pass assumes of the Core it is
+given and none checks. A pass that breaks one of these makes Core a later pass
+or a backend reads wrongly, and the program answers wrongly, or only fails far
+from the cause.
+
+  - Every `EVar` names a binder in scope, and every `EJump` a join in scope.
+  - Every `EGlobal` names a top-level binding or an extern of the program.
+  - No binder shadows one in scope: Geng has no shadowing, and passes rely on a
+    name meaning one binder.
+  - A module's top-level names are its own once each.
+  - A constructor is applied to as many arguments as it has fields, and a
+    pattern on it matches as many.
+  - A primitive is saturated.
+  - A call has no more arguments than its function's type has parameters: C3
+    collapses an arrow maximally, so a call can never need to go on past them.
+    A call short of them is a partial application, which lowering makes of a
+    pipe's function (`pushFirst head <| ...`) and every backend takes.
+  - No local is read after it was handed to a write in place, a parameter
+    `Geng.Pass.Writes` finds written or a `dict_edit`'s node: what
+    `Geng.Pass.Transient` makes looks pure, and a pass that moves a read past
+    the write makes the read answer what was written (review P1,
+    `m3-floatin.md` §FI16).
+  - A call's argument is not of a type its parameter's can never be: two
+    different type constructors, found through constructors and functions that
+    match (review T10, §8.5). T1's Core applied an `Int -> Int` to a `Float`.
+
+Types are compared no further than that. The passes keep types that differ in
+a type variable's name and agree in every other way, so a variable is taken to
+be anything, and records and quantified types are not compared.
 -}
 
 import Dict exposing (Dict)

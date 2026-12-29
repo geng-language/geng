@@ -20,7 +20,7 @@ TOOL_DIR=$(dirname "$(realpath "$0")")
 GENG_LANG=$(cd "${TOOL_DIR}/../.." && pwd)
 COMPILER="${GENG_LANG}/compiler"
 export PATH="${GENG_LANG}/.devbox/nix/profile/default/bin:${PATH}"
-export GENG_BIN="${COMPILER}/geng" GENG_STD="${GENG_STD:-${GENG_LANG}/std}"
+export GENG_STD="${GENG_STD:-${GENG_LANG}/std}"
 if [ ! -x "${TOOL_DIR}/app" ]; then
   echo "!! no ${TOOL_DIR}/app — run ${TOOL_DIR}/build.sh first" >&2
   exit 1

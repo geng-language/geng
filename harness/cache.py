@@ -119,14 +119,12 @@ REPO = HERE.parent
 WORK = REPO / ".harness-work" / "cache"
 
 # What a project's own cache names its files: the record of the last finished
-# build, and each module's Core. The front end in Geng and the compiler binary
-# each have their own (`docs/m4-self-host.md` §SH50).
-IN_GENG = os.environ.get("GENG_FRONT") != "binary"
-RECORD = "details.pb" if IN_GENG else "d.dat"
+# build, and each module's Core (`docs/m4-self-host.md` §SH50).
+RECORD = "details.pb"
 
 
 def core_file(module: str) -> str:
-    return module + (".core.pb" if IN_GENG else ".grenc")
+    return module + ".core.pb"
 
 
 # An application has no package identifier of its own, so the compiler dumps its

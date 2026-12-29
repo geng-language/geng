@@ -13,7 +13,7 @@ W=$(realpath "$1"); R=/home/gram/prj/geng-lang; C=$R/compiler
 P=$HOME/prj/puritty/probes/geng/core; IN=$R/.harness-work/compare/inputs/puritty-va43
 for i in vte-scrolling gitlog ls cup editing vte-unicode; do cp $IN/$i.txt $W/; done
 make_() { # SRC OUT
-  (cd $1 && PATH=$R/.devbox/nix/profile/default/bin:$PATH GENG_BIN=$C/geng \
+  (cd $1 && PATH=$R/.devbox/nix/profile/default/bin:$PATH \
     GENG_STD=$R/std GENG_CC=$R/.devbox/nix/profile/default/bin/clang \
     NIX_HARDENING_ENABLE= \
     GENG_CORE_PASSES=specialize,foldspec,transient,arraypop,mono,inline,float,floatin,mutual,case,tailcall,inplace \

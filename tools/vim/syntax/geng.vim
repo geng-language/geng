@@ -1,9 +1,8 @@
 " Vim syntax file for Geng (tools/vim/README.md)
 "
-" The words are the parser's: `reservedWords` in
-" compiler/compiler/src/Parse/Variable.hs and the keywords of
-" compiler/compiler/src/Parse/Keyword.hs. tools/check-keywords.py fails when one
-" of them is missing here.
+" The words are the parser's: `isReservedWord` in Variable.geng and the keywords
+" of Keyword.geng, in internal/front/src/Geng/Front/Parser.
+" tools/check-keywords.py fails when one of them is missing here.
 
 if exists('b:current_syntax')
   finish

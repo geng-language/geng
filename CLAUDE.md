@@ -8,10 +8,11 @@ harness. Since the fold (`releasing.md` §RL21, Dnene96) the seven `gren-lang`
 forks, `format-lib`, the coverage tool and the `gren-format` CLI are
 directories here, with their history:
 
-- `compiler/`: the compiler, the Haskell backend and the front end;
+- `compiler/`: the compiler: the command line, natively and for node, over
+  the packages in `internal/`;
 - `std/<name>`: the standard packages, `core` among them;
-- `internal/<name>`: the backends, `core-wire`, `own`, `refine`, `sat` and
-  `simulation`;
+- `internal/<name>`: the front end (`front`, `solve`), the passes, the
+  backends, `core-wire`, `own`, `refine`, `sat` and `simulation`;
 - `tools/coverage`, and `tools/format`, the standalone formatter CLI
   (§RL21.10).
 
@@ -35,8 +36,9 @@ native program (`docs/m4-self-host.md` §SH89): run it as one, not with node.
 is none or with `--stage0`, from stage 0, the released Geng that
 `compiler/stage0.env` pins, installed at `/opt/geng-<version>` or
 `$GENG_STAGE0` by `scripts/stage0.sh` (§SH11). `compiler/app-node` is the
-same command line for node, which the comparisons with the Haskell front end
-start. The front end finds `std/` beside the
+same command line for node, built beside it so that what a node host gives
+stays checked (Dnene232). The compiler in Haskell, Gren's fork, is gone since §SH94; the tag
+`haskell-last` is the last commit with it. The front end finds `std/` beside the
 directory it runs from, as an install's does.
 
 Documents and benchmark records written before the fold name the old paths:
@@ -147,7 +149,7 @@ observable output. Twenty-six gates, and two more before a release, each with it
 |---|---|
 | `run` | every corpus case on every target |
 | `optimize` | the accept cases with `--optimize` on geng-hs, geng-beam, geng-c |
-| `core-golden` | the Core the fork emits |
+| `core-golden` | the Core the compiler emits |
 | `fmt` | the formatter changes no case |
 | `native` | the kernel's primitives and the C backend, under clang, gcc, UBSan; the native host's modules against node's |
 | `wire` | the Core wire format, against a second codec from the schema |
@@ -165,7 +167,7 @@ observable output. Twenty-six gates, and two more before a release, each with it
 | `simulation` | `harness/simulation/check.sh`: seeds, faults, `geng simulate`'s search and replay, `geng make` itself with `erlc`, `escript` and `clang` recorded |
 | `stage0` | the compiler built cold from the pinned release, stage 0, natively and for node, and stage 3 is stage 2 byte for byte |
 | `reports` | what `geng` prints when the builder refuses a project, in color and as JSON too; `geng package diff`, `bump` and `validate`; the wording of every error the front has; the passes' reports |
-| `js` | a few programs' JavaScript and source maps as recorded; the JavaScript backend in Geng writes the binary's JavaScript byte for byte, every shape, dev and `--optimize` |
+| `js` | a few programs' JavaScript and source maps as recorded, every shape, dev and `--optimize` |
 | `outputs` | every accept case's source map and every reject case's `--report=json`, parsed strictly and held to the source |
 | `rehearse` | `resolve`, `docs`, `simulation` and `cache` at two versions no release has had, and the version written only where `set-version.py` writes it |
 | `fmt-fuzz` | the formatter's fuzzers, 35 minutes: only when Geng's syntax changed |

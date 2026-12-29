@@ -10,7 +10,7 @@ here="$(cd "$(dirname "$0")" && pwd)"
 repo="$here/../.."
 work="$repo/.harness-work/beam-test"
 export PATH="$repo/.devbox/nix/profile/default/bin:$PATH"
-export GENG_BIN="$repo/compiler/geng" GENG_DEP_ERRORS=1 NO_COLOR=1
+export GENG_DEP_ERRORS=1 NO_COLOR=1
 elixir_bin="${ELIXIR_BIN:-$(dirname "$(ls /nix/store/*-elixir-1.*/bin/elixir 2>/dev/null | sort | tail -1)")}"
 
 capped() { local mem=$1; shift; systemd-run --user --scope -q -p MemoryMax="$mem" -p MemorySwapMax=0 "$@"; }

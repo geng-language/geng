@@ -12,9 +12,9 @@ does not need a second *frontend* — a second **codec**.
 
 So this file is one. It parses `schema/geng/core/v7.proto` and drives a
 protobuf encoder and decoder from the schema alone, in a different language,
-written to a different strategy: the Haskell reader walks the schema's fields in
-order and takes each one if it is next (which is how it enforces rule 1 for
-free), while this one reads records in stream order and checks the ordering
+written to a different strategy: the compiler's reader, `Geng.Core.Wire`, walks
+the schema's fields in order and takes each one if it is next (which is how it
+enforces rule 1 for free), while this one reads records in stream order and checks the ordering
 afterwards. Two implementations that agree by construction would prove nothing;
 these do not.
 
@@ -29,14 +29,11 @@ Seven checks, and two of them are reports rather than pass/fail:
      the check structural equality cannot make: a field written at the wrong
      position round-trips through equality perfectly.
   3. **The reader refuses.** A table of authored malformed files — §B7's list,
-     one entry per rule, plus the three tables' invariants — fed to *both*
-     readers.
-     The Haskell one through `GENG_WIRE_READ`, which is a debug hook in the
-     shape `GENG_DUMP_LINK` already has; this one directly. Both must refuse
-     (bar one case the schema cannot express, marked and explained), and the
-     Haskell one must say why. These are **authored, not captured** (D68): the
-     bytes are written out here as the specification of §B7, not recorded from
-     a run.
+     one entry per rule, plus the three tables' invariants — fed to this
+     reader, and to the compiler's in check 6. Both must refuse, bar the ones
+     the schema cannot express, marked and explained. These are **authored,
+     not captured** (D68): the bytes are written out here as the specification
+     of §B7, not recorded from a run.
   4. **Where the bytes go** (`harness/wire/SIZES.txt`). D89 built the flat
      encoding first precisely so that §B6's interning would be decided by a
      measurement rather than by arithmetic, and this is the measurement: bytes
@@ -59,8 +56,7 @@ check 4 is the pre-pass Core alone, so D92's measurement reads as it did.
 proved or not, and is built with `GENG_UNCHECKED_REFINEMENTS`; the corpus's
 refined programs (`accept/refinements-checked`) are only those the checker
 proves (D833). A probe's
-module goes through checks 1, 2 and 6 to 9 and is read back by the Haskell
-reader, and stays out of the reports, which measure the corpus.
+module goes through checks 1, 2 and 6 to 9, and stays out of the reports, which measure the corpus.
   6. **The generated codec and Core's Geng reader** (`docs/m1b-protobuf.md` §Q6
      gate 1, §Q18, §Q19). A third codec, the one `geng generate protobuf` writes from
      `v7.proto`, and `Geng.Core.Wire.read` over it, both in
@@ -541,7 +537,7 @@ def check_type_table(types: list[dict], schema: Schema, base: int) -> None:
     __This is the one place the schema's blind spot is worked around by hand.__
     A `uint32` in the `.proto` cannot say it is a type index, so which of
     `TCon`'s fields are children is written out below rather than derived. It
-    buys the check the Haskell reader gets for free from resolving as it reads:
+    buys the check the compiler's reader gets for free from resolving as it reads:
     a forward reference here is an entry naming a type that does not exist yet.
     """
     members = {f.name: f.tag for f in schema.messages["Type"].fields}
@@ -991,9 +987,10 @@ def type_fun(result: int) -> bytes:
     return bytes([0x1A, len(body)]) + body
 
 
-# Each entry is (name, bytes, what the Haskell reader must say, who must refuse
-# it). Almost every case is refused by BOTH readers; the exceptions are marked
-# HASKELL_ONLY and are a real limit rather than an oversight.
+# Each entry is (name, bytes, the rule it breaks in words, who refuses it).
+# The compiler's reader refuses every one, in the words `GENG_SAYS` gives.
+# Almost every one is refused by this file's too; the exceptions are marked
+# CORE_ONLY and are a real limit rather than an oversight.
 #
 # **The schema cannot say which `uint32` is an index.** D92 made thirty fields
 # indices into `Module.strings`, D93 made twenty more indices into
@@ -1011,7 +1008,7 @@ def type_fun(result: int) -> bytes:
 # number it finds and is right to; only the reader that knows what the number
 # means can say that a span resolving to row −1 is not a position.
 BOTH = "both"
-HASKELL_ONLY = "haskell"
+CORE_ONLY = "core"
 
 MALFORMED: list[tuple[str, bytes, str, str]] = [
     (
@@ -1131,7 +1128,7 @@ MALFORMED: list[tuple[str, bytes, str, str]] = [
         "bytes",
         BOTH,
     ),
-    # A length of 2^63 or more is a negative `Int` once narrowed; the Haskell
+    # A length of 2^63 or more is a negative `Int` once narrowed; that
     # reader narrowed it before comparing and read past the buffer, a
     # segfault from 21 bytes (review-2026-11-21 B2).
     (
@@ -1169,7 +1166,7 @@ MALFORMED: list[tuple[str, bytes, str, str]] = [
         "index-past-the-table",
         HEADER + MODULE_NAME_INDEX_1,
         "past the end of the table",
-        HASKELL_ONLY,
+        CORE_ONLY,
     ),
     # D93's name table. Two entries whose packages are "b" then "a", so the
     # table is descending by the first component of D93's key.
@@ -1191,7 +1188,7 @@ MALFORMED: list[tuple[str, bytes, str, str]] = [
         + MODULE_NAME_EMPTY
         + bytes([0x5A, 0x01, 0x01]),
         "past the end of the table",
-        HASKELL_ONLY,
+        CORE_ONLY,
     ),
     # D94's type table. Two `TVar` entries naming "b" then "a", so the table is
     # descending by the second component of D94's key.
@@ -1232,14 +1229,14 @@ MALFORMED: list[tuple[str, bytes, str, str]] = [
         + MODULE_NAME_EMPTY
         + bytes([0x42, 0x04, 0x08, 0x01, 0x10, 0x01]),
         "past the end of the table",
-        HASKELL_ONLY,
+        CORE_ONLY,
     ),
     (
         # A top-level `Expr` — one with no enclosing span, so its start is
         # written against row 0 — whose `span_start_row` delta is −1. The
         # reconstruction is row −1, which is not a position.
         #
-        # `HASKELL_ONLY` for D95's reason rather than D92's: the delta is a
+        # `CORE_ONLY` for D95's reason rather than D92's: the delta is a
         # perfectly good `sint32` and this codec has no way to know that adding
         # it to something is the point of it.
         "span-delta-before-the-file",
@@ -1251,7 +1248,7 @@ MALFORMED: list[tuple[str, bytes, str, str]] = [
         # Expr: type = 1, span_start_row = -1 (zigzag 1), var = string 1.
         + method_body(bytes([0x08, 0x01, 0x18, 0x01, 0x38, 0x01])),
         "is not a position",
-        HASKELL_ONLY,
+        CORE_ONLY,
     ),
     # Rule 3, which version 1 had no instance of. `RecGroup.names` is a repeated
     # uint32 and must be one packed run.
@@ -1274,7 +1271,7 @@ MALFORMED: list[tuple[str, bytes, str, str]] = [
     # The Core layer's rules that the table above had no file for (§Q19), added
     # when Geng's reader of that layer was written. Each is canonical protobuf,
     # so the Python reader, which checks only protobuf and the tables, accepts
-    # most of them; both the Haskell and the Geng reader must refuse each.
+    # most of them; the compiler's reader must refuse each.
     (
         "header-ended",
         MAGIC,
@@ -1316,7 +1313,7 @@ MALFORMED: list[tuple[str, bytes, str, str]] = [
         "name-index-zero",
         HEADER + bytes([0x1A, 0x02, 0x12, 0x00]) + MODULE_NAME_EMPTY,
         "(name) is missing",
-        HASKELL_ONLY,
+        CORE_ONLY,
     ),
     (
         # A FileEntry with an id and no module name.
@@ -1333,7 +1330,7 @@ MALFORMED: list[tuple[str, bytes, str, str]] = [
         + bytes([0x2A, 0x04, 0x08, 0x02, 0x12, 0x00])
         + bytes([0x2A, 0x04, 0x08, 0x01, 0x12, 0x00]),
         "strictly ascending key order",
-        HASKELL_ONLY,
+        CORE_ONLY,
     ),
     (
         # C19: a main of kind 2, which was MAIN_KIND_PROGRAM until programs
@@ -1351,11 +1348,11 @@ MALFORMED: list[tuple[str, bytes, str, str]] = [
         "main-kind-unspecified",
         HEADER + MODULE_NAME_EMPTY + bytes([0x72, 0x00]),
         "no such main kind: 0",
-        HASKELL_ONLY,
+        CORE_ONLY,
     ),
     (
         # An empty `Module.manager` (12), a tag §SO19 deleted and reserved. The
-        # Haskell reader says which field it was, since otherwise its tag, below
+        # reader says which field it was, since otherwise its tag, below
         # `main`'s, reads as out of order.
         "manager-field-reserved",
         HEADER + MODULE_NAME_EMPTY + bytes([0x62, 0x00]),
@@ -1382,7 +1379,7 @@ MALFORMED: list[tuple[str, bytes, str, str]] = [
         + MODULE_NAME_EMPTY
         + method_body(bytes([0x08, 0x01, 0xDA, 0x01, 0x00])),
         "has no message",
-        HASKELL_ONLY,
+        CORE_ONLY,
     ),
     (
         # An incomplete-match crash (kind 1) carrying a message, string 1.
@@ -1394,98 +1391,98 @@ MALFORMED: list[tuple[str, bytes, str, str]] = [
         + MODULE_NAME_EMPTY
         + method_body(bytes([0x08, 0x01, 0xDA, 0x01, 0x04, 0x08, 0x01, 0x10, 0x01])),
         "only a Debug.todo crash may carry a message",
-        HASKELL_ONLY,
+        CORE_ONLY,
     ),
     (
         # D196: an extern with a binder and no implementation.
         "extern-no-implementation",
         module_with_extern(EXTERN_BINDER),
         "an extern has no implementation",
-        HASKELL_ONLY,
+        CORE_ONLY,
     ),
     (
         # D196: `c` before `js`, which is descending by language code.
         "extern-languages-out-of-order",
         module_with_extern(EXTERN_BINDER + IMPL_C + IMPL_JS),
         "not in strictly ascending language order",
-        HASKELL_ONLY,
+        CORE_ONLY,
     ),
     (
         # D77's table: `c` takes one name, and this has two.
         "extern-names-for-language",
         module_with_extern(EXTERN_BINDER + IMPL_C_TWO_NAMES),
         "takes 1 names and this one has 2",
-        HASKELL_ONLY,
+        CORE_ONLY,
     ),
     (
         # D222: `has_body` set, and no binding named `now`.
         "extern-body-without-binding",
         module_with_extern(EXTERN_BINDER + IMPL_JS + HAS_BODY),
         "the extern now has a body and no binding of its name",
-        HASKELL_ONLY,
+        CORE_ONLY,
     ),
     (
         # D222 the other way: a binding named `now`, and `has_body` not set.
         "extern-binding-without-body",
         module_with_extern(EXTERN_BINDER + IMPL_JS, BIND_NOW),
         "the extern now has no body and a binding of its name",
-        HASKELL_ONLY,
+        CORE_ONLY,
     ),
     (
         # D545: `inline` names `now`, which no binding of the module has.
         "inline-not-a-binding",
         module_with_inline([1]),
         "inline names .now, which is not a binding of this module",
-        HASKELL_ONLY,
+        CORE_ONLY,
     ),
     (
         # D545: `inline` names one binding twice.
         "inline-twice",
         module_with_inline([1, 1], BIND_NOW_ALONE),
         "inline is not sorted by name, or names one binding twice",
-        HASKELL_ONLY,
+        CORE_ONLY,
     ),
     (
         # D824: a signature with no names.
         "signature-names-nothing",
         module_with_signatures(signature()),
         "a signature names nothing",
-        HASKELL_ONLY,
+        CORE_ONLY,
     ),
     (
         # D824: two signatures whose binders start together.
         "signatures-together",
         module_with_signatures(signature(named(PATH_ARG_0)), signature(named(PATH_ARG_0))),
         "signatures is not sorted by where each binder starts, or has two that start together",
-        HASKELL_ONLY,
+        CORE_ONLY,
     ),
     (
         # D964: two definitions written with a signature, out of order.
         "typed-out-of-order",
         module_with_signatures(typed(SIG_BINDER_ROW_1), typed(SIG_BINDER)),
         "typed is not sorted by where each binder starts, or has two that start together",
-        HASKELL_ONLY,
+        CORE_ONLY,
     ),
     (
         # D824: a name with no step in its path.
         "named-without-path",
         module_with_signatures(signature(named())),
         "a name has no path",
-        HASKELL_ONLY,
+        CORE_ONLY,
     ),
     (
         # D812: source text and no predicate.
         "source-without-predicate",
         module_with_signatures(signature(named(PATH_ARG_0, SOURCE_NOW))),
         "a name has source text without a predicate, or a predicate without its source text",
-        HASKELL_ONLY,
+        CORE_ONLY,
     ),
     (
         # D812: a predicate and no source text.
         "predicate-without-source",
         module_with_signatures(signature(named(PATH_ARG_0, PREDICATE_NOW))),
         "a name has source text without a predicate, or a predicate without its source text",
-        HASKELL_ONLY,
+        CORE_ONLY,
     ),
     (
         # A task main (kind 3) carrying an empty `Main.flags` (2), the converter
@@ -1505,13 +1502,12 @@ MALFORMED: list[tuple[str, bytes, str, str]] = [
         + MODULE_NAME_EMPTY
         + method_body(bytes([0x38, 0x01])),
         "(type) is missing",
-        HASKELL_ONLY,
+        CORE_ONLY,
     ),
     (
-        # C13: `EPrim.op` 240, one past `Core.Prim.allPrims`, whose length the
-        # fork's `tests/Core/PrimSpec.hs` pins. Appending a primitive makes the
-        # Haskell reader accept this, which fails here, and that is the reminder
-        # to raise `primCount` in `Geng.Core.Wire` too.
+        # C13: `EPrim.op` 240, one past the last of `Geng.Core.Prim`'s names,
+        # which `internal/passes/tests` pins. Appending a primitive makes the
+        # reader accept this, which fails here.
         "no-such-prim",
         HEADER
         + strings(b"a")
@@ -1520,7 +1516,7 @@ MALFORMED: list[tuple[str, bytes, str, str]] = [
         + MODULE_NAME_EMPTY
         + method_body(bytes([0x08, 0x01, 0xA2, 0x01, 0x03, 0x08, 0xF0, 0x01])),
         "no such primitive: 240",
-        HASKELL_ONLY,
+        CORE_ONLY,
     ),
     (
         # Dgmk30: a `BigInt` literal (Literal tag 10) whose text, string 1, is
@@ -1534,7 +1530,7 @@ MALFORMED: list[tuple[str, bytes, str, str]] = [
         + MODULE_NAME_EMPTY
         + method_body(bytes([0x08, 0x01, 0x4A, 0x02, 0x50, 0x01])),
         "a BigInt literal is decimal digits",
-        HASKELL_ONLY,
+        CORE_ONLY,
     ),
     (
         # A `uint32` field holding 2^32 + 1: `EPrim.op`, which the reader
@@ -1729,8 +1725,8 @@ class Probe:
     shape = "main"
     meta: dict = {}
     env = {"GENG_UNCHECKED_REFINEMENTS": "1"}
-    # A probe has no `main`, so nothing is generated: the build stops at Core,
-    # as `core-golden.py` builds it.
+    # A probe has no `main`, so nothing is generated, as `core-golden.py`
+    # builds it. Its Core is dumped all the same.
     output = None
 
     def __init__(self, path: Path) -> None:
@@ -1818,18 +1814,6 @@ def codec_says(harness, app: Path, paths: list[Path], command: str = "check", ar
         name, _, rest = line.partition(" ")
         said[name] = rest
     return said
-
-
-def gren_reads(path: Path) -> tuple[int, str]:
-    """What the Haskell reader says about a file, through `GENG_WIRE_READ`."""
-    root = REPO / "compiler"
-    proc = subprocess.run(
-        [str(root / "geng")],
-        env={"GENG_WIRE_READ": str(path), "PATH": "/usr/bin:/bin"},
-        capture_output=True,
-        timeout=120,
-    )
-    return proc.returncode, proc.stderr.decode("utf-8", "replace").strip()
 
 
 # --------------------------------------------------------------------------
@@ -1930,11 +1914,7 @@ def write_coverage(census: Census, modules: int, passed: Census, passed_modules:
         "",
         f"Over {modules} distinct pre-pass modules and {passed_modules} distinct post-pass ones.",
         "",
-        "Everything marked below is round-tripped by hand instead, in the fork's",
-        "tests/Core/WireSpec.hs: a module built in Haskell holding every constructor of",
-        "Expr_, Pattern, Literal and CrashKind, plus Main. That is",
-        "coverage of the codec; this is coverage by the corpus, and they are different",
-        "claims.",
+        "Nothing round-trips what is marked below.",
         "",
     ]
     for title, message, member_list in [
@@ -2109,16 +2089,14 @@ def main() -> int:
         compiler = shells.get()
         try:
             compiler.dump(probe, out, probe.env)
-            # Nothing is generated, so `GENG_DUMP_WIRE` writes nothing: the
-            # module's Core is its `.grenc`, the same bytes (D98).
-            out.mkdir(parents=True, exist_ok=True)
-            for grenc in compiler.dir.glob(f".geng/*/{probe.entry_module}.grenc"):
-                shutil.copyfile(grenc, out / f"{probe.entry_module}.corepb")
         except RuntimeError as exc:
             failures.append(str(exc))
             continue
         finally:
             shells.put(compiler)
+        if not (out / f"app.{probe.entry_module}.corepb").exists():
+            failures.append(f"{probe.name}: no Core was written")
+            continue
         for path in sorted(out.glob("*.corepb")):
             digest = hashlib.sha256(path.read_bytes()).hexdigest()
             if digest in seen_digests:
@@ -2127,11 +2105,6 @@ def main() -> int:
             distinct.append(path)
             probe_modules += 1
             check(probe, path, Census())
-            # The Haskell reader wrote it; a corpus module is read back by the
-            # cache, but nothing reads a probe's back but this.
-            code, said = gren_reads(path)
-            if code != 0:
-                failures.append(f"{label(path)}: the Haskell reader refused it: {said}")
         print(f"[  ok  ] {probe.name}")
 
     print()
@@ -2149,9 +2122,6 @@ def main() -> int:
     # extern (D196), and one holding an extern with a Geng body beside its
     # binding (D222).
     for name, data in VALID:
-        ok, said = gren_reads_bytes(bad / f"{name}.corepb", data)
-        if ok != 0:
-            failures.append(f"{name}: the Haskell reader refused it: {said}")
         try:
             decode_file(schema, data, Census())
         except Invalid as exc:
@@ -2161,9 +2131,6 @@ def main() -> int:
     # and re-encoded here, which is check 2 for the message the corpus cannot
     # produce: no build writes one yet.
     for name, data in VALID_PROGRAMS:
-        ok, said = gren_reads_bytes(bad / f"{name}.corepb", data)
-        if ok != 0:
-            failures.append(f"{name}: the Haskell reader refused it: {said}")
         try:
             value = decode_file(schema, data, Census(), want=KIND_PROGRAM)
             again = encode_file(schema, value, KIND_PROGRAM)
@@ -2173,30 +2140,22 @@ def main() -> int:
             failures.append(f"{name}: this reader refused it: {exc}")
 
     both = 0
-    for name, data, expected, who in MALFORMED:
-        code, said = gren_reads_bytes(bad / f"{name}.corepb", data)
-        if code == 0:
-            failures.append(f"malformed/{name}: the Haskell reader accepted it")
-        elif expected not in said:
-            failures.append(
-                f"malformed/{name}: the Haskell reader said {said!r}, wanted {expected!r}"
-            )
+    for name, data, _, who in MALFORMED:
         try:
             decode_file(schema, data, Census())
             if who == BOTH:
                 failures.append(f"malformed/{name}: this reader accepted it")
         except Invalid:
             both += 1
-            if who == HASKELL_ONLY:
+            if who == CORE_ONLY:
                 failures.append(
                     f"malformed/{name}: this reader refused it, so it is no longer "
-                    "HASKELL_ONLY -- move it to BOTH"
+                    "CORE_ONLY -- move it to BOTH"
                 )
         except Exception as exc:  # noqa: BLE001 - a crash is a failure, not a refusal
             failures.append(f"malformed/{name}: this reader crashed rather than refusing: {exc}")
     print(
-        f"{len(MALFORMED)} malformed files refused by the Haskell reader, "
-        f"{both} of them by this one too"
+        f"{both} of {len(MALFORMED)} malformed files refused by this reader"
     )
 
     # check 6
@@ -2299,12 +2258,6 @@ def label(path: Path) -> str:
     if path.parent.name == PASSED:
         return f"{path.parents[1].name}/{PASSED}/{path.name}"
     return f"{path.parent.name}/{path.name}"
-
-
-def gren_reads_bytes(path: Path, data: bytes) -> tuple[int, str]:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(data)
-    return gren_reads(path)
 
 
 def on_a_deep_stack() -> int:

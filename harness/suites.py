@@ -363,6 +363,11 @@ SUITES = [
     # The ownership checker's table of primitives held to Geng.Core.Prim
     # both ways (review-2026-11-21 O3, m4-own.md §OW43).
     Suite("own", "internal/own/tests", [Run("Main", {"passed": 1, "failed": 0})]),
+    # The passes': each of the lint's rules shown to find what breaks it
+    # (review-2026-11-21 §8.5), and every primitive's code pinned (core.md
+    # C13). The compiler in Haskell held both in its own tests, which no gate
+    # ran (m4-self-host.md §SH94).
+    Suite("passes", "internal/passes/tests", [Run("Main", {"passed": 27, "failed": 0})]),
     # The BEAM backend's own (review-2026-11-21 E6): `Geng.Beam.Range`, which
     # the corpus reaches only through whole programs.
     Suite("beam-backend", "internal/beam-backend/tests", [Run("Main", {"passed": 15, "failed": 0})]),
@@ -798,7 +803,6 @@ def derive(suite: Suite, work: Path, platform: Platform) -> Path:
 def env(report: Path | None = None) -> dict[str, str]:
     e = dict(os.environ)
     e["PATH"] = f"{DEVBOX_BIN}{os.pathsep}{e.get('PATH', '')}"
-    e["GENG_BIN"] = str(FORK / "geng")
     e["GENG_STD"] = str(REPO / "std")
     e["NO_COLOR"] = "1"
     if report is not None:

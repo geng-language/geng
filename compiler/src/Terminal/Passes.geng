@@ -1,19 +1,16 @@
 module Terminal.Passes exposing (Decoded, Form(..), Passed, Stage, decode, dump, linked, passed, passedCore)
 
 {-| The Core passes of a build, on the backend's worker (geng-lang
-`m4-self-host.md` §SH24, Dnene193): what `Generate.hs`'s `passed` did in the
-compiler binary before the cut. The binary leaves the stage before the
-passes, `front`; this reads it, erases and runs the passes the target runs
-(`Geng.Pass.defaults`, or `GENG_CORE_PASSES`'s list), and writes what the
-variables that ask the binary for each ask for: the passes' reports,
+`m4-self-host.md` §SH24, Dnene193): the front end's Core erased, the passes
+the target runs (`Geng.Pass.defaults`, or `GENG_CORE_PASSES`'s list), and what
+the variables that ask for each ask for: the passes' reports,
 `GENG_DUMP_PASSED` (each module printed and in the wire format), and with
 `GENG_WIRE=1` the Core through the wire format again. Each backend links what
-it answers.
+it answers. A stage directory left with `GENG_STAGE_WRITE` is read the same way.
 
-Every variable is read as the binary reads it (Dnene178): an empty value is
-not set. A build's request can name some of its own, which win over the
-process's: `geng make --debug-info` keeps the inline and in-place reports
-beside the C, as it asked the binary for them before the cut.
+An empty variable is not set (Dnene178). A build's request can name some of
+its own, which win over the process's: `geng make --debug-info` keeps the
+inline and in-place reports beside the C.
 -}
 
 import Bytes exposing (Bytes)
@@ -95,7 +92,7 @@ passedCore fs given decoded =
                     Just list ->
                         String.split "," list
                             |> Array.keepIf (\n -> n /= "")
-                            -- a name the binary has no pass for runs nothing there
+                            -- a name no pass has runs nothing
                             |> Array.keepIf (\n -> Array.member n Pass.order)
 
             asked =
@@ -280,8 +277,7 @@ fault, `GENG_MONO_STRICT` then `GENG_SPECIALIZE_STRICT`, and
 as its body: a JavaScript build's request says so with `GENG_EXTERN_BODIES=1`,
 and the BEAM and native links never did.
 
-Only a JavaScript build reached these in the binary, since a BEAM or native
-one stopped at the passes' stage; here every target's does.
+Every target's build reaches these.
 -}
 linked : FileSystem.Permission -> { language : Core.ExternLanguage, bodies : Bool } -> Passed -> Task { what : String, why : String } Link.Program
 linked fs asked p =

@@ -5,7 +5,7 @@
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"; repo="$here/../.."
 compiler="$repo/compiler"; node="$repo/.devbox/nix/profile/default/bin/node"
-export GENG_BIN="$compiler/geng" GENG_CORE="$repo/std/core"
+export GENG_CORE="$repo/std/core"
 cd "$here"
 dir="${1:-}"
 if [ -z "$dir" ]; then

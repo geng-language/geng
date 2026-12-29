@@ -434,8 +434,18 @@ type alias Walked =
 
 {-| Each read of a local, in evaluation order, after it was handed to a
 parameter `writtenParams` says is written in place, or to a writing
-primitive's node: `Core/Writes.hs`'s `readsAfterWrite`, whose comment gives
-the order. -}
+primitive's node: what it reads is what was written.
+
+Core's `let` is strict and sequential, and a call's arguments are evaluated
+left to right before it. A `case`'s alternatives are each walked from what its
+scrutinee left, and a local handed in any one of them is handed after the
+`case`. A join is walked from what was handed at the jumps to it, to a fixed
+point, since joins jump to each other and a loop's to itself; a jump is the
+end of its path. A name bound again, by a `let` or a pattern in a loop's body,
+holds a new value. A lambda's body is walked from what was handed where it is
+made, less its own parameters, and what it hands stays inside it: a loop's
+join takes its function's parameters' names (`Geng.Pass.TailCall`), each a new
+binding every time round. -}
 readsAfterWrite : Dict String (Set Int) -> Expr -> Array String
 readsAfterWrite known body0 =
     let
