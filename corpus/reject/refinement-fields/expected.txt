@@ -1,14 +1,13 @@
--- REFINEMENT READS A NON-INTEGER -------------------------------- src/Main.geng
+-- SEQUENCE IN ARITHMETIC ---------------------------------------- src/Main.geng
 
-This refinement reads `m.items` directly, and it is not an integer or a `Bool`:
+This refinement reads a sequence where it can use only a number or a condition:
 
 22| notInt : (m : { items : Array Int } where m.items > 0) -> Int
                                               ^^^^^^^
-A refinement's arithmetic and comparisons are on integers, `Int` or one of
-`Int8`, `UInt8`, `Int16`, `UInt16`, `UInt32`, `Int64`, `UInt64` and `BigInt`,
-and a `Bool` is a condition. An argument of any other type is read through a
-measure, `Array.length`, `Bytes.length`, `String.count`, `Dict.count` or
-`Set.count`.
+A `Bytes` or an `Array` of integers in a refinement is compared with another by
+`==` or `/=`, or given to `Array.append`, `Array.pushLast`, `Array.slice`,
+`Bytes.slice`, `Bytes.fromUInt8s`, `Bytes.flatten [ a, b ]`, `getProven` or a
+measure. Its size is `Array.length` or `Bytes.length` of it.
 
 -- NO SUCH FIELD IN A REFINEMENT --------------------------------- src/Main.geng
 

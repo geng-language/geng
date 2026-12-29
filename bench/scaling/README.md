@@ -14,8 +14,8 @@ scope under `perf stat -e instructions:u`, natively with `GENG_NURSERY_STATS`
 set, until a point is slower than `--stop` seconds. `compile` builds a
 `source` probe's generated program at size 2 (the baseline) and at each size,
 the front end and the passes as the sweep's stages, a native `geng make`, and
-the formatter's two drivers, counting the Haskell binary's bytes allocated
-through a `GENG_BIN` wrapper that runs it with `GHCRTS=-t`. Each repetition
+the formatter's two drivers, counting `geng`'s bytes allocated as a native
+program's. Each repetition
 builds from nothing: the project's `.gren` is removed first. Results go to
 `.harness-work/scaling/` by default.
 

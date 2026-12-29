@@ -121,8 +121,11 @@ type alias Categorized =
 checkModule : Module -> Src.Module
 checkModule modul =
     let
+        decls =
+            Array.map unbudgeted modul.decls
+
         sorted =
-            Array.indexedMap (\index decl -> { index = index, decl = decl }) modul.decls
+            Array.indexedMap (\index decl -> { index = index, decl = decl }) decls
                 |> Array.foldl categorize { values = [], classes = [], instances = [], unions = [], aliases = [] }
 
         one =
@@ -136,18 +139,21 @@ checkModule modul =
             , unions = sorted.unions
             , aliases = sorted.aliases
             , binops = modul.infixes
-            , capabilities = Array.mapAndKeepJust capability modul.decls
-            , inlines = Array.mapAndKeepJust inline modul.decls
-            , affines = Array.mapAndKeepJust affine modul.decls
-            , measures = Array.mapAndKeepJust measure modul.decls
-            , candidates = Array.mapAndKeepJust candidate modul.decls
+            , capabilities = Array.mapAndKeepJust capability decls
+            , inlines = Array.mapAndKeepJust inline decls
+            , affines = Array.mapAndKeepJust affine decls
+            , measures = Array.mapAndKeepJust measure decls
+            , candidates = Array.mapAndKeepJust candidate decls
+            , trusted = Array.mapAndKeepJust trusted decls ++ Array.mapAndKeepJust axiom decls
+            , lemmas = Array.mapAndKeepJust lemma decls
+            , proofBudgets = Array.mapAndKeepJust proofBudget modul.decls
             }
     in
     when modul.header is
         Just header ->
             { name = Just header.name
             , exports = header.exports
-            , docs = toDocs header.docs modul.decls
+            , docs = toDocs header.docs decls
             , imports = rest.imports
             , values = rest.values
             , classes = rest.classes
@@ -160,6 +166,9 @@ checkModule modul =
             , affines = rest.affines
             , measures = rest.measures
             , candidates = rest.candidates
+            , trusted = rest.trusted
+            , lemmas = rest.lemmas
+            , proofBudgets = rest.proofBudgets
             }
 
         Nothing ->
@@ -178,7 +187,22 @@ checkModule modul =
             , affines = rest.affines
             , measures = rest.measures
             , candidates = rest.candidates
+            , trusted = rest.trusted
+            , lemmas = rest.lemmas
+            , proofBudgets = rest.proofBudgets
             }
+
+
+{-| A declaration under `@proofBudget` as the one it is on (geng-lang
+`m4-lemmas.md` §LM47); its budget is `proofBudget`'s. -}
+unbudgeted : Decl.Decl -> Decl.Decl
+unbudgeted decl =
+    when decl is
+        Decl.Budgeted b ->
+            unbudgeted b.decl
+
+        _ ->
+            decl
 
 
 {-| `categorizeDecls` conses: each list ends with the first. -}
@@ -203,6 +227,15 @@ categorize entry acc =
 
         Decl.Candidate d ->
             { acc | values = Array.pushFirst { order = i, value = d.value } acc.values }
+
+        Decl.Trusted d ->
+            { acc | values = Array.pushFirst { order = i, value = d.value } acc.values }
+
+        Decl.Lemma d ->
+            { acc | values = Array.pushFirst { order = i, value = d.value } acc.values }
+
+        Decl.Budgeted b ->
+            categorize { index = i, decl = b.decl } acc
 
         Decl.Class d ->
             { acc | classes = Array.pushFirst { order = i, value = d.value } acc.classes }
@@ -245,6 +278,63 @@ candidate decl =
     when decl is
         Decl.Candidate d ->
             Just d.value.value.name
+
+        _ ->
+            Nothing
+
+
+trusted : Decl.Decl -> Maybe (Can.Located String)
+trusted decl =
+    when decl is
+        Decl.Trusted d ->
+            Just d.value.value.name
+
+        _ ->
+            Nothing
+
+
+{-| A lemma under `@lemma @trusted`, which is trusted as well. -}
+axiom : Decl.Decl -> Maybe (Can.Located String)
+axiom decl =
+    when decl is
+        Decl.Lemma d ->
+            if d.isAxiom then
+                Just d.value.value.name
+
+            else
+                Nothing
+
+        _ ->
+            Nothing
+
+
+lemma : Decl.Decl -> Maybe (Can.Located String)
+lemma decl =
+    when decl is
+        Decl.Lemma d ->
+            Just d.value.value.name
+
+        _ ->
+            Nothing
+
+
+{-| A value declared under `@proofBudget(n)`, with its `n`. -}
+proofBudget : Decl.Decl -> Maybe { name : Can.Located String, budget : Can.Located String }
+proofBudget decl =
+    when decl is
+        Decl.Budgeted b ->
+            when b.decl is
+                Decl.Value d ->
+                    Just { name = d.value.value.name, budget = b.budget }
+
+                Decl.Candidate d ->
+                    Just { name = d.value.value.name, budget = b.budget }
+
+                Decl.Lemma d ->
+                    Just { name = d.value.value.name, budget = b.budget }
+
+                _ ->
+                    Nothing
 
         _ ->
             Nothing
@@ -307,6 +397,15 @@ docComments decl comments =
 
         Decl.Candidate d ->
             addComment d.docs d.value.value.name comments
+
+        Decl.Trusted d ->
+            addComment d.docs d.value.value.name comments
+
+        Decl.Lemma d ->
+            addComment d.docs d.value.value.name comments
+
+        Decl.Budgeted b ->
+            docComments b.decl comments
 
         Decl.Class d ->
             Array.foldr (\method acc -> addComment method.doc method.name acc) (addComment d.docs d.value.value.name comments) d.value.value.methods

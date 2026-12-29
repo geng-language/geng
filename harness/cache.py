@@ -119,14 +119,12 @@ REPO = HERE.parent
 WORK = REPO / ".harness-work" / "cache"
 
 # What a project's own cache names its files: the record of the last finished
-# build, and each module's Core. The front end in Geng and the compiler binary
-# each have their own (`docs/m4-self-host.md` §SH50).
-IN_GENG = os.environ.get("GENG_FRONT") != "binary"
-RECORD = "details.pb" if IN_GENG else "d.dat"
+# build, and each module's Core (`docs/m4-self-host.md` §SH50).
+RECORD = "details.pb"
 
 
 def core_file(module: str) -> str:
-    return module + (".core.pb" if IN_GENG else ".grenc")
+    return module + ".core.pb"
 
 
 # An application has no package identifier of its own, so the compiler dumps its
@@ -602,12 +600,21 @@ def check_shared_across_projects(harness, verbose: bool) -> list[str]:
 # --------------------------------------------------------------------------
 # check 9: the local dependency nobody special-cased
 
+def compiler_range() -> str:
+    """The range of compilers this one is in, as `bootstrap.js` writes it, so
+    that the package builds at any version (m4-test-gaps.md §TG6.7: a fixed
+    `0.1.0 <= v < 1.0.0` refused the package at 1.2.3)."""
+    major, minor, _ = (int(x) for x in json.loads((REPO / "compiler" / "package.json").read_text())["version"].split("."))
+    following = f"0.{minor + 1}.0" if major == 0 else f"{major + 1}.0.0"
+    return f"{major}.{minor}.0 <= v < {following}"
+
+
 WIDGET_MANIFEST = """[package]
 name = "example.com/acme/widget"
 version = "1.0.0"
 summary = "a dependency that is a directory, not a download"
 license = "BSD-3-Clause"
-geng = "0.1.0 <= v < 1.0.0"
+geng = "{compiler}"
 
 [platform]
 runtime = "any"
@@ -656,7 +663,7 @@ def check_local_dependency(harness, verbose: bool) -> list[str]:
     lib = WORK / "local-lib"
     shutil.rmtree(lib, ignore_errors=True)
     (lib / "src").mkdir(parents=True)
-    (lib / "geng.toml").write_text(WIDGET_MANIFEST)
+    (lib / "geng.toml").write_text(WIDGET_MANIFEST.replace("{compiler}", compiler_range()))
     (lib / "src" / "Widget.geng").write_text(WIDGET.format(text="one"))
 
     project = Project(harness, "local-app", {"example.com/acme/widget": lib})

@@ -20,18 +20,20 @@ import Dict exposing (Dict)
 import Geng.Core as Core exposing (Expr, Node(..), Pattern(..), Step(..))
 import Geng.Refine.Check.Apply exposing (freshFor)
 import Geng.Refine.Check.Calls exposing (stripLambda)
-import Geng.Refine.Check.Elements exposing (Asked(..), argumentNames, callbacksAt, functionType, resultTail)
-import Geng.Refine.Check.Facts exposing (binderKey, enter, factOf, isJust, newGoal, notChecked, qualKey)
-import Geng.Refine.Check.Goals exposing (emptyPartIndex)
+import Geng.Refine.Check.Elements exposing (Asked(..), argumentNames, callbacksAt, functionType, hasPredicate, isResult, isResultSlot, resultTail)
+import Geng.Refine.Check.Facts exposing (binderKey, enter, factOf, headOf, isJust, newGoal, notChecked, qualKey, stripTypes)
+import Geng.Refine.Check.Goals exposing (emptyPartIndex, oweSums, spanKey)
 import Geng.Refine.Check.Invariants exposing (assumeInvariant)
 import Geng.Refine.Check.Loops exposing (refs)
-import Geng.Refine.Check.Ops exposing (primWrapper)
+import Geng.Refine.Check.Ops exposing (numMethod, primWrapper)
+import Geng.Refine.Check.Recursion exposing (localKey)
 import Geng.Refine.Check.Table as Table
-import Geng.Refine.Check.Types exposing (Constant(..), Context, Env, Integral(..), Loop, Operation(..), State, Tail, TopLoop, Value(..), Walked)
+import Geng.Refine.Check.Types exposing (Constant(..), Context, Env, Integral(..), Loop, MeasureDef, Operation(..), State, Tail, TopLoop, Value(..), Walked)
 import Geng.Refine.Check.Walk.Call exposing (leaf)
 import Geng.Refine.Check.Walk.Case exposing (evalCase)
 import Geng.Refine.Check.Walk.Let exposing (letBind, letLoops, recursiveValue)
 import Geng.Refine.Check.Walk.Read exposing (argumentElements, argumentFacts, argumentMembers, owe)
+import Geng.Refine.Formula as F
 import Geng.Refine.Goal exposing (About(..), Outcome(..))
 
 
@@ -40,20 +42,24 @@ import Geng.Refine.Goal exposing (About(..), Outcome(..))
 -}
 emptyEnv : Env
 emptyEnv =
-    { locals = Dict.empty, names = Dict.empty, facts = [], definition = "", inLoops = Dict.empty, notes = [], scope = [] }
+    { locals = Dict.empty, names = Dict.empty, facts = [], definition = "", inLoops = Dict.empty, notes = [], scope = [], recursing = [], recursiveLocals = Dict.empty, looking = False }
 
 
 emptyState : Bool -> Bool -> State
 emptyState recording explaining =
     { fresh = 0
+    , budget = F.branchBudget
+    , budgets = Dict.empty
     , goals = []
     , known = []
     , knownIndex = { upTo = 0, parts = emptyPartIndex }
     , readers = { byAtom = Dict.empty, reads = Dict.empty }
     , display = Dict.empty
+    , partNames = Dict.empty
     , sums = Dict.empty
     , owed = Dict.empty
     , probing = False
+    , probeMerges = False
     , recorded = []
     , paramsOf = Dict.empty
     , escaped = Dict.empty
@@ -65,7 +71,9 @@ emptyState recording explaining =
     , recording = recording
     , queries = []
     , unfolding = []
+    , unfoldedAs = []
     , measureDefs = Dict.empty
+    , sequenceDefs = []
     , invariants = Dict.empty
     , assumed = Dict.empty
     , explaining = explaining
@@ -81,14 +89,137 @@ emptyState recording explaining =
     , madeContainers = Dict.empty
     , literalElements = Dict.empty
     , ends = Dict.empty
+    , recursiveCalls = []
+    , recursiveParams = Dict.empty
+    , recursiveCaptured = Dict.empty
+    , unshared = Dict.empty
     }
+
+
+{-| A definition, walked (`definitionWalk`). A recursive measure's, or one
+of several arguments, that does arithmetic (`MeasureDef.atomic`, `wraps`)
+then owes each value its body looks at (`measureLooks`, `m4-lemmas.md`
+§LM52, Dbee38).
+-}
+definition : Context -> Env -> Core.Bind -> State -> State
+definition ctx outer bind state =
+    let
+        looked =
+            if outer.definition == "" then
+                Dict.get (qualKey { home = ctx.home, name = bind.binder.name }) ctx.measureDefs
+                    |> Maybe.andThen
+                        (\def ->
+                            if def.atomic && def.wraps then
+                                Just def
+
+                            else
+                                Nothing
+                        )
+
+            else
+                Nothing
+    in
+    when looked is
+        Just def ->
+            measureLooks bind.binder.name def state.fresh (definitionWalk ctx { outer | looking = True } bind state)
+
+        Nothing ->
+            definitionWalk ctx outer bind state
+
+
+{-| What a recursive measure's body looks at, owed within its type
+(`m4-lemmas.md` §LM52, Dbee38): each sum its walk did, from `from` on and
+not in a measure unfolded inside it, that is not its answer's own. A sum, a
+difference, a product or a measure's call that the body tests, or passes to
+a call, or binds, is what code's walk of the body branches on, one level
+down and at every level under it, where the measure's does not wrap: code's
+answer is the measure's at every depth only if each of them stays within its
+type, under the conditions where it is. One whose value goes only to the
+answer, through `+`, `-` and `*`, wraps where the answer would and is owed
+at code's call (§LM51). The goals are the measure's, and refuse nothing: a
+measure one of them is not proved of is one whose call is not its value
+(`MeasureDef.shared`, `Check.sharing`).
+-}
+measureLooks : String -> MeasureDef -> Int -> State -> State
+measureLooks name def from state =
+    let
+        answers =
+            answerSpans def.body Dict.empty
+
+        looked =
+            state.sums
+                |> Dict.foldl
+                    (\key sum acc ->
+                        if sum.index >= from && sum.unfolded == "" && Basics.not (Dict.member (spanKey sum.span) answers) then
+                            Array.pushLast { key = key, index = sum.index } acc
+
+                        else
+                            acc
+                    )
+                    []
+                |> Array.sortBy .index
+                |> Array.map .key
+
+        owing =
+            oweSums looked state
+
+        relabel goal =
+            when goal.about is
+                Obligation o ->
+                    { goal | about = MeasureLooksAt { kind = o.kind, text = o.text, width = o.width, unfolded = o.unfolded, measure = name } }
+
+                _ ->
+                    goal
+
+        had =
+            Array.length state.goals
+    in
+    { owing | goals = Array.takeFirst had owing.goals ++ Array.map relabel (Array.dropFirst had owing.goals) }
+
+
+{-| The places a measure's body answers from: its own, each arm's of a
+`when`, a `let`'s body, and the operands of `+`, `-`, `*` and a negation at
+one of these (`measureLooks`). -}
+answerSpans : Expr -> Dict String {} -> Dict String {}
+answerSpans e acc =
+    let
+        stripped =
+            stripTypes e
+
+        here =
+            acc
+                |> Dict.set (spanKey e.span) {}
+                |> Dict.set (spanKey stripped.span) {}
+    in
+    when stripped.node is
+        ECase c ->
+            Array.foldl (\alt inner -> answerSpans alt.body inner) here c.alts
+                |> (\inner -> Maybe.map (\f -> answerSpans f inner) c.fallback |> Maybe.withDefault inner)
+
+        ELet l ->
+            answerSpans l.body here
+
+        EApp app ->
+            when numMethod (headOf app.fn) |> Maybe.map .method is
+                Just method ->
+                    if Array.member method [ "add", "sub", "mul", "negate" ] then
+                        Array.foldl answerSpans here app.args
+
+                    else
+                        here
+
+                Nothing ->
+                    here
+
+        _ ->
+            here
 
 
 {-| A definition: a refined one's arguments bound, its refinements made facts
 and its result's made the tails' goal; any other walked as an expression.
 -}
-definition : Context -> Env -> Core.Bind -> State -> State
-definition ctx outer0 bind state0 =
+definitionWalk : Context -> Env -> Core.Bind -> State -> State
+definitionWalk ctx outer0 bind state0 =
     let
         entered =
             enter outer0 state0
@@ -132,12 +263,51 @@ definition ctx outer0 bind state0 =
         state
 
     else
+        let
+            -- a function of a recursive group the termination report follows
+            -- (`m4-lemmas.md` §LM8, §LM12): the calls in it are its, and it
+            -- has its parameters bound, so that they can be compared with them
+            followedKey =
+                recursionKey ctx outer.definition bind
+
+            inside =
+                when followedKey is
+                    Just key ->
+                        { env | recursing = Array.pushLast key env.recursing }
+
+                    Nothing ->
+                        env
+        in
         when { sig = Dict.get (binderKey bind.binder) ctx.local, loop = loopOf ctx outer bind } is
             { sig = Nothing, loop = Nothing } ->
-                (eval ctx env Nothing bind.value state).state
+                if isJust followedKey then
+                    refined ctx inside [] Nothing bind state
+
+                else
+                    (eval ctx env Nothing bind.value state).state
 
             { sig = sig, loop = loop } ->
-                refined ctx env (sig |> Maybe.map .named |> Maybe.withDefault []) loop bind state
+                refined ctx inside (sig |> Maybe.map .named |> Maybe.withDefault []) loop bind state
+
+
+{-| A definition's key in the termination report, when the report follows it:
+a top-level one's (`outer` is "") by its qualified name, a `let` one's by its
+binder. -}
+recursionKey : Context -> String -> Core.Bind -> Maybe String
+recursionKey ctx outer bind =
+    let
+        key =
+            if outer == "" then
+                qualKey { home = ctx.home, name = bind.binder.name }
+
+            else
+                localKey bind.binder
+    in
+    if Dict.member key ctx.recursion then
+        Just key
+
+    else
+        Nothing
 
 
 {-| Whether `bind` is a loop whose invariant is inferred: a top-level one from
@@ -249,6 +419,30 @@ refined ctx env written loopInfo bind state =
                 _ ->
                     bound.state
 
+        -- a function of a recursive group the termination report follows:
+        -- its parameters as bound here, which each call inside the group is
+        -- compared with (`m4-lemmas.md` §LM8)
+        recorded =
+            let
+                mine key =
+                    key == localKey bind.binder || (env.definition == bind.binder.name && key == qualKey { home = ctx.home, name = bind.binder.name })
+            in
+            when Array.last env.recursing is
+                Just key ->
+                    if mine key then
+                        { reported
+                            | recursiveParams =
+                                Dict.set key
+                                    (Array.map2 (\b v -> { name = b.name, value = v, type_ = b.type_ }) binders bound.values)
+                                    reported.recursiveParams
+                        }
+
+                    else
+                        reported
+
+                Nothing ->
+                    reported
+
         valueAt i =
             Array.get i bound.values |> Maybe.withDefault VOther
 
@@ -318,7 +512,7 @@ refined ctx env written loopInfo bind state =
         -- the argument refinements as facts, and the measures they read
         -- defined (`m4-refine-t1.md` TO14)
         argued =
-            argumentFacts origin names sig.named env.facts reported
+            argumentFacts origin names sig.named env.facts recorded
 
         facts =
             argued.facts
@@ -328,8 +522,25 @@ refined ctx env written loopInfo bind state =
                         |> Array.map (\c -> factOf c.formula ("inferred for the loop `" ++ bind.binder.name ++ "`"))
                    )
 
+        -- a `@trusted` function's own promise of its result is assumed and
+        -- not asked (`m4-lemmas.md` §LM13, Dbee13): every other obligation in
+        -- its body is, as in any definition
+        trusted =
+            env.definition == bind.binder.name && Dict.member bind.binder.name ctx.trusted
+
         tail =
-            resultTail (Result env.definition) names sig.named (functionType sig.binder.type_ |> Maybe.map .result)
+            if trusted then
+                Nothing
+
+            else
+                resultTail (Result env.definition) names sig.named (functionType sig.binder.type_ |> Maybe.map .result)
+
+        -- the promise it makes, as written, for its line in the report
+        promised =
+            sig.named
+                |> Array.keepIf (\n -> (isResult n.path || isResultSlot n.path) && hasPredicate n)
+                |> Array.map .source
+                |> String.join " && "
 
         inner =
             { env
@@ -353,10 +564,16 @@ refined ctx env written loopInfo bind state =
             }
     in
     if tooFew then
-        notChecked env sig.binder.span (OwnRefinements env.definition) "" ("its definition does not name every argument a refinement is on; name them where it is defined, as in `" ++ String.join " " ([ bind.binder.name ] ++ argumentsWritten) ++ " = …`") reported
+        notChecked env sig.binder.span (OwnRefinements env.definition) "" ("its definition does not name every argument a refinement is on; name them where it is defined, as in `" ++ String.join " " ([ bind.binder.name ] ++ argumentsWritten) ++ " = …`") recorded
 
     else
         argued.state
+            |> (if trusted then
+                    notChecked env sig.binder.span (Trusted bind.binder.name) promised "it is declared `@trusted`"
+
+                else
+                    identity
+               )
             |> argumentElements origin names argTypeAt valueAt sig.named
             |> argumentMembers inner names sig.named
             |> eval ctx inner tail lambda.body
@@ -373,16 +590,40 @@ reportLoop env binder l state =
 
     else
         let
+            -- a fold's facts of its turns alone, `0 <= the turns` and `the
+            -- turns <= Array.length the folded value`, are the counter's,
+            -- true of every fold: kept, and not shown (`m4-lemmas.md` §LM42)
+            counters c =
+                String.contains Table.theTurns c.text
+                    && ([ Table.theTurns, Table.theFoldedValue, "Array.length", "Set.count", "Dict.count", "String.count", "<=", "<", "==", "0" ]
+                            |> Array.foldl (\w acc -> String.replace w "" acc) c.text
+                            |> String.trim
+                            |> String.isEmpty
+                       )
+
+            shown =
+                Array.keepIf (\c -> Basics.not (counters c)) l.invariant
+
+            -- a candidate a sum cost the loop is shown when an author
+            -- could write it: one of a fold's turns or of the value it
+            -- folds names nothing in the code, and the sum's own goal is
+            -- reported at its place (`m4-lemmas.md` §LM42)
+            written c =
+                Basics.not (String.contains Table.theTurns c || String.contains Table.theFoldedValue c)
+
+            lostWrapped =
+                Array.keepIf (\w -> written w.candidate) l.wrapped
+
             text =
-                if Array.isEmpty l.invariant then
+                if Array.isEmpty shown then
                     "True"
 
                 else
-                    String.join " && " (Array.map .text l.invariant)
+                    String.join " && " (Array.map .text shown)
 
             reason =
-                if l.reason == "" && Basics.not (Array.isEmpty l.wrapped) then
-                    String.join "; " (Array.map (\w -> w.sum.text ++ " can wrap, so " ++ w.candidate ++ " is not kept") l.wrapped)
+                if l.reason == "" && Basics.not (Array.isEmpty lostWrapped) then
+                    String.join "; " (Array.map (\w -> w.sum.text ++ " can wrap, so " ++ w.candidate ++ " is not kept") lostWrapped)
 
                 else
                     l.reason
@@ -401,7 +642,7 @@ reportLoop env binder l state =
                                 Array.pushLast { sum = w.sum, candidates = [ w.candidate ] } acc
                     )
                     []
-                    l.wrapped
+                    lostWrapped
 
             lost =
                 Array.map
@@ -431,22 +672,54 @@ eval ctx env tail e state =
             let
                 loops =
                     Array.keepIf (\bind -> Dict.member ("v:" ++ bind.binder.name) (refs bind.value Dict.empty)) binds
+
+                -- the `let`'s functions the termination report follows, by
+                -- the names its calls of them use (`m4-lemmas.md` §LM12)
+                named =
+                    { env
+                        | recursiveLocals =
+                            Array.foldl
+                                (\bind acc ->
+                                    if Dict.member (localKey bind.binder) ctx.recursion then
+                                        Dict.set bind.binder.name (localKey bind.binder) acc
+
+                                    else
+                                        acc
+                                )
+                                env.recursiveLocals
+                                binds
+                    }
+
+                -- each followed group's captured values as they are here,
+                -- the same at every call inside it (Dbee12)
+                captured =
+                    Array.foldl
+                        (\bind st ->
+                            when Dict.get (localKey bind.binder) ctx.recursion is
+                                Just r ->
+                                    { st | recursiveCaptured = Dict.set r.group (Array.map (\c -> Dict.get c.name env.locals |> Maybe.withDefault VOther) r.captured) st.recursiveCaptured }
+
+                                Nothing ->
+                                    st
+                        )
+                        state
+                        binds
             in
             if Array.isEmpty loops || state.probing then
                 let
                     declared =
                         Array.foldl
                             (\bind acc -> { acc | locals = Dict.set bind.binder.name (recursiveValue ctx acc bind) acc.locals })
-                            env
+                            named
                             binds
 
                     walked =
-                        Array.foldl (\bind acc -> definition ctx declared bind acc) state binds
+                        Array.foldl (\bind acc -> definition ctx declared bind acc) captured binds
                 in
                 eval ctx declared tail body walked
 
             else
-                letLoops ctx env tail binds loops body state
+                letLoops ctx named tail binds loops body captured
 
         ECase { scrutinee, alts, fallback } ->
             evalCase ctx env tail e scrutinee alts fallback state

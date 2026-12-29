@@ -1,0 +1,118 @@
+module Main exposing (Run, atIndex, closed, closedWrong, control, controlField, items, literalRead, main, rangeRead, runsOf)
+
+{-| What a sequence's reads come from beyond a push, an append and a slice
+(`m4-lemmas.md` §LM44, step 5): an `if` whose branches make a measure's
+sequence two ways, a refined call's promise carried out of a branch, an
+array written in place, `Array.range`, and `Array.get` answering `Just`
+exactly at an index, with the element there. `closedWrong` drops the text,
+and is refuted where it does; its other branch pushes an empty run, which
+holds no items, and is proved.
+-}
+
+import Task exposing (Task)
+
+
+main : Task Never {}
+main =
+    Task.succeed {}
+
+
+type alias Run =
+    { control : Bool, items : Array Int }
+
+
+{-| What runs hold, in order. -}
+@measure
+items : Array Run -> Array Int
+items runs =
+    Array.foldl (\r acc -> Array.append acc r.items) [] runs
+
+
+{-| An `if` over the text: either branch's runs hold the old ones' items and
+the text after them. -}
+closed : (runs : Array Run) -> (text : Array Int) -> (r : Array Run where items r == Array.append (items runs) text)
+closed runs text =
+    if Array.isEmpty text then
+        runs
+
+    else
+        Array.pushLast { control = False, items = text } runs
+
+
+{-| The same, with the text dropped where it is not empty: refuted. -}
+closedWrong : (runs : Array Run) -> (text : Array Int) -> (r : Array Run where items r == Array.append (items runs) text)
+closedWrong runs text =
+    if Array.isEmpty text then
+        Array.pushLast { control = False, items = text } runs
+
+    else
+        runs
+
+
+{-| A call's promise, and an array written in place, `[ u ]`. -}
+control : (runs : Array Run) -> (text : Array Int) -> (u : Int) -> (r : Array Run where items r == Array.append (items runs) (Array.pushLast u text))
+control runs text u =
+    Array.pushLast { control = True, items = [ u ] } (closed runs text)
+
+
+{-| The call's promise kept through a record's fields and out of a `let`. -}
+controlField : (acc : { runs : Array Run, text : Array Int }) -> (u : Int) -> (r : Array Run where items r == Array.append (items acc.runs) (Array.pushLast u acc.text))
+controlField acc u =
+    let
+        made =
+            { runs = control acc.runs acc.text u, text = [] }
+    in
+    made.runs
+
+
+{-| An array written in place reads as written. -}
+literalRead : (x : Int) -> (r : Array Int where Array.getProven 1 r == x)
+literalRead x =
+    [ 5, x, 7 ]
+
+
+{-| `Array.range`'s element at an index is its start and the index. -}
+rangeRead : (n : Int where n >= 3 && n < 1000) -> (r : Array Int where Array.getProven 2 r == 12)
+rangeRead n =
+    Array.range 10 (n + 9)
+
+
+{-| In range, `Array.get` is `Just` and its payload the element. -}
+atIndex : (xs : Array Int) -> (i : Int where 0 <= i && i < Array.length xs) -> (r : Int where r == Array.getProven i xs)
+atIndex xs i =
+    when Array.get i xs is
+        Just u ->
+            u
+
+        Nothing ->
+            0
+
+
+{-| Bytes split into runs at each control byte: the runs' items are the
+bytes. Proved by the invariant that the runs' items and the text are the
+bytes up to the turns, whose step's question the solver decides since it
+learns from a failed branch which choices it failed by (§LM45); before,
+it was undecided within the solver's splits, and the result refuted
+(§LM44, step 5).
+-}
+runsOf : (xs : Array Int) -> (r : Array Run where items r == xs)
+runsOf xs =
+    let
+        made =
+            Array.range 0 (Array.length xs - 1)
+                |> Array.foldl
+                    (\i acc ->
+                        when Array.get i xs is
+                            Just u ->
+                                if u < 32 then
+                                    { runs = control acc.runs acc.text u, text = [] }
+
+                                else
+                                    { acc | text = Array.pushLast u acc.text }
+
+                            Nothing ->
+                                acc
+                    )
+                    { runs = [], text = [] }
+    in
+    closed made.runs made.text

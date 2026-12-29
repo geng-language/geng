@@ -32,7 +32,7 @@ build() {
     trap 'rm -rf "$work"' EXIT
     (
         cd native
-        for v in GENG_BIN GENG_HELP GENG_C_PARTS GENG_CFLAGS GENG_LDFLAGS; do unset "$v"; done
+        for v in GENG_HELP GENG_C_PARTS GENG_CFLAGS GENG_LDFLAGS; do unset "$v"; done
         GENG_CC=$cc GENG_STD=$here/std GENG_HOME=$work/home ../app.first make Main --output=../app.new
     ) || fail "the compiler made from compiler/c cannot build itself"
     cmp app.first app.new || fail "compiler/c is not the C of the sources here"
@@ -157,7 +157,7 @@ check() {
 
     # the notices and every licence they name travel with the install (§RL22.25)
     if [ -f "$L/THIRD-PARTY-NOTICES.md" ] && [ -f "$L/LICENSES/Boehm-GC.txt" ] &&
-        [ -f "$L/LICENSES/haskell/base.txt" ] && [ -f "$L/std/core/LICENSE" ]; then
+        [ -f "$L/LICENSES/containers.txt" ] && [ -f "$L/std/core/LICENSE" ]; then
         say "ok    the notices: $(find "$L/LICENSES" -name '*.txt' | wc -l) licences"
     else
         say "FAIL  the notices: THIRD-PARTY-NOTICES.md or LICENSES/ is not in $L"

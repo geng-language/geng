@@ -187,6 +187,7 @@ page =
     const mid = (name) => name.replace(/\\./g, "-");
 
     function verdict(g) {
+      if (g.kind === "trusted") return "trusted";
       if (g.kind === "fallback") return g.outcome === "proved" ? "never" : g.outcome === "refuted" ? "reach" : "open";
       if (g.kind === "invariant") return "info";
       if (g.kind === "lost") return g.outcome === "proved" ? "info" : "open";
@@ -394,7 +395,7 @@ page =
       $("defs").querySelectorAll("a").forEach((a) => (a.onclick = (e) => { e.preventDefault(); markRow(+a.dataset.row); }));
       const byRow = {};
       m.goals.forEach((g) => (byRow[g.row] = byRow[g.row] || []).push(g));
-      const rank = { open: 4, reach: 3, never: 2, held: 1, info: 0 };
+      const rank = { open: 4, reach: 3, never: 2, held: 1, trusted: 0, info: 0 };
       let html = "";
       if (m.source) {
         m.source.forEach((text, i) => {
@@ -402,15 +403,15 @@ page =
           let cls = "", mk = "";
           if (gs.length) {
             const top = gs.map(verdict).sort((a, b) => rank[b] - rank[a])[0];
-            cls = top === "info" ? "" : top;
-            mk = { open: "✕", reach: "!", never: "✓", held: "✓", info: "" }[top];
+            cls = top === "info" || top === "trusted" ? "" : top;
+            mk = { open: "✕", reach: "!", never: "✓", held: "✓", trusted: "", info: "" }[top];
           }
           html += `<div class="l ${cls}" id="L${i + 1}"><span class="ln">${i + 1}</span><span class="mk">${mk}</span><span>${esc(text) || " "}</span></div>`;
           for (const g of gs) {
             const v = verdict(g);
             if (v === "info") continue;
             const t = g.kind === "fallback" && v !== "open" ? esc(`${g.label}: ${v === "never" ? (g.default ? "is never used" : "never runs") : g.values ? runs(g) + " when " + g.values : "reachable"}`) :
-              v === "open" ? openText(g, false) : esc(g.kind === "overflow" ? g.about.replace(" stays within Int", " cannot wrap") : `${g.about}: holds`);
+              v === "open" ? openText(g, false) : v === "trusted" ? esc(`${g.about}: trusted, not checked`) : esc(g.kind === "overflow" ? g.about.replace(" stays within Int", " cannot wrap") : `${g.about}: holds`);
             html += `<div class="l"><span></span><span></span><span class="note">${t}</span></div>`;
           }
         });

@@ -304,10 +304,32 @@ parenthesized : Parser Context Error AST.Type_
 parenthesized =
     Parser.oneOf
         [ named
-        , Parser.succeed AST.TParens
+        , Parser.succeed
+            (\at inner maybeRefinement ->
+                when maybeRefinement is
+                    Nothing ->
+                        AST.TParens inner
+
+                    -- `({} where P)`, a refined type with no name: a
+                    -- lemma's answer (geng-lang `m4-lemmas.md` §LM20,
+                    -- Dbee19), given the name `_`, which no program can
+                    -- write, as the Haskell parser gives it
+                    Just refinement ->
+                        AST.TNamed { takenAt = Nothing, name = SourcePosition.at at at unnamed, type_ = inner, refinement = Just refinement }
+            )
+            |> Parser.keep Parser.getPosition
             |> Parser.keep (Parser.lazy (\_ -> expression))
+            |> Parser.keep whereClause
             |> Parser.skip (Parser.chompChar ')' (ExpectedChar ')'))
         ]
+
+
+{-| The name a refined type written with none is given, `({} where P)`
+(geng-lang `m4-lemmas.md` §LM20): one no program can write.
+-}
+unnamed : String
+unnamed =
+    "_"
 
 
 named : Parser Context Error AST.Type_
@@ -504,20 +526,61 @@ lowerOperand start name =
                         |> Parser.keep (Parser.lazy (\_ -> remainderOperand))
 
                 else
-                    Parser.oneOf
-                        [ Parser.getPosition
-                            |> Parser.andThen
-                                (\argStart ->
-                                    Parser.succeed (\argName argEnd -> SourcePosition.at argStart argEnd (AST.Var { name = argName, varType = AST.LowVar }))
-                                        |> Parser.keep (Parser.mapError VariableError Variable.lowerCase)
-                                        |> Parser.keep Parser.getPosition
-                                )
-                            |> Parser.andThen predicateFields
-                            |> Parser.map (\arg -> SourcePosition.at start arg.end (AST.Call { fn = var, args = [ arg ] }))
-                            |> Parser.skip spaceParser
-                        , Parser.succeed var
-                        ]
+                    -- a measure's arguments, while one follows: several,
+                    -- each as a remainder's operand but a negation,
+                    -- `sumFrom (lo + 1) hi` (geng-lang `m4-lemmas.md` §LM24)
+                    callArguments []
+                        |> Parser.map
+                            (\args ->
+                                when Array.last args is
+                                    Just lastArg ->
+                                        SourcePosition.at start lastArg.end (AST.Call { fn = var, args = args })
+
+                                    Nothing ->
+                                        var
+                            )
             )
+
+
+{-| A measure's arguments, each a name and its fields, a literal, a chain in
+parentheses or an array written in place, `Bytes.flatten [ a, b ]`
+(geng-lang `m4-lemmas.md` §LM46), one after another while one follows. -}
+callArguments : Array AST.Expression -> Parser Context Error (Array AST.Expression)
+callArguments args =
+    Parser.oneOf
+        [ callArgument
+            |> Parser.andThen (\arg -> callArguments (Array.pushLast arg args))
+        , Parser.succeed args
+        ]
+
+
+callArgument : Parser Context Error AST.Expression
+callArgument =
+    Parser.getPosition
+        |> Parser.andThen
+            (\start ->
+                Parser.oneOf
+                    [ nameOperand start
+                    , unsigned |> Parser.andThen (\_ -> numberOperand start)
+                    , parenthesizedOperand start
+                    , arrayOperand start
+                    ]
+            )
+
+
+{-| Nothing, where a `-` does not come next: a call's literal argument is
+unsigned, so that `n - 1` stays a difference, the number parser taking a
+`-` as its sign. The refusal consumes nothing, so the call's arguments end.
+-}
+unsigned : Parser Context Error {}
+unsigned =
+    Parser.backtrackable
+        (Parser.oneOf
+            [ Parser.token "-" BadRefinement
+                |> Parser.andThen (\_ -> Parser.problem BadRefinement)
+            , Parser.succeed {}
+            ]
+        )
 
 
 {-| A remainder's divisor or dividend, and the space after it: a literal, a
@@ -533,27 +596,66 @@ remainderOperand =
         |> Parser.andThen
             (\start ->
                 Parser.oneOf
-                    [ Parser.succeed (\name end -> SourcePosition.at start end (AST.Var { name = name, varType = AST.LowVar }))
-                        |> Parser.keep (Parser.mapError VariableError Variable.lowerCase)
-                        |> Parser.keep Parser.getPosition
-                        |> Parser.andThen predicateFields
-                        |> Parser.skip spaceParser
+                    [ nameOperand start
                     , Parser.succeed (\inner -> SourcePosition.at start inner.end (AST.Negate inner))
                         |> Parser.skip (Parser.chompChar '-' BadRefinement)
                         |> Parser.keep (Parser.lazy (\_ -> remainderOperand))
-                    , Parser.succeed (\number end -> SourcePosition.at start end (AST.NumberLiteral number))
-                        |> Parser.keep integer
-                        |> Parser.keep Parser.getPosition
-                        |> Parser.skip spaceParser
-                    , Parser.succeed (\inner end -> SourcePosition.at start end (AST.Parens inner))
-                        |> Parser.skip (Parser.chompChar '(' (ExpectedChar '('))
-                        |> Parser.skip spaceParser
-                        |> Parser.keep (Parser.lazy (\_ -> predicate))
-                        |> Parser.skip (Parser.chompChar ')' (ExpectedChar ')'))
-                        |> Parser.keep Parser.getPosition
-                        |> Parser.skip spaceParser
+                    , numberOperand start
+                    , parenthesizedOperand start
                     ]
             )
+
+
+nameOperand : SourcePosition.Position -> Parser Context Error AST.Expression
+nameOperand start =
+    Parser.succeed (\name end -> SourcePosition.at start end (AST.Var { name = name, varType = AST.LowVar }))
+        |> Parser.keep (Parser.mapError VariableError Variable.lowerCase)
+        |> Parser.keep Parser.getPosition
+        |> Parser.andThen predicateFields
+        |> Parser.skip spaceParser
+
+
+numberOperand : SourcePosition.Position -> Parser Context Error AST.Expression
+numberOperand start =
+    Parser.succeed (\number end -> SourcePosition.at start end (AST.NumberLiteral number))
+        |> Parser.keep integer
+        |> Parser.keep Parser.getPosition
+        |> Parser.skip spaceParser
+
+
+{-| An array written in place, each entry a chain, and the space after it. -}
+arrayOperand : SourcePosition.Position -> Parser Context Error AST.Expression
+arrayOperand start =
+    Parser.succeed (\first rest end -> SourcePosition.at start end (AST.ArrayLiteral (Array.pushFirst first rest)))
+        |> Parser.skip (Parser.chompChar '[' (ExpectedChar '['))
+        |> Parser.skip spaceParser
+        |> Parser.keep (Parser.lazy (\_ -> predicate))
+        |> Parser.keep (Parser.loop [] arrayEntries)
+        |> Parser.skip (Parser.chompChar ']' (ExpectedChar ']'))
+        |> Parser.keep Parser.getPosition
+        |> Parser.skip spaceParser
+
+
+arrayEntries : Array AST.Expression -> Parser Context Error (Parser.Step (Array AST.Expression) (Array AST.Expression))
+arrayEntries entries =
+    Parser.oneOf
+        [ Parser.succeed (\entry -> Parser.Loop (Array.pushLast entry entries))
+            |> Parser.skip (Parser.chompChar ',' (ExpectedChar ','))
+            |> Parser.skip spaceParser
+            |> Parser.keep (Parser.lazy (\_ -> predicate))
+        , Parser.succeed (Parser.Done entries)
+        ]
+
+
+parenthesizedOperand : SourcePosition.Position -> Parser Context Error AST.Expression
+parenthesizedOperand start =
+    Parser.succeed (\inner end -> SourcePosition.at start end (AST.Parens inner))
+        |> Parser.skip (Parser.chompChar '(' (ExpectedChar '('))
+        |> Parser.skip spaceParser
+        |> Parser.keep (Parser.lazy (\_ -> predicate))
+        |> Parser.skip (Parser.chompChar ')' (ExpectedChar ')'))
+        |> Parser.keep Parser.getPosition
+        |> Parser.skip spaceParser
 
 
 {-| The remainders a predicate may call with two operands, divisor first.
@@ -655,17 +757,21 @@ upperOperand start var =
                                 fn =
                                     SourcePosition.at start end (AST.VarQual { varType = AST.LowVar, qualifier = module_, name = name })
                             in
-                            Parser.succeed
-                                (\argStart argName argEnd ->
-                                    SourcePosition.at argStart argEnd (AST.Var { name = argName, varType = AST.LowVar })
-                                )
+                            -- another module's measure takes its arguments
+                            -- as this module's does, several, `Ints.sumFrom
+                            -- (lo + 1) hi` (geng-lang `m4-lemmas.md` §LM29)
+                            Parser.succeed identity
                                 |> Parser.skip spaceParser
-                                |> Parser.keep Parser.getPosition
-                                |> Parser.keep (Parser.mapError VariableError Variable.lowerCase)
-                                |> Parser.keep Parser.getPosition
-                                |> Parser.andThen predicateFields
-                                |> Parser.map (\arg -> SourcePosition.at start arg.end (AST.Call { fn = fn, args = [ arg ] }))
-                                |> Parser.skip spaceParser
+                                |> Parser.keep (callArguments [])
+                                |> Parser.andThen
+                                    (\args ->
+                                        when Array.last args is
+                                            Just lastArg ->
+                                                Parser.succeed (SourcePosition.at start lastArg.end (AST.Call { fn = fn, args = args }))
+
+                                            Nothing ->
+                                                Parser.problem BadRefinement
+                                    )
 
                         else
                             Parser.problem BadRefinement

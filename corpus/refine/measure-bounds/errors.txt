@@ -1,0 +1,234 @@
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`doubled` promises this of its result:
+
+    double r <= 2147483647
+
+and I cannot show it here:
+
+103|     x
+         ^
+
+Here, with this value for its result, that is:
+
+    2 * x <= 2147483647
+
+I know nothing here that bears on it.
+
+With `x = 1073741824`, it is False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`grown` promises this of its result:
+
+    size r <= 2147483647
+
+and I cannot show it here:
+
+85|     Node { left = t, right = t }
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Here, with this value for its result, that is:
+
+    size (Node { left = t, right = t }) <= 2147483647
+
+What I know here:
+
+    size (Node { left = t, right = t }) == 2 * size t + 1
+        from the measure `size`
+
+With `size (Node { left = t, right = t }) = 2147483649` and `size t =
+1073741824`, it is False.
+
+These values give `size t`, `size (Node { left = t, right = t })` results I do
+not check the calls can answer, so they may be values the program cannot have.
+
+`size (Node { left = t, right = t })` is outside `Int`'s range here: in a
+refinement every number is an integer, a measure's answer too, and none wraps as
+code's `Int` does. A bound this needs must be given, as a refinement on an
+argument gives one.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`grownWrong` promises this of its result:
+
+    size r == 0 - 5
+
+and I cannot show it here:
+
+91|     Node { left = t, right = t }
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Here, with this value for its result, that is:
+
+    size (Node { left = t, right = t }) + 5 == 0
+
+What I know here:
+
+    size t == 1073741824    from the refinement on `t`
+    (t is Leaf && size t == 0)
+        || (t is Node && t is not Leaf && size t == size t.Node.0.left + size
+            t.Node.0.right + 1)
+        from the measure `size`
+    size (Node { left = t, right = t }) == 2 * size t + 1
+        from the measure `size`
+
+With `size (Node { left = t, right = t }) = 2147483649`, `size t = 1073741824`,
+`size t.Node.0.left = 1073741823` and `size t.Node.0.right = 0`, it is False.
+
+These values give `size t.Node.0.left`, `size t.Node.0.right`, `size t`, `size
+(Node { left = t, right = t })` results I do not check the calls can answer, so
+they may be values the program cannot have.
+
+`size (Node { left = t, right = t })` is outside `Int`'s range here: in a
+refinement every number is an integer, a measure's answer too, and none wraps as
+code's `Int` does. A bound this needs must be given, as a refinement on an
+argument gives one.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`overTop` promises this of its result:
+
+    total r == 0 - 5
+
+and I cannot show it here:
+
+67|     Array.pushLast 1 xs
+        ^^^^^^^^^^^^^^^^^^^
+
+Here, with this value for its result, that is:
+
+    total r + 5 == 0
+
+What I know here:
+
+    total xs == 2147483647                  from the refinement on `xs`
+    Array.length (pushLast's result at 67:5) == Array.length xs + 1
+        from the result refinement of `pushLast`
+    0 < Array.length xs || total xs == 0    from the measure `total`
+    total r == total xs + 1
+        && (0 < Array.length (pushLast's result at 67:5) || total r == 0)
+        from the measure `total`'s step
+
+With `Array.length (pushLast's result at 67:5) = 2`, `Array.length xs = 1`,
+`total r = 2147483648` and `total xs = 2147483647`, it is False.
+
+`total r` is outside `Int`'s range here: in a refinement every number is an
+integer, a measure's answer too, and none wraps as code's `Int` does. A bound
+this needs must be given, as a refinement on an argument gives one.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`pushedHigh` promises this of its result:
+
+    total r <= 2147483647
+
+and I cannot show it here:
+
+60|     Array.pushLast x xs
+        ^^^^^^^^^^^^^^^^^^^
+
+What I know here:
+
+    Array.length (pushLast's result at 60:5) == Array.length xs + 1
+        from the result refinement of `pushLast`
+    0 < Array.length xs || total xs == 0    from the measure `total`
+    total xs + x == total r
+        && (0 < Array.length (pushLast's result at 60:5) || total r == 0)
+        from the measure `total`'s step
+
+With `Array.length (pushLast's result at 60:5) = 2`, `Array.length xs = 1`,
+`total r = 2147483648`, `total xs = 2147483648` and `x = 0`, it is False.
+
+`total xs` and `total r` are outside `Int`'s range here: in a refinement every
+number is an integer, a measure's answer too, and none wraps as code's `Int`
+does. A bound this needs must be given, as a refinement on an argument gives
+one.
+
+
+-- ARITHMETIC MAY WRAP ------------------------------------------- src/Main.geng
+
+I cannot show that `size t.Node.0.left + size t.Node.0.right`, which is what
+`size t` is by its definition, stays inside `Int` here:
+
+97|     size t
+        ^^^^^^
+
+What I know here:
+
+    t is not Leaf    from the definition of `size`
+    t is Node        from the definition of `size`
+
+With `size t.Node.0.left = 2147483648` and `size t.Node.0.right = 0`, `size
+t.Node.0.left + size t.Node.0.right` is 2147483648, past the largest `Int`,
+2147483647.
+
+`size t.Node.0.left` is outside `Int`'s range here: in a refinement every number
+is an integer, a measure's answer too, and none wraps as code's `Int` does. A
+bound this needs must be given, as a refinement on an argument gives one.
+
+Code's `size t` does this sum in `Int`, and wraps past its range, though in a
+refinement `size t` is exact. A refinement on the argument that bounds it, as
+`size t <= 1000` would, keeps the sum inside.
+
+
+-- ARITHMETIC MAY WRAP ------------------------------------------- src/Main.geng
+
+I cannot show that `(size t.Node.0.left + size t.Node.0.right) + 1`, which is
+what `size t` is by its definition, stays inside `Int` here:
+
+97|     size t
+        ^^^^^^
+
+What I know here:
+
+    t is not Leaf    from the definition of `size`
+    t is Node        from the definition of `size`
+
+With `size t.Node.0.left = 2147483647` and `size t.Node.0.right = 0`, `(size
+t.Node.0.left + size t.Node.0.right) + 1` is 2147483648, past the largest `Int`,
+2147483647.
+
+Code's `size t` does this sum in `Int`, and wraps past its range, though in a
+refinement `size t` is exact. A refinement on the argument that bounds it, as
+`size t <= 1000` would, keeps the sum inside.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`textHigh` promises this of its result:
+
+    Bytes.length (runText r) <= 2147483647
+
+and I cannot show it here:
+
+79|     Array.pushLast run runs
+        ^^^^^^^^^^^^^^^^^^^^^^^
+
+Here, with this value for its result, that is:
+
+    Bytes.length (runText (pushLast's result at 79:5)) <= 2147483647
+
+What I know here:
+
+    Array.length (pushLast's result at 79:5) == Array.length runs + 1
+        from the result refinement of `pushLast`
+    0 < Array.length runs || Bytes.length (runText runs) == 0
+        from the measure `runText`
+    0 < Array.length (pushLast's result at 79:5)
+        || Bytes.length (runText (pushLast's result at 79:5)) == 0
+        from the measure `runText`
+
+With `Array.length (pushLast's result at 79:5) = 2`, `Array.length runs = 1`,
+`Bytes.length (runText (pushLast's result at 79:5)) = 2147483648`, `Bytes.length
+(runText runs) = 2147483648` and `Bytes.length run.bytes = 0`, it is False.
+
+`Bytes.length (runText runs)` and `Bytes.length (runText (pushLast's result at
+79:5))` are outside `Int`'s range here: in a refinement every number is an
+integer, a measure's answer too, and none wraps as code's `Int` does. A bound
+this needs must be given, as a refinement on an argument gives one.
+

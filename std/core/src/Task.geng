@@ -518,7 +518,11 @@ The release task runs when the body succeeds, when it fails, **and when the
 task is cancelled** — cancellation being what happens to the other tasks of a
 [`concurrent`](#concurrent) when one of them fails. It cannot fail itself:
 its error type is `Never`, so an error on the way out can never replace the
-error on the way in.
+error on the way in. Once it has begun it runs to its end, and whatever
+cancelled the task waits for it.
+
+A resource is released if its task acquired it. A task cancelled while it still
+waits to acquire has not, so give each of two resources a `bracket` of its own.
 
 Nested brackets release innermost-first, in the order the resources were
 acquired reversed.

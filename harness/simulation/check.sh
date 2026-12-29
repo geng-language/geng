@@ -16,7 +16,7 @@ export PATH=$R/.devbox/nix/profile/default/bin:$PATH
 work=$(mktemp -d "${TMPDIR:-/tmp}/geng-simulation-check.XXXXXX")
 trap 'rm -rf "${work:?}"' EXIT
 failed=0
-geng() { GENG_BIN=$C/geng GENG_STD=$R/std "$C/app" "$@"; }
+geng() { GENG_STD=$R/std "$C/app" "$@"; }
 want() { # what, expected, actual
     if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1"; echo "     want: $2"; echo "     got:  $3"; failed=1; fi
 }
@@ -83,7 +83,9 @@ want "a simulated server listens, and a second on its address is refused" "first
 
 # Child processes (§SM16): a stand-in for each program, each way a run ends,
 # spawn, wait and kill, and the order in which two programs end as a choice.
-programs=$(cd "$work/programs" && geng simulate Main --budget=6 2>&1); status=$?
+# The search of every path stops by the clock: beside the other gates, 6 seconds
+# for all five simulations left it 32 paths short of its 729 (§SH94).
+programs=$(cd "$work/programs" && geng simulate Main --budget=60 2>&1); status=$?
 want "each way a run ends, as its stand-in says" "each way a run ends: passed, every path: 729 runs" "$(echo "$programs" | grep '^each way' | sed 's/ (.*//')"
 want "spawn, wait and kill" "spawn, wait and kill: passed, every path: 9 runs" "$(echo "$programs" | grep '^spawn' | sed 's/ (.*//')"
 want "a child's streams carry its input and output" "a child's streams: passed, every path" "$(echo "$programs" | grep "^a child's streams" | sed 's/: [0-9]* runs.*//')"
@@ -105,10 +107,28 @@ done
 # directory's listing order is a choice; a hosted one through a git stand-in.
 want "a listing's order is a choice the search takes" "Found by the search, 1 departure from the first choice (run 2), and the task failed: the first listed is b.txt" "$(cd "$work/listing" && geng simulate Main --budget=2 2>&1 | grep '^Found by')"
 install=$(cd "$work/install" && geng simulate Simulations --budget=10 2>&1); status=$?
-for name in "a project's packages resolve and are locked" "a build that changes nothing leaves the lock alone" "two resolutions at once write one lock" "a hosted package is cloned once" "two builds at once leave one checkout" "a build a fault broke does not stop the next"; do
+for name in "a project's packages resolve and are locked" "a build that changes nothing leaves the lock alone" "two resolutions at once write one lock" "a hosted package is cloned once" "two builds at once leave one checkout" "a build a fault broke does not stop the next" "two cache cleans at once both finish" "a cache clean during a build does not stop the next" "two packages documented into one directory at once are both listed" "one package documented twice at once"; do
     want "the front end: $name" "$name: passed" "$(echo "$install" | grep -F "$name:" | sed 's/, .*//')"
 done
 want "and the front end's simulations pass, status 0" "0" "$status"
+
+# Two commands at once (m4-test-gaps.md §TG6.10): with a clean's removal of a
+# directory another removed first counted a failure again, the search finds
+# two cleans at once failing; with the docs tree written once from the
+# packages first listed, a run the search found leaves the index without one.
+cp -r "$C/src" "$work/front-once"
+sed -i 's/^                                        if FileSystem.errorIsNoSuchFileOrDirectory err then$/                                        if False \&\& FileSystem.errorIsNoSuchFileOrDirectory err then/' "$work/front-once/Terminal/CacheClean.geng"
+sed -i 's/^                if now == names then$/                if True || now == names then/' "$work/front-once/Terminal/DocsHtml.geng"
+want "the copy counts a directory gone already a failure" "1" "$(grep -c 'if False && FileSystem.errorIsNoSuchFileOrDirectory err then' "$work/front-once/Terminal/CacheClean.geng")"
+want "and writes the docs tree once" "1" "$(grep -c 'if True || now == names then' "$work/front-once/Terminal/DocsHtml.geng")"
+cp -r "$work/install" "$work/install-once"
+rm -rf "$work/install-once/.geng"
+sed -i "s|$(realpath --relative-to="$work/install-once" "$C")/src\"|$(realpath --relative-to="$work/install-once" "$work/front-once")\"|" "$work/install-once/geng.toml"
+cleans=$(cd "$work/install-once" && geng simulate Simulations --name="two cache cleans at once both finish" --budget=10 2>&1)
+want "two cleans at once, one finding a directory gone" "Found by the search, 0 departures from the first choice (run 1), and the task failed: I cannot remove /home/simulation/.cache/geng/V: ENOENT: no such file or directory, lstat '/home/simulation/.cache/geng/V'" "$(echo "$cleans" | grep '^Found by' | sed 's|/geng/[0-9][0-9.]*|/geng/V|g')"
+choices=0.1.1.0.0.1.0.0.1.1.0.0.0.1.1.0.1.1.0.1.0.0.1.0.1.0.0.0.0.1.1.1.0.0.0.0.0.1.1.0.1.0.0.0.1.1.1.1.1.0.1.0.0.1.0.1.1.1.1.1.1.1.0.1.1.0.0.1.0.0.1.0.0.0.1.0.0.1.1.0.0.0.0.1.0.1.1.1.0.1.1.0.0.0.0.0.1.0.0.0.1.0.1.1.1.0.1.1.1.0
+want "a docs tree written once leaves the index without one" "Found by replaying the choices $choices, and the task failed: the index names both:" "$(cd "$work/install-once" && geng simulate Simulations --name="two packages documented into one directory at once are both listed" --replay=$choices 2>&1 | grep '^Found by')"
+want "and written until it holds what is kept, the same run names both" "two packages documented into one directory at once are both listed: passed, replaying the choices $choices" "$(cd "$work/install" && geng simulate Simulations --name="two packages documented into one directory at once are both listed" --replay=$choices 2>&1 | grep '^two packages')"
 
 # A stand-in that is a task (§SM20, Dgmk65): git clones into the simulated
 # file system, and two builds at once race to put the clone in place. With
@@ -125,7 +145,7 @@ want "and the rename is refused as node refuses it" "ENOTEMPTY: directory not em
 # writeFile that fails has emptied the file; a save by rename keeps it; a
 # close that fails has closed the file; a child may not start. A failed
 # write says what node 22's does, which /dev/full shows.
-faults=$(cd "$work/faults" && geng simulate Main --budget=6 2>&1); status=$?
+faults=$(cd "$work/faults" && geng simulate Main --budget=60 2>&1); status=$?
 want "one fault empties a file saved in place" "Found by the search, 1 departure from the first choice (run 3), and the task failed: the file holds \"\"" "$(echo "$faults" | grep '^Found by')"
 want "and the fault is in its events" '         0 ms  a fault: FileSystem.writeFile "/home/simulation/work/saved.txt"' "$(echo "$faults" | grep 'a fault:')"
 for line in "a save by rename keeps the last one: passed, every path: 6 runs" "both saves in place land: passed, every path: 1 run" "both saves by rename land: passed, every path: 1 run" "a failed write says what node's says: passed, every path: 2 runs" "a close that fails has closed the file: passed, every path: 5 runs" "a child that does not start says why: passed, every path: 4 runs"; do
@@ -181,7 +201,7 @@ echo "-unrecorded" >> "$work/stale/recordings/hello-native/0/arguments"
 (cd "$work/stale" && geng simulate Simulations --name="geng make builds a native program" --budget=4 >"$work/stale.txt" 2>&1) &
 made=$(cd "$work/backend" && geng simulate Simulations --budget=20 2>&1); status=$?
 wait
-for name in "geng make builds a program" "a build a fault broke does not stop the next" "geng make refuses a call it cannot show" "geng make builds a BEAM program" "a refused BEAM build keeps the last good one" "geng make builds a native program"; do
+for name in "geng make builds a program" "two builds at once in one project both build it" "a build a fault broke does not stop the next" "geng make refuses a call it cannot show" "geng make builds a BEAM program" "a refused BEAM build keeps the last good one" "geng make builds a native program"; do
     want "the front end: $name" "$name: passed" "$(echo "$made" | grep -F "$name:" | sed 's/, .*//')"
 done
 want "and geng make's simulations pass, status 0" "0" "$status"

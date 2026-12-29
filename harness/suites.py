@@ -79,6 +79,8 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import warning_policy
+
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
 FORK = REPO / "compiler"
@@ -269,11 +271,20 @@ SUITES = [
     # 549 since releasing.md §RL22.18: Runtime.built is every runtime isBuilt
     # says yes to, linux and windows included, and builtNames says so.
     # 552 since releasing.md Dnene176: a name may hold ~, a host may not, and
-    # escapePath gives ~ as _t.
+    # escapePath gives ~ as _t. 555 since m4-lemmas.md §LM13: `@trusted` on an
+    # annotated value, refused without an annotation and on a custom type.
+    # 559 since m4-lemmas.md §LM20: `@lemma` on an annotated value, with no
+    # name on its answer, then `@trusted`, and refused before another
+    # attribute and on a custom type. 561 since §LM24: a measure's call of
+    # several arguments in a predicate, and one that ends before a `-`. 562
+    # since §LM29: another module's, qualified. 570 since §LM47:
+    # `@proofBudget(n)` on an annotated value, then `@lemma`, then
+    # `@candidate`, and refused as a fraction, with no number, without an
+    # annotation, before `@measure` and on a custom type.
     Suite(
         "compiler",
         "std/compiler/tests",
-        [Run("Main", {"passed": 552, "failed": 0})],
+        [Run("Main", {"passed": 570, "failed": 0})],
         beam=True,
         native=True,
     ),
@@ -335,11 +346,28 @@ SUITES = [
     # `answersParam`, `piped` and `constructorCall` sixteen (review §8.7).
     # 317 since §WR92: an atom with no word, `substitute` at a compound atom,
     # and `productsHold`, eight (R19b-d). 318 since 2026-12-03: `str_length`
-    # is read as `String.count` (stdlib-refinements.md §SR12).
-    Suite("refine", "internal/refine/tests", [Run("Main", {"passed": 318, "failed": 0})], beam=True, native=True),
+    # is read as `String.count` (stdlib-refinements.md §SR12). 319 on
+    # `proofs` since §LM42: a binder named as a fold's turns is the checker's
+    # (m4-lemmas.md). 335 since §LM44: `Test.Sequence`, 16, what a sequence
+    # holds reduced to Omega; 342 with its step 2, an equality's atom defined
+    # both ways, seven; 344 with step 3, `pushFirst`'s reads, two; 346 with
+    # step 4, an append's being `Bytes` or not, two; 351 with step 5, `get`'s
+    # answer, five; 352 with §LM45, ors a failure does not depend on split
+    # once, one; 353 with §LM46, an or a choice cut down failing by that
+    # choice, one; 357 with §LM47, a definition's own budget, four; 365
+    # with §LM48, the length of a sequence a predicate makes, eight; 368
+    # with §LM49, a fold measure of what a fold has visited carried to a
+    # call, three; 371 with §LM50, a measure's own atom held to no range,
+    # three; 372 with §LM51, a counting measure's atom held at least 0, one.
+    Suite("refine", "internal/refine/tests", [Run("Main", {"passed": 372, "failed": 0})], beam=True, native=True),
     # The ownership checker's table of primitives held to Geng.Core.Prim
     # both ways (review-2026-11-21 O3, m4-own.md §OW43).
     Suite("own", "internal/own/tests", [Run("Main", {"passed": 1, "failed": 0})]),
+    # The passes': each of the lint's rules shown to find what breaks it
+    # (review-2026-11-21 §8.5), and every primitive's code pinned (core.md
+    # C13). The compiler in Haskell held both in its own tests, which no gate
+    # ran (m4-self-host.md §SH94).
+    Suite("passes", "internal/passes/tests", [Run("Main", {"passed": 27, "failed": 0})]),
     # The BEAM backend's own (review-2026-11-21 E6): `Geng.Beam.Range`, which
     # the corpus reaches only through whole programs.
     Suite("beam-backend", "internal/beam-backend/tests", [Run("Main", {"passed": 15, "failed": 0})]),
@@ -566,8 +594,11 @@ SUITES = [
         "std/format/tests",
         # 404 since geng-doc.md Dnene128: `Classes/MethodDoc`. 405 since
         # syntax.md Dnene139: `NegativePatterns/`. 406 since releasing.md
-        # §RL22.26 (Dgmk100): `PatternsAndLiterals/RawControlCharacters`.
-        [Run("Main", {"passed": 406, "failed": 0})],
+        # §RL22.26 (Dgmk100): `PatternsAndLiterals/RawControlCharacters`. 407
+        # since m4-lemmas.md §LM13: `Attributes/TrustedAttribute`. 408 since
+        # §LM20: `Attributes/LemmaAttribute`. 409 since §LM47:
+        # `Attributes/ProofBudgetAttribute`.
+        [Run("Main", {"passed": 409, "failed": 0})],
     ),
     # The formatter's CLI, whose suite spawns the built app as `../app`: the
     # modes that write files, `--diff`, `--show`, `--remove-unused-imports`
@@ -576,11 +607,13 @@ SUITES = [
     # removed import are refused and gone, and TrailingCommentChain's kept
     # comment sits on its own row. 91 from 2026-11-07: FieldRefinementUsage,
     # an import a record field's predicate uses and a comment after that
-    # signature, both of which the cut lost before (Dnene15).
+    # signature, both of which the cut lost before (Dnene15). 92 since
+    # m4-lemmas.md §LM24: LemmaTrustedShift, a lemma's `@trusted` row moved
+    # with the rest, which the cut left behind since §LM20.
     Suite(
         "format-cli",
         "tools/format/tests",
-        [Run("Main", {"passed": 91, "failed": 0})],
+        [Run("Main", {"passed": 92, "failed": 0})],
         kind="unit-node",
         prebuild=[("tools/format", "Main", "app")],
     ),
@@ -770,7 +803,6 @@ def derive(suite: Suite, work: Path, platform: Platform) -> Path:
 def env(report: Path | None = None) -> dict[str, str]:
     e = dict(os.environ)
     e["PATH"] = f"{DEVBOX_BIN}{os.pathsep}{e.get('PATH', '')}"
-    e["GENG_BIN"] = str(FORK / "geng")
     e["GENG_STD"] = str(REPO / "std")
     e["NO_COLOR"] = "1"
     if report is not None:
@@ -852,6 +884,19 @@ def counts(kind: str, output: str) -> dict[str, int]:
     return found
 
 
+def warns(label: str, text: str, run: bool, lines: list[str]) -> bool:
+    """Whether a build's output, or a run's standard error, has a warning
+    (harness/warning_policy.py, m4-test-gaps.md §TG6.4), with what it was
+    added to `lines`. A build's `erlc`, C compiler or backend warning is a
+    defect in what Geng emits; a run's Node.js warning, in what the program
+    does to its runtime."""
+    found = warning_policy.in_run(text) if run else warning_policy.in_build(text)
+    if found:
+        lines.append(f"{label}: {'Node.js warns about the run' if run else 'the build warns'}")
+        lines += ["    " + l for l in found[:20]]
+    return bool(found)
+
+
 def run_suite(suite: Suite, verbose: bool) -> tuple[Suite, bool, list[str], float]:
     start = time.monotonic()
     project = REPO / suite.project
@@ -879,6 +924,8 @@ def run_suite(suite: Suite, verbose: bool) -> tuple[Suite, bool, list[str], floa
             lines.append(f"{where} {module}: does not build")
             lines += ["    " + l for l in (build.stdout + build.stderr).splitlines()]
             continue
+        if warns(f"{where} {module}", build.stdout + build.stderr, False, lines):
+            ok = False
         # The native and BEAM pipelines write no specializer report, as a
         # native or BEAM suite's run does not (below).
         beam = 'target = "beam"' in (REPO / where / "geng.toml").read_text()
@@ -922,11 +969,10 @@ def run_suite(suite: Suite, verbose: bool) -> tuple[Suite, bool, list[str], floa
         # `erlc` compiles the emitted Erlang with every warning on that the
         # emitter does not turn off itself, so one here is a defect in what
         # Geng emits (m2-beam-toptier.md §TT30.5, §TT37).
-        warnings = [l for l in (build.stdout + build.stderr).splitlines() if "Warning:" in l] if suite.kind == "beam" else []
-        if warnings:
+        # The same holds for the C compiler's and the backend's, on every kind
+        # (harness/warning_policy.py).
+        if warns(run.module, build.stdout + build.stderr, False, lines):
             ok = False
-            lines.append(f"{run.module}: erlc warns about the emitted code")
-            lines += ["    " + l for l in warnings[:20]]
 
         if suite.kind == "toml-test":
             if not TOML_TEST.exists():
@@ -962,6 +1008,8 @@ def run_suite(suite: Suite, verbose: bool) -> tuple[Suite, bool, list[str], floa
 
         result = subprocess.run(cmd, cwd=project, env=env(), capture_output=True, text=True, timeout=900)
         output = result.stdout + result.stderr
+        if warns(run.module, result.stderr, True, lines):
+            ok = False
         found = counts(suite.kind, output)
         wrong = {k: (v, found.get(k)) for k, v in run.expected.items() if found.get(k) != v}
         shown = ", ".join(f"{k} {found.get(k)}" for k in run.expected)
@@ -997,6 +1045,8 @@ def run_pty(suite: Suite, project: Path, work: Path, verbose: bool, start: float
         e.pop("TMUX_PANE", None)
         result = subprocess.run(cmd, cwd=project, env=e, capture_output=True, text=True, timeout=900)
         output = result.stdout + result.stderr
+        if warns(run.module, result.stderr, True, lines):
+            ok = False
         found = counts(suite.kind, output)
         wrong = {k: (v, found.get(k)) for k, v in run.expected.items() if found.get(k) != v}
         shown = ", ".join(f"{k} {found.get(k)}" for k in run.expected)
@@ -1049,6 +1099,8 @@ def run_simulate(suite: Suite, project: Path, verbose: bool, start: float) -> tu
         ]
         result = subprocess.run(cmd, cwd=project, env=env(), capture_output=True, text=True, timeout=900)
         output = result.stdout + result.stderr
+        if warns(run.module, result.stderr, True, lines):
+            ok = False
         found = counts(suite.kind, output)
         wrong = {k: (v, found.get(k)) for k, v in run.expected.items() if found.get(k) != v}
         shown = ", ".join(f"{k} {found.get(k)}" for k in run.expected)
@@ -1075,6 +1127,8 @@ def run_geng_test(suite: Suite, project: Path, verbose: bool, start: float) -> t
             cmd = ["systemd-run", "--user", "--scope", "-q", "-p", f"MemoryMax={BEAM_MEMORY}", "-p", "MemorySwapMax=0", *cmd]
         result = subprocess.run(cmd, cwd=project, env=env(), capture_output=True, text=True, timeout=900)
         output = result.stdout + result.stderr
+        if warns(run.module, result.stderr, True, lines):
+            ok = False
         if run.listed is not None:
             names = result.stdout.splitlines()
             if names != run.listed or result.returncode != 0:

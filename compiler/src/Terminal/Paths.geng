@@ -17,7 +17,6 @@ import Terminal.Output as Output exposing (Output)
 type alias Config =
     { pathToString : (Path -> String)
     , cacheRoot : Compiler.Paths.CacheRoot
-    , backendPath : Path
     , stdout : Output
     , fsPermission : FileSystem.Permission
     }
@@ -25,7 +24,6 @@ type alias Config =
 
 type alias Options =
     { project : Bool
-    , backend : Bool
     , cache : Bool
     , json : Bool
     }
@@ -39,34 +37,32 @@ type Error
 run : Config -> Options -> Task Error {}
 run config opts =
     when opts is
-        { project = False, cache = False, backend = False, json = False } ->
+        { project = False, cache = False, json = False } ->
             Compiler.Paths.projectRoot config.fsPermission
                 |> Task.andThen
                     (\project ->
                         [ "project: " ++ config.pathToString project
                         , "cache: " ++ config.pathToString (Compiler.Paths.cacheRootToPath config.cacheRoot)
-                        , "backend: " ++ config.pathToString config.backendPath
                         ]
                             |> String.join "\n"
                             |> Output.line config.stdout
                     )
                 |> Task.mapError (\_ -> NoProject)
 
-        { project = False, cache = False, backend = False, json = True } ->
+        { project = False, cache = False, json = True } ->
             Compiler.Paths.projectRoot config.fsPermission
                 |> Task.andThen
                     (\project ->
                         Json.object
                             [ { key = "project", value = Json.string (config.pathToString project) }
                             , { key = "cache", value = Json.string (config.pathToString (Compiler.Paths.cacheRootToPath config.cacheRoot)) }
-                            , { key = "backend", value = Json.string (config.pathToString config.backendPath) }
                             ]
                             |> Json.encode 4
                             |> Output.line config.stdout
                     )
                 |> Task.mapError (\_ -> NoProject)
 
-        { project = True, cache = False, backend = False, json = False } ->
+        { project = True, cache = False, json = False } ->
             Compiler.Paths.projectRoot config.fsPermission
                 |> Task.andThen
                     (\project ->
@@ -74,7 +70,7 @@ run config opts =
                     )
                 |> Task.mapError (\_ -> NoProject)
 
-        { project = True, cache = False, backend = False, json = True } ->
+        { project = True, cache = False, json = True } ->
             Compiler.Paths.projectRoot config.fsPermission
                 |> Task.andThen
                     (\project ->
@@ -86,22 +82,13 @@ run config opts =
                 |> Task.mapError (\_ -> NoProject)
 
         -- the cache is the machine's, not a project's: no project needed
-        { project = False, cache = True, backend = False, json = False } ->
+        { project = False, cache = True, json = False } ->
             config.pathToString (Compiler.Paths.cacheRootToPath config.cacheRoot)
                 |> Output.line config.stdout
 
-        { project = False, cache = True, backend = False, json = True } ->
+        { project = False, cache = True, json = True } ->
             Json.object
                 [ { key = "cache", value = Json.string (config.pathToString (Compiler.Paths.cacheRootToPath config.cacheRoot)) } ]
-                |> Json.encode 4
-                |> Output.line config.stdout
-
-        { project = False, cache = False, backend = True, json = False } ->
-            Output.line config.stdout (config.pathToString config.backendPath)
-
-        { project = False, cache = False, backend = True, json = True } ->
-            Json.object
-                [ { key = "backend", value = Json.string (config.pathToString config.backendPath) } ]
                 |> Json.encode 4
                 |> Output.line config.stdout
 
@@ -113,7 +100,7 @@ errorToString : Error -> String
 errorToString error =
     when error is
         NoProject ->
-            "Could not find a Geng project, so cannot output its path. Alternatively, try using the --cache or --backend options."
+            "Could not find a Geng project, so cannot output its path. Alternatively, try using the --cache option."
 
         InvalidOptions ->
-            "You can only use one of --project, --cache or --backend!"
+            "You can only use one of --project and --cache!"

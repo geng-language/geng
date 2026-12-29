@@ -29,7 +29,6 @@ kernel="$repo/.harness-work/core-arr-kernel"
 rounds="${ROUNDS:-5}"
 parts="${PARTS:-micro wire fmt}"
 export PATH="$repo/.devbox/nix/profile/default/bin:$PATH"
-export GENG_BIN="$repo/compiler/geng"
 export GENG_DEP_ERRORS=1
 app="$repo/compiler/app"
 
@@ -111,7 +110,7 @@ fi
 # that moves is a defect.
 if [[ " $parts " == *" fmt "* ]]; then
     for v in kernel built; do
-        (cd "$work/fmt-$v" && GENG_BIN="$GENG_BIN" node app fmt --check "${sources[@]}") \
+        (cd "$work/fmt-$v" && node app fmt --check "${sources[@]}") \
             > "$diff/fmt.$v" 2>&1 || true
     done
     echo "fmt --check: kernel $(wc -l < "$diff/fmt.kernel") lines, built $(wc -l < "$diff/fmt.built") lines"
@@ -128,7 +127,7 @@ if [[ " $parts " == *" fmt "* ]]; then
     for v in kernel built; do
         rm -rf "$diff/fmt-out-$v"
         cp -r "$repo/std/core/src" "$diff/fmt-out-$v"
-        (cd "$work/fmt-$v" && GENG_BIN="$GENG_BIN" node app fmt "$diff/fmt-out-$v") \
+        (cd "$work/fmt-$v" && node app fmt "$diff/fmt-out-$v") \
             > "$diff/fmt-write.$v" 2>&1 || true
     done
     echo "fmt output: $(find "$diff/fmt-out-built" -name '*.geng' | xargs cat | wc -l) lines over $(find "$diff/fmt-out-built" -name '*.geng' | wc -l) modules"
@@ -159,7 +158,7 @@ for r in $(seq 1 "$rounds"); do
         fi
         if [[ " $parts " == *" fmt "* ]]; then
             start=$(date +%s%3N)
-            (cd "$work/fmt-$v" && GENG_BIN="$GENG_BIN" node app fmt --check "${sources[@]}" > fmt.log 2>&1) || true
+            (cd "$work/fmt-$v" && node app fmt --check "${sources[@]}" > fmt.log 2>&1) || true
             end=$(date +%s%3N)
             echo "fmt --check core/src $(grep -c . "$work/fmt-$v/fmt.log" || true) $((end - start)) ms" >> "$out/$v.$r"
         fi

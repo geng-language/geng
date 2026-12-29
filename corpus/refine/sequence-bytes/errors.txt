@@ -1,0 +1,49 @@
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`controlDropped` promises this of its result:
+
+    runText r == Bytes.flatten [ runText runs, Bytes.fromUInt8s (Array.pushLast
+        u text) ]
+
+and I cannot show it here:
+
+52|     Array.pushLast { control = True, bytes = Bytes.empty } (closed runs text
+)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+^
+
+Here, with this value for its result, that is:
+
+    Bytes.flatten [ runText runs, Bytes.fromUInt8s (Array.pushLast u text) ] ==
+        runText (pushLast's result at 52:5)
+
+What I know here:
+
+    Bytes.flatten [ runText runs, Bytes.fromUInt8s text ] == runText (closed's
+        result at 52:60)
+        from the result refinement of `closed`
+    Array.length (pushLast's result at 52:5) == Array.length (closed's result at
+        52:60) + 1
+        from the result refinement of `pushLast`
+    0 < Array.length runs || Bytes.length (runText runs) == 0
+        from the measure `runText`
+    0 < Array.length (closed's result at 52:60)
+        || Bytes.length (runText (closed's result at 52:60)) == 0
+        from the measure `runText`
+    0 < Array.length (pushLast's result at 52:5)
+        || Bytes.length (runText (pushLast's result at 52:5)) == 0
+        from the measure `runText`
+
+With `(Bytes.flatten [ runText runs, Bytes.fromUInt8s (Array.pushLast u text) ]
+== runText (pushLast's result at 52:5)) = False`, `(Bytes.flatten [ runText
+runs, Bytes.fromUInt8s text ] == runText (closed's result at 52:60)) = True`,
+`Array.length (Array.pushLast u text) = 1`, `Array.length (closed's result at
+52:60) = 0`, `Array.length (pushLast's result at 52:5) = 1`, `Array.length runs
+= 0`, `Array.length text = 0`, `Bytes.length (Bytes.flatten [ runText runs,
+Bytes.fromUInt8s (Array.pushLast u text) ]) = 1`, `Bytes.length (Bytes.flatten [
+runText runs, Bytes.fromUInt8s text ]) = 0`, `Bytes.length (Bytes.fromUInt8s
+(Array.pushLast u text)) = 1`, `Bytes.length (Bytes.fromUInt8s text) = 0`,
+`Bytes.length (runText (closed's result at 52:60)) = 0`, `Bytes.length (runText
+(pushLast's result at 52:5)) = 0`, `Bytes.length (runText runs) = 0`,
+`Bytes.length empty = 0` and `u = 0`, it is False.
+

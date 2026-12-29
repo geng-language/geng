@@ -69,7 +69,7 @@ def harness():
 
 def build(run) -> Path:
     """Compile the probe with the fork and export `render` out of it."""
-    target = run.GengHaskell()
+    target = run.GengJs()
     why = target.available()
     if why:
         sys.exit(why)

@@ -7,7 +7,7 @@
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 root="$here/../.."
-export PATH="$root/.devbox/nix/profile/default/bin:$PATH" GENG_BIN="$root/compiler/geng"
+export PATH="$root/.devbox/nix/profile/default/bin:$PATH"
 cd "$here"
 "$root/compiler/app" make Main --output=app
 # The probes' gen_server glue, which a build no longer carries (§EI12) and the

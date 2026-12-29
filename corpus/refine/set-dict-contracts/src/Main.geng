@@ -1,0 +1,77 @@
+module Main exposing (Doc, Store, create, drop, dropAbsent, main, put, putTwice, revoke, revokeRemovesOne, share, wrong)
+
+{-| What `Set.set`, `Set.remove`, `Dict.set` and `Dict.remove` promise of
+`member` and `count` (`docs/m4-lemmas.md` §LM15, Dbee3), `@trusted` in
+`core`: the document-sharing model §LM3's probe could not prove, a `Dict`'s
+counts through two calls, and one promise that is wrong on purpose.
+-}
+
+import Dict exposing (Dict)
+import Set exposing (Set)
+import Task exposing (Task)
+
+
+type alias Doc =
+    { owner : String
+    , readers : Set String
+    }
+
+
+{-| New documents start private. -}
+create : String -> (r : Doc where Set.count r.readers == 0)
+create owner =
+    { owner = owner, readers = Set.empty }
+
+
+share : (user : String) -> Doc -> (r : Doc where Set.member user r.readers)
+share user doc =
+    { doc | readers = Set.set user doc.readers }
+
+
+{-| After revoking, the user is not a reader. -}
+revoke : (user : String) -> Doc -> (r : Doc where not (Set.member user r.readers))
+revoke user doc =
+    { doc | readers = Set.remove user doc.readers }
+
+
+{-| Revoking takes away at most one reader. -}
+revokeRemovesOne : String -> (doc : Doc) -> (r : Doc where Set.count r.readers + 1 >= Set.count doc.readers)
+revokeRemovesOne user doc =
+    { doc | readers = Set.remove user doc.readers }
+
+
+type alias Store =
+    Dict String Int
+
+
+put : (k : String) -> Int -> (d : Store) -> (r : Store where Dict.member k r && Dict.count d <= Dict.count r)
+put k v d =
+    Dict.set k v d
+
+
+drop : (k : String) -> (d : Store) -> (r : Store where not (Dict.member k r) && Dict.count r <= Dict.count d)
+drop k d =
+    Dict.remove k d
+
+
+{-| Setting a key twice counts it once. -}
+putTwice : (k : String) -> (d : Store where not (Dict.member k d)) -> (r : Store where Dict.count r == Dict.count d + 1)
+putTwice k d =
+    Dict.set k 2 (Dict.set k 1 d)
+
+
+{-| Removing a key that is not there changes no count. -}
+dropAbsent : (k : String) -> (d : Store where not (Dict.member k d)) -> (r : Store where Dict.count r == Dict.count d)
+dropAbsent k d =
+    Dict.remove k d
+
+
+{-| Refused: a set adds one only when the key was not there. -}
+wrong : String -> (d : Store) -> (r : Store where Dict.count r == Dict.count d + 1)
+wrong k d =
+    Dict.set k 0 d
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

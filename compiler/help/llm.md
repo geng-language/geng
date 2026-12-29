@@ -69,7 +69,10 @@ largest items =
 - Name what an `exposing` list brings in; do not write `exposing (..)`.
 - `Debug.log` and `Debug.todo` are refused in packages and optimized builds.
 - Refinements: `(x : Int where 0 <= x)` in a signature; the compiler proves
-  each call keeps to it. See `geng help refinements`.
+  each call keeps to it. Inside `where` numbers are integers and never
+  wrap, a `@measure`'s answer too; code's `Int` wraps, and the checker
+  proves it does not wherever a refinement relies on it. See
+  `geng help refinements`.
 - An `Array.Builder` is used once: keep only the newest one.
   See `geng help ownership`.
 - The manifest is `geng.toml`, sources are `src/**/*.geng`, and

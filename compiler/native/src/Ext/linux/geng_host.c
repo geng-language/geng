@@ -26,7 +26,7 @@ static geng_cancel failed(geng_wait *wait, int code) {
 static const char *cpath(void *path) {
     geng_bytes *b = path;
     if (memchr(b->data, 0, (size_t) b->length) != NULL) return NULL;
-    char *text = geng_alloc_atomic((size_t) b->length + 1, GENG_HEADER_BYTES((size_t) b->length + 1));
+    char *text = geng_alloc_atomic((size_t) b->length + 1, GENG_HEADER_RAW((size_t) b->length + 1));
     memcpy(text, b->data, (size_t) b->length);
     text[b->length] = 0;
     return text;

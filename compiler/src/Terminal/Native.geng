@@ -23,9 +23,9 @@ module Terminal.Native exposing
 {-| The native half of `geng make`, for a project whose outline says
 `target = "native"` (geng-lang `m3-native.md` §NA25).
 
-`Terminal.Beam`'s shape, smaller. The backend is `packages/c-backend`, a Geng
-package this front end imports (D491), so a native build is this process running
-the binary with `GENG_STAGE_WRITE=front:dir`, then the passes
+`Terminal.Beam`'s shape, smaller. The backend is `internal/c-backend`
+(D491), and a native build is the front end's, stopped with
+`GENG_STAGE_WRITE=front:dir`, then the passes
 (`Terminal.Passes`, §SH24) and:
 
     <output>.native-build/program.c     linked, lowered and printed
@@ -1030,7 +1030,7 @@ paths exe =
     }
 
 
-{-| What the compiler binary is run with. `Main.nativeMake` does not get here
+{-| What the front end is asked with. `Main.nativeMake` does not get here
 when either stage variable is set — for native, a person's `GENG_STAGE_WRITE`
 stops the build at the stage, as §NA20 documented — so the refusal below is
 for a caller that skips that check. -}
@@ -1043,7 +1043,7 @@ stageEnvironment toString envVars thePlan =
                     "THE STAGE IS ALREADY SET"
                     Nothing
                     (PP.verticalBlock
-                        [ PP.words (name ++ " is set in this environment, and a build for the native target sets GENG_STAGE_WRITE itself: the backend is not in the compiler binary, so the build stops at the Core before the passes and finishes here.")
+                        [ PP.words (name ++ " is set in this environment, and a build for the native target sets GENG_STAGE_WRITE itself: it stops at the Core before the passes and finishes from there.")
                         , PP.empty
                         , PP.words "Unset it, or build this project for the js target."
                         ]

@@ -572,7 +572,7 @@ processExternDecl modDecl root =
                 -- directly under the annotation.
                 when extern.definition is
                     Just def ->
-                        processFunctionBody { name = def.name, capability = False, inline = False, measure = False, candidate = False, signature = Nothing, args = def.args, body = def.body } withSignature
+                        processFunctionBody { name = def.name, capability = False, inline = False, measure = False, candidate = False, trusted = False, lemma = Nothing, proofBudget = Nothing, signature = Nothing, args = def.args, body = def.body } withSignature
 
                     Nothing ->
                         Ok withSignature
@@ -1095,27 +1095,55 @@ processFunctionDoc maybeLocString root =
 
 
 {-| Where a value's `@capability` (D258), `@inline` (D545), `@measure`
-(geng-lang `m4-refine-t1.md` TO14) or `@candidate` (`m4-refine-wrap.md`
-§WR11) attribute is, and
-which it is, if it has one. The declaration's `start` is after its doc comment
-and before the attribute, so it is the `@`.
+(geng-lang `m4-refine-t1.md` TO14), `@candidate` (`m4-refine-wrap.md`
+§WR11), `@trusted` (`m4-lemmas.md` §LM13) or `@lemma` (§LM20) attribute is,
+and which it is, if it has one, each a row of its own: a lemma's `@trusted`
+after it is a second (Dbee18), and a `@proofBudget(n)` before the rest a first
+(§LM47), written with `n` as it was. The declaration's `start` is after its
+doc comment and before the attribute, so it is the `@`.
 -}
-attributeOf : Src.ModuleDeclaration Src.Value -> Maybe { at : Position, text : String }
+attributeOf : Src.ModuleDeclaration Src.Value -> Array { at : Position, text : String }
 attributeOf modDecl =
-    if modDecl.value.value.capability then
-        Just { at = modDecl.start, text = "@capability" }
+    when modDecl.value.value.proofBudget is
+        Just { tests, nextAt } ->
+            Array.pushFirst { at = modDecl.start, text = "@proofBudget(" ++ tests ++ ")" } (attributesAt nextAt modDecl.value.value)
 
-    else if modDecl.value.value.inline then
-        Just { at = modDecl.start, text = "@inline" }
+        Nothing ->
+            attributesAt modDecl.start modDecl.value.value
 
-    else if modDecl.value.value.measure then
-        Just { at = modDecl.start, text = "@measure" }
 
-    else if modDecl.value.value.candidate then
-        Just { at = modDecl.start, text = "@candidate" }
+{-| The rows of a value's attributes after any `@proofBudget`, the first at
+`start`. -}
+attributesAt : Position -> Src.Value -> Array { at : Position, text : String }
+attributesAt start value =
+    if value.capability then
+        [ { at = start, text = "@capability" } ]
+
+    else if value.inline then
+        [ { at = start, text = "@inline" } ]
+
+    else if value.measure then
+        [ { at = start, text = "@measure" } ]
+
+    else if value.candidate then
+        [ { at = start, text = "@candidate" } ]
 
     else
-        Nothing
+        when value.lemma is
+            Just { trustedAt } ->
+                when trustedAt is
+                    Just at ->
+                        [ { at = start, text = "@lemma" }, { at = at, text = "@trusted" } ]
+
+                    Nothing ->
+                        [ { at = start, text = "@lemma" } ]
+
+            Nothing ->
+                if value.trusted then
+                    [ { at = start, text = "@trusted" } ]
+
+                else
+                    []
 
 
 {-| Maybe or maybe not insert a FunctionSignature for this function.
@@ -1125,7 +1153,7 @@ both parsers demand it, and the attribute is a line of its own above it — laid
 with a Geng body is, an attribute row, the annotation and then the equation, so
 it shares `StExternSignature`.
 -}
-processFunctionSignature : Maybe { at : Position, text : String } -> Located String -> Maybe { start : Position, constraints : Array Src.Constraint, contextClose : Maybe Position, type_ : Located Src.Type_ } -> (taken root : Builder.Builder LPNode) -> Result String (Builder.Builder LPNode)
+processFunctionSignature : Array { at : Position, text : String } -> Located String -> Maybe { start : Position, constraints : Array Src.Constraint, contextClose : Maybe Position, type_ : Located Src.Type_ } -> (taken root : Builder.Builder LPNode) -> Result String (Builder.Builder LPNode)
 processFunctionSignature attribute locName maybeType root =
     when maybeType is
         Nothing ->
@@ -1154,12 +1182,7 @@ processFunctionSignature attribute locName maybeType root =
                                 lpnLeaf (mkZeroWidthText sigNameEnd ":")
 
                             attributeNodes =
-                                when attribute is
-                                    Just a ->
-                                        [ lpnLeaf (mkText a.at a.text) ]
-
-                                    Nothing ->
-                                        []
+                                Array.map (\a -> lpnLeaf (mkText a.at a.text)) attribute
 
                             allChildren =
                                 attributeNodes ++ [ nameNode, colonNode ] ++ typeNodes
@@ -1186,7 +1209,7 @@ processFunctionSignature attribute locName maybeType root =
                                 lpnNode
                                     (OriginalRows
                                         { first =
-                                            when attribute is
+                                            when Array.first attribute is
                                                 Just a ->
                                                     a.at.row
 
@@ -1194,12 +1217,11 @@ processFunctionSignature attribute locName maybeType root =
                                                     sigStart.row
                                         , last = max childrenLast locType.end.row
                                         , stype =
-                                            when attribute is
-                                                Just _ ->
-                                                    StExternSignature
+                                            if Array.isEmpty attribute then
+                                                StFunctionSignature
 
-                                                Nothing ->
-                                                    StFunctionSignature
+                                            else
+                                                StExternSignature
                                         }
                                     )
                                     allChildren

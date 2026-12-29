@@ -1,12 +1,10 @@
 #!/usr/bin/env python3
 """The JavaScript a build writes, held to recordings of a few programs that
-have every shape of it between them (`docs/m4-self-host.md` §SH91), and to the
-Haskell backend's over the corpus while the tree has it (§SH13 to §SH17,
-Dnene188, Dnene190).
+have every shape of it between them (`docs/m4-self-host.md` §SH91).
 
-    ./harness/js.py [-j N] [-f NAME] [--record] [--recorded-only]
+    ./harness/js.py [-j N] [-f NAME] [--record]
 
-**The recordings** are `harness/js/<case>/`: for each program of `NODE`, an
+The recordings are `harness/js/<case>/`: for each program of `NODE`, an
 accept case, the `.js` file `geng make` writes (`plain.js`), the same under
 `--optimize` (`optimized.js`), and the source map's names, sources and
 mappings (`map.json`); a simulation for `SIMULATED`; and for `BROWSER`, a
@@ -17,11 +15,6 @@ the backend shows as text a person can read. After one that is meant,
 
 The map is recorded as it is, which is not where it should point: see the
 source maps' item in `docs/open-items.md`.
-
-**The Haskell's.** `bench/js/run.py` stages every accept case and every
-`corpus/browser` case, emits each variant from its stage with the binary, and
-has the backend in Geng write the same request; each file has to be the
-binary's byte for byte, in dev and under `--optimize`.
 """
 from __future__ import annotations
 
@@ -139,17 +132,9 @@ def main() -> int:
     parser.add_argument("-j", "--jobs", type=int, default=4)
     parser.add_argument("-f", "--filter", default="")
     parser.add_argument("--record", action="store_true", help="write the recordings from this build")
-    parser.add_argument("--recorded-only", action="store_true", help="leave the Haskell's out")
     args = parser.parse_args()
     failed = recordings(args.jobs, args.filter, args.record) != 0
-    if args.record or args.recorded_only or args.filter:
-        return 1 if failed else 0
-    for mode in ([], ["--optimize"]):
-        cmd = [sys.executable, str(REPO / "bench" / "js" / "run.py"), "--jobs", str(args.jobs), *mode]
-        print(f"=== {' '.join(['bench/js/run.py', *mode])}", flush=True)
-        done = subprocess.run(cmd)
-        failed |= done.returncode != 0
-    print("js: as recorded, and the backend in Geng writes the binary's JavaScript" if not failed else "js: FAIL")
+    print("js: as recorded" if not failed else "js: FAIL")
     return 1 if failed else 0
 
 

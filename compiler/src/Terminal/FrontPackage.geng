@@ -5,11 +5,8 @@ module Terminal.FrontPackage exposing (ask, decoder, run)
 reads, and `geng package diff`, `bump` and `validate`. What each says is
 `Geng.Front.Package`'s; here are their builds, their checks and their order.
 
-The compiler binary ran each of these twice, stopping the first run for the
-checkers and reading what they found in the second. Here the checkers are
-asked between the build and the answer, in one request. What is printed is
-the same: `docs` still says how many modules it compiled only once nothing
-has refused them, since the binary's first run was silent.
+The checkers are asked between the build and the answer, in one request.
+`docs` says how many modules it compiled only once nothing has refused them.
 
 [run](#run) is the worker's part. `bump` ends it with a question, which
 [ask](#ask) asks on the main thread, where standard input is.
@@ -38,6 +35,7 @@ import Terminal.FrontWork as FrontWork exposing (Answer(..), Module, Work)
 import Terminal.Input as Input exposing (Input)
 import Terminal.Output as Output
 import Terminal.Refine as Refine
+import Terminal.WriteWhole
 
 
 -- THE REQUEST
@@ -195,17 +193,17 @@ run work asked =
             docs work output version
 
         Diff { new, old } ->
-            Task.await (required work Package.diffProblem (build work Build.DocsNeeded new)) <| \n ->
-            Task.await (required work Package.diffProblem (build work Build.DocsNeeded old)) <| \o ->
+            Task.await (required work Package.diffProblem (build work Build.DocsAndHidden new)) <| \n ->
+            Task.await (required work Package.diffProblem (build work Build.DocsAndHidden old)) <| \o ->
             Task.await (ownershipOf work n) <| \newLines ->
             Task.await (changes work o { ready = n, lines = newLines }) <| \changed ->
                 says work (Doc.append (Semver.toDoc changed) (Doc.text "\n"))
 
         Bump { new, old, known, stated } ->
             Task.await (FrontWork.refuseIf work (Package.bumpFrom { stated = stated, known = known })) <| \_ ->
-            Task.await (required work Package.bumpProblem (build work Build.DocsNeeded new)) <| \n ->
+            Task.await (required work Package.bumpProblem (build work Build.DocsAndHidden new)) <| \n ->
             Task.await (FrontWork.refuseIf work (Package.bumpDebug n.built)) <| \_ ->
-            Task.await (required work Package.bumpProblem (build work Build.DocsNeeded old)) <| \o ->
+            Task.await (required work Package.bumpProblem (build work Build.DocsAndHidden old)) <| \o ->
             Task.await (ownershipOf work n) <| \newLines ->
             Task.await (changes work o { ready = n, lines = newLines }) <| \changed ->
                 when Package.bump { stated = stated, known = known } changed is
@@ -233,12 +231,12 @@ checkers, as a build of it would be, and only then compared. The one before it
 is out, and is not checked. -}
 validate : Work -> { new : Version, old : Maybe Version, known : Array Semver.Version, stated : Semver.Version } -> Task Answer Answer
 validate work { new, old, known, stated } =
-    Task.await (required work Package.validateProblem (build work Build.DocsNeeded new)) <| \n ->
+    Task.await (required work Package.validateProblem (build work Build.DocsAndHidden new)) <| \n ->
     Task.await (FrontWork.refuseIf work (Package.validateDebug n.built)) <| \_ ->
     Task.await
         (when old is
             Just previous ->
-                required work Package.validateProblem (build work Build.DocsNeeded previous) |> Task.map Just
+                required work Package.validateProblem (build work Build.DocsAndHidden previous) |> Task.map Just
 
             Nothing ->
                 Task.succeed Nothing
@@ -540,8 +538,7 @@ lookup work path version =
 {-| Each dependency's documentation from its directory of the cache. Its
 record says nothing of whether `docs.json` is still there and whole, so a
 package whose is not is compiled again, as one with no record is, and read
-once more. The binary's artifacts held the documentation as well, and it
-wrote the file again from those. -}
+once more. -}
 keptDocs : Work -> Version -> FrontWork.Dependencies_ -> Task Answer (Array Package.Listed)
 keptDocs work version dependencies =
     let
@@ -669,7 +666,7 @@ ask config { question, next } =
                     Task.await (FileSystem.readFile config.fs config.manifest) <| \bytes ->
                         when Package.setVersion version (Bytes.toString bytes |> Maybe.withDefault "") is
                             Just toml ->
-                                FileSystem.writeFile config.fs (Bytes.fromString toml) config.manifest
+                                Terminal.WriteWhole.write config.fs (Bytes.fromString toml) config.manifest
                                     |> Task.andThen (\_ -> show (Package.changed version))
                                     |> Task.map (\_ -> 0)
 

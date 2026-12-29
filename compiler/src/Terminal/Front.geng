@@ -3,16 +3,14 @@ module Terminal.Front exposing (Config, Request, build, captured, packageCommand
 {-| A build made in this program, front to back (geng-lang `m4-self-host.md`
 §SH73, Dnene202): the dependencies and the project compiled by
 `Geng.Front`, both checkers, the passes and, for JavaScript, the backend.
-What the compiler binary did for `make`, and the runs of it the checkers
-needed, are one request to a worker (`Terminal.BackendWorker`, Dnene203), and
+A build is one request to a worker (`Terminal.BackendWorker`, Dnene203), and
 the program's Core stays in memory from the first to the last.
 
 The worker says what the build prints as it goes, and what the checkers
 found, which the main thread writes where the `GENG_REFINE_*` and `GENG_OWN_*`
 variables ask and refuses the build with (`Terminal.Refine.judged`); the
 worker goes on only past checks that found nothing to refuse. A BEAM or
-native build stops at the stage `GENG_STAGE_WRITE` names, as the binary's
-did, and its own backend takes it from there.
+native build stops at the stage `GENG_STAGE_WRITE` names, and its own backend takes it from there.
 
 [build](#build) is the main thread's part and [serve](#serve) the worker's.
 The commands about packages are asked and answered the same way

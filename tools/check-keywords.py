@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Fail when a keyword the parser knows is missing from an editor grammar.
 
-The words are `reservedWords` in compiler/compiler/src/Parse/Variable.hs and
-every `<word>_ tx = k<N> ...` in Parse/Keyword.hs, less the retired ones, which
-the parser reads only to say what to write instead. The grammars are Vim's,
+The words are the front end's (internal/front's Parser/Variable.geng), those a
+name may not be, and every `<word>_` of its Parser/Keyword.geng, less the
+retired ones, which the parser reads only to say what to write instead. The grammars are Vim's,
 tools/vim/syntax/geng.vim, and the TextMate one, tools/textmate/geng.tmLanguage.json,
 which the website copies. The fmt gate runs this as its check 7.
 
@@ -16,20 +16,20 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-PARSE = HERE.parent / "compiler/compiler/src/Parse"
+PARSE = HERE.parent / "internal/front/src/Geng/Front/Parser"
 RETIRED = {"retiredMoved"}
 
 
 def parser_words() -> set[str]:
-    variable = (PARSE / "Variable.hs").read_text()
-    block = re.search(r"reservedWords =\s*Set\.fromList\s*\[(.*?)\]", variable, re.S)
+    variable = (PARSE / "Variable.geng").read_text()
+    block = re.search(r"^isReservedWord name =\n(.*?)\n        _ ->", variable, re.S | re.M)
     if not block:
-        sys.exit("check-keywords.py: no reservedWords in Parse/Variable.hs")
-    words = set(re.findall(r'"([a-z]+)"', block.group(1)))
-    keyword = (PARSE / "Keyword.hs").read_text()
-    names = set(re.findall(r"^([a-z][A-Za-z]*)_ tx = k\d", keyword, re.M))
-    if not names:
-        sys.exit("check-keywords.py: no keywords in Parse/Keyword.hs")
+        sys.exit("check-keywords.py: no isReservedWord in Parser/Variable.geng")
+    words = set(re.findall(r'"([a-z]+)" ->', block.group(1)))
+    keyword = (PARSE / "Keyword.geng").read_text()
+    names = set(re.findall(r"^([a-z][A-Za-z]*)_ =\n    keyword ", keyword, re.M))
+    if not words or not names:
+        sys.exit("check-keywords.py: no words in Parser/Variable.geng or Parser/Keyword.geng")
     return words | (names - RETIRED)
 
 

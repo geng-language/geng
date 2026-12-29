@@ -3,7 +3,7 @@
 in every form it has: plain, in color, as JSON, and on a second build
 (`docs/m4-self-host.md` §SH91, Dnene234).
 
-    ./harness/reports.py [-f NAME] [-j N] [--record] [--binary]
+    ./harness/reports.py [-f NAME] [-j N] [--record]
 
 A reject case of the corpus is one module `make` refuses, and its text is
 recorded plain. The projects here are the ones it cannot be: packages, several
@@ -20,18 +20,15 @@ and `validate` print for the cases of `harness/package_cases.py`.
 
 `harness/reports/errors/<family>/` holds the wording of every constructor of
 the front's errors, most of which no case reaches. Its `src/Values.geng` is
-errors made at random by `bench/syntax`, `canonicalize`, `types` and `checks`,
+errors that benches since removed (§SH94) made at random,
 each with a source its regions are in, and its `Main.geng` prints each one's
 report: the title, the region, the text and the text in color.
-`expected.txt` is what it printed when the Haskell printed the same. A
+`expected.txt` is what it printed when the compiler in Haskell printed the same (§SH91). A
 constructor added since needs a value written by hand.
 
 `harness/reports/passes/<case>.txt` holds what the passes' own reports and
 censuses (`docs/environment-variables.md`) say of an accept case's module,
 through native's passes and `arraytr`. `quad` holds the one it is about.
-
-`--binary` runs the same with the front end in Haskell, while the tree has
-it. The recordings were held to both.
 """
 
 from __future__ import annotations
@@ -50,6 +47,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+import cache  # noqa: E402
 import package_cases  # noqa: E402
 import refusals  # noqa: E402
 import run  # noqa: E402
@@ -59,6 +57,8 @@ RECORDED = {"refusals": HERE / "reports" / "refusals", "packages": HERE / "repor
 ERRORS = HERE / "reports" / "errors"
 WORK = REPO / ".harness-work" / "reports"
 FORK = REPO / "compiler"
+# The range a manifest gives this compiler's own packages.
+VERSIONS = cache.compiler_range()
 FORMS = {
     "plain": ({"NO_COLOR": "1"}, []),
     "color": ({"FORCE_COLOR": "1"}, []),
@@ -67,38 +67,25 @@ FORMS = {
 }
 
 
-def environment(home: Path, binary: bool) -> dict[str, str]:
+def environment(home: Path) -> dict[str, str]:
     env = {k: v for k, v in os.environ.items() if not k.startswith("GENG_") and k not in ("NO_COLOR", "FORCE_COLOR")}
     env["PATH"] = f"{run.devbox_bin()}{os.pathsep}{env.get('PATH', '')}"
     env["GENG_STD"] = str(REPO / "std")
-    env["GENG_BIN"] = str(FORK / "geng")
     env["GENG_HOME"] = str(run.geng_home(home))
-    if binary:
-        env["GENG_FRONT"] = "binary"
     return env
 
 
-def in_order(text: str) -> str:
-    """The Haskell writes a dependency's modules in the order its threads
-    finished; the recordings have them by name, as the plain report does."""
-    if '"dependency":' not in text:
-        return text
-    found = json.loads(text)
-    found.get("errors", []).sort(key=lambda module: module["name"])
-    return json.dumps(found, separators=(",", ":"), ensure_ascii=False) + ("\n" if text.endswith("\n") else "")
-
-
-def warm(binary: bool) -> Path:
+def warm() -> Path:
     """A home that `core` is compiled in, which every case starts from a copy
     of: compiling it is most of a small build, and no case is about it."""
-    work = WORK / ("binary" if binary else "geng") / "warm"
+    work = WORK / "warm"
     shutil.rmtree(work, ignore_errors=True)
     (work / "project" / "src").mkdir(parents=True)
     (work / "project" / "geng.toml").write_text(refusals.application())
     (work / "project" / "src" / "Main.geng").write_text(refusals.MAIN.format(name="Main"))
     subprocess.run(
-        [str(FORK / ("app-node" if binary else "app")), "make", "Main", refusals.NULL],
-        cwd=work / "project", env=environment(work / "home", binary), check=True, capture_output=True, timeout=600,
+        [str(FORK / "app"), "make", "Main", refusals.NULL],
+        cwd=work / "project", env=environment(work / "home"), check=True, capture_output=True, timeout=600,
     )
     return work / "home"
 
@@ -140,8 +127,8 @@ def sample() -> list[refusals.Refusal]:
     return list(found.values())
 
 
-def answer(case: refusals.Refusal, binary: bool, home: Path) -> str:
-    work = WORK / ("binary" if binary else "geng") / case.name
+def answer(case: refusals.Refusal, home: Path) -> str:
+    work = WORK / case.name
     shutil.rmtree(work, ignore_errors=True)
     for path, text in case.files.items():
         (work / path).parent.mkdir(parents=True, exist_ok=True)
@@ -151,7 +138,7 @@ def answer(case: refusals.Refusal, binary: bool, home: Path) -> str:
     # wherever this checkout is.
     subprocess.run(["git", "init", "-q"], cwd=work, check=True, capture_output=True)
     git = published(case, work) if case.versioned else {}
-    app = FORK / ("app-node" if binary else "app")
+    app = FORK / "app"
     out = []
     for form, (colors, more) in FORMS.items():
         if case.name.startswith("corpus-") and form in ("plain", "again"):
@@ -163,14 +150,12 @@ def answer(case: refusals.Refusal, binary: bool, home: Path) -> str:
         elif case.retarget:
             manifest = work / "lib" / "geng.toml"
             manifest.write_text(re.sub(r"(?m)^target = .*$", lambda _: f"target = {json.dumps(case.retarget['target'])}", manifest.read_text()))
-        env = {**environment(work / "home", binary), **case.env, **git, **colors}
+        env = {**environment(work / "home"), **case.env, **git, **colors}
         done = subprocess.run(
             ["systemd-run", "--user", "--scope", "-q", "-p", "MemoryMax=8G", str(app), *case.args, *more],
             cwd=work / "project", env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=600,
         )
         for what, text in (("output", done.stdout), ("error", done.stderr)):
-            if form == "json" and text.startswith("{"):
-                text = in_order(text)
             text = placed(text, work)
             out.append(f"=== {form} {what}{f', exit {done.returncode}' if what == 'output' else ''}\n{text}\n")
     return "".join(out)
@@ -184,11 +169,11 @@ def printed(family: Path) -> str:
     names = ("front", "solve", "core-wire")
     (work / "geng.toml").write_text(
         '[application]\ngeng = "0.1.0 <= v"\nruntime = "node"\n\n[dependencies]\n'
-        + "".join(f'"github.com/geng-language/{n}" = "0.1.0 <= v < 0.2.0"\n' for n in names)
+        + "".join(f'"github.com/geng-language/{n}" = "{VERSIONS}"\n' for n in names)
         + "\n[sources]\n"
         + "".join(f'"github.com/geng-language/{n}" = {{ path = "{REPO / "internal" / n}" }}\n' for n in names)
     )
-    env = environment(work / "home", False)
+    env = environment(work / "home")
     built = subprocess.run(
         ["systemd-run", "--user", "--scope", "-q", "-p", "MemoryMax=8G", str(FORK / "app"), "make", "Main", "--output=reports"],
         cwd=work, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=1200,
@@ -271,13 +256,13 @@ def placed(text: str, work: Path) -> str:
     return text.replace(str(work), "<case>").replace(str(REPO), "<repo>").replace("\x1b", "\\e")
 
 
-def packaged(case: package_cases.PackageCase, binary: bool, home: Path) -> str:
-    work = WORK / ("binary" if binary else "geng") / "packages" / case.name
+def packaged(case: package_cases.PackageCase, home: Path) -> str:
+    work = WORK / "packages" / case.name
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir(parents=True)
     shutil.copytree(home, work / "home", symlinks=True)
     capped = ["systemd-run", "--user", "--scope", "-q", "-p", "MemoryMax=8G"]
-    text = package_cases.answer(case, work, FORK / ("app-node" if binary else "app"), environment(work / "home", binary), capped)
+    text = package_cases.answer(case, work, FORK / "app", environment(work / "home"), capped)
     return placed(text, work)
 
 
@@ -286,13 +271,10 @@ def main() -> int:
     p.add_argument("-f", "--filter", default="")
     p.add_argument("-j", "--jobs", type=int, default=6)
     p.add_argument("--record", action="store_true", help="write the recordings from this build")
-    p.add_argument("--binary", action="store_true", help="run the front end in Haskell")
     args = p.parse_args()
-    home = warm(args.binary)
+    home = warm()
     failed = 0
-    kinds = {"refusals": (refusals.every() + sample(), answer), "packages": (package_cases.cases(), packaged)}
-    if not args.binary:
-        kinds["passes"] = ([Named(n) for n in PASSES], lambda case, _, home: reported(case, home))
+    kinds = {"refusals": (refusals.every() + sample(), answer), "packages": (package_cases.cases(), packaged), "passes": ([Named(n) for n in PASSES], reported)}
     for kind, (every, run_one) in kinds.items():
         cases = [c for c in every if args.filter in f"{kind}/{c.name}"]
         RECORDED[kind].mkdir(parents=True, exist_ok=True)
@@ -302,7 +284,7 @@ def main() -> int:
                 print(f"FAIL {kind}/{extra}: recorded, and no case")
                 failed += 1
         with concurrent.futures.ThreadPoolExecutor(args.jobs) as pool:
-            for case, got in zip(cases, pool.map(lambda c: run_one(c, args.binary, home), cases)):
+            for case, got in zip(cases, pool.map(lambda c: run_one(c, home), cases)):
                 file = RECORDED[kind] / f"{case.name}.txt"
                 if args.record:
                     file.write_text(got)
@@ -314,9 +296,8 @@ def main() -> int:
                     sys.stdout.writelines(difflib.unified_diff(want.splitlines(True), got.splitlines(True), "recorded", "this build"))
         print(f"{len(cases)} {kind}: " + ("recorded" if args.record else f"{len(cases) - differ} as recorded, {differ} not"))
         failed += differ
-    if not args.binary:
-        families = [f for f in sorted(ERRORS.glob("*")) if args.filter in f"errors/{f.name}"]
-        failed += check_errors(families, args.record)
+    families = [f for f in sorted(ERRORS.glob("*")) if args.filter in f"errors/{f.name}"]
+    failed += check_errors(families, args.record)
     return 1 if failed else 0
 
 

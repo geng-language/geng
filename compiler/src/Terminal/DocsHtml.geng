@@ -1,10 +1,9 @@
 module Terminal.DocsHtml exposing (Config, write)
 
 {-| `geng generate docs --html DIR` (geng-lang `geng-doc.md` §DC24, Dnene155):
-after the binary has written the package's `docs.json`, keep it in `DIR` with
-the package's manifest and README as `DIR/<package>/package.json`, add the
-package to `DIR/packages.json`, and write every page of the tree again from
-every package kept there (`Docs.Site`).
+after the front end has written the package's `docs.json`, keep it in `DIR` with
+the package's manifest and README as `DIR/<package>/package.json`, and write every page of the tree again from
+every package kept there (`Docs.Site`), listed in `DIR/packages.json`.
 
 Writing the whole tree each time is what lets packages be documented into one
 directory in any order and still link to each other.
@@ -26,6 +25,7 @@ import Json.Encode as Encode
 import Meta
 import SemanticVersion
 import Task exposing (Task)
+import Terminal.WriteWhole
 
 
 type alias Config =
@@ -119,50 +119,130 @@ write config args =
                                             }
                                         )
                     )
-                |> Task.andThen (\package -> writeText config (under dir (name ++ "/package.json")) (Encode.encode 0 (Docs.Site.packageEncoder package) ++ "\n"))
-                |> Task.andThen (\_ -> readOptional config (under dir "packages.json"))
-                |> Task.andThen
-                    (\listed ->
-                        let
-                            before =
-                                listed
-                                    |> Maybe.andThen (\text -> Decode.decodeString (Decode.array Decode.string) text |> Result.toMaybe)
-                                    |> Maybe.withDefault []
+                |> Task.andThen (\package -> writeWhole config (under dir (name ++ "/package.json")) (Encode.encode 0 (Docs.Site.packageEncoder package) ++ "\n"))
+                |> Task.andThen (\_ -> kept config dir)
+                |> Task.andThen (\names -> render config dir names)
 
-                            names =
-                                if Array.member name before then
-                                    before
 
-                                else
-                                    Array.pushLast name before |> Array.sortBy identity
-                        in
-                        writeText config (under dir "packages.json") (Encode.encode 2 (Encode.array Encode.string names) ++ "\n")
-                            |> Task.map (\_ -> names)
-                    )
-                |> Task.andThen (\names -> readPackages config dir names)
-                |> Task.andThen
-                    (\packages ->
-                        let
-                            standard =
-                                Array.all (\p -> not (String.contains "/" p.name)) packages
+{-| The tree written from the packages `names`, then again from those kept
+now, until they are the same. Two runs at once into one directory, as a
+script that documents each package in the background makes, each find the
+other's package only if it was kept before they looked; the run that looks
+last finds every package, and writes the tree again if it had written it
+from fewer (m4-test-gaps.md §TG6.10). The list is the directory's, not a file
+each run reads and writes again, which would lose one run's package to the
+other's write.
+-}
+render : Config -> Path -> Array String -> Task Report {}
+render config dir names =
+    writeWhole config (under dir "packages.json") (Encode.encode 2 (Encode.array Encode.string names) ++ "\n")
+        |> Task.andThen (\_ -> readPackages config dir names)
+        |> Task.andThen
+            (\packages ->
+                let
+                    standard =
+                        Array.all (\p -> not (String.contains "/" p.name)) packages
 
-                            title =
-                                if standard then
-                                    "Geng " ++ SemanticVersion.toString Meta.version ++ " standard library"
+                    title =
+                        if standard then
+                            "Geng " ++ SemanticVersion.toString Meta.version ++ " standard library"
 
-                                else
-                                    "Package documentation"
-                        in
-                        when Docs.Site.render { title = title, generator = "geng " ++ SemanticVersion.toString Meta.version, brand = standard, packageVersions = not standard } packages is
-                            Err e ->
-                                Task.fail (failure "A package kept in the directory" e)
+                        else
+                            "Package documentation"
+                in
+                when Docs.Site.render { title = title, generator = "geng " ++ SemanticVersion.toString Meta.version, brand = standard, packageVersions = not standard } packages is
+                    Err e ->
+                        Task.fail (failure "A package kept in the directory" e)
 
-                            Ok files ->
-                                Array.foldl
-                                    (\file acc -> acc |> Task.andThen (\_ -> writeText config (under dir file.path) file.content))
-                                    (Task.succeed {})
-                                    files
-                    )
+                    Ok files ->
+                        Array.foldl
+                            (\file acc -> acc |> Task.andThen (\_ -> writeText config (under dir file.path) file.content))
+                            (Task.succeed {})
+                            files
+            )
+        |> Task.andThen (\_ -> kept config dir)
+        |> Task.andThen
+            (\now ->
+                if now == names then
+                    Task.succeed {}
+
+                else
+                    render config dir now
+            )
+
+
+{-| The packages kept in `dir`: each directory under it that holds a
+`package.json`, by the name its path spells, `core` or
+`github.com/example/a`, in order. A directory whose name starts with a dot is
+not looked in, nor a link followed. -}
+kept : Config -> Path -> Task Report (Array String)
+kept config dir =
+    keptUnder config dir ""
+        |> Task.map (Array.sortBy identity)
+
+
+keptUnder : Config -> Path -> String -> Task Report (Array String)
+keptUnder config dir prefix =
+    FileSystem.listDirectory config.fs
+        (if prefix == "" then
+            dir
+
+         else
+            under dir prefix
+        )
+        |> Task.onError
+            (\e ->
+                if FileSystem.errorIsNoSuchFileOrDirectory e then
+                    Task.succeed []
+
+                else
+                    Task.fail (failure ("I cannot read " ++ config.toString (under dir prefix)) (FileSystem.errorToString e))
+            )
+        |> Task.andThen
+            (\entries ->
+                entries
+                    |> Array.keepIf (\e -> e.entityType == FileSystem.Directory && not (String.startsWith "." (Path.filenameWithExtension e.path)))
+                    |> Array.map
+                        (\e ->
+                            let
+                                name =
+                                    (if prefix == "" then
+                                        ""
+
+                                     else
+                                        prefix ++ "/"
+                                    )
+                                        ++ Path.filenameWithExtension e.path
+                            in
+                            FileSystem.metadata config.fs { resolveLink = False } (under dir (name ++ "/package.json"))
+                                |> Task.map (\_ -> True)
+                                |> Task.onError (\_ -> Task.succeed False)
+                                |> Task.andThen
+                                    (\isPackage ->
+                                        if isPackage then
+                                            Task.succeed [ name ]
+
+                                        else
+                                            keptUnder config dir name
+                                    )
+                        )
+                    |> Task.sequence
+                    |> Task.map Array.flatten
+            )
+
+
+{-| A file the next run reads, replaced whole (`Terminal.WriteWhole`), so a
+run reading it while another writes it finds the old text or the new. -}
+writeWhole : Config -> Path -> String -> Task Report {}
+writeWhole config path text =
+    FileSystem.makeDirectory config.fs { recursive = True } (Path.parentPath path |> Maybe.withDefault Path.empty)
+        |> Task.map (\_ -> {})
+        |> Task.onError (\_ -> Task.succeed {})
+        |> Task.andThen
+            (\_ ->
+                Terminal.WriteWhole.write config.fs (Bytes.fromString text) path
+                    |> Task.mapError (\e -> failure ("I cannot write " ++ config.toString path) (FileSystem.errorToString e))
+            )
 
 
 readPackages : Config -> Path -> Array String -> Task Report (Array Docs.Site.Package)

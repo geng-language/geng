@@ -1,11 +1,12 @@
 module Geng.Front.Canonicalize.Measure exposing (check, defs)
 
 {-| `Canonicalize/Measure.hs`: a `@measure`'s definition held to what a
-refinement may call (geng-lang `m4-self-host.md` §SH40). It takes one
-argument of a type its own module declares, answers an `Int` or a `Bool`,
-and its body, or each branch of a `when` on its argument, is a term of
-literals, the predicate operators, paths into the argument, and other
-measures applied to such a path.
+refinement may call (geng-lang `m4-self-host.md` §SH40, `m4-lemmas.md`
+§LM19 to §LM44). It takes arguments of types its own module declares or
+`Int`s, answers an `Int` or a `Bool`, and its body, or each branch of a
+`when` on an argument, is a term of literals, the predicate operators,
+paths into the arguments, other measures applied to such paths, and itself
+applied to terms; or it takes one `Array` and is a fold of it.
 
 @docs check, defs
 
@@ -73,46 +74,77 @@ checkDef home known operators def =
 
                 name =
                     d.name.value
-            in
-            when d.args is
-                [ arg ] ->
-                    when arg.pattern.value is
-                        Can.PVar param ->
-                            (if measuresOwn home arg.type_ then
-                                R.ok {}
 
-                             else
-                                broken region name Error.MeasureNotOwnType
+                named =
+                    Array.mapAndKeepJust
+                        (\arg ->
+                            when arg.pattern.value is
+                                Can.PVar param ->
+                                    Just { name = param, type_ = arg.type_ }
+
+                                _ ->
+                                    Nothing
+                        )
+                        d.args
+
+                params _ =
+                    -- a measure of an `Int`, which no module declares, is a
+                    -- function in the logic (§LM19), and one may take several
+                    -- arguments (§LM24)
+                    (if Array.all (\p -> measuresOwn home p.type_ || isBasics "Int" p.type_) named then
+                        R.ok {}
+
+                     else
+                        broken region name Error.MeasureNotOwnType
+                    )
+                        |> R.andThen
+                            (\_ ->
+                                if isBasics "Int" d.result || isBasics "Bool" d.result then
+                                    R.ok {}
+
+                                else
+                                    broken region name Error.MeasureAnswer
                             )
-                                |> R.andThen
-                                    (\_ ->
-                                        if isBasics "Int" d.result || isBasics "Bool" d.result then
-                                            R.ok {}
+                        |> R.andThen (\_ -> checkBody home known operators name (Array.any (\p -> isBasics "Int" p.type_) named) (Array.map .name named) d.body)
+            in
+            if Array.isEmpty named || Array.length named /= Array.length d.args then
+                broken region name Error.MeasureArgument
 
-                                        else
-                                            broken region name Error.MeasureAnswer
-                                    )
-                                |> R.andThen (\_ -> checkBody home known operators name param d.body)
+            else
+                when named is
+                    [ param ] ->
+                        if not (isArray param.type_) then
+                            params {}
 
-                        _ ->
-                            broken region name Error.MeasureArgument
+                        else if isBasics "Int" d.result then
+                            checkFold home known operators name False param.name d.body
 
-                _ ->
-                    broken region name Error.MeasureArgument
+                        else if isSequenceType d.result then
+                            checkFold home known operators name True param.name d.body
+
+                        else
+                            broken region name Error.MeasureAnswer
+
+                    _ ->
+                        params {}
 
 
-checkBody : Can.ModuleName -> (Can.ModuleName -> String -> Bool) -> Array String -> String -> String -> Can.Expr -> Res w {}
-checkBody home known operators self param body =
+{-| The body: one `when` over an argument, each arm a term over what its
+pattern binds and the other arguments, or a term over the arguments. An
+arm, and an `Int` measure's one `if`, may be an `if` (§LM28).
+-}
+checkBody : Can.ModuleName -> (Can.ModuleName -> String -> Bool) -> Array String -> String -> Bool -> Array String -> Can.Expr -> Res w {}
+checkBody home known operators self ofInt params body =
     let
         whole _ =
-            term home known operators self [ param ] body
+            term home known operators self params body
     in
     when body.value is
         Can.Case c ->
             when c.subject.value is
                 Can.VarLocal subject ->
-                    if subject == param then
-                        R.foldM (\_ b -> term home known operators self (bound b.pattern) b.body) {} c.branches
+                    if Array.member subject params then
+                        R.foldM (\_ b -> armTerm home known operators self (bound b.pattern ++ Array.keepIf (\p -> p /= subject) params) b.body) {} c.branches
 
                     else
                         whole {}
@@ -120,8 +152,230 @@ checkBody home known operators self param body =
                 _ ->
                     whole {}
 
+        Can.If _ ->
+            if ofInt then
+                armTerm home known operators self params body
+
+            else
+                whole {}
+
         _ ->
             whole {}
+
+
+{-| A measure of an `Array`: `Array.foldl` or `Array.foldr` of a lambda of
+two names, the element and what the fold has made so far, over the
+measure's argument, from a term (§LM43). One that answers a sequence starts
+from the empty one, and its step is a sequence made of the two names
+(§LM44).
+-}
+checkFold : Can.ModuleName -> (Can.ModuleName -> String -> Bool) -> Array String -> String -> Bool -> String -> Can.Expr -> Res w {}
+checkFold home known operators self toSequence param body =
+    let
+        noFold region =
+            broken region self Error.MeasureFold
+
+        stepped step start =
+            when step.value is
+                Can.Lambda l ->
+                    when Array.map (\p -> p.value) l.patterns is
+                        [ Can.PVar element, Can.PVar made ] ->
+                            (if toSequence then
+                                emptySequence self start
+                                    |> R.andThen (\_ -> sequenceStep home known operators self [ element, made ] l.body)
+
+                             else
+                                term home known operators self [] start
+                                    |> R.andThen (\_ -> armTerm home known operators self [ element, made ] l.body)
+                            )
+                                |> R.andThen
+                                    (\_ ->
+                                        when selfCall home self l.body is
+                                            Just region ->
+                                                broken region self Error.MeasureRecursion
+
+                                            Nothing ->
+                                                R.ok {}
+                                    )
+
+                        _ ->
+                            noFold step.region
+
+                _ ->
+                    noFold step.region
+    in
+    when body.value is
+        Can.Call c ->
+            when { function = c.function.value, args = c.args } is
+                { function = Can.VarForeign f, args = [ step, start, over ] } ->
+                    if isCore "Array" f.home && (f.name == "foldl" || f.name == "foldr") && isLocal param over then
+                        stepped step start
+
+                    else
+                        noFold body.region
+
+                _ ->
+                    noFold body.region
+
+        _ ->
+            noFold body.region
+
+
+isLocal : String -> Can.Expr -> Bool
+isLocal name e =
+    when e.value is
+        Can.VarLocal n ->
+            n == name
+
+        _ ->
+            False
+
+
+{-| What a fold to a sequence starts from: `[]` or `Bytes.empty` (§LM44).
+-}
+emptySequence : String -> Can.Expr -> Res w {}
+emptySequence self e =
+    when e.value is
+        Can.Array [] ->
+            R.ok {}
+
+        Can.VarForeign v ->
+            if isCore "Bytes" v.home && v.name == "empty" then
+                R.ok {}
+
+            else
+                broken e.region self Error.MeasureFold
+
+        _ ->
+            broken e.region self Error.MeasureFold
+
+
+{-| A fold to a sequence's step: `Array.append`, `Array.pushLast`,
+`Bytes.fromUInt8s` and `Bytes.flatten` of two, of the step's names and
+their fields, an element pushed any term (§LM44).
+-}
+sequenceStep : Can.ModuleName -> (Can.ModuleName -> String -> Bool) -> Array String -> String -> Array String -> Can.Expr -> Res w {}
+sequenceStep home known operators self locals e =
+    let
+        step =
+            sequenceStep home known operators self locals
+
+        both a b =
+            step a |> R.andThen (\_ -> step b)
+
+        fallback _ =
+            if isPath locals e then
+                R.ok {}
+
+            else
+                broken e.region self Error.MeasureFold
+    in
+    when e.value is
+        Can.Call c ->
+            when c.function.value is
+                Can.VarForeign v ->
+                    when { module_ = v.home.module_, name = v.name, args = c.args } is
+                        { module_ = "Array", name = "append", args = [ a, b ] } ->
+                            if isCore "Array" v.home then
+                                both a b
+
+                            else
+                                fallback {}
+
+                        { module_ = "Array", name = "pushLast", args = [ x, a ] } ->
+                            if isCore "Array" v.home then
+                                term home known operators self locals x |> R.andThen (\_ -> step a)
+
+                            else
+                                fallback {}
+
+                        { module_ = "Bytes", name = "flatten", args = [ joined ] } ->
+                            when joined.value is
+                                Can.Array [ a, b ] ->
+                                    if isCore "Bytes" v.home then
+                                        both a b
+
+                                    else
+                                        fallback {}
+
+                                _ ->
+                                    fallback {}
+
+                        { module_ = "Bytes", name = "fromUInt8s", args = [ a ] } ->
+                            if isCore "Bytes" v.home then
+                                step a
+
+                            else
+                                fallback {}
+
+                        _ ->
+                            fallback {}
+
+                _ ->
+                    fallback {}
+
+        _ ->
+            fallback {}
+
+
+{-| Where an expression calls the measure `self` of `home`, if it does. -}
+selfCall : Can.ModuleName -> String -> Can.Expr -> Maybe Can.Region
+selfCall home self e =
+    let
+        firstOf given =
+            Array.mapAndKeepJust (selfCall home self) given |> Array.first
+
+        named v =
+            if v.home == home && v.name == self then
+                Just e.region
+
+            else
+                Nothing
+    in
+    when e.value is
+        Can.VarTopLevel v ->
+            named { home = v.home, name = v.name }
+
+        Can.VarForeign v ->
+            named { home = v.home, name = v.name }
+
+        Can.Call c ->
+            firstOf (Array.pushFirst c.function c.args)
+
+        Can.Binop b ->
+            firstOf [ b.left, b.right ]
+
+        Can.Negate inner ->
+            selfCall home self inner
+
+        Can.If i ->
+            firstOf (Array.mapAndFlatten (\b -> [ b.condition, b.branch ]) i.branches ++ [ i.final ])
+
+        Can.Access a ->
+            selfCall home self a.record
+
+        _ ->
+            Nothing
+
+
+{-| An arm: a term, or an `if` whose conditions are terms and whose answers
+are arms (§LM28).
+-}
+armTerm : Can.ModuleName -> (Can.ModuleName -> String -> Bool) -> Array String -> String -> Array String -> Can.Expr -> Res w {}
+armTerm home known operators self locals e =
+    when e.value is
+        Can.If i ->
+            R.foldM
+                (\_ b ->
+                    term home known operators self locals b.condition
+                        |> R.andThen (\_ -> armTerm home known operators self locals b.branch)
+                )
+                {}
+                i.branches
+                |> R.andThen (\_ -> armTerm home known operators self locals i.final)
+
+        _ ->
+            term home known operators self locals e
 
 
 term : Can.ModuleName -> (Can.ModuleName -> String -> Bool) -> Array String -> String -> Array String -> Can.Expr -> Res w {}
@@ -130,12 +384,30 @@ term home known operators self locals e =
         recurse =
             term home known operators self locals
 
+        notATerm _ =
+            broken e.region self Error.MeasureTerm
+
         fallback _ =
             if isPath locals e then
                 R.ok {}
 
             else
-                broken e.region self Error.MeasureTerm
+                notATerm {}
+
+        applied args fn =
+            -- a measure may call itself (§LM19): each argument is a term
+            if fn.home == home && fn.name == self then
+                if Array.all (isTerm locals) args then
+                    R.foldM (\_ arg -> recurse arg) {} args
+
+                else
+                    broken e.region self Error.MeasureRecursion
+
+            else if known fn.home fn.name && Array.all (isPath locals) args then
+                R.ok {}
+
+            else
+                notATerm {}
     in
     when e.value is
         Can.Int _ ->
@@ -159,27 +431,60 @@ term home known operators self locals e =
                 fallback {}
 
         Can.Call c ->
-            when c.args is
-                [ arg ] ->
-                    when measureName c.function.value is
-                        Just fn ->
-                            if fn.home == home && fn.name == self then
-                                broken e.region self Error.MeasureRecursion
+            when measureName c.function.value is
+                Just fn ->
+                    -- `not` first, which is no measure (§LM23)
+                    when { isNot = isNotFunction c.function.value, args = c.args } is
+                        { isNot = True, args = [ arg ] } ->
+                            recurse arg
 
-                            else if known fn.home fn.name && isPath locals arg then
-                                R.ok {}
+                        _ ->
+                            applied c.args fn
 
-                            else
-                                broken e.region self Error.MeasureTerm
-
-                        Nothing ->
-                            fallback {}
-
-                _ ->
+                Nothing ->
                     fallback {}
 
         _ ->
             fallback {}
+
+
+{-| Whether an argument of a measure's own call is a term, a path or the
+arithmetic of one, rather than a constructor or anything else.
+-}
+isTerm : Array String -> Can.Expr -> Bool
+isTerm locals e =
+    isPath locals e
+        || (when e.value is
+                Can.Int _ ->
+                    True
+
+                Can.Negate inner ->
+                    isTerm locals inner
+
+                Can.Binop b ->
+                    isTerm locals b.left && isTerm locals b.right
+
+                Can.Call _ ->
+                    True
+
+                _ ->
+                    False
+           )
+
+
+isNotFunction : Can.Expr_ -> Bool
+isNotFunction func =
+    when func is
+        Can.VarForeign v ->
+            isBasicsHome v.home && v.name == "not"
+
+        _ ->
+            False
+
+
+isCore : String -> Can.ModuleName -> Bool
+isCore module_ home =
+    home.package == "core" && home.module_ == module_
 
 
 isBasicsHome : Can.ModuleName -> Bool
@@ -187,10 +492,7 @@ isBasicsHome h =
     h.package == "core" && h.module_ == "Basics"
 
 
-{-| A call's function when it can be a measure. The Haskell's guard for
-`Basics.not` comes after this one, which every `VarForeign` matches, so it
-is never reached: `not` is a term only if `known` says it is a measure.
--}
+{-| A call's function when it can be a measure. -}
 measureName : Can.Expr_ -> Maybe { home : Can.ModuleName, name : String }
 measureName func =
     when func is
@@ -250,6 +552,54 @@ measuresOwn home tipe =
 
         _ ->
             False
+
+
+{-| Whether a type is a sequence: `Bytes`, or an `Array` of an integer
+type, or an alias of one (§LM44).
+-}
+isSequenceType : Can.Type -> Bool
+isSequenceType tipe =
+    when tipe is
+        Can.TType t ->
+            when t.args is
+                [] ->
+                    isCore "Bytes" t.home && t.name == "Bytes"
+
+                [ element ] ->
+                    isCore "Array" t.home && t.name == "Array" && Array.any (\n -> isBasics n element) [ "Int", "Int8", "UInt8", "Int16", "UInt16", "UInt32", "Int64", "UInt64", "BigInt" ]
+
+                _ ->
+                    False
+
+        Can.TAlias a ->
+            isSequenceType (aliased a.aliasType)
+
+        _ ->
+            False
+
+
+{-| Whether a type is `core`'s `Array` of anything, or an alias of one. -}
+isArray : Can.Type -> Bool
+isArray tipe =
+    when tipe is
+        Can.TType t ->
+            isCore "Array" t.home && t.name == "Array" && Array.length t.args == 1
+
+        Can.TAlias a ->
+            isArray (aliased a.aliasType)
+
+        _ ->
+            False
+
+
+aliased : Can.AliasType -> Can.Type
+aliased a =
+    when a is
+        Can.Filled f ->
+            f.type_
+
+        Can.Holey h ->
+            h.type_
 
 
 isBasics : String -> Can.Type -> Bool

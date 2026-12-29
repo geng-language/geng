@@ -69,18 +69,13 @@ and I cannot show it here:
 135|             need n
                  ^^^^^^
 
-Here, with this call's values for its names, that is:
-
-    0 <= minimum's result at 133:10.Just.0
-
 What I know here:
 
     minimum's result at 133:10 is Just    from the patterns on line 133
     minimum's result at 133:10 is Just == (0 < Array.length a)
         from the result refinement of `minimum`
 
-With `Array.length a = 1` and `minimum's result at 133:10.Just.0 = -1`, it is
-False.
+With `Array.length a = 1` and `n = -1`, it is False.
 
 
 -- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
@@ -101,13 +96,13 @@ Here, with this call's values for its names, that is:
 What I know here:
 
     (the call at 121:32 is not Ok && the call at 121:10 == 0)
-        || (the call at 121:32 is Ok && an element 10 == the call at 121:10 && (
-(member (an element 10) r && 0 <= an element 10) || (member (an element 10) v6#r
-ecovered && member (an element 10) the constructor at 121:55 && an element 10 + 
-5 == 0)))
+        || (the call at 121:32 is Ok && an element 10 == the call at 121:10 &&
+            ((member (an element 10) r && 0 <= an element 10) || (member (an
+            element 10) (the callback's answer at 121:48) && member (an element
+            10) (Ok (-5)) && an element 10 + 5 == 0)))
         the default or from what `onError` is given, or its callback answers
 
-With `an element 10 = -5`, `member (an element 10) r = False`, `member (an
-element 10) the constructor at 121:55 = True`, `member (an element 10)
-v6#recovered = True` and `the call at 121:10 = -5`, it is False.
+With `an element 10 = -5`, `member (an element 10) (Ok (-5)) = True`, `member
+(an element 10) (the callback's answer at 121:48) = True`, `member (an element
+10) r = False` and `the call at 121:10 = -5`, it is False.
 

@@ -230,6 +230,12 @@ of those has a Haskell copy today**. So:
   `main`'s (`m1b-bracket.md` §E19, §E20). **The next decision on any branch is
   Dnene253**, since all three number on nene.
 
+*2026-12-29: the Haskell is gone (`m4-self-host.md` §SH94) and `compiler` is
+merged here, so step 4 is open. `harness/jvm.py` after the merge: 255 of the corpus's
+340 cases pass, 85 are skipped, none fails, and D8 takes all 267 JARs. Of the
+native gate's 14 programs 12 run; the two that came with the merge hold
+literals of more than 64 KB, which §JV14 refuses.*
+
 ## JV8 · The steps
 
 Each ends in something that runs.
@@ -652,19 +658,17 @@ here alike:
   §E20).
 
 The other three were fixed on `main` (`0b9e1387c`), whose §E19 and §E20 state the
-rules, and this one here. **What `main`'s next merge owes on this branch:**
+rules, and this one here. **What `main`'s next merge owed on this branch** came
+with the merge of `compiler` on 2026-12-29:
 
 - The front end and the JavaScript backend here are in Geng too, so `main`'s
-  change to `Generate/CoreJS/Prim.hs` is also to be made in
+  change to `Generate/CoreJS/Prim.hs` was also made in
   `internal/js-backend/src/Geng/Js/Text.geng`, and the recorded JavaScript under
   `harness/js/` recorded again.
 - The two corpus cases, `bracket-killed-after-acquire` and
-  `bracket-killed-while-releasing`, come with it. They pass on `geng-jvm`,
-  copied in for one run of `harness/jvm.py` (246 pass, 85 skipped), and are not
-  on this branch until its other backends have the fix.
+  `bracket-killed-while-releasing`, came with it. They pass on `geng-jvm`.
 
-Until then `harness/jvm-runtime/Tasks.java` holds both rules on the JVM, in nine
-rows. The runtime from before the change stops at the first of them.
+`harness/jvm-runtime/Tasks.java` holds both rules on the JVM too, in nine rows. The runtime from before the change stops at the first of them.
 
 Sources: [Ghidra 12.2](https://github.com/NationalSecurityAgency/ghidra/releases/tag/Ghidra_12.2_build),
 [Jenkins 2.555.1 changelog](https://www.jenkins.io/changelog/2.555.1/),

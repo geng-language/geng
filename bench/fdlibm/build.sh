@@ -5,7 +5,7 @@
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 root="$here/../.."
-export PATH="$root/.devbox/nix/profile/default/bin:$PATH" GENG_BIN="$root/compiler/geng"
+export PATH="$root/.devbox/nix/profile/default/bin:$PATH"
 cd "$here"
 "$root/compiler/app" make Bench --optimize --output=Bench.js
 ./export.sh

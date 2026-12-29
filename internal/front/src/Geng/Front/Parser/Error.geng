@@ -53,11 +53,13 @@ module Geng.Front.Parser.Error exposing
     , arraySpace
     , attributeAffineNotOnCustomType
     , attributeAfterExtern
+    , attributeBudget
     , attributeCandidateNotOnValue
     , attributeCapabilityAnnotation
     , attributeClass
     , attributeEnd
     , attributeExternName
+    , attributeIndentBudget
     , attributeIndentClass
     , attributeIndentDecl
     , attributeIndentEnd
@@ -68,13 +70,16 @@ module Geng.Front.Parser.Error exposing
     , attributeIndentPrimName
     , attributeInlineNotOnValue
     , attributeLanguage
+    , attributeLemmaNotOnValue
     , attributeMeasureNotOnValue
     , attributeName
     , attributeNotOnCustomType
     , attributeOpen
     , attributePrimName
     , attributePrimString
+    , attributeProofBudgetNotOnValue
     , attributeSpace
+    , attributeTrustedNotOnValue
     , attributeUnknown
     , badUnicodeLength
     , cT_Bar
@@ -364,9 +369,8 @@ module Geng.Front.Parser.Error exposing
 
 {-| The parser's errors, `Reporting/Error/Syntax.hs`'s data types (and
 `Parse.Symbol.BadOperator`, `Gren.Number.Suffix`), with GHC's derived
-`Show` of each, as the binary's `GENG_DUMP_SYNTAX` writes them (geng-lang
-`m4-self-host.md` §SH54, Dnene213). Generated from the Haskell by
-`scripts/front-syntax-errors.py`, and not edited by hand; a
+`Show` of each, as `GENG_DUMP_SYNTAX` writes them (geng-lang
+`m4-self-host.md` §SH54, Dnene213). A
 constructor of more than one field takes a record, its fields named for
 their types, and has a curried function, its name the constructor's
 lowercased (with `_` after a keyword), to pass where the Haskell passes
@@ -375,7 +379,7 @@ the constructor. `Array`, `String` and `Char` are `EArray`, `EString` and
 
 @docs Error, Module, Exposing, Decl, DeclDef, DeclClass, Attribute, DeclInstance, DeclType, TypeAlias, CustomType, Expr, Record, EArray, Func, Case, If, Let, Parenthesized, Def, Destruct, Pattern, PParenthesized, PRecord, PArray, Type, TRecord, TParenthesis, EChar, EString, Escape, Number, WildCard, Space, BadOperator, Suffix
 @docs showError, showModule, showExposing, showDecl, showDeclDef, showDeclClass, showAttribute, showDeclInstance, showDeclType, showTypeAlias, showCustomType, showExpr, showRecord, showEArray, showFunc, showCase, showIf, showLet, showParenthesized, showDef, showDestruct, showPattern, showPParenthesized, showPRecord, showPArray, showType, showTRecord, showTParenthesis, showEChar, showEString, showEscape, showNumber, showWildCard, showSpace, showBadOperator, showSuffix
-@docs moduleNameMismatch, moduleSpace, moduleBadEnd, moduleProblem, moduleName, moduleExposing, portModuleHeader, effectModuleHeader, freshLine, importStart, importName, importAs, importAlias, importExposing, importExposingArray, importEnd, importIndentName, importIndentAlias, importIndentExposingArray, infix_, declarations, exposingSpace, exposingStart, exposingValue, exposingOperator, exposingOperatorReserved, exposingOperatorRightParen, exposingTypePrivacy, exposingEnd, exposingIndentEnd, exposingIndentValue, declStart, declSpace, declClass, declInstance, declAttribute, declType, declDef, declFreshLineAfterDocComment, declDefSpace, declDefEquals, declDefType, declDefArg, declDefBody, declDefNameRepeat, declDefNameMatch, declDefIndentType, declDefIndentEquals, declDefIndentBody, classSpace, className, classVar, classWhere, classMethodName, classMethodColon, classMethodType, classIndentName, classIndentVar, classIndentWhere, classIndentBody, classIndentMethodColon, classIndentMethodType, classMethodAlignment, attributeSpace, attributeName, attributeUnknown, attributeOpen, attributeClass, attributePrimName, attributePrimString, attributeEnd, attributeNotOnCustomType, attributeLanguage, attributeExternName, attributeAfterExtern, attributeCapabilityAnnotation, attributeInlineNotOnValue, attributeMeasureNotOnValue, attributeCandidateNotOnValue, attributeAffineNotOnCustomType, attributeIndentName, attributeIndentOpen, attributeIndentClass, attributeIndentPrimName, attributeIndentEnd, attributeIndentDecl, attributeIndentLanguage, attributeIndentExternName, instanceSpace, instanceHead, instanceWhere, instanceMethodName, instanceMethodEquals, instanceMethodArg, instanceMethodBody, instanceIndentHead, instanceIndentWhere, instanceIndentBody, instanceIndentMethodEquals, instanceIndentMethodBody, instanceMethodAlignment, dT_Space, dT_Name, dT_Alias, dT_Union, dT_IndentName, aliasSpace, aliasName, aliasEquals, aliasBody, aliasTakesNoAttribute, aliasIndentEquals, aliasIndentBody, cT_Space, cT_Name, cT_Equals, cT_Bar, cT_Variant, cT_VariantArg, cT_IndentEquals, cT_IndentBar, cT_IndentAfterBar, cT_IndentAfterEquals, expressionBadEnd, let_, case_, if_, parenthesized, array, record, func, dot, access, operatorRight, operatorReserved, start, char, string, number, space, indentOperatorRight, wildCard, meantReason, recordOpen, recordEnd, recordField, recordEquals, recordPipe, recordExpr, recordUpdateExpr, recordSpace, recordIndentOpen, recordIndentEnd, recordIndentField, recordIndentEquals, recordIndentExpr, arraySpace, arrayOpen, arrayExpr, arrayEnd, arrayIndentOpen, arrayIndentEnd, arrayIndentExpr, funcSpace, funcArg, funcBody, funcArrow, funcIndentArg, funcIndentArrow, funcIndentBody, caseSpace, caseOf, casePattern, caseArrow, caseExpr, caseBranch, caseIndentOf, caseIndentExpr, caseIndentPattern, caseIndentArrow, caseIndentBranch, casePatternAlignment, ifSpace, ifThen, ifElse, ifElseBranchStart, ifCondition, ifThenBranch, ifElseBranch, ifIndentCondition, ifIndentThen, ifIndentThenBranch, ifIndentElseBranch, ifIndentElse, letSpace, letIn, letDefAlignment, letDefName, letDef, letDestruct, letBody, letIndentDef, letIndentIn, letIndentBody, parenthesizedOpen, parenthesizedEnd, parenthesizedExpr, parenthesizedType, parenthesizedOperatorReserved, parenthesizedOperatorClose, parenthesizedSpace, parenthesizedIndentOpen, parenthesizedIndentEnd, parenthesizedIndentExpr, defSpace, defType, defNameRepeat, defNameMatch, defArg, defEquals, defBody, defIndentEquals, defIndentType, defIndentBody, defAlignment, destructSpace, destructPattern, destructEquals, destructBody, destructIndentEquals, destructIndentBody, pParenthesized, pRecord, pArray, pStart, pChar, pString, pNumber, pFloat, pAlias, pSpace, pIndentStart, pIndentAlias, pParenthesizedSpace, pParenthesizedIndentPattern, pParenthesizedPattern, pParenthesizedIndentEnd, pParenthesizedEnd, pRecordOpen, pRecordEnd, pRecordField, pRecordSpace, pRecordEquals, pRecordExpr, pRecordIndentOpen, pRecordIndentEnd, pRecordIndentField, pArrayOpen, pArrayEnd, pArrayExpr, pArraySpace, pArrayIndentOpen, pArrayIndentEnd, pArrayIndentExpr, tRecord, tParenthesis, tStart, tSpace, tIndentStart, tRecordOpen, tRecordEnd, tRecordField, tRecordColon, tRecordType, tRecordSpace, tRecordIndentOpen, tRecordIndentField, tRecordIndentColon, tRecordIndentType, tRecordIndentEnd, tParenthesisEnd, tParenthesisType, tParenthesisSpace, tParenthesisIndentOpen, tParenthesisIndentEnd, tParenthesisPredicate, tParenthesisMoved, badUnicodeLength, numberSuffix
+@docs moduleNameMismatch, moduleSpace, moduleBadEnd, moduleProblem, moduleName, moduleExposing, portModuleHeader, effectModuleHeader, freshLine, importStart, importName, importAs, importAlias, importExposing, importExposingArray, importEnd, importIndentName, importIndentAlias, importIndentExposingArray, infix_, declarations, exposingSpace, exposingStart, exposingValue, exposingOperator, exposingOperatorReserved, exposingOperatorRightParen, exposingTypePrivacy, exposingEnd, exposingIndentEnd, exposingIndentValue, declStart, declSpace, declClass, declInstance, declAttribute, declType, declDef, declFreshLineAfterDocComment, declDefSpace, declDefEquals, declDefType, declDefArg, declDefBody, declDefNameRepeat, declDefNameMatch, declDefIndentType, declDefIndentEquals, declDefIndentBody, classSpace, className, classVar, classWhere, classMethodName, classMethodColon, classMethodType, classIndentName, classIndentVar, classIndentWhere, classIndentBody, classIndentMethodColon, classIndentMethodType, classMethodAlignment, attributeSpace, attributeName, attributeUnknown, attributeOpen, attributeClass, attributePrimName, attributePrimString, attributeEnd, attributeNotOnCustomType, attributeLanguage, attributeExternName, attributeAfterExtern, attributeCapabilityAnnotation, attributeInlineNotOnValue, attributeMeasureNotOnValue, attributeCandidateNotOnValue, attributeTrustedNotOnValue, attributeLemmaNotOnValue, attributeProofBudgetNotOnValue, attributeBudget, attributeAffineNotOnCustomType, attributeIndentName, attributeIndentOpen, attributeIndentClass, attributeIndentPrimName, attributeIndentEnd, attributeIndentDecl, attributeIndentLanguage, attributeIndentExternName, attributeIndentBudget, instanceSpace, instanceHead, instanceWhere, instanceMethodName, instanceMethodEquals, instanceMethodArg, instanceMethodBody, instanceIndentHead, instanceIndentWhere, instanceIndentBody, instanceIndentMethodEquals, instanceIndentMethodBody, instanceMethodAlignment, dT_Space, dT_Name, dT_Alias, dT_Union, dT_IndentName, aliasSpace, aliasName, aliasEquals, aliasBody, aliasTakesNoAttribute, aliasIndentEquals, aliasIndentBody, cT_Space, cT_Name, cT_Equals, cT_Bar, cT_Variant, cT_VariantArg, cT_IndentEquals, cT_IndentBar, cT_IndentAfterBar, cT_IndentAfterEquals, expressionBadEnd, let_, case_, if_, parenthesized, array, record, func, dot, access, operatorRight, operatorReserved, start, char, string, number, space, indentOperatorRight, wildCard, meantReason, recordOpen, recordEnd, recordField, recordEquals, recordPipe, recordExpr, recordUpdateExpr, recordSpace, recordIndentOpen, recordIndentEnd, recordIndentField, recordIndentEquals, recordIndentExpr, arraySpace, arrayOpen, arrayExpr, arrayEnd, arrayIndentOpen, arrayIndentEnd, arrayIndentExpr, funcSpace, funcArg, funcBody, funcArrow, funcIndentArg, funcIndentArrow, funcIndentBody, caseSpace, caseOf, casePattern, caseArrow, caseExpr, caseBranch, caseIndentOf, caseIndentExpr, caseIndentPattern, caseIndentArrow, caseIndentBranch, casePatternAlignment, ifSpace, ifThen, ifElse, ifElseBranchStart, ifCondition, ifThenBranch, ifElseBranch, ifIndentCondition, ifIndentThen, ifIndentThenBranch, ifIndentElseBranch, ifIndentElse, letSpace, letIn, letDefAlignment, letDefName, letDef, letDestruct, letBody, letIndentDef, letIndentIn, letIndentBody, parenthesizedOpen, parenthesizedEnd, parenthesizedExpr, parenthesizedType, parenthesizedOperatorReserved, parenthesizedOperatorClose, parenthesizedSpace, parenthesizedIndentOpen, parenthesizedIndentEnd, parenthesizedIndentExpr, defSpace, defType, defNameRepeat, defNameMatch, defArg, defEquals, defBody, defIndentEquals, defIndentType, defIndentBody, defAlignment, destructSpace, destructPattern, destructEquals, destructBody, destructIndentEquals, destructIndentBody, pParenthesized, pRecord, pArray, pStart, pChar, pString, pNumber, pFloat, pAlias, pSpace, pIndentStart, pIndentAlias, pParenthesizedSpace, pParenthesizedIndentPattern, pParenthesizedPattern, pParenthesizedIndentEnd, pParenthesizedEnd, pRecordOpen, pRecordEnd, pRecordField, pRecordSpace, pRecordEquals, pRecordExpr, pRecordIndentOpen, pRecordIndentEnd, pRecordIndentField, pArrayOpen, pArrayEnd, pArrayExpr, pArraySpace, pArrayIndentOpen, pArrayIndentEnd, pArrayIndentExpr, tRecord, tParenthesis, tStart, tSpace, tIndentStart, tRecordOpen, tRecordEnd, tRecordField, tRecordColon, tRecordType, tRecordSpace, tRecordIndentOpen, tRecordIndentField, tRecordIndentColon, tRecordIndentType, tRecordIndentEnd, tParenthesisEnd, tParenthesisType, tParenthesisSpace, tParenthesisIndentOpen, tParenthesisIndentEnd, tParenthesisPredicate, tParenthesisMoved, badUnicodeLength, numberSuffix
 
 -}
 
@@ -492,6 +496,10 @@ type Attribute
     | AttributeInlineNotOnValue { row : Int, col : Int }
     | AttributeMeasureNotOnValue { row : Int, col : Int }
     | AttributeCandidateNotOnValue { row : Int, col : Int }
+    | AttributeTrustedNotOnValue { row : Int, col : Int }
+    | AttributeLemmaNotOnValue { row : Int, col : Int }
+    | AttributeProofBudgetNotOnValue { row : Int, col : Int }
+    | AttributeBudget { row : Int, col : Int }
     | AttributeAffineNotOnCustomType { row : Int, col : Int }
     | AttributeIndentName { row : Int, col : Int }
     | AttributeIndentOpen { row : Int, col : Int }
@@ -501,6 +509,7 @@ type Attribute
     | AttributeIndentDecl { row : Int, col : Int }
     | AttributeIndentLanguage { row : Int, col : Int }
     | AttributeIndentExternName { row : Int, col : Int }
+    | AttributeIndentBudget { row : Int, col : Int }
 
 
 {-| `DeclInstance`. -}
@@ -1135,6 +1144,18 @@ showAttribute e =
         AttributeCandidateNotOnValue r ->
             S.constructor "AttributeCandidateNotOnValue" [ S.int r.row, S.int r.col ]
 
+        AttributeTrustedNotOnValue r ->
+            S.constructor "AttributeTrustedNotOnValue" [ S.int r.row, S.int r.col ]
+
+        AttributeLemmaNotOnValue r ->
+            S.constructor "AttributeLemmaNotOnValue" [ S.int r.row, S.int r.col ]
+
+        AttributeProofBudgetNotOnValue r ->
+            S.constructor "AttributeProofBudgetNotOnValue" [ S.int r.row, S.int r.col ]
+
+        AttributeBudget r ->
+            S.constructor "AttributeBudget" [ S.int r.row, S.int r.col ]
+
         AttributeAffineNotOnCustomType r ->
             S.constructor "AttributeAffineNotOnCustomType" [ S.int r.row, S.int r.col ]
 
@@ -1161,6 +1182,9 @@ showAttribute e =
 
         AttributeIndentExternName r ->
             S.constructor "AttributeIndentExternName" [ S.int r.row, S.int r.col ]
+
+        AttributeIndentBudget r ->
+            S.constructor "AttributeIndentBudget" [ S.int r.row, S.int r.col ]
 
 
 {-| -}
@@ -2490,6 +2514,30 @@ attributeCandidateNotOnValue row col =
     AttributeCandidateNotOnValue { row = row, col = col }
 
 
+{-| `AttributeTrustedNotOnValue`, curried. -}
+attributeTrustedNotOnValue : Int -> Int -> Attribute
+attributeTrustedNotOnValue row col =
+    AttributeTrustedNotOnValue { row = row, col = col }
+
+
+{-| `AttributeLemmaNotOnValue`, curried. -}
+attributeLemmaNotOnValue : Int -> Int -> Attribute
+attributeLemmaNotOnValue row col =
+    AttributeLemmaNotOnValue { row = row, col = col }
+
+
+{-| `AttributeProofBudgetNotOnValue`, curried. -}
+attributeProofBudgetNotOnValue : Int -> Int -> Attribute
+attributeProofBudgetNotOnValue row col =
+    AttributeProofBudgetNotOnValue { row = row, col = col }
+
+
+{-| `AttributeBudget`, curried. -}
+attributeBudget : Int -> Int -> Attribute
+attributeBudget row col =
+    AttributeBudget { row = row, col = col }
+
+
 {-| `AttributeAffineNotOnCustomType`, curried. -}
 attributeAffineNotOnCustomType : Int -> Int -> Attribute
 attributeAffineNotOnCustomType row col =
@@ -2542,6 +2590,12 @@ attributeIndentLanguage row col =
 attributeIndentExternName : Int -> Int -> Attribute
 attributeIndentExternName row col =
     AttributeIndentExternName { row = row, col = col }
+
+
+{-| `AttributeIndentBudget`, curried. -}
+attributeIndentBudget : Int -> Int -> Attribute
+attributeIndentBudget row col =
+    AttributeIndentBudget { row = row, col = col }
 
 
 {-| `InstanceSpace`, curried. -}

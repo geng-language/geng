@@ -22,7 +22,7 @@ module Terminal.Doc exposing
     )
 
 {-| `geng doc` (geng-lang `geng-doc.md` §DC15, §DC16): a package's, a
-module's or a name's documentation, read from what the binary's `docs`
+module's or a name's documentation, read from what the `docs`
 command writes for a lookup, every package the project can reach with each
 module's targets.
 
@@ -446,6 +446,11 @@ namedLine =
             in
             if String.trim predicate == "" then
                 place ++ " is `" ++ name ++ "`"
+
+            else if name == "_" then
+                -- a lemma's answer, `({} where P)`, has no name
+                -- (geng-lang `m4-lemmas.md` §LM20)
+                place ++ ": " ++ predicate
 
             else
                 place ++ " `" ++ name ++ "`: " ++ predicate

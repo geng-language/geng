@@ -16,28 +16,146 @@ reached through the `Context` (`Types.evalWith`, `definitionWith`).
 import BigInt
 import Dict exposing (Dict)
 import Geng.Core as Core exposing (Expr, Node(..), Pattern(..), Step(..))
-import Geng.Refine.Atom exposing (measureKey)
+import Geng.Refine.Atom as Atom exposing (measureKey)
 import Geng.Refine.Bits as Bits
 import Geng.Refine.Check.Apply exposing (applyOperation, fieldOf, freshFor)
 import Geng.Refine.Check.Arith exposing (wideLiteral)
-import Geng.Refine.Check.Calls exposing (bigIntByValue, callableOf, constructorCall, foldAsLoop, helperOf, inlineOf, knowAnswer, measureCalled, owePower, piped, pureCall, recordEquality, renameShown, substitute, withTagRange)
+import Geng.Refine.Check.Calls exposing (bigIntByValue, callableOf, constructorCall, foldAsLoop, helperOf, inlineOf, knowAnswer, measureAnswer, measureCalled, owePower, piped, pureCall, recordEquality, renameShown, substitute, withTagRange)
 import Geng.Refine.Check.Elements exposing (Asked(..), argumentNames, askedAt, callbacksAt, etaExpand, handedCallback, handedKeys, handedOf, hasPredicate, isResult, madeOf, madeOfRecords, maybeToArray, slotPath, slotThrough)
 import Geng.Refine.Check.Facts exposing (define, enter, headOf, isCore, isJust, know, notChecked, qualKey, spanText, stripTypes)
 import Geng.Refine.Check.Goals exposing (decide, decideQuietly, defaultValueSpan, markTaken, meantReason, require)
-import Geng.Refine.Check.Invariants exposing (aliasKey, elementsFromNamed)
+import Geng.Refine.Check.Invariants exposing (aliasKey, elementsFromNamed, foldPushed, unfoldsAgain)
 import Geng.Refine.Check.Ops exposing (operation)
+import Geng.Refine.Check.Recursion exposing (indirectKey, promisesResult, recordCall)
 import Geng.Refine.Check.Results exposing (requires)
-import Geng.Refine.Check.Show exposing (callArgShown, displayOf)
+import Geng.Refine.Check.Show exposing (callArgShown, displayOf, writtenShown)
 import Geng.Refine.Check.Table as Table
 import Geng.Refine.Check.Types exposing (Callable, Constant(..), Context, Env, Integral(..), MeasureDef, Operation(..), State, Value(..), Walked, evalWith)
-import Geng.Refine.Check.Values exposing (elementTypeOf, freshIntKey, freshKey, keysOf, payloadOfCtor)
-import Geng.Refine.Check.Walk.Effects exposing (callbackLambda, elementTable, evalAll, evalHanded)
+import Geng.Refine.Check.Values exposing (elementTypeOf, foldKey, foldMeasuresOf, foldPrefixKey, freshIntKey, freshKey, keysOf, payloadOfCtor)
+import Geng.Refine.Check.Walk.Effects exposing (callbackLambda, elementTable, evalAll, evalHanded, sequenceMade)
 import Geng.Refine.Check.Walk.Let exposing (callInline)
 import Geng.Refine.Check.Walk.Read exposing (askInvariant, bindFresh, escape, genericLiteral, isFunctionType, knowResult, owesElements, readElement, unnamedType, updateAlias, usedAsValue)
 import Geng.Refine.Formula as F
 import Geng.Refine.Goal exposing (About(..), Outcome(..))
 import Geng.Refine.Lin as Lin exposing (Lin)
+import Geng.Refine.Sequence as Sequence
 import UInt32
+
+
+{-| An `Array` fold's element as its read (`m4-lemmas.md` §LM44): at the
+index an indexed fold names, at the turns for `foldl`, and from the end for
+`foldr`, so that what is folded is known element by element in order.
+-}
+foldElementRead : Env -> String -> String -> Core.Type -> Value -> State -> State
+foldElementRead env name key elementType value state =
+    let
+        local n =
+            when Dict.get n env.locals is
+                Just (VInt l) ->
+                    Just l
+
+                _ ->
+                    Nothing
+
+        length =
+            Lin.variable (measureKey "Array.length" key)
+
+        -- each name its own fold's, so that a fold inside another reads at
+        -- its own turn, never the outer one's index
+        index =
+            if name == Table.anElementAtTheIndex then
+                local Table.theIndex
+
+            else if name == Table.anElement then
+                local Table.theTurns
+
+            else if name == Table.anElementFromTheEnd then
+                local Table.theTurns |> Maybe.map (\t -> Lin.sub (Lin.sub length (Lin.fromInt 1)) t)
+
+            else
+                Nothing
+    in
+    when { measure = Dict.get key state.measures, index = index, value = value } is
+        { measure = Just "Array.length", index = Just i, value = VInt v } ->
+            { state | sequenceDefs = Array.pushLast (Sequence.ReadAs { seq = Atom.seqName (Atom.SeqNamed { bytes = False, key = key }), index = i, value = v }) state.sequenceDefs }
+                |> foldPrefixStep env name key elementType value
+
+        _ ->
+            foldPrefixStep env name key elementType value state
+
+
+{-| What a turn of a fold over an array makes of each fold measure of what it
+has visited (`m4-lemmas.md` §LM49): the measure of its first `the turns + 1`
+elements, a `foldr`'s last, is the measure's step of this turn's element and
+of its first `the turns`, as of an array that element was put onto; of none
+it is what the measure's fold starts from, and of all of them the measure of
+the whole array. A count kept beside the fold is then the measure of what it
+has visited, an invariant `Loops.candidates` offers.
+-}
+foldPrefixStep : Env -> String -> String -> Core.Type -> Value -> State -> State
+foldPrefixStep env name key elementType value state =
+    let
+        fromTheEnd =
+            if name == Table.anElement then
+                Just False
+
+            else if name == Table.anElementFromTheEnd then
+                Just True
+
+            else
+                Nothing
+
+        turns =
+            when Dict.get Table.theTurns env.locals is
+                Just (VInt l) ->
+                    Just l
+
+                _ ->
+                    Nothing
+    in
+    when { fromTheEnd = fromTheEnd, turns = turns, measure = Dict.get key state.measures } is
+        { fromTheEnd = Just fromEnd, turns = Just t, measure = Just "Array.length" } ->
+            let
+                measures =
+                    foldMeasuresOf state elementType
+
+                visited =
+                    foldPrefixKey fromEnd key t
+
+                next =
+                    foldPrefixKey fromEnd key (Lin.add t (Lin.fromInt 1))
+
+                none =
+                    foldPrefixKey fromEnd key (Lin.fromInt 0)
+
+                all =
+                    foldPrefixKey fromEnd key (Lin.variable (measureKey "Array.length" key))
+
+                ends fm st =
+                    let
+                        origin =
+                            "from the measure `" ++ fm.measure.name ++ "`"
+
+                        whole =
+                            define (foldKey fm all) (F.eq (Lin.variable (foldKey fm all)) (Lin.variable (foldKey fm key))) origin st
+                    in
+                    when fm.start is
+                        Just start ->
+                            define (foldKey fm none) (F.eq (Lin.variable (foldKey fm none)) start) origin whole
+
+                        Nothing ->
+                            whole
+            in
+            if Array.isEmpty measures then
+                state
+
+            else
+                state
+                    |> foldPushed (Basics.not fromEnd) value visited next measures visited
+                    |> (\st -> Array.foldl ends st measures)
+
+        _ ->
+            state
 
 
 {-| An expression that is not a `let`, a `case` or a join: its value, with the
@@ -75,12 +193,12 @@ leaf ctx env e state =
                     -- §WR30)
                     when Dict.get Table.theFoldedValue env.locals is
                         Just folded ->
-                            if name == Table.anElement || name == Table.aValue then
+                            if name == Table.anElement || name == Table.anElementFromTheEnd || name == Table.anElementAtTheIndex || name == Table.aValue then
                                 -- an `Array` or `Set` fold's element, or a
                                 -- `Dict` fold's value (§WR46)
                                 when folded is
                                     VContainer key ->
-                                        { made | state = readElement env key made.value made.state }
+                                        { made | state = readElement env key made.value made.state |> foldElementRead env name key e.type_ made.value }
 
                                     _ ->
                                         made
@@ -179,8 +297,42 @@ leaf ctx env e state =
                     walked =
                         evalAll ctx env args state
 
+                    -- as the program wrote it, when that is short and no
+                    -- other value is shown so, or by its place
+                    -- (`m4-lemmas.md` §LM34)
+                    written =
+                        writtenShown walked.state name.name walked.values
+                            |> Maybe.andThen
+                                (\w ->
+                                    when Dict.get w walked.state.partNames is
+                                        Nothing ->
+                                            Just w
+
+                                        Just owner ->
+                                            if owner == place then
+                                                Just w
+
+                                            else
+                                                Nothing
+                                )
+
+                    place =
+                        "the constructor at " ++ spanText e.span
+
                     made =
-                        freshKey ("the constructor at " ++ spanText e.span) walked.state
+                        when written is
+                            Just w ->
+                                let
+                                    m =
+                                        freshKey w walked.state
+
+                                    st =
+                                        m.state
+                                in
+                                { m | state = { st | partNames = Dict.set w place st.partNames } }
+
+                            Nothing ->
+                                freshKey place walked.state
 
                     known =
                         Array.indexedMap (\i v -> { at = name.name ++ "." ++ String.fromInt i, value = v }) walked.values
@@ -369,6 +521,25 @@ leaf ctx env e state =
                                                 st
                                    )
                                 |> literalElements key walked.values
+                                -- each integer its read at its index
+                                -- (`m4-lemmas.md` §LM44)
+                                |> (\st ->
+                                        let
+                                            reads =
+                                                walked.values
+                                                    |> Array.indexedMap
+                                                        (\i v ->
+                                                            when v is
+                                                                VInt l ->
+                                                                    Just (Sequence.ReadAs { seq = Atom.seqName (Atom.SeqNamed { bytes = False, key = key }), index = Lin.fromInt i, value = l })
+
+                                                                _ ->
+                                                                    Nothing
+                                                        )
+                                                    |> Array.mapAndKeepJust identity
+                                        in
+                                        { st | sequenceDefs = st.sequenceDefs ++ reads }
+                                   )
                     }
 
                 _ ->
@@ -544,34 +715,181 @@ callDirect : Context -> Env -> Expr -> { fn : Expr, witness : Maybe Expr } -> Ar
 callDirect ctx env e head args state =
     when measureCalled ctx head args state is
         Just measure ->
-            unfold ctx env e measure state
+            if measure.def.atomic then
+                unfoldOnce ctx env e head args measure state
+
+            else
+                unfold ctx env e measure state
 
         Nothing ->
-            callOperation ctx env e head args state
+            when reentered ctx env head args state is
+                Just measure ->
+                    unfoldOnce ctx env e head args measure state
+
+                Nothing ->
+                    callOperation ctx env e head args state
+
+
+{-| A measure's call met inside its own unfolding that is unfolded again, as
+a predicate's is (`Invariants.unfoldsAgain`, `m4-lemmas.md` §LM24, §LM30):
+every argument a constant or a constructor the program wrote, `sumPlus 1
+rest` inside `sumPlus 1 (Cons { head = 1, rest = Nil })`, or an `Int` beside
+such a constructor, `countBelow k rest`, within the same depth.
+The arguments are walked once to see what they are, and that walk's state
+dropped, so the call walks them again as any call does.
+-}
+reentered : Context -> Env -> { fn : Expr, witness : Maybe Expr } -> Array Expr -> State -> Maybe { key : String, def : MeasureDef, args : Array Expr }
+reentered ctx env head args state =
+    when head.fn.node is
+        EGlobal q ->
+            let
+                key =
+                    qualKey q
+            in
+            when Dict.get key ctx.measureDefs is
+                Just def ->
+                    if def.atomic && Array.member key state.unfolding && Array.length args == Array.length def.params then
+                        if unfoldsAgain key state.unfolding (evalAll ctx env args state).values then
+                            Just { key = key, def = def, args = args }
+
+                        else
+                            Nothing
+
+                    else
+                        Nothing
+
+                Nothing ->
+                    Nothing
+
+        _ ->
+            Nothing
 
 
 {-| A measure's call unfolded (`m4-refine-t1.md` TO14): its body walked with
 its parameter bound to the argument's value, so a `when` over the argument's
 constructors is a condition per constructor, and its value is what the arm
 under the constructor the argument is answers. Nothing in the body is a goal:
-its arithmetic is the measure's, and a measure is checked where it is
-declared. -}
-unfold : Context -> Env -> Expr -> { key : String, def : MeasureDef, arg : Expr } -> State -> Walked
+a measure is checked where it is declared.
+
+A sum it does is owed, as any sum is, when a goal reaches it, which is here,
+since a measure's definition has no refinement of its own to reach it. It is
+owed at this call, and says it is the call's unfolding (`m4-lemmas.md`
+§LM22): `the sum 2 + twice (k - 1), in twice k unfolded`, not a place in the
+measure's body with the caller's name on it. -}
+unfold : Context -> Env -> Expr -> { key : String, def : MeasureDef, args : Array Expr } -> State -> Walked
 unfold ctx env e measure state =
     let
-        walkedArg =
-            evalWith ctx env Nothing measure.arg state
+        walkedArgs =
+            evalAll ctx env measure.args state
 
         before =
-            walkedArg.state
+            walkedArgs.state
+
+        -- each parameter bound to its argument's value (`m4-lemmas.md`
+        -- §LM24)
+        locals =
+            Array.foldl (\{ name, value } acc -> Dict.set name value acc) env.locals (Array.map2 (\name value -> { name = name, value = value }) measure.def.params walkedArgs.values)
 
         walked =
-            evalWith ctx { env | locals = Dict.set measure.def.param walkedArg.value env.locals } Nothing measure.def.body { before | unfolding = Array.pushLast measure.key before.unfolding }
+            evalWith ctx
+                { env | locals = locals }
+                Nothing
+                measure.def.body
+                { before
+                    | unfolding = Array.pushLast measure.key before.unfolding
+                    , unfoldedAs = Array.pushLast { call = calledAs, measure = measureName measure.key } before.unfoldedAs
+                }
 
         after =
             walked.state
+
+        -- an `Int` argument as it is known here, any other by its name,
+        -- but inside another unfolding, where a name is the measure's own
+        -- parameter, by its value (`m4-lemmas.md` §LM31)
+        shownArg arg value =
+            when { value = value, arg = (stripTypes arg).node, outer = Array.isEmpty before.unfolding } is
+                { value = VInt _ } ->
+                    callArgShown before value
+
+                { arg = EVar name, outer = True } ->
+                    name
+
+                _ ->
+                    callArgShown before value
+
+        calledAs =
+            String.join " " ([ measureName measure.key ] ++ Array.map2 shownArg measure.args walkedArgs.values)
+
+        -- the sums the body did, owed at this call: a sum of a measure
+        -- unfolded inside this one keeps its own call's name
+        atCall sum =
+            if sum.index < before.fresh then
+                sum
+
+            else if sum.unfolded == "" then
+                { sum | span = e.span, unfolded = calledAs }
+
+            else
+                { sum | span = e.span }
     in
-    { value = walked.value, state = { after | unfolding = state.unfolding } }
+    { value = walked.value, state = { after | unfolding = state.unfolding, unfoldedAs = state.unfoldedAs, sums = Dict.map (\_ sum -> atCall sum) after.sums } }
+
+
+{-| A measure's name as a program writes it, from its key, `app:Main.twice`. -}
+measureName : String -> String
+measureName key =
+    when String.split "." key |> Array.last is
+        Just name ->
+            name
+
+        Nothing ->
+            key
+
+
+{-| A recursive measure's call (`m4-lemmas.md` §LM19, Dbee16): the call's
+own atom, as any pure call's, which two calls with equal arguments share,
+and what its body says it is, unfolded one level, a call of the measure
+inside it an atom in turn. A lemma's promise about `sumTo (n - 1)` is then
+about the atom the unfolding of `sumTo n` holds. The definition holds of a
+pure function wherever it is called, so it is known everywhere. Code's
+value is then the call's own, which owes that the measure's answer stays
+within `Int` where a goal reaches it (`Calls.measureAnswer`, §LM51), under
+the definition just known.
+-}
+unfoldOnce : Context -> Env -> Expr -> { fn : Expr, witness : Maybe Expr } -> Array Expr -> { key : String, def : MeasureDef, args : Array Expr } -> State -> Walked
+unfoldOnce ctx env e head args measure state =
+    let
+        called =
+            callOperation ctx env e head args state
+
+        unfolded =
+            unfold ctx env e measure called.state
+
+        origin =
+            "from the definition of `" ++ measureName measure.key ++ "`"
+
+        equal =
+            when { call = called.value, body = unfolded.value } is
+                { call = VInt c, body = VInt b } ->
+                    Just (F.eq c b)
+
+                { call = VBool c, body = VBool b } ->
+                    Just (F.any [ F.all [ c, b ], F.all [ F.not c, F.not b ] ])
+
+                _ ->
+                    Nothing
+    in
+    measureAnswer env
+        e
+        head
+        state
+        (when equal is
+            Just f ->
+                { value = called.value, state = know f origin unfolded.state }
+
+            Nothing ->
+                { value = called.value, state = unfolded.state }
+        )
 
 
 callOperation : Context -> Env -> Expr -> { fn : Expr, witness : Maybe Expr } -> Array Expr -> State -> Walked
@@ -715,8 +1033,14 @@ callUnknown ctx env e head args state =
 
                 Nothing ->
                     freshFor ("the call at " ++ spanText e.span) e.type_ walked.state
+
+        -- a call of a function of its own recursive group with no
+        -- signature, which assumes nothing of its result but is a call the
+        -- termination report follows (`m4-lemmas.md` §LM8)
+        noted =
+            noteRecursion ctx env e False walked.values made.state
     in
-    { made | state = elementTable ctx env e args walked.values made.value made.state }
+    { made | state = elementTable ctx env e args walked.values made.value noted |> sequenceMade e walked.values made.value }
 
 
 {-| A call of a function with names: its plain arguments walked first, then
@@ -772,8 +1096,27 @@ callRefined ctx env e callable args state =
 
                         else
                             let
+                                -- a loop's argument in the probe walk is
+                                -- walked merging its branches (§LM42)
+                                loopArg =
+                                    acc.state.probing && callable.key /= "" && Basics.not acc.state.probeMerges
+
                                 walked =
-                                    evalWith ctx env Nothing arg acc.state
+                                    if loopArg then
+                                        let
+                                            before =
+                                                acc.state
+
+                                            merged =
+                                                evalWith ctx env Nothing arg { before | probeMerges = True }
+
+                                            after =
+                                                merged.state
+                                        in
+                                        { merged | state = { after | probeMerges = False } }
+
+                                    else
+                                        evalWith ctx env Nothing arg acc.state
 
                                 afterCallback =
                                     if refinedCallback i then
@@ -939,8 +1282,76 @@ callRefined ctx env e callable args state =
                 )
                 known
                 callable.named
+
+        -- a call inside its own recursive group, which the termination
+        -- report follows; it assumes the callee's result refinement when the
+        -- callee has one (`m4-lemmas.md` §LM8, Dbee5)
+        noted =
+            noteRecursion ctx env e (Array.any promisesResult callable.named) plain.values withElements
     in
-    { made | state = elementTable ctx env e args plain.values made.value withElements }
+    { made | state = elementTable ctx env e args plain.values made.value noted |> sequenceMade e plain.values made.value }
+
+
+{-| A call of a function of a recursive group the termination report follows,
+made inside a function of the same group, recorded for it (`m4-lemmas.md`
+§LM8, §LM12): its caller is the innermost such function the walk is in, and
+a call written inside a function value has no arcs. Not in the walk that
+infers loops' invariants, nor in a measure's unfolding, which are not the
+program's calls. -}
+noteRecursion : Context -> Env -> Expr -> Bool -> Array Value -> State -> State
+noteRecursion ctx env e assumes values state =
+    if Dict.isEmpty ctx.recursion || state.probing || Basics.not (Array.isEmpty state.unfolding) then
+        state
+
+    else
+        when e.node is
+            EApp app ->
+                let
+                    calleeKey =
+                        when (headOf app.fn).fn.node is
+                            EGlobal q ->
+                                if q.home == ctx.home then
+                                    Just (qualKey q)
+
+                                else
+                                    Nothing
+
+                            EVar name ->
+                                Dict.get name env.recursiveLocals
+
+                            _ ->
+                                Nothing
+
+                    found =
+                        calleeKey
+                            |> Maybe.andThen (\k -> Dict.get k ctx.recursion |> Maybe.map (\r -> { key = k, r = r }))
+                            |> Maybe.andThen
+                                (\callee ->
+                                    Array.findLast (\k -> Dict.get k ctx.recursion |> Maybe.map (\r -> r.group == callee.r.group) |> Maybe.withDefault False) env.recursing
+                                        |> Maybe.andThen (\c -> Dict.get c.value ctx.recursion |> Maybe.map (\r -> { callee = callee, callerKey = c.value, caller = r }))
+                                )
+                in
+                when found is
+                    Just f ->
+                        recordCall env
+                            { callerKey = f.callerKey
+                            , caller = f.caller
+                            , calleeKey = f.callee.key
+                            , callee = f.callee.r
+                            , span = e.span
+                            -- a recursive measure's call assumes its
+                            -- definition (`m4-lemmas.md` §LM19)
+                            , assumes = assumes || (Dict.get f.callee.key ctx.measureDefs |> Maybe.map .recursive |> Maybe.withDefault False)
+                            , args = values
+                            , inside = Dict.member (indirectKey e.span f.callee.r.group) ctx.indirect
+                            }
+                            state
+
+                    Nothing ->
+                        state
+
+            _ ->
+                state
 
 
 {-| The checks report's question at `Maybe.withDefault d m`,

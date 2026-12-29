@@ -284,16 +284,14 @@ parser =
                 , arguments = Argparse.Parser.noArgs
                 , flags =
                     Argparse.Parser.initFlags
-                        (\project cache backend json ->
+                        (\project cache json ->
                             { project = project
                             , cache = cache
-                            , backend = backend
                             , json = json
                             }
                         )
                         |> Argparse.Parser.toggle (Argparse.Parser.LongOnly "project") "Only output the path to the project"
                         |> Argparse.Parser.toggle (Argparse.Parser.LongOnly "cache") "Only output the path to the compiler cache"
-                        |> Argparse.Parser.toggle (Argparse.Parser.LongOnly "backend") "Only output the path to the compiler backend"
                         |> Argparse.Parser.toggle (Argparse.Parser.LongOnly "json") "Output in JSON format"
                 , commonDescription = Nothing
                 , summary = "Return the paths used for compiling a project."
@@ -301,13 +299,13 @@ parser =
                     PP.verticalBlock
                         [ PP.words "For example:"
                         , PP.empty
-                        , PP.words "geng paths --backend"
+                        , PP.words "geng paths --cache"
                             |> PP.indent
                             |> PP.color PP.Green
                         , PP.empty
                         , PP.words
                             """
-                            This will write the path to the compiler backend.
+                            This will write the path to the compiler cache.
                             Executing the command without any flags will print _all_ relevant paths.
                             """
                         ]

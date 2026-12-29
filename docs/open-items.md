@@ -1811,7 +1811,7 @@ from a run.
       did to `\p{Ll}` in `compiler-common`; and whether matching is linear
       time or backtracking, and how backtracking is bounded if it is.
 
-- [ ] **Three places in the Haskell tree still ask `Data.Char` what a letter
+- [x] **Three places in the Haskell tree still ask `Data.Char` what a letter
       is** (§T23.2, 2026-09-13). `Parse/Variable.hs` reads the pinned table
       since D165, so the parser no longer does. What is left:
       - `builder/src/Build.hs:1059` accepts a module name with `Char.isUpper` and
@@ -1842,7 +1842,7 @@ from a run.
       names, refused by both parsers at the declaration. What remains here is
       `Build.hs`'s `isGoodName`, which `geng make` does not reach, and the REPL's
       and the error renderer's `Data.Char` calls.*
-
+      *Closed 2026-12-29 (`m4-self-host.md` §SH94): that tree is gone.*
 - [ ] **The formatter carries a second, hand-written definition of
       "printable"** (§T19.5, 2026-09-12). `gren-format-lib`'s
       `Formatter/Logical/LiteralFormat.gren` decides whether a `\u{...}` escape
@@ -3687,6 +3687,18 @@ from a run.
       costs an ordering rather than a release. Closing it wants a scheduler
       that can join a process, which is M3's shape anyway (§N7.2).
 
+- [x] **A kill between an acquisition's answer and the body leaked what was
+      acquired** (Dnene251, `m1b-bracket.md` §E19), on all three schedulers.
+      *Fixed 2026-12-28: the frame is there from before the acquisition;
+      `bracket-killed-after-acquire`.*
+
+- [x] **A kill while a release handler waited abandoned the rest of it**
+      (Dnene252, `m1b-bracket.md` §E20), on all three schedulers.
+      *Fixed 2026-12-28: a handler once begun runs to its end and the kill
+      waits for it; `bracket-killed-while-releasing`. With it, a release
+      handler that calls a `gen_server` while its whole BEAM tree is killed no
+      longer hangs.*
+
 ### M1b close-out — before M2
 
 The order the pre-M2 review agreed on 2026-09-13 (`state-of-geng.md` §6 item 1).
@@ -4339,7 +4351,8 @@ referenced rather than repeated.
       *Done 2026-12-11 as Dgmk69 (`m1a-js-on-core.md` §J19): node 20 is the
       floor, and every program checks for `isWellFormed` before it runs,
       stopping with an error that names Node.js 20, Chrome 111, Firefox 119
-      and Safari 16.4.*
+      and Safari 16.4.* Since Dgmk137 (`m4-test-gaps.md` §TG6.9) the error
+      names Node.js 20.12, where `deflate-raw` came to `CompressionStream`.
 - [x] **`Debug.todo` does not crash — it answers a closure, at any type**
       (`m1b-extern.md` §H18.4, found 2026-09-15 by step 8's census). `v : String
       ; v = Debug.todo "boom"` compiles, runs, and prints the *source of a
@@ -7313,13 +7326,16 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       the runtime cannot undo an emit to a reader or a write to a pipe in
       general. `Task.race`'s documentation says to act on an item once the
       race has answered.
-- [ ] **The fork's Haskell suite is not gated** (`geng-doc.md` §DC21,
+- [x] **The fork's Haskell suite is not gated** (`geng-doc.md` §DC21,
       2026-12-07). `cabal test gren-tests` had not compiled since Dgmk48
       (2026-12-04), when `PkgOutline` gained a `TargetRule` that
       `tests/Gren/DetailsSpec.hs` did not give, and nothing noticed. It
       builds again, and only the new `Json.DecodeSpec` was run. Whether the
       rest pass is not known, and a gate that builds and runs it is the
       fix.
+      *Closed 2026-12-29 (`m4-self-host.md` §SH94): the suite went with the
+      Haskell. What it held that nothing else did, the Core lint's own tests
+      and the table of primitives, is `internal/passes/tests`, in `suites`.*
 - [ ] **Does stock Gren lose a JSON string's type past column 65,536?**
       (`geng-doc.md` §DC21). `Json.Decode.customString` is stock Gren's,
       and it parsed a string from the string's own place in the file, with
@@ -7328,6 +7344,8 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       would too. It is not reproduced against stock yet, so there is no
       report.
 - [ ] **`String`, `Dict` and `Set`'s `isEmpty` say nothing of a count**
+      *`Dict` and `Set` closed on `proofs` by `m4-lemmas.md` §LM26, a
+      `@trusted` contract (Dbee22); `String`'s is left.*
       (`m4-refine-wrap.md` §WR101). `Array.isEmpty` and `Bytes.isEmpty`
       say `empty == (length == 0)`. `String.isEmpty` is `string == ""`,
       and `Dict`'s and `Set`'s match on a tree, so neither body shows a
@@ -9033,8 +9051,9 @@ every milestone piece starts (a survey that is meant to find things):
       not write the front end's map within 48 GB; §SH18 withdraws that: it
       writes it in 7.4 s and 1.26 GB.) Fix in the Geng backend after the cut, when nothing has to match the
       Haskell: give a mapping its span's own file, and check the map the
-      way §SH16's script does.
-- [ ] **The JavaScript hand-off costs about 4 s a build of `compiler/` on
+      way §SH16's script does (`bench/js/check-map.js`). *Nothing has to match
+      the Haskell since §SH94, so this is ready to be done.*
+- [x] **The JavaScript hand-off costs about 4 s a build of `compiler/` on
       node** (`m4-self-host.md` §SH18). Measured on nene: a warm build is
       12.1 s against 8.3 s with `GENG_JS_BACKEND=binary`, a cold one 25.8 s
       against 22.3 s. The binary takes 0.6 s more (writing the stage costs
@@ -9044,6 +9063,8 @@ every milestone piece starts (a survey that is meant to find things):
       (§SH8); the worker's work natively is 1.35 s, which a build gets at
       the end, when the host is native (Dnene187). Nothing to do before
       then unless a build's time is held to it.
+      *Closed 2026-12-29 (`m4-self-host.md` §SH94): there is no hand-off; one
+      process writes the JavaScript from the Core in memory (§SH78).*
 - [ ] **The native compiler wants a 32 MiB nursery** (`m4-self-host.md`
       §SH33, §SH34). Measured on nene, `appends` alone on the front end's Core in
       the scratch native driver: 34.4 s with the runtime's 4 MiB budget,
@@ -9153,7 +9174,7 @@ every milestone piece starts (a survey that is meant to find things):
       Not yet looked into: which is wrong, and whether a backend that does
       not rename locals is hurt by it. P3's `float` copies the binary, so
       the decision is made once, after the cut.
-- [ ] **How long the Haskell compiler is kept, and when the self-hosted,
+- [x] **How long the Haskell compiler is kept, and when the self-hosted,
       Geng-based compiler takes over.** The Haskell compiler is useful as a
       point of comparison with Gren; M4 already gates the self-hosted
       frontend on byte-identical Core against it, phase by phase. To decide:
@@ -9402,6 +9423,9 @@ every milestone piece starts (a survey that is meant to find things):
       dependency's error names the package and version (D861).
       `corpus/refine/package/` holds it. Left: (b) below, and `bump`/`diff`
       do not check own goals.*
+      *Closed 2026-12-29 (`m4-self-host.md` §SH94, Dnene235): the compiler is
+      the one in Geng, a native program, and the Haskell is removed; the tag
+      `haskell-last` marks the last commit with it.*
 - [x] **`Bytes`' sizes reach unchecked writes** (`m4-refine.md` §RF27.4):
       *Done 2026-10-22 (§RF32, D863, D864): every write into a bytes
       transient is proved within its length, the new measure
@@ -9433,7 +9457,7 @@ every milestone piece starts (a survey that is meant to find things):
       so that D99 recompiles its users. An alias refines its own value only,
       21 of `core`'s 132 refined places; the index shape (20) needs value
       parameters.
-- [ ] **The Haskell backend's memory on puritty's app: about 10 GB for any
+- [x] **The Haskell backend's memory on puritty's app: about 10 GB for any
       change, 16.6 GB when `Main` changes** (measured 2026-11-19 on nene,
       puritty's `app/build.sh`, every process the build starts sampled every
       0.2 s; puritty's `sftp.md` FT13). The memory is `geng`'s alone, the
@@ -9448,6 +9472,8 @@ every milestone piece starts (a survey that is meant to find things):
       for it, and puritty now builds under 24 GB. Recorded, not fixed (D761):
       a target for the Geng-based compiler, and a size a CI machine must
       have until then. Which pass holds it is not measured.
+      *Closed 2026-12-29 (`m4-self-host.md` §SH94): that backend is gone. What
+      the compiler in Geng takes on puritty is §SH92's and §SH93's to say.*
 - [ ] **What refined aliases leave** (`m4-refine.md` §RF35.3): an alias
       with value parameters (D868), which `core`'s 111 places reading
       another argument would need; an alias of
@@ -10246,7 +10272,7 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       rewriting such a function is a MINOR change.
       *Done 2026-11-26* (`m4-own.md` §OW45): a complete `g << f` is read
       as its lambda; `corpus/own/composed-callback`.
-- [ ] **The Haskell build writes and reads Core more than it needs to**
+- [x] **The Haskell build writes and reads Core more than it needs to**
       (review-2026-11-21 B9, found by reading the code, not measured): a
       module is encoded up to three times per build, `readDepArtifacts`
       decodes every module of every dependency on every build, and each
@@ -10254,6 +10280,7 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       20-line module). Not acted on: it is compile time in the Haskell
       compiler, which the Geng compiler is to replace, and runtime comes
       first. Measure it before any change.
+      *Closed 2026-12-29 (`m4-self-host.md` §SH94): that build is gone.*
 - [x] **`geng package validate` is not checked for ownership**
       (`m4-own.md` §OW27.7): it runs the binary through D855's comparison,
       which had no ownership stage; `geng make` in the package is checked.
@@ -11684,6 +11711,19 @@ the way to build the first Geng-written compiler from source.
       models tmux 2.7's parser; to state as a refinement on the result,
       the checker needs Z3's sequences and induction over a fold. Until
       then exhaustive small cases and the real 2.7 hold it (TK3.1, TK3.3).
+      **The first step, on `proofs`** (`m4-lemmas.md` §LM42, Dbee24): a
+      fold counts its turns, so `sendBytesPlain`'s `Array.length r <=
+      Bytes.length bytes` is proved on puritty's `proofs` branch.
+      **The second** (§LM43, Dbee26): a measure may fold an array, so
+      puritty's `runsOf` is proved to send exactly the bytes there are,
+      `runBytes r == Bytes.length bytes`. Still to do: what `deliver27`
+      gives of them in order, a fact about each element, which needs a
+      theory of sequences. **The third, begun** (§LM44, Dbee28): the
+      checker's own, not Z3's (Gilbert: "we have to keep it internal to
+      Geng"), reads instantiated and reduced to Omega, planned in six
+      steps; the solver layer of the first, `Geng.Refine.Sequence`, is
+      built and tested, not yet called by the checker. The predicate's
+      side (Dbee29) is proposed, for Gilbert to see.
 - [ ] **A model checker for pure state machines** (puritty
       `docs/tmux-checks.md` TK4): `TmuxMode` is `event -> State -> {
       state, commands }`, and an explicit-state explorer of the real code
@@ -12061,6 +12101,161 @@ the way to build the first Geng-written compiler from source.
       owed none of its 26 such in `vt`; Gilbert chose to bound them in
       puritty rather than narrow the rule. Left as the rule stands: a sum
       the cone reaches owes, whether or not the proof needs its value.
+- [x] **A recursion that never answers can promise any fact**
+      (`m4-lemmas.md` §LM4, found 2026-12-23): `claimPing n = claimPong n`
+      and `claimPong n = claimPing n`, each `(n : Int) -> (r : {} where 0
+      <= n && n < 3)`, are proved by each other's promise; a checked build
+      accepts `Array.getProven 1000000` of a three-element array after
+      `proof = claimPing x`, the backend drops the unused pure call, and
+      node prints `0`. The checker has no termination check, and reads a
+      self-recursive function as a loop only for some predicates.
+      §LM6 item 1 has the two fixes. Closed on the branch `proofs` by the
+      termination check (§LM8, §LM10, §LM12, Dbee9): both calls are refused,
+      `RECURSION MAY NOT END`, nothing going down on the way round, and so
+      is the same pair inside a `let`. Not on `main` until Gilbert ports it
+      (Dbee2).
+- [x] **A termination line proved under an inferred invariant its path
+      contradicts** (`m4-lemmas.md` §LM13, found 2026-12-23 on `proofs`):
+      McCarthy's 91 function, unattributed, is read as a loop with `n > 100`
+      inferred, and its two termination lines say `n goes down: proved` at
+      a call of `n + 11`, vacuously, on a path where `n <= 100`. The build is
+      refused for the invariant, which the outer call cannot keep, so nothing
+      unsound passes. The line should say what it was proved under, or the
+      termination question should not be asked under an inferred invariant
+      the same build refutes. Closed on `proofs` by §LM14 (Dbee14): a loop
+      nothing calls from outside gets no inferred invariant, so the
+      unattributed function is refused, `RECURSION MAY NOT END`. Called only
+      with 200, it keeps `n > 100`, and its lines say `never reached` and are
+      not refuted.
+- [ ] **`Set`'s and `Dict`'s contracts trust every `Ord`** (`m4-lemmas.md`
+      §LM15, Dbee15, on `proofs`): `Set.set`, `Set.remove`, `Dict.set` and
+      `Dict.remove` are `@trusted` to say what they do to `member` and
+      `count`. That holds only when `compare` is a total order, as it is
+      for every instance `core` writes. A hand-written `instance Ord` that
+      breaks the laws makes them false, and the checker proves what follows.
+      Asking each instance for its laws waits for `@lemma`. *§LM27: no
+      program can write an instance today, and the standard library's 17
+      are total orders, so it holds. When instances open to programs, a
+      written `Ord` withholds the callee's promise (Dbee23).*
+- [x] **A container's member and its count are not tied**
+      (`m4-lemmas.md` §LM15): a counterexample can give `Dict.count d = 0`
+      with `k` a member of `d`. Nothing says a member makes a count of at
+      least 1, nor that no value is a member of an empty one. A lemma for
+      `@lemma`. The first half is said, when asked, by §LM21's
+      `Set.memberCounts` and `Dict.memberCounts`; the second, closed on
+      `proofs` by §LM26, by `Set.emptyHasNoMember` and
+      `Dict.emptyHasNoMember`.
+- [x] **Three faults in how a refused goal is shown** (`m4-lemmas.md`
+      §LM15):
+      - a counterexample names a `Dict`'s keys `v2#keys`, where it should
+        say `Dict.member k d`;
+      - a fact line wrapped at the width breaks inside a word (`Dict.co` /
+        `unt d`);
+      - the canonicalizer's last case, `NOT CORE'S IN A REFINEMENT`, names
+        any call it cannot read `?`.
+
+      Closed on `proofs` by §LM16, which also gave a measure called through
+      a prefix no import gives an error of its own.
+- [x] **A measure's unfolding owes its arithmetic at the caller, shown
+      oddly** (`m4-lemmas.md` §LM20): `useIt` calling `twice k` with no
+      lemma has the line `Main.useIt 13:9 the sum 2 + twice ((k - 1))
+      stays within Int: refuted`. Owing it is sound. The line names the
+      caller at a span in `twice`'s body, and the argument is in two pairs
+      of parentheses. Closed on `proofs` by §LM22: the line is at
+      the call, `in twice k unfolded`, and the argument in one pair.
+- [x] **A refused goal at a measure's call names places in its body**
+      (`m4-lemmas.md` §LM22): what it knows reads `the case at 37:5` and
+      `the test on line 37`, the measure's `if`. Closed on `proofs` by
+      §LM31: a case in the body is named by the call, `the case on line 37
+      in twice (k - 1) unfolded`, its facts are from the measure's
+      definition, and a counterexample leaves it out.
+- [x] **A measure unfolded at a written value walks the arms it cannot
+      take** (`m4-lemmas.md` §LM31): `countBelow k` of a `Nil` the program
+      wrote names `the constructor at 146:67.Cons.0.head`, from the `Cons`
+      arm. Closed on `proofs` by §LM32: in an unfolding, an arm of
+      another constructor is not walked.
+- [x] **The standard library's axioms** (`m4-lemmas.md` §LM20, Dbee18):
+      `Set.memberCounts` and `Dict.memberCounts` as `@lemma @trusted`.
+      Closed on `proofs` by §LM21.
+- [x] **A product of sums is not expanded** (`m4-lemmas.md` §LM19):
+      `sumToFormula`, `2 * sumTo n == n * (n + 1)`, is undecided in
+      `corpus/refine/recursive-measures`, since its hypothesis holds
+      `(n - 1) * (n - 1)` and the checker cannot relate that to `n * n`.
+      Expanding a product whose factors are sums into products of atoms is
+      what it needs. Closed on `proofs` by §LM25: a code sum's product, and
+      a product with a factor the hypotheses fix (Dbee21).
+- [x] **The simulation gate's BEAM and native recordings are stale**
+      (`m4-lemmas.md` §LM12, §LM38): `hello-beam`, `refused-beam` and
+      `hello-native` hold `std/core`'s sources as `proofs` had them before
+      §LM12. `hello` and `refused` are recorded again (§LM38); these need
+      `erlc`, `escript` and `clang`, a machine with devbox's toolchain.
+      Closed on `proofs` by §LM40: devbox in WSL, `check.sh` 74/74.
+- [x] **A product of three values is not multiplied out** (`m4-lemmas.md`
+      §LM25): a sum of cubes needs `n * n * n`. Closed on `proofs` by
+      §LM37: up to four values, one atom however grouped, Nicomachus's
+      theorem proved in `refine/product-degrees`.
+- [x] **A counterexample shows two atoms with the same text**
+      (`m4-lemmas.md` §LM25): `sumTo (n - 1) = 0` twice, for the sum code
+      computed and the predicate's `n - 1`. Closed on `proofs` by §LM36:
+      equal by `callLemmas`, shown once.
+- [x] **A function with no result refinement owes no sum's range**
+      (`m4-lemmas.md` §LM37): `n * n` with `n` up to 100000 in a function
+      answering a plain `Int` gives no line. Not a defect: D800, an
+      obligation is raised only where a refinement depends on the value,
+      and `geng help refinements` says so ("Arithmetic that feeds no
+      refinement wraps").
+- [x] **The oracle gate was not run on §LM25** (`m4-lemmas.md` §LM25):
+      Beelink1's devbox has no `z3`; `fixedFactors` adds solver questions.
+      Closed: run with Z3 5.5.0 from the `z3-solver` wheel, 131/131, after
+      `oracle.py` built `refine/trusted` with its own `std`.
+- [x] **A recursive measure of a custom type, or answering a `Bool`**
+      (`m4-lemmas.md` §LM19, Dbee16): only a measure of one `Int` answering
+      an `Int` could call itself. Closed on `proofs` by §LM23.
+- [x] **A recursive measure of several arguments** (`m4-lemmas.md` §LM19,
+      §LM23): a measure takes one argument. Closed on `proofs` by §LM24.
+- [x] **An `if` inside a measure's `when` arm** (`m4-lemmas.md` §LM24):
+      `drop n xs`, which tests `n` in its `Cons` arm, is not a measure.
+      Closed on `proofs` by §LM28: an arm, and an `Int` measure's `if`,
+      may be an `if` of terms, `refine/measure-arms`.
+- [x] **A code call of a recursive measure stops at a known argument**
+      (`m4-lemmas.md` §LM28): `countBelow k` of a written list, with
+      `k == 3` known, is unfolded one level, where `countBelow 3` is read
+      to its end. `reentered` asks a constant, not a known value. Closed
+      on `proofs` by §LM30: an `Int` beside a known constructor unfolds
+      again (`unfoldsAgain`).
+- [x] **Another module's measure takes one argument in a predicate**
+      (`m4-lemmas.md` §LM24): its own module may give it several. Closed
+      on `proofs` by §LM29: qualified or exposed, typed from its
+      annotation, `refine/foreign-measures`.
+- [x] **A payload's field is shown by the checker's path**
+      (`m4-lemmas.md` §LM23): `length xs.Cons.0.rest`, where the
+      pattern's `rest` would read better. Closed on `proofs` by §LM33: a
+      part a program's pattern binds is shown by the binder's name. A
+      predicate's unfolding binds none, so its parts keep their paths.
+- [x] **A value the program wrote is shown by its place**
+      (`m4-lemmas.md` §LM24): `countBelow k the constructor at 146:67`,
+      where the program wrote `Nil`. Closed on `proofs` by §LM34: shown as
+      written, `(Cons { head = 5, rest = Nil })`, up to 48 characters.
+- [x] **A `Result`'s recovered value is shown by the checker's own name**
+      (`m4-lemmas.md` §LM16): `member x v6#recovered` in
+      `corpus/refine/element-rows`' errors, as a `Dict`'s keys were before
+      §LM16. Closed on `proofs` by §LM35: `the callback's answer at
+      121:48`.
+- [ ] **Two checks fail on Beelink1's WSL under load** (`m4-lemmas.md`
+      §LM42): `core-integration`'s million 10 ms sleeps must end in 2.4 s,
+      and took 3.9 s with other suites beside it. The simulation gate's
+      `each way a run ends` has a 6-second search budget, and covered 473
+      of its 729 paths with two refine runs beside it. Each passes alone.
+      A bound that scales with the machine, or a count of paths rather than
+      seconds, would hold anywhere.
+- [ ] **Two `resolve` cases wrap their path where the recording machine
+      did** (`m4-lemmas.md` §LM42): `package-name-mismatch` and
+      `workspace-unversioned` fail in WSL on Beelink1. The report is
+      wrapped at 80 columns with the real work path in it, and `{WORK}` is
+      put in after, so a path of another length breaks the title line at
+      another column. Putting `{WORK}` in before wrapping, or the
+      harness's work under a path of fixed length, would hold on every
+      machine.
 
 - [ ] **The refinement checker on one very large function**
       (`m4-refine-wrap.md` Dnene66): a generated program of about 6,300
@@ -12199,7 +12394,7 @@ the way to build the first Geng-written compiler from source.
       names often do, meets it. The message should say that a name is
       letters and that the text may be decomposed, in both parsers, with a
       reject case.
-- [ ] **A nested array literal is code, not a table, in the C backend**
+- [x] **A nested array literal is code, not a table, in the C backend**
       (`m4-unicode.md` UN16, Dgmk112): a literal of sixteen or more constants
       is a static table and a loop (D664), but an array of arrays is an
       allocation and a store for each inner array's items, in one function.
@@ -12208,8 +12403,21 @@ the way to build the first Geng-written compiler from source.
       and 6 GB over the program. The package now holds them flat (1.9 s).
       Gilbert wants the fix in 0.1.1, so it is made on the branch
       `0.1_fixes` (its `releasing.md` §RL23, Dgmk113, and `m3-sweep.md`
-      §SW46, Dgmk114), which is not merged into `main`: on `main` the item
-      stays open.
+      §SW46, Dgmk114), which is not merged into `main`. Ported to `main`
+      on 2026-12-27 with 0.1.1's other fixes (`m4-test-gaps.md` §TG6.5),
+      with §SW46 in `main`'s `m3-sweep.md`.
+- [ ] **The appends pass does not finish on one long chain of
+      `Result.andThen`** (`m4-self-host.md` §SH93, 2026-12-28).
+      `Geng.Core.Wire.toWire` ended in 11 `andThen` steps, each adding a
+      field to the record of the last, and each step's array made by a
+      function that may append. With 8 steps the pass walked it 10 times in
+      0.10 s; with 11 it did not finish, and passed 10 GB, so that a native
+      build of `compiler/` could not be made. `toWire` is split in four
+      functions now, which is a way round it and not a fix: a program of a
+      user's own with that shape would stop the build the same way. It is
+      not reduced yet: a chain made up of `Array.pushLast` steps, 4 to 14 of
+      them, builds in 1 to 2 s. The case to reduce is `Wire.geng` at
+      `54f227f9e`, and the pass is `Geng.Pass.InPlace`.
 
 ### M7 — before the public release (D439)
 
@@ -12340,9 +12548,12 @@ below, as D439 put it, stays the bar for a release past alpha.
       show: where the target behaves differently from the others, what it
       cannot see, and what it leaves to the program. Gathered from the
       register and the milestone documents as they stand then. Known entries:
-      - *JavaScript:* a program needs Node.js 20 or later, or Chrome 111,
-        Firefox 119, Safari 16.4 or later; on an older runtime it stops before
-        it runs, with an error that says so (Dgmk69, `m1a-js-on-core.md` §J19).
+      - *JavaScript:* a program needs Node.js 20.12 or later, or Chrome 111,
+        Firefox 119, Safari 16.4 or later; on a runtime older than Node.js 20
+        or those browsers it stops before it runs, with an error that says so
+        (Dgmk69, `m1a-js-on-core.md` §J19). On Node.js 20.0 to 20.11 a program
+        runs, but `deflate-raw` compression throws (Dgmk137, `m4-test-gaps.md`
+        §TG6.9).
       - *The BEAM:* a source Geng sends to Erlang code on this node, which
         forwards it to another node, can be closed while it is used there
         (D572, `m3-outbound-door-choice.md` Example C); Erlang code is meant
@@ -12714,8 +12925,8 @@ encoding for now.
       every backend, **and a kill while a release handler waited abandoned the
       rest of it.** *Fixed 2026-12-28: Dnene251 and Dnene252, on `main` for the
       other three and here for the JVM.*
-- [ ] **Port that fix to `Geng.Js.Text`** when `main` is merged here or into
-      `compiler` (§JV15): the JavaScript backend in Geng has the old scheduler.
+- [x] **Port that fix to `Geng.Js.Text`** (§JV15). *Done where `main` was merged
+      into `compiler`, and here since 2026-12-29.*
 - [ ] **A literal past 64 KB of code that is not of integers** (§JV14) is refused
       by name. Splitting one across methods waits for a program that has one.
 - [x] **`fold`'s memory on the JVM** (§JV12): the runtime boxed a callback's

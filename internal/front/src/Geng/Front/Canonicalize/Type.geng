@@ -1067,6 +1067,9 @@ throughField from record field region e =
         Can.Call c ->
             keepId (Can.Call { function = go c.function, args = Array.map go c.args })
 
+        Can.Array items ->
+            keepId (Can.Array (Array.map go items))
+
         Can.Binop b ->
             keepId (Can.Binop { op = b.op, target = b.target, annotation = b.annotation, left = go b.left, right = go b.right })
 
@@ -1178,6 +1181,9 @@ bareNames e =
         Src.Call c ->
             Array.mapAndFlatten bareNames c.args
 
+        Src.Array entries ->
+            Array.mapAndFlatten bareNames entries
+
         Src.Access a ->
             bareNames a.record
 
@@ -1256,6 +1262,9 @@ throughRecord base names e =
 
             Src.Call c ->
                 Src.Call { function = go c.function, args = Array.map go c.args }
+
+            Src.Array entries ->
+                Src.Array (Array.map go entries)
 
             Src.Access a ->
                 Src.Access { record = go a.record, field = a.field }
@@ -2049,7 +2058,9 @@ checkDuplicates named =
             Array.foldl
                 (\n d -> Dict.update n.name.value (\old -> Just (Array.pushLast n.name.region (Maybe.withDefault [] old))) d)
                 Dict.empty
-                named
+                -- a refined type written with no name is not a name the
+                -- signature gives (geng-lang `m4-lemmas.md` §LM20)
+                (Array.keepIf (\n -> n.name.value /= Src.unnamed) named)
     in
     R.traverse
         (\entry ->
@@ -2207,6 +2218,9 @@ renamePredicate from to region e =
             Can.Call c ->
                 Can.Call { function = go c.function, args = Array.map go c.args }
 
+            Can.Array items ->
+                Can.Array (Array.map go items)
+
             Can.Binop b ->
                 Can.Binop { op = b.op, target = b.target, annotation = b.annotation, left = go b.left, right = go b.right }
 
@@ -2280,6 +2294,9 @@ predicateLocals e =
 
         Can.Call c ->
             Array.mapAndFlatten predicateLocals (Array.pushFirst c.function c.args)
+
+        Can.Array items ->
+            Array.mapAndFlatten predicateLocals items
 
         Can.Access a ->
             predicateLocals a.record
@@ -2412,7 +2429,7 @@ canonicalizePredicate env scope e =
             predicatePath scope e
                 |> R.andThen
                     (\found ->
-                        if isInteger found.type_ || isBool found.type_ then
+                        if isInteger found.type_ || isBool found.type_ || isSequence found.type_ then
                             R.ok found.expr
 
                         else
@@ -2460,7 +2477,7 @@ canonicalizePredicate env scope e =
                     predicateCall env scope region f c.args
 
                 Nothing ->
-                    R.throw (Error.RefinementNotCore { region = region, name = "?" })
+                    notReadable e
 
         Src.Binops b ->
             R.map2 (\ops final -> Binops.More { pairs = ops, final = final })
@@ -2475,10 +2492,16 @@ canonicalizePredicate env scope e =
                 (canonicalizePredicate env scope b.final)
                 |> R.andThen (Binops.run region)
                 |> R.andThen (foldExponents env)
-                |> R.andThen (\folded -> checkShape (scopeBool scope) folded |> R.map (\_ -> folded))
+                |> R.andThen (\folded -> checkShape (scopeBool scope) (scopeSequence scope) folded |> R.map (\_ -> folded))
 
         _ ->
-            R.throw (Error.RefinementNotCore { region = region, name = "?" })
+            notReadable e
+
+
+{-| What a predicate holds that the checker does not read. -}
+notReadable : Src.Expr -> Res w a
+notReadable e =
+    R.throw (Error.RefinementNotReadable { region = e.region, text = describeExpression e.value })
 
 
 {-| A call in a predicate: the Haskell's cases in its order, each one's
@@ -2535,6 +2558,65 @@ predicateCall env scope region f args =
                 Nothing ->
                     Nothing
 
+        -- 1b. a container's own `member`, in its module (§LM15)
+        ownMember =
+            when { q = f.qualifier, args = args } is
+                { q = Just prefix, args = [ value, containerArg ] } ->
+                    if
+                        isPath value
+                            && isPath containerArg
+                            && prefix == own
+                            && (isCore "Array" env.home || isCore "Set" env.home || isCore "Dict" env.home)
+                            && name == "member"
+                            && isTopLevel env name
+                    then
+                        Just
+                            (predicatePath scope value
+                                |> R.andThen
+                                    (\cvalue ->
+                                        predicatePath scope containerArg
+                                            |> R.andThen
+                                                (\ccontainer ->
+                                                    let
+                                                        refused =
+                                                            R.throw (Error.RefinementMemberArguments { region = funcRegion, name = prefix, name2 = name })
+                                                    in
+                                                    when Dealias.iteratedDealias ccontainer.type_ is
+                                                        Can.TType t ->
+                                                            if ownsType env.home t.home then
+                                                                let
+                                                                    answer =
+                                                                        Can.TType { home = core "Basics", name = "Bool", args = [] }
+                                                                in
+                                                                R.ok
+                                                                    (call
+                                                                        (Can.VarForeign
+                                                                            { home = env.home
+                                                                            , name = name
+                                                                            , annotation =
+                                                                                { freeVars = pairs (typeVars (Array.pushFirst cvalue.type_ t.args))
+                                                                                , type_ = Can.TLambda { argument = cvalue.type_, result = Can.TLambda { argument = ccontainer.type_, result = answer } }
+                                                                                }
+                                                                            }
+                                                                        )
+                                                                        [ cvalue.expr, ccontainer.expr ]
+                                                                    )
+
+                                                            else
+                                                                refused
+
+                                                        _ ->
+                                                            refused
+                                                )
+                                    )
+                            )
+
+                    else
+                        Nothing
+
+                _ ->
+                    Nothing
+
         -- 2. a measure of the module's own, written qualified
         ownMeasure =
             when { q = f.qualifier, arg = singlePath } is
@@ -2548,19 +2630,6 @@ predicateCall env scope region f args =
                                             Can.TType t ->
                                                 if ownsType env.home t.home then
                                                     let
-                                                        vars =
-                                                            Array.mapAndKeepJust
-                                                                (\a ->
-                                                                    when a is
-                                                                        Can.TVar v ->
-                                                                            Just v
-
-                                                                        _ ->
-                                                                            Nothing
-                                                                )
-                                                                t.args
-                                                                |> Array.foldl (\v d -> Dict.set v [] d) Dict.empty
-
                                                         answer =
                                                             if Array.any (\m -> sameHome m.home env.home && m.name == name) boolMeasures then
                                                                 "Bool"
@@ -2568,7 +2637,7 @@ predicateCall env scope region f args =
                                                             else
                                                                 "Int"
                                                     in
-                                                    R.ok (call (Can.VarForeign { home = env.home, name = name, annotation = { freeVars = pairs vars, type_ = Can.TLambda { argument = found.type_, result = Can.TType { home = core "Basics", name = answer, args = [] } } } }) [ found.expr ])
+                                                    R.ok (call (Can.VarForeign { home = env.home, name = name, annotation = { freeVars = pairs (typeVars t.args), type_ = Can.TLambda { argument = found.type_, result = Can.TType { home = core "Basics", name = answer, args = [] } } } }) [ found.expr ])
 
                                                 else
                                                     R.throw (Error.RefinementNotMeasure { region = funcRegion, name = prefix, name2 = name })
@@ -2584,32 +2653,67 @@ predicateCall env scope region f args =
                 _ ->
                     Nothing
 
-        -- 3. a `@measure` of the module's own
+        -- 3. a `@measure` of the module's own, each argument a path of the
+        -- type it measures or an `Int`'s term (§LM24)
         localMeasure =
-            when { q = f.qualifier, arg = singlePath } is
-                { q = Nothing, arg = Just arg } ->
-                    if isTopLevel env name then
-                        Dict.get (Env.measureKey env.home name) env.measures
-                            |> Maybe.map
-                                (\m ->
-                                    predicatePath scope arg
-                                        |> R.andThen
-                                            (\found ->
-                                                if measures_ env.home m.name found.type_ then
-                                                    let
-                                                        answer =
-                                                            if m.answersBool then
-                                                                "Bool"
+            when { q = f.qualifier, own = isTopLevel env name, m = Dict.get (Env.measureKey env.home name) env.measures } is
+                { q = Nothing, own = True, m = Just m } ->
+                    let
+                        slots =
+                            if Array.isEmpty m.measured then
+                                [ Nothing ]
 
-                                                            else
-                                                                "Int"
-                                                    in
-                                                    R.ok (call (Can.VarForeign { home = env.home, name = name, annotation = { freeVars = [], type_ = Can.TLambda { argument = found.type_, result = Can.TType { home = core "Basics", name = answer, args = [] } } } }) [ found.expr ])
+                            else
+                                m.measured
 
-                                                else
-                                                    R.throw (Error.RefinementNotMeasure { region = funcRegion, name = "", name2 = name })
+                        given =
+                            Array.map2 (\slot arg -> { slot = slot, arg = arg }) slots args
+
+                        argument g =
+                            if isPath g.arg then
+                                predicatePath scope g.arg
+                                    |> R.andThen
+                                        (\found ->
+                                            if measures_ env.home g.slot found.type_ || isPlainInt found.type_ then
+                                                R.ok found
+
+                                            else
+                                                R.throw (Error.RefinementNotMeasure { region = funcRegion, name = "", name2 = name })
+                                        )
+
+                            else
+                                canonicalizePredicate env scope g.arg
+                                    |> R.map (\carg -> { expr = carg, type_ = Can.TType { home = core "Basics", name = "Int", args = [] } })
+                    in
+                    if Array.length slots == Array.length args && Array.all (\g -> isPath g.arg || g.slot == Just "Int") given then
+                        Just
+                            (R.traverse argument given
+                                |> R.map
+                                    (\cargs ->
+                                        call
+                                            (Can.VarForeign
+                                                { home = env.home
+                                                , name = name
+                                                , annotation = { freeVars = [], type_ = Array.foldr (\c result -> Can.TLambda { argument = c.type_, result = result }) m.answer cargs }
+                                                }
                                             )
-                                )
+                                            (Array.map .expr cargs)
+                                    )
+                            )
+
+                    else
+                        Nothing
+
+                _ ->
+                    Nothing
+
+        -- 3b. a measure the import exposes, of several arguments or an
+        -- `Int`'s term (§LM29)
+        exposedMeasure =
+            when { q = f.qualifier, var = Dict.get name env.vars } is
+                { q = Nothing, var = Just (Env.Foreign v) } ->
+                    if Dict.member (Env.measureKey v.home name) env.measures && not (onePath args && takesOne v.annotation) then
+                        Just (foreignMeasureCall env scope region funcRegion v.home.module_ v.home name v.annotation args)
 
                     else
                         Nothing
@@ -2753,6 +2857,97 @@ predicateCall env scope region f args =
                 Nothing ->
                     Nothing
 
+        qualifiedVar =
+            f.qualifier
+                |> Maybe.andThen
+                    (\prefix ->
+                        when qualified env.qVars prefix name is
+                            Just (Env.Specific s) ->
+                                Just { prefix = prefix, home = s.home, annotation = s.value }
+
+                            _ ->
+                                Nothing
+                    )
+
+        -- 8b. a sequence made of others, or an element of one (§LM44)
+        sequence =
+            when { v = qualifiedVar, arity = Maybe.andThen (\v -> sequenceArity v.home name) qualifiedVar } is
+                { v = Just v, arity = Just arity } ->
+                    let
+                        applied cargs =
+                            call (Can.VarForeign { home = v.home, name = name, annotation = v.annotation }) cargs
+                    in
+                    if isCore "Bytes" v.home && name == "flatten" then
+                        -- two `Bytes` joined, as code writes it (§LM46)
+                        when Maybe.map (\arg -> { region = arg.region, value = arg.value }) single is
+                            Just { region = arrayRegion, value = Src.Array [ a, b ] } ->
+                                Just
+                                    (R.traverse (canonicalizePredicate env scope) [ a, b ]
+                                        |> R.map (\joined -> applied [ Can.at arrayRegion (Can.Array joined) ])
+                                    )
+
+                            _ ->
+                                Just (R.throw (Error.RefinementFlattenArguments { region = funcRegion, name = v.prefix }))
+
+                    else if arity /= Array.length args then
+                        Just (R.throw (Error.RefinementSequenceArguments { region = funcRegion, name = v.prefix, name2 = name, int = arity }))
+
+                    else
+                        Just (allArgs {} |> R.map applied)
+
+                _ ->
+                    Nothing
+
+        -- 8c. a prefix no import gives (§LM16)
+        noSuchImport =
+            when f.qualifier is
+                Just prefix ->
+                    if not (Dict.member prefix env.qVars) && prefix /= own then
+                        Just (R.throw (Error.RefinementNoSuchImport { region = funcRegion, name = prefix, name2 = name }))
+
+                    else
+                        Nothing
+
+                Nothing ->
+                    Nothing
+
+        -- 8d. another module's measure of several arguments, or of an `Int`
+        -- given a term (§LM29)
+        severalMeasure =
+            when qualifiedVar is
+                Just v ->
+                    if Dict.member (Env.measureKey v.home name) env.measures && not (onePath args && takesOne v.annotation) then
+                        Just (foreignMeasureCall env scope region funcRegion v.prefix v.home name v.annotation args)
+
+                    else
+                        Nothing
+
+                Nothing ->
+                    Nothing
+
+        -- 8e. the length of a sequence a predicate makes (§LM48)
+        madeLength =
+            when { v = qualifiedVar, arg = single } is
+                { v = Just v, arg = Just arg } ->
+                    if isCall arg && (isCore "Array" v.home || isCore "Bytes" v.home) && name == "length" then
+                        Just
+                            (canonicalizePredicate env scope arg
+                                |> R.andThen
+                                    (\carg ->
+                                        if scopeSequence scope carg then
+                                            R.ok (call (Can.VarForeign { home = v.home, name = name, annotation = v.annotation }) [ carg ])
+
+                                        else
+                                            R.throw (Error.RefinementLengthNotSequence { region = arg.region, name = v.prefix })
+                                    )
+                            )
+
+                    else
+                        Nothing
+
+                _ ->
+                    Nothing
+
         -- 9. a measure, written qualified
         qualifiedMeasure =
             when { q = f.qualifier, arg = singlePath } is
@@ -2777,18 +2972,56 @@ predicateCall env scope region f args =
 
         cases =
             [ \_ -> ownBigInt
+            , \_ -> ownMember
             , \_ -> ownMeasure
             , \_ -> localMeasure
+            , \_ -> exposedMeasure
             , \_ -> remainder
             , \_ -> bitwise
             , \_ -> unqualifiedOne
             , \_ -> member
             , \_ -> bigInt
+            , \_ -> sequence
+            , \_ -> noSuchImport
+            , \_ -> severalMeasure
+            , \_ -> madeLength
             , \_ -> qualifiedMeasure
             ]
+
+        written =
+            Maybe.withDefault "" f.qualifier
+
+        -- a shape no case above reads (§LM16)
+        unread _ =
+            when Array.findFirst (\arg -> not (isPath arg)) args is
+                Just found ->
+                    R.throw (Error.RefinementArgumentNotName { region = found.value.region, name = written, name2 = name })
+
+                Nothing ->
+                    R.throw (Error.RefinementNotMeasure { region = funcRegion, name = written, name2 = name })
     in
-    firstCase cases
-        |> Maybe.withDefault (R.throw (Error.RefinementNotCore { region = region, name = "?" }))
+    when firstCase cases is
+        Just found ->
+            found
+
+        Nothing ->
+            unread {}
+
+
+{-| The variables among some types, as an annotation's free ones. -}
+typeVars : Array Can.Type -> Dict String (Array Can.Class)
+typeVars types =
+    Array.foldl
+        (\t d ->
+            when t is
+                Can.TVar v ->
+                    Dict.set v [] d
+
+                _ ->
+                    d
+        )
+        Dict.empty
+        types
 
 
 firstCase : Array ({} -> Maybe a) -> Maybe a
@@ -2840,10 +3073,184 @@ predicatePath scope e =
                 findName region scope v.name |> R.map (\tipe -> { expr = Can.at region (Can.VarLocal v.name), type_ = tipe })
 
             else
-                R.throw (Error.RefinementNotCore { region = region, name = "?" })
+                notReadable e
 
         _ ->
-            R.throw (Error.RefinementNotCore { region = region, name = "?" })
+            notReadable e
+
+
+{-| Whether a measure takes one argument (geng-lang `m4-lemmas.md` §LM29).
+-}
+takesOne : Can.Annotation -> Bool
+takesOne annotation =
+    when annotation.type_ is
+        Can.TLambda l ->
+            when l.result is
+                Can.TLambda _ ->
+                    False
+
+                _ ->
+                    True
+
+        _ ->
+            True
+
+
+{-| Whether a call's arguments are one path, which a measure that takes one
+reads (§LM29).
+-}
+onePath : Array Src.Expr -> Bool
+onePath args =
+    when args is
+        [ arg ] ->
+            isPath arg
+
+        _ ->
+            False
+
+
+{-| Another module's measure applied to its arguments (§LM29), typed by its
+own annotation: as many arguments as it takes, each a path of the type it
+names, by that type's name, or for an `Int` any term.
+-}
+foreignMeasureCall : Env -> Scope -> Can.Region -> Can.Region -> String -> Can.ModuleName -> String -> Can.Annotation -> Array Src.Expr -> Res w Can.Expr
+foreignMeasureCall env scope region funcRegion prefix home name annotation args =
+    let
+        slots =
+            argumentTypes annotation.type_
+
+        refused at =
+            R.throw (Error.RefinementMeasureArguments { region = at, name = prefix, name2 = name, int = Array.length slots })
+
+        argument given =
+            if isPath given.arg then
+                predicatePath scope given.arg
+                    |> R.andThen
+                        (\found ->
+                            if sameHead given.slot found.type_ then
+                                R.ok found.expr
+
+                            else
+                                refused given.arg.region
+                        )
+
+            else if isPlainInt given.slot then
+                canonicalizePredicate env scope given.arg
+
+            else
+                refused given.arg.region
+    in
+    if Array.length slots /= Array.length args then
+        refused funcRegion
+
+    else
+        R.traverse argument (Array.map2 (\slot arg -> { slot = slot, arg = arg }) slots args)
+            |> R.map (\cargs -> Can.at region (Can.Call { function = Can.at funcRegion (Can.VarForeign { home = home, name = name, annotation = annotation }), args = cargs }))
+
+
+argumentTypes : Can.Type -> Array Can.Type
+argumentTypes t =
+    when t is
+        Can.TLambda l ->
+            Array.pushFirst l.argument (argumentTypes l.result)
+
+        _ ->
+            []
+
+
+sameHead : Can.Type -> Can.Type -> Bool
+sameHead slot argType =
+    when { slot = Dealias.iteratedDealias slot, arg = Dealias.iteratedDealias argType } is
+        { slot = Can.TVar _ } ->
+            True
+
+        { slot = Can.TType s, arg = Can.TType a } ->
+            sameHome s.home a.home && s.name == a.name
+
+        { slot = Can.TRecord _, arg = Can.TRecord _ } ->
+            True
+
+        _ ->
+            False
+
+
+{-| What a predicate holds that the checker does not read, as an error names
+it (§LM16).
+-}
+describeExpression : Src.Expr_ -> String
+describeExpression e =
+    when e is
+        Src.Chr _ ->
+            "a character"
+
+        Src.Str _ ->
+            "a string"
+
+        Src.Float _ ->
+            "a `Float` literal"
+
+        Src.Array _ ->
+            "an array"
+
+        Src.Op op ->
+            "the operator `(" ++ op ++ ")` as a function"
+
+        Src.Lambda _ ->
+            "a function"
+
+        Src.Call _ ->
+            "a call of something that is not a named function"
+
+        Src.If _ ->
+            "an `if`"
+
+        Src.Let _ ->
+            "a `let`"
+
+        Src.Case _ ->
+            "a `when`"
+
+        Src.Accessor field ->
+            "the accessor `." ++ field ++ "`"
+
+        Src.Update _ ->
+            "a record update"
+
+        Src.Record _ ->
+            "a record"
+
+        Src.Var v ->
+            if v.varType == Src.CapVar then
+                "the constructor `" ++ v.name ++ "`"
+
+            else
+                "this expression"
+
+        Src.VarQual v ->
+            if v.varType == Src.CapVar then
+                "the constructor `" ++ v.qualifier ++ "." ++ v.name ++ "`"
+
+            else
+                "this expression"
+
+        _ ->
+            "this expression"
+
+
+{-| Whether a predicate's term is a call, through parentheses: what a
+sequence a predicate makes is (§LM48).
+-}
+isCall : Src.Expr -> Bool
+isCall e =
+    when e.value is
+        Src.Call _ ->
+            True
+
+        Src.Parens inner ->
+            isCall inner
+
+        _ ->
+            False
 
 
 isPath : Src.Expr -> Bool
@@ -2901,6 +3308,107 @@ isInteger tipe =
             False
 
 
+{-| `Int` itself, which a measure of an `Int` takes (geng-lang
+`m4-lemmas.md` §LM19).
+-}
+isPlainInt : Can.Type -> Bool
+isPlainInt tipe =
+    when Dealias.iteratedDealias tipe is
+        Can.TType t ->
+            isCore "Basics" t.home && Array.isEmpty t.args && t.name == "Int"
+
+        _ ->
+            False
+
+
+{-| A sequence, which a predicate may compare with another by `==` or `/=`
+(§LM44): a `Bytes`, or an `Array` of one of the integer types.
+-}
+isSequence : Can.Type -> Bool
+isSequence tipe =
+    when Dealias.iteratedDealias tipe is
+        Can.TType t ->
+            when t.args is
+                [] ->
+                    isCore "Bytes" t.home && t.name == "Bytes"
+
+                [ element ] ->
+                    isCore "Array" t.home && t.name == "Array" && isInteger element
+
+                _ ->
+                    False
+
+        _ ->
+            False
+
+
+{-| `AST.Predicate.sequenceFunctions`: `core`'s functions of a sequence a
+predicate may call, with their operand counts (§LM44).
+-}
+sequenceFunctions : Array { module_ : String, name : String, arity : Int }
+sequenceFunctions =
+    [ { module_ = "Array", name = "append", arity = 2 }
+    , { module_ = "Array", name = "pushLast", arity = 2 }
+    , { module_ = "Array", name = "slice", arity = 3 }
+    , { module_ = "Array", name = "getProven", arity = 2 }
+    , { module_ = "Bytes", name = "slice", arity = 3 }
+    , { module_ = "Bytes", name = "fromUInt8s", arity = 1 }
+    , { module_ = "Bytes", name = "flatten", arity = 1 }
+    , { module_ = "Bytes", name = "getProven", arity = 2 }
+    ]
+
+
+sequenceArity : Can.ModuleName -> String -> Maybe Int
+sequenceArity home name =
+    find (\s -> isCore s.module_ home && s.name == name) sequenceFunctions |> Maybe.map .arity
+
+
+{-| Whether a predicate's term is a sequence: a path of a sequence's type, by
+the names its scope sees, or one of `sequenceFunctions` that makes one, or
+a measure that answers one (§LM44).
+-}
+scopeSequence : Scope -> Can.Expr -> Bool
+scopeSequence scope e =
+    let
+        path _ =
+            when root e is
+                Just name ->
+                    when lookupName scope name is
+                        Seen t ->
+                            pathTypeIn (Dict.singleton name t) e |> Maybe.map isSequence |> Maybe.withDefault False
+
+                        _ ->
+                            False
+
+                Nothing ->
+                    False
+
+        finalType t =
+            when t is
+                Can.TLambda l ->
+                    finalType l.result
+
+                _ ->
+                    t
+    in
+    when e.value is
+        Can.Call c ->
+            when c.function.value is
+                Can.VarForeign v ->
+                    when sequenceArity v.home v.name is
+                        Just _ ->
+                            v.name /= "getProven"
+
+                        Nothing ->
+                            isSequence (finalType v.annotation.type_)
+
+                _ ->
+                    path {}
+
+        _ ->
+            path {}
+
+
 isBool : Can.Type -> Bool
 isBool tipe =
     when Dealias.iteratedDealias tipe is
@@ -2917,7 +3425,10 @@ measures_ home measured tipe =
         Just name ->
             when tipe is
                 Can.TType t ->
-                    sameHome t.home home && t.name == name
+                    -- a fold's measure of `core`'s `Array`, declared
+                    -- anywhere (geng-lang `m4-lemmas.md` §LM43)
+                    (isCore "Array" t.home && t.name == name && name == "Array" && Array.length t.args == 1)
+                        || (sameHome t.home home && t.name == name)
 
                 Can.TAlias a ->
                     sameHome a.home home && a.name == name
@@ -3056,6 +3567,9 @@ foldExponents env e =
 
         Can.Call c ->
             R.traverse (foldExponents env) c.args |> R.map (\args -> rebuilt (Can.Call { function = c.function, args = args }))
+
+        Can.Array items ->
+            R.traverse (foldExponents env) items |> R.map (\made -> rebuilt (Can.Array made))
 
         _ ->
             R.ok e
@@ -3199,8 +3713,12 @@ remainders =
     [ "modBy", "divFloor", "remainderBy" ]
 
 
-checkShape : (Can.Expr -> Bool) -> Can.Expr -> Res w {}
-checkShape boolAt e =
+{-| A `*` multiplies at most four values (geng-lang `m4-lemmas.md` §LM37),
+and a comparison compares two sums, but that `==` and `/=` may compare two
+conditions (Dnene17), or two sequences (§LM44).
+-}
+checkShape : (Can.Expr -> Bool) -> (Can.Expr -> Bool) -> Can.Expr -> Res w {}
+checkShape boolAt seqAt e =
     let
         checkSum operand =
             if isCondition boolAt operand then
@@ -3211,11 +3729,11 @@ checkShape boolAt e =
     in
     when e.value is
         Can.Binop b ->
-            checkShape boolAt b.left
-                |> R.andThen (\_ -> checkShape boolAt b.right)
+            checkShape boolAt seqAt b.left
+                |> R.andThen (\_ -> checkShape boolAt seqAt b.right)
                 |> R.andThen
                     (\_ ->
-                        if b.op == "*" && degree b.left + degree b.right > 2 then
+                        if b.op == "*" && degree b.left + degree b.right > 4 then
                             R.throw (Error.RefinementNonlinear e.region)
 
                         else
@@ -3223,7 +3741,29 @@ checkShape boolAt e =
                     )
                 |> R.andThen
                     (\_ ->
-                        if Array.member b.op comparisons && not (equatesConditions boolAt b.op b.left b.right) then
+                        let
+                            leftSequence =
+                                seqAt b.left
+
+                            rightSequence =
+                                seqAt b.right
+                        in
+                        if leftSequence || rightSequence then
+                            if (b.op == "==" || b.op == "/=") && leftSequence && rightSequence then
+                                R.ok {}
+
+                            else
+                                R.throw
+                                    (Error.RefinementSequenceOperand
+                                        (if leftSequence then
+                                            b.left.region
+
+                                         else
+                                            b.right.region
+                                        )
+                                    )
+
+                        else if Array.member b.op comparisons && not (equatesConditions boolAt b.op b.left b.right) then
                             R.traverse checkSum [ b.left, b.right ] |> R.map (\_ -> {})
 
                         else
@@ -3231,10 +3771,13 @@ checkShape boolAt e =
                     )
 
         Can.Negate inner ->
-            checkShape boolAt inner
+            checkShape boolAt seqAt inner
 
         Can.Call c ->
-            R.traverse (checkShape boolAt) c.args |> R.map (\_ -> {})
+            R.traverse (checkShape boolAt seqAt) c.args |> R.map (\_ -> {})
+
+        Can.Array items ->
+            R.traverse (checkShape boolAt seqAt) items |> R.map (\_ -> {})
 
         _ ->
             R.ok {}

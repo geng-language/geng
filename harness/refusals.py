@@ -2,12 +2,11 @@
 (docs/m4-self-host.md §SH63), which no reject case of the corpus holds: a
 case there is one module built with `make`, and these are packages, several
 roots, other outputs and `docs`. `harness/reports.py` holds what each prints
-to a recording; `bench/build/run.py` holds it to the Haskell's.
+to a recording.
 
 Each is its files by path, its command line, and what is changed in it:
 `versioned` makes every dependency one reached by a version, and `retarget`
-replaces what the dependency's manifest says of its targets. The bench changes
-them in the command the Haskell is given; the gate publishes the dependency
+replaces what the dependency's manifest says of its targets. The gate publishes the dependency
 from a repository on this machine. With `cached` the command as it
 was is built first, so that the refusal is of a package read from the cache.
 The ones named `built-` are not refused, and hold the front to saying so.
@@ -113,6 +112,8 @@ REFUSALS = [
     own_package("nothing-exposed", (), {"Lib": VALUE}, ["make"]),
     own_package("missing-exposed", ("Lib", "Gone", "Lost"), {"Lib": VALUE}, ["make"]),
     own_package("missing-exposed-and-bad", ("Gone", "Lib"), {"Lib": BAD_TYPE}, ["make"]),
+    app("import-ambiguous-default", {"Main": MAIN.replace("import Console\n", "import Console\nimport Maybe\n"), "Maybe": VALUE}, ["make", "Main", NULL]),
+    with_dependency("import-ambiguous-package", ("Shared",), {"Shared": VALUE}, imports="Shared", files={"project/src/Shared.geng": VALUE.format(name="Shared")}),
     own_package("exposed-ambiguous", ("Maybe",), {"Maybe": VALUE}, ["make"]),
     with_dependency("exposed-of-a-dependency", ("Lib",), {"Lib": VALUE}, args=("make",), files={
         "project/geng.toml": package("own", ("Lib",), deps=("lib",)),

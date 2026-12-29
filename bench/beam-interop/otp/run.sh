@@ -5,7 +5,7 @@
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 root="$here/../../.."
-export PATH="$root/.devbox/nix/profile/default/bin:$PATH" GENG_BIN="$root/compiler/geng"
+export PATH="$root/.devbox/nix/profile/default/bin:$PATH"
 work="$root/.harness-work/bench-otp"
 rm -rf "$work"; mkdir -p "$work"
 cp -r "$here/src" "$work/src"

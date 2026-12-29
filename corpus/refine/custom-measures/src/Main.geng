@@ -1,0 +1,201 @@
+module Main exposing (Ints(..), Tree(..), allPositive, append, cons, consWrong, counted, countedNonNegative, countedUnasked, even, four, length, lengthNonNegative, loops, main, notNegativeWrong, positives, single, size, sizePositive, three, total)
+
+{-| Measures of a custom type that call themselves (`docs/m4-lemmas.md`
+§LM23): a list's `length` and `total`, a tree's `size` and a `Bool`
+measure, lemmas about them proved by structural induction, results refined
+by them proved through the values code builds, and what is not true refused,
+with a measure whose recursion does not end.
+-}
+
+import Task exposing (Task)
+
+
+type Ints
+    = Nil
+    | Cons { head : Int, rest : Ints }
+
+
+@measure
+length : Ints -> Int
+length xs =
+    when xs is
+        Nil ->
+            0
+
+        Cons { rest } ->
+            1 + length rest
+
+
+@measure
+total : Ints -> Int
+total xs =
+    when xs is
+        Nil ->
+            0
+
+        Cons { head = x, rest } ->
+            x + total rest
+
+
+-- proved by induction on xs
+@lemma
+lengthNonNegative : (xs : Ints) -> ({} where 0 <= length xs)
+lengthNonNegative xs =
+    when xs is
+        Nil ->
+            {}
+
+        Cons { rest } ->
+            let
+                _ =
+                    lengthNonNegative rest
+            in
+            {}
+
+
+-- refused: Nil has length 0
+@lemma
+notNegativeWrong : (xs : Ints) -> ({} where 1 <= length xs)
+notNegativeWrong xs =
+    when xs is
+        Nil ->
+            {}
+
+        Cons { rest } ->
+            let
+                _ =
+                    notNegativeWrong rest
+            in
+            {}
+
+
+cons : Int -> (xs : Ints) -> (r : Ints where length r == 1 + length xs)
+cons x xs =
+    Cons { head = x, rest = xs }
+
+
+single : (x : Int) -> (r : Ints where length r == 1 && total r == x)
+single x =
+    Cons { head = x, rest = Nil }
+
+
+append : (xs : Ints) -> (ys : Ints) -> (r : Ints where length r == length xs + length ys)
+append xs ys =
+    when xs is
+        Nil ->
+            ys
+
+        Cons { head = x, rest } ->
+            Cons { head = x, rest = append rest ys }
+
+
+consWrong : Int -> (xs : Ints) -> (r : Ints where length r == length xs)
+consWrong x xs =
+    Cons { head = x, rest = xs }
+
+
+type Tree
+    = Leaf
+    | Node { left : Tree, right : Tree }
+
+
+@measure
+size : Tree -> Int
+size t =
+    when t is
+        Leaf ->
+            1
+
+        Node { left, right } ->
+            1 + size left + size right
+
+
+@lemma
+sizePositive : (t : Tree) -> ({} where 1 <= size t)
+sizePositive t =
+    when t is
+        Leaf ->
+            {}
+
+        Node { left, right } ->
+            let
+                _ =
+                    sizePositive left
+
+                _ =
+                    sizePositive right
+            in
+            {}
+
+
+@measure
+allPositive : Ints -> Bool
+allPositive xs =
+    when xs is
+        Nil ->
+            True
+
+        Cons { head, rest } ->
+            0 < head && allPositive rest
+
+
+positives : (r : Ints where allPositive r && length r == 2)
+positives =
+    Cons { head = 1, rest = Cons { head = 2, rest = Nil } }
+
+
+@measure
+loops : Ints -> Int
+loops xs =
+    when xs is
+        Nil ->
+            0
+
+        Cons _ as whole ->
+            loops whole
+
+
+counted : (xs : Ints) -> (r : Int where r == length xs)
+counted xs =
+    length xs
+
+
+countedNonNegative : Ints -> (r : Int where 0 <= r)
+countedNonNegative xs =
+    let
+        _ =
+            lengthNonNegative xs
+    in
+    length xs
+
+
+countedUnasked : Ints -> (r : Int where 0 <= r)
+countedUnasked xs =
+    length xs
+
+
+{-| A recursive `Bool` measure of an `Int`, which a constant reads through to
+its end: `four` is proved, `three` refused. -}
+@measure
+even : Int -> Bool
+even n =
+    if n <= 0 then
+        n == 0
+
+    else
+        not (even (n - 1))
+
+
+four : (r : Int where even r)
+four =
+    4
+
+
+three : (r : Int where even r)
+three =
+    3
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

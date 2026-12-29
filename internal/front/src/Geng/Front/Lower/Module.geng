@@ -156,6 +156,9 @@ lower platform annotations types coreTypes elaboration modul =
             , measures = Array.map (\m -> { home = home, name = m.key }) modul.measures
             , marks = Array.map (\m -> { reason = { home = m.home, name = m.reason }, span = Expr.span m.region }) modul.meants
             , candidates = Array.map (\n -> { home = home, name = n }) (Array.sortBy identity modul.candidates)
+            , trusted = Array.map (\n -> { home = home, name = n }) (Array.sortBy identity modul.trusted)
+            , lemmas = Array.map (\n -> { home = home, name = n }) (Array.sortBy identity modul.lemmas)
+            , proofBudgets = Array.map (\b -> { name = { home = home, name = b.key }, tests = b.value }) (Array.sortBy .key modul.proofBudgets)
             }
     in
     { unlowered = ordered.unlowered ++ badPredicates core, core = core }

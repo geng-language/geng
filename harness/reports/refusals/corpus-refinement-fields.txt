@@ -3,17 +3,16 @@ Compiling ...
 Detected problems in 1 module.
 
 === color error
-\e[0;36m-- REFINEMENT READS A NON-INTEGER -------------------------------- src/Main.geng\e[0m
+\e[0;36m-- SEQUENCE IN ARITHMETIC ---------------------------------------- src/Main.geng\e[0m
 
-This refinement reads `m.items` directly, and it is not an integer or a `Bool`:
+This refinement reads a sequence where it can use only a number or a condition:
 
 22| notInt : (m : { items : Array Int } where m.items > 0) -> Int
                                               \e[0;91m^^^^^^^\e[0m
-A refinement's arithmetic and comparisons are on integers, `Int` or one of
-`Int8`, `UInt8`, `Int16`, `UInt16`, `UInt32`, `Int64`, `UInt64` and `BigInt`,
-and a `Bool` is a condition. An argument of any other type is read through a
-measure, `Array.length`, `Bytes.length`, `String.count`, `Dict.count` or
-`Set.count`.
+A `Bytes` or an `Array` of integers in a refinement is compared with another by
+`==` or `/=`, or given to `Array.append`, `Array.pushLast`, `Array.slice`,
+`Bytes.slice`, `Bytes.fromUInt8s`, `Bytes.flatten [ a, b ]`, `getProven` or a
+measure. Its size is `Array.length` or `Bytes.length` of it.
 
 \e[0;36m-- NO SUCH FIELD IN A REFINEMENT --------------------------------- src/Main.geng\e[0m
 
@@ -35,4 +34,4 @@ Its fields are `items`.
 === json output, exit 1
 
 === json error
-{"type":"compile-errors","errors":[{"path":"<case>/project/src/Main.geng","name":"Main","problems":[{"title":"REFINEMENT READS A NON-INTEGER","region":{"start":{"line":22,"column":43},"end":{"line":22,"column":50}},"message":["This refinement reads `m.items` directly, and it is not an integer or a `Bool`:\n\n22| notInt : (m : { items : Array Int } where m.items > 0) -> Int\n                                              ^^^^^^^\nA refinement's arithmetic and comparisons are on integers, `Int` or one of\n`Int8`, `UInt8`, `Int16`, `UInt16`, `UInt32`, `Int64`, `UInt64` and `BigInt`,\nand a `Bool` is a condition. An argument of any other type is read through a\nmeasure, `Array.length`, `Bytes.length`, `String.count`, `Dict.count` or\n`Set.count`."]},{"title":"NO SUCH FIELD IN A REFINEMENT","region":{"start":{"line":17,"column":30},"end":{"line":17,"column":34}},"message":["This refinement reads the field `size` of `n`, which is not a record:\n\n17| notRecord : (n : Int where n.size > 0) -> Int\n                                 ^^^^\nA refinement reads a field of a record only, written `n.field`."]},{"title":"NO SUCH FIELD IN A REFINEMENT","region":{"start":{"line":12,"column":46},"end":{"line":12,"column":51}},"message":["This refinement reads the field `index` of `m`, which has no such field:\n\n12| noField : (m : { items : Array Int } where m.index > 0) -> Int\n                                                 ^^^^^\nIts fields are `items`."]}]}]}
+{"type":"compile-errors","errors":[{"path":"<case>/project/src/Main.geng","name":"Main","problems":[{"title":"SEQUENCE IN ARITHMETIC","region":{"start":{"line":22,"column":43},"end":{"line":22,"column":50}},"message":["This refinement reads a sequence where it can use only a number or a condition:\n\n22| notInt : (m : { items : Array Int } where m.items > 0) -> Int\n                                              ^^^^^^^\nA `Bytes` or an `Array` of integers in a refinement is compared with another by\n`==` or `/=`, or given to `Array.append`, `Array.pushLast`, `Array.slice`,\n`Bytes.slice`, `Bytes.fromUInt8s`, `Bytes.flatten [ a, b ]`, `getProven` or a\nmeasure. Its size is `Array.length` or `Bytes.length` of it."]},{"title":"NO SUCH FIELD IN A REFINEMENT","region":{"start":{"line":17,"column":30},"end":{"line":17,"column":34}},"message":["This refinement reads the field `size` of `n`, which is not a record:\n\n17| notRecord : (n : Int where n.size > 0) -> Int\n                                 ^^^^\nA refinement reads a field of a record only, written `n.field`."]},{"title":"NO SUCH FIELD IN A REFINEMENT","region":{"start":{"line":12,"column":46},"end":{"line":12,"column":51}},"message":["This refinement reads the field `index` of `m`, which has no such field:\n\n12| noField : (m : { items : Array Int } where m.index > 0) -> Int\n                                                 ^^^^^\nIts fields are `items`."]}]}]}

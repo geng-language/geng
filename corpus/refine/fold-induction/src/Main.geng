@@ -1,0 +1,161 @@
+module Main exposing (atMostOne, conserved, countUp, countWrong, doubled, generic, keepSome, main, nested, splitRuns)
+
+{-| A fold's invariant by induction over its turns (`m4-lemmas.md` §LM42): the
+loop a fold is read as counts its turns from 0, one more each turn, and ends
+when they reach the folded value's size, so what the accumulator is known to
+be against the turns holds of the result against the size.
+-}
+
+import Task exposing (Task)
+
+
+need : (k : Int where 0 <= k) -> Int
+need k =
+    k
+
+
+{-| One more each element: `n == the turns`, so the result is the length, and
+`n + 1` stays within `Int` since the turns are below it. -}
+countUp : (xs : Array Int) -> (r : Int where r == Array.length xs)
+countUp xs =
+    Array.foldl (\_ n -> n + 1) 0 xs
+
+
+{-| The same fold, claimed one more: refuted, with the length it fails at. -}
+countWrong : (xs : Array Int) -> (r : Int where r == Array.length xs + 1)
+countWrong xs =
+    Array.foldl (\_ n -> n + 1) 0 xs
+
+
+{-| Each turn pushes one or none: `Array.length acc <= the turns`. -}
+keepSome : (xs : Array Int) -> (r : Array Int where Array.length r <= Array.length xs)
+keepSome xs =
+    Array.foldl
+        (\x acc ->
+            if x > 0 then
+                Array.pushLast x acc
+
+            else
+                acc
+        )
+        []
+        xs
+
+
+{-| Two a turn, claimed at most one: refuted. -}
+doubled : (xs : Array Int) -> (r : Array Int where Array.length r <= Array.length xs)
+doubled xs =
+    Array.foldl (\x acc -> Array.pushLast x (Array.pushLast x acc)) [] xs
+
+
+{-| An `if` as the step's value, merged in the walk that infers the
+invariant: `0 <= n` is kept. -}
+atMostOne : Array Int -> (r : Int where 0 <= r)
+atMostOne xs =
+    Array.foldl
+        (\x n ->
+            if x > 0 then
+                1
+
+            else
+                n
+        )
+        0
+        xs
+
+
+{-| A record's two fields, each element in one of them: their lengths
+together are the turns. -}
+conserved : (xs : Array Int) -> (r : Int where r == Array.length xs)
+conserved xs =
+    let
+        end =
+            Array.foldl
+                (\x acc ->
+                    if x < 32 then
+                        { runs = Array.pushLast x acc.runs, text = acc.text }
+
+                    else
+                        { acc | text = Array.pushLast x acc.text }
+                )
+                { runs = [], text = [] }
+                xs
+    in
+    Array.length end.runs + Array.length end.text
+
+
+{-| An `if` inside a branch's field: what each of its branches is known to
+hold reaches the branch's value through its definition. -}
+nested : (xs : Array Int) -> (r : Int where r <= Array.length xs)
+nested xs =
+    let
+        end =
+            Array.foldl
+                (\x acc ->
+                    if x < 32 then
+                        { runs =
+                            Array.pushLast x
+                                (if x > 5 then
+                                    acc.runs
+
+                                 else
+                                    Array.takeFirst 0 acc.runs
+                                )
+                        , text = acc.text
+                        }
+
+                    else
+                        { acc | text = Array.pushLast x acc.text }
+                )
+                { runs = [], text = [] }
+                xs
+    in
+    Array.length end.runs + Array.length end.text
+
+
+{-| puritty's `sendBytesPlain`, in small: the open text closed into a run at
+each control element by a helper walked at each call. -}
+splitRuns : (xs : Array Int) -> (r : Array Int where Array.length r <= Array.length xs)
+splitRuns xs =
+    let
+        closed acc =
+            if Array.isEmpty acc.text then
+                acc.runs
+
+            else
+                Array.pushLast (Array.length acc.text) acc.runs
+
+        runs =
+            Array.foldl
+                (\x acc ->
+                    if x < 32 then
+                        { runs = Array.pushLast x (closed acc), text = [] }
+
+                    else
+                        { acc | text = Array.pushLast x acc.text }
+                )
+                { runs = [], text = [] }
+                xs
+    in
+    closed runs
+
+
+{-| A named step that `x > 0` leaves generalized over a class is passed with a
+witness, so it is not walked at the fold's call: it is walked once where it
+is written, and its goal is asked there, with nothing known of `m`. -}
+generic : Array Int -> Int
+generic xs =
+    let
+        step x m =
+            if x > 0 then
+                need m
+
+            else
+                1
+    in
+    Array.foldl step 1 xs
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

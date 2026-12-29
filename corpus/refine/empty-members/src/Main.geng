@@ -1,0 +1,141 @@
+module Main exposing (afterMember, dictEmpty, dictIsEmpty, emptyByTest, emptyNoMember, given, givenPositive, isEmptyCount, isEmptyFalse, main, memberOfEmpty, removedLast, unasked)
+
+{-| No value is a member of an empty container (`docs/m4-lemmas.md` §LM26):
+the axioms `Set.emptyHasNoMember` and `Dict.emptyHasNoMember`, asking a count
+of 0 and called as a fact, and `Set.isEmpty`'s and `Dict.isEmpty`'s
+contracts, whose answer is whether the count is 0. A code call of `member`
+answers what a refinement or a lemma says of the membership.
+-}
+
+import Dict exposing (Dict)
+import Set exposing (Set)
+import Task exposing (Task)
+
+
+{-| Proved with the axiom. -}
+emptyNoMember : String -> (s : Set String where Set.count s == 0) -> (r : Bool where not r)
+emptyNoMember x s =
+    let
+        _ =
+            Set.emptyHasNoMember x s
+    in
+    Set.member x s
+
+
+{-| Refuted without it: the checker applies an axiom only where it is
+called (Dbee17). -}
+unasked : String -> (s : Set String where Set.count s == 0) -> (r : Bool where not r)
+unasked x s =
+    Set.member x s
+
+
+{-| Proved: `Set.empty`'s count is 0. -}
+memberOfEmpty : String -> (r : Bool where not r)
+memberOfEmpty x =
+    let
+        _ =
+            Set.emptyHasNoMember x Set.empty
+    in
+    Set.member x Set.empty
+
+
+{-| Proved in both branches: `Set.isEmpty` says the count. -}
+isEmptyCount : Set String -> (r : Int where r == 0)
+isEmptyCount s =
+    if Set.isEmpty s then
+        Set.count s
+
+    else
+        0
+
+
+{-| Proved in both branches: a set that is not empty has a member. -}
+isEmptyFalse : Set String -> (r : Int where 1 <= r)
+isEmptyFalse s =
+    if Set.isEmpty s then
+        1
+
+    else
+        Set.count s
+
+
+{-| Proved: after `Set.isEmpty s`, the axiom's count holds. -}
+emptyByTest : String -> Set String -> (r : Bool where not r)
+emptyByTest x s =
+    if Set.isEmpty s then
+        let
+            _ =
+                Set.emptyHasNoMember x s
+        in
+        Set.member x s
+
+    else
+        False
+
+
+{-| Proved: removing the only member leaves nothing, by `Set.remove`'s
+contract and the axiom. -}
+removedLast : (x : String) -> String -> (s : Set String where Set.member x s && Set.count s == 1) -> (r : Bool where not r)
+removedLast x y s =
+    let
+        t =
+            Set.remove x s
+
+        _ =
+            Set.emptyHasNoMember y t
+    in
+    Set.member y t
+
+
+{-| Proved: a code test of membership meets `Set.memberCounts`. -}
+afterMember : String -> Set String -> (r : Int where 0 <= r)
+afterMember x s =
+    if Set.member x s then
+        let
+            _ =
+                Set.memberCounts x s
+        in
+        Set.count s - 1
+
+    else
+        0
+
+
+{-| Proved: a refinement's membership is what the code's call answers. -}
+given : (x : String) -> (s : Set String where not (Set.member x s)) -> (r : Bool where not r)
+given x s =
+    Set.member x s
+
+
+givenPositive : (x : String) -> (s : Set String where Set.member x s) -> (r : Bool where r)
+givenPositive x s =
+    Set.member x s
+
+
+{-| Proved: the same of a `Dict`'s keys. -}
+dictEmpty : String -> (r : Bool where not r)
+dictEmpty key =
+    let
+        d =
+            Dict.empty
+
+        _ =
+            Dict.emptyHasNoMember key d
+    in
+    Dict.member key d
+
+
+{-| Proved in both branches: `Dict.isEmpty` says the count, so a
+dictionary that is not empty has at least one entry. -}
+dictIsEmpty : Dict String Int -> (r : Int where 0 <= r)
+dictIsEmpty d =
+    if Dict.isEmpty d then
+        0
+
+    else
+        Dict.count d - 1
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

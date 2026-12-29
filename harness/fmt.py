@@ -21,10 +21,9 @@ seventh over the editor grammars:
 
 1. **It parses.** The formatter accepts every source the compiler accepts.
    This is not a formality: Geng has *two* parsers of its own syntax — the
-   Haskell one in `compiler/src/Parse` that `geng make` compiles with, and the
-   Gren one in `std/compiler/src/Compiler/Parse` that the formatter reads
-   with (D86). They are within 3% of each other in size and neither is a
-   subset of the other by construction, so their agreement is a thing to test
+   front end's, in `internal/front/src/Geng/Front/Parser`, that `geng make`
+   compiles with, and the one in `std/compiler/src/Compiler/Parse` that the
+   formatter reads with (D86). Neither is a subset of the other by construction, so their agreement is a thing to test
    rather than to assume. A syntax change that lands in one and not the other
    fails here.
 
@@ -197,15 +196,7 @@ class Formatter:
         return None
 
     def env(self) -> dict[str, str]:
-        """`geng fmt` never runs the backend, but the front end will not start
-        without one to find. Until D174 this gate named none and started only
-        because stock's downloaded backend happened to be at the cache path the
-        fork shared with it; the front end no longer downloads one, so the
-        gate names the backend built beside the bundle."""
-        return {
-            "PATH": f"{devbox_bin()}:/usr/bin:/bin",
-            "GENG_BIN": str(self.app.parent / "geng"),
-        }
+        return {"PATH": f"{devbox_bin()}:/usr/bin:/bin"}
 
     def format(self, path: Path) -> str | None:
         """Format in place. None on success, else the error text.
@@ -493,10 +484,6 @@ def main() -> int:
     ap.add_argument("-v", "--verbose", action="store_true", help="show the diffs")
     ap.add_argument("--fmt-bin", type=Path, default=DEFAULT_FMT)
     ap.add_argument(
-        "--geng-bin",
-        help="backend binary, passed through to core-golden.py",
-    )
-    ap.add_argument(
         "--no-core",
         action="store_true",
         help="skip check 4 (the Core comparison), leaving the source-level ones",
@@ -707,8 +694,6 @@ def main() -> int:
         "-j",
         str(max(1, args.jobs)),
     ]
-    if args.geng_bin:
-        cmd += ["--geng-bin", args.geng_bin]
     proc = subprocess.run(cmd)
     if proc.returncode != 0:
         print("\nformatting changed the Core — the diffs are above")

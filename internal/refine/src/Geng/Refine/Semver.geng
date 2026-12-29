@@ -335,7 +335,8 @@ implies context kind given a b =
             F.any [ F.not a, b ]
 
         hypotheses =
-            Predicate.atomBounds (F.atoms (F.all [ given, goal ]))
+            -- no measure's definitions here: a call atom keeps its range
+            Predicate.atomBounds (\_ -> Nothing) (F.atoms (F.all [ given, goal ]))
                 |> (\bounds ->
                         if isTruth given then
                             bounds

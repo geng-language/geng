@@ -1,0 +1,57 @@
+module Geng.Front.Canonicalize.Trusted exposing (check)
+
+{-| `Canonicalize/Trusted.hs`: a `@trusted`'s annotation, which the checker
+assumes and does not prove, promises something, and is a standard package's
+(geng-lang `m4-lemmas.md` §LM13).
+
+@docs check
+
+-}
+
+import Geng.Front.Canonical as Can
+import Geng.Front.Canonicalize.Error as Error exposing (Error)
+import Geng.Front.Result as R
+
+
+type alias Res w a =
+    R.Result w Error a
+
+
+{-| The module's trusted values, against its definitions and whether its
+package is a standard one. What one promises is asked first, so that a
+module outside the standard library is told of one that promises nothing.
+-}
+check : Bool -> Array (Can.Located String) -> Array Can.Def -> Res w {}
+check isStandard trusted defs =
+    let
+        named =
+            Array.map .value trusted
+    in
+    R.foldM (\_ d -> promisesSomething named d) {} defs
+        |> R.andThen
+            (\_ ->
+                when Array.first trusted is
+                    Just t ->
+                        if isStandard then
+                            R.ok {}
+
+                        else
+                            R.throw (Error.TrustedOutsideStandard { region = t.region, name = t.value })
+
+                    Nothing ->
+                        R.ok {}
+            )
+
+
+promisesSomething : Array String -> Can.Def -> Res w {}
+promisesSomething named def =
+    when def is
+        Can.TypedDef d ->
+            if Array.member d.name.value named && not (Array.any (\r -> r.predicate /= Nothing) d.refinements) then
+                R.throw (Error.TrustedPromisesNothing { region = d.name.region, name = d.name.value })
+
+            else
+                R.ok {}
+
+        _ ->
+            R.ok {}

@@ -108,11 +108,18 @@ type alias Project =
 
 {-| Whether the documentation of the roots is made: checked, as publishing
 does, so that a gap in it is the module's error; or read, a gap left empty
-(`geng-doc.md` §DC15.3). -}
+(`geng-doc.md` §DC15.3).
+
+Comparing two versions asks for `DocsAndHidden`: the roots' documentation
+checked, and read as well, as `DocsHidden`, that of the modules the package does
+not expose, for the instances of a hidden type an exposed signature names
+(`m4-test-gaps.md` §TG6.14, Dgmk138). -}
 type DocsNeed
     = DocsNotNeeded
     | DocsNeeded
     | DocsRead
+    | DocsAndHidden
+    | DocsHidden
 
 
 {-| Why an import names no module: `Import.Problem`. -}
@@ -519,11 +526,15 @@ isReserved name =
 
 
 {-| What is asked of a module's documentation: of a root's what the project
-asks, though another module's import may have reached it first. -}
+asks, though another module's import may have reached it first, and of any
+other's what the comparison of two versions needs. -}
 docsNeedOf : Project -> String -> DocsNeed
 docsNeedOf project name =
     if Array.member name project.roots then
         project.docs
+
+    else if project.docs == DocsAndHidden then
+        DocsHidden
 
     else
         DocsNotNeeded
@@ -1109,7 +1120,13 @@ documented need canonical =
         DocsNeeded ->
             Result.map Just (Docs.fromModule canonical)
 
+        DocsAndHidden ->
+            Result.map Just (Docs.fromModule canonical)
+
         DocsRead ->
+            Ok (Just (Docs.fromModuleLenient canonical))
+
+        DocsHidden ->
             Ok (Just (Docs.fromModuleLenient canonical))
 
 

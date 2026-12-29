@@ -71,7 +71,6 @@ wire = load("wire", HARNESS / "wire.py")
 def dump_env(out: Path) -> dict[str, str]:
     env = dict(os.environ)
     env["PATH"] = f"{DEVBOX_BIN}{os.pathsep}{env.get('PATH', '')}"
-    env["GENG_BIN"] = str(FORK / "geng")
     env["GENG_DEP_ERRORS"] = "1"
     env["GENG_DUMP_WIRE"] = str(out)
     env["GENG_DUMP_PROGRAM_IR"] = str(out)

@@ -26,11 +26,6 @@ case "${1:-}" in
   *) echo "usage: build_front_end.sh [--stage0]" >&2; exit 2 ;;
 esac
 
-if [ ! -x geng ]; then
-  echo "build_front_end.sh: no ./geng — run ./build_dev_bin.sh first" >&2
-  exit 1
-fi
-
 # The pages of `geng help` are read from help/ when asked for (geng-lang
 # `geng-doc.md` §DC19, Dgmk57). The script fails when an error message names a
 # hint with no page there, so a dead link cannot ship (Dgmk55), and writes the
@@ -41,7 +36,6 @@ node scripts/help-pages.js
 # (geng-lang releasing.md §RL15).
 export GENG_STD="${GENG_STD:-$(realpath ../std)}"
 
-export GENG_BIN="$PWD/geng"
 # The program's C in eight parts: 88 s for 160, and a program 2% slower
 # (§SH88). A release is one file.
 export GENG_C_PARTS="${GENG_C_PARTS-8}"
@@ -60,8 +54,8 @@ if [ -z "$from_stage0" ] && is_native app; then
   builder=app
 else
   # Stage 1 is the branch's sources compiled by the released compiler, with
-  # its own backend and its own standard library, so `GENG_BIN`, `GENG_STD` and
-  # `GENG_HELP` are cleared for it. It runs on node, and is slow: the native
+  # its own backend and its own standard library, so `GENG_BIN`, which the
+  # released one reads, `GENG_STD` and `GENG_HELP` are cleared for it. It runs on node, and is slow: the native
   # program it makes takes minutes.
   stage0=$(../scripts/stage0.sh dir)
   ../scripts/stage0.sh check "$stage0"

@@ -27,7 +27,6 @@ work="$repo/.harness-work/bytes-bench"
 kernel="$repo/.harness-work/core-kernel"
 rounds="${ROUNDS:-5}"
 export PATH="$repo/.devbox/nix/profile/default/bin:$PATH"
-export GENG_BIN="$repo/compiler/geng"
 app="$repo/compiler/app"
 
 if [ ! -d "$kernel" ]; then

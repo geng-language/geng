@@ -1863,6 +1863,15 @@ class Gen:
         self.measures_rng = random.Random(hash(rng.getstate()[1]) + 10)
         # a class method's doc comment (geng-lang geng-doc.md Dnene128)
         self.mdocs_rng = random.Random(hash(rng.getstate()[1]) + 11)
+        # `@trusted` over a signed value (geng-lang m4-lemmas.md §LM13),
+        # likewise.
+        self.trusted_rng = random.Random(hash(rng.getstate()[1]) + 12)
+        # `@lemma`, and `@lemma` then `@trusted`, over a signed value
+        # (geng-lang m4-lemmas.md §LM20), likewise.
+        self.lemma_rng = random.Random(hash(rng.getstate()[1]) + 13)
+        # `@proofBudget(n)` above a signed value, a candidate or a lemma
+        # (geng-lang m4-lemmas.md §LM47), likewise.
+        self.budget_rng = random.Random(hash(rng.getstate()[1]) + 14)
         self.mdoc_count = 0
         self.max_depth = max_depth
         self.crate = comment_rate
@@ -3045,6 +3054,13 @@ class Gen:
                 capability = "@candidate"
             if self.measures_rng.random() < 0.05 and not capability:
                 capability = "@measure"
+            if self.trusted_rng.random() < 0.05 and not capability:
+                capability = "@trusted"
+            if self.lemma_rng.random() < 0.05 and not capability:
+                capability = "@lemma\n@trusted" if self.lemma_rng.random() < 0.5 else "@lemma"
+            if self.budget_rng.random() < 0.05 and capability in (False, "@candidate", "@lemma", "@lemma\n@trusted"):
+                budget = "@proofBudget(" + self.budget_rng.choice(["1", "4096", "65536", "0x1000"]) + ")"
+                capability = budget + ("\n" + capability if capability else "")
         return Decl(name, params, body, sig=sig, sig_broken=sig_broken,
                     doc=doc, lead=lead, trailing=trailing,
                     arrow_comment=arrow_comment,

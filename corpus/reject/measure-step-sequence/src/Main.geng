@@ -1,0 +1,18 @@
+module Main exposing (main)
+
+{-| A fold to a sequence's step appends to what the fold has made
+(`m4-lemmas.md` §LM44): one that reverses it is refused, at the step.
+-}
+
+import Task exposing (Task)
+
+
+main : Task Never {}
+main =
+    Task.succeed {}
+
+
+@measure
+flat : Array (Array Int) -> Array Int
+flat xss =
+    Array.foldl (\xs acc -> Array.reverse (Array.append acc xs)) [] xss

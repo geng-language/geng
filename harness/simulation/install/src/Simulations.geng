@@ -22,8 +22,11 @@ import Int64
 import Meta
 import Node
 import Process
+import SemanticVersion
 import Simulation
 import Task exposing (Task)
+import Terminal.CacheClean as CacheClean
+import Terminal.DocsHtml as DocsHtml
 import Terminal.Input as Input
 import Terminal.Output as Output
 import Terminal.PackageInstall as PackageInstall
@@ -331,9 +334,12 @@ twoAtOnce fs cp =
         expect "the lock" wantedLock lock
 
 
+{-| Where the front end clones the hosted package: its cache is named by the
+compiler's version, so the path follows Meta's (releasing.md §RL23 item 11).
+-}
 cache : Path
 cache =
-    Path.fromPosixString "/home/simulation/.cache/geng/0.1.0/packages/github_dcom-example-c"
+    Path.fromPosixString ("/home/simulation/.cache/geng/" ++ SemanticVersion.toString Meta.version ++ "/packages/github_dcom-example-c")
 
 
 {-| The checkouts in the cache: 1.0.0's and 1.1.0's, and no clone left
@@ -420,6 +426,110 @@ recovers fs cp =
                         expect "the lock" wantedLock lock
 
 
+-- TWO COMMANDS AT ONCE (m4-test-gaps.md §TG6.10, P13)
+
+
+{-| The compiler's home in the simulated world: the directory above the
+cache `cache` is in. -}
+compilerHome : Path
+compilerHome =
+    Path.fromPosixString "/home/simulation/.cache/geng"
+
+
+cleanCache : FileSystem.Permission -> Task String {}
+cleanCache fs =
+    CacheClean.run
+        { fsPermission = fs
+        , stdout = Output.Stdout
+        , pathToString = Path.toPosixString
+        , home = compilerHome
+        }
+
+
+{-| Two `geng cache clean`s at once, as two terminals give them: each lists
+the cache directories, and either may remove one the other has listed. Both
+finish, and the cache is empty. -}
+twoCleans : FileSystem.Permission -> ChildProcess.Permission -> Task String {}
+twoCleans fs cp =
+    Task.await (setUp fs) <| \_ ->
+    Task.await (install fs cp) <| \_ ->
+    Task.await (Task.concurrent [ cleanCache fs, cleanCache fs ]) <| \_ ->
+    Task.await (listed fs compilerHome) <| \left ->
+        expect "what is left in the home" "" left
+
+
+{-| A `geng cache clean` while a build resolves: the build may fail, as its
+clone or its checkout is taken from under it, but the build after them both
+resolves and locks what the first would have. -}
+cleanDuringBuild : FileSystem.Permission -> ChildProcess.Permission -> Task String {}
+cleanDuringBuild fs cp =
+    Task.await (setUp fs) <| \_ ->
+    Task.await (Task.concurrent [ install fs cp |> Task.map (\_ -> {}) |> Task.onError (\_ -> Task.succeed {}), cleanCache fs ]) <| \_ ->
+    Task.await (install fs cp |> Task.mapError (\e -> "after a clean during a build, the next: " ++ e)) <| \resolution ->
+    Task.await (checkResolution resolution) <| \_ ->
+    Task.await (readText fs "project/geng.lock") <| \lock ->
+        expect "the lock" wantedLock lock
+
+
+{-| `geng generate docs --html` of the package in `relative`, into the
+directory `site`, from a `docs.json` the binary would have written. -}
+documentInto : FileSystem.Permission -> String -> Task String {}
+documentInto fs relative =
+    Task.await (PackageInstall.readOutline fs (at (relative ++ "/geng.toml")) |> Task.mapError fsFailed) <| \read ->
+        when read is
+            Err why ->
+                Task.fail ("the manifest does not read: " ++ why)
+
+            Ok outline ->
+                Task.await (write fs (at (relative ++ "/docs.json")) (docsJson relative) |> Task.mapError fsFailed) <| \_ ->
+                    DocsHtml.write
+                        { fs = fs, fromString = Path.fromPosixString, toString = Path.toPosixString }
+                        { dir = work ++ "/site", docsJson = at (relative ++ "/docs.json"), projectPath = at relative, outline = outline }
+                        |> Task.mapError (\r -> "it did not document " ++ relative ++ ":\n" ++ Report.toString (Report.Terminal { useColor = False }) Path.toPosixString r)
+
+
+{-| The `docs.json` the binary writes for `a` or `b`: one module, `A` or
+`B`, with one value. -}
+docsJson : String -> String
+docsJson relative =
+    let
+        name =
+            String.toUpper relative
+    in
+    "{\"" ++ name ++ "\":{\"name\":\"" ++ name ++ "\",\"comment\":\" " ++ name ++ ".\\n\\n@docs " ++ relative ++ "\\n\",\"unions\":[],\"aliases\":[],\"values\":[{\"name\":\"" ++ relative ++ "\",\"comment\":\" One. \",\"type\":\"Basics.Int\"}],\"binops\":[],\"targets\":[\"beam\",\"js\",\"native\",\"wasm\"]}}\n"
+
+
+{-| Two packages documented into one directory at once, as a script that
+documents each package in the background does: both are listed, and the
+tree's index names both. -}
+twoDocumented : FileSystem.Permission -> ChildProcess.Permission -> Task String {}
+twoDocumented fs _ =
+    Task.await (setUp fs) <| \_ ->
+    Task.await (Task.concurrent [ documentInto fs "a", documentInto fs "b" ]) <| \_ ->
+    Task.await (readText fs "site/packages.json") <| \listing ->
+    Task.await (expect "the packages listed" "[\n  \"github.com/example/a\",\n  \"github.com/example/b\"\n]\n" listing) <| \_ ->
+    Task.await (readText fs "site/index.html") <| \index ->
+        expect "the index names both" "yes yes" (yes (String.contains "github.com/example/a" index) ++ " " ++ yes (String.contains "github.com/example/b" index))
+
+
+yes : Bool -> String
+yes b =
+    if b then
+        "yes"
+
+    else
+        "no"
+
+
+{-| One package documented twice at once: both finish. -}
+oneDocumentedTwice : FileSystem.Permission -> ChildProcess.Permission -> Task String {}
+oneDocumentedTwice fs _ =
+    Task.await (setUp fs) <| \_ ->
+    Task.await (Task.concurrent [ documentInto fs "a", documentInto fs "a" ]) <| \_ ->
+    Task.await (readText fs "site/packages.json") <| \listing ->
+        expect "the packages listed" "[\n  \"github.com/example/a\"\n]\n" listing
+
+
 main : Task Never {}
 main =
     Task.await FileSystem.initialize <| \fs ->
@@ -432,6 +542,10 @@ main =
              , Simulation.task "two builds at once leave one checkout" (twoClones fs cp)
              , Simulation.task "a build a fault broke does not stop the next" (recovers fs cp)
                 |> Simulation.withFaults 1
+             , Simulation.task "two cache cleans at once both finish" (twoCleans fs cp)
+             , Simulation.task "a cache clean during a build does not stop the next" (cleanDuringBuild fs cp)
+             , Simulation.task "two packages documented into one directory at once are both listed" (twoDocumented fs cp)
+             , Simulation.task "one package documented twice at once" (oneDocumentedTwice fs cp)
              ]
                 |> Array.map (Simulation.withPrograms [ git fs ])
             )

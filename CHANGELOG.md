@@ -9,6 +9,13 @@ Each release's notes, with what it adds and what it breaks, are in
 - A new standard package, `unicode`.
 - New standard packages for terminal programs: `ansi`, `termui-screen`,
   `termui`, and its runners `termui-node`, `termui-os` and `termui-beam`.
+- The refinement checker proves more, by induction: a `@measure` may call
+  itself, take several arguments and fold an array; a `@lemma` is a function
+  whose annotation is a fact it proves, used by calling it; a predicate may
+  say what `Bytes` and an `Array` of integers hold; `@proofBudget(n)` gives a
+  definition's questions more work. See `geng help refinements`.
+- A build refuses a call that relies on the result refinement of a recursion
+  the checker cannot show ends.
 - `geng doc --browse [NAME]` reads the documentation in the terminal, with
   vi's `j`, `k`, Ctrl-F and Ctrl-B, a popup of a page's entries, and the
   index narrowed by a search or a platform.
@@ -21,9 +28,58 @@ Each release's notes, with what it adds and what it breaks, are in
   `f : Int -> Int`, compiles.
 - Fixed: BEAM: a record updated from a function's answer no longer makes
   `erlc` warn.
+- Fixed: BEAM: a field read passed to a function that ignores it no longer
+  makes `erlc` warn.
 - A `let` without arguments whose right side may write in place or call
   `Debug.log` has one type, so it runs once on every target (the effect
   restriction). A program that used such a value at two types is refused.
+- Fixed: `Task.bracket` releases what it acquired when its task is cancelled
+  just as the acquisition is answered.
+- Fixed: a `Task.bracket` release task that has begun runs to its end when its
+  task is cancelled, and the cancellation waits for it.
+- Fixed: BEAM: a release task that calls a `gen_server` while its program or
+  worker is being stopped no longer hangs.
+- Fixed: messages that named `geng diff` and `geng bump` name `geng package
+  diff` and `geng package bump`.
+- A program for Node.js needs 20.12 or later, where 0.1.0 said 20.
+- Ed25519 is documented to write an `ExperimentalWarning` on Node.js 20.0 to
+  20.19.2 and 22.0 to 22.12.
+- Fixed: a JWK exported by `crypto` is the same text on every engine, its
+  members in the order of their names.
+- Fixed: `FileSystem.Path.fromWin32String "\\\\.\\nul"` reads the device
+  on every Node.js, where Node.js 22.0 and older read a share's root.
+- Fixed: two `geng cache clean`s at once both finish.
+- Fixed: two packages documented into one directory at once by `geng
+  generate docs --html` are both kept and listed.
+- Fixed: `geng package bump` replaces `geng.toml` whole, so a failed write
+  leaves the old one.
+- Fixed: `geng package diff`, `bump` and `validate` call it MAJOR when a type
+  of a module the package does not expose, which an exposed function
+  returns, loses an instance such as `Eq`.
+- Fixed: natively, a large array literal of records holding arrays, of
+  `Just` arrays, or three deep compiles quickly.
+- Fixed: a source map holds each source's text exactly, past ASCII too, and
+  credits code inlined or specialized from another module to that module's
+  lines; a module of a project's own with a standard module's name is a source
+  of its own. A JSON report or source map escapes a control character.
+- Fixed: natively, a large nested array literal compiles quickly, and a deep
+  walk that holds pinned objects collects quickly.
+- Fixed: a build no longer stops, rarely, with no message, when the
+  compiler's backend crashed of a fault in the Haskell runtime.
+- Fixed: `geng package diff`, `bump` and `validate` compare a type's
+  instances and a package's classes, so taking `@derive(Eq)` off a type is a
+  MAJOR change, and a type given another parameter is MAJOR.
+- Fixed: `docs.json` keeps a class method's own constraint.
+- Fixed: `geng package validate` refuses a first version with an ownership
+  violation, as `geng make` does; `geng package bump` refuses a version
+  already published; two package commands at once no longer stop each other
+  with `CANNOT CHECK OWNERSHIP`.
+- Fixed: `geng make` and `geng generate docs` refuse a package that exposes a
+  dependency's module; an executable with no `main` is refused with a message
+  about an executable; a package with no externs whose declared `target` is
+  refused is no longer told about JavaScript externs.
+- Fixed: `bootstrap.js` gives a standard dependency the front end's range, at
+  any version, not only at x.y.0.
 
 ## 0.1.0
 

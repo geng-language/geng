@@ -1,6 +1,6 @@
 // A program's file that its owner may execute (geng-lang m4-self-host.md
 // §SH73): the mode it has, which is the umask's, and the owner's execute bit,
-// as the compiler binary's `setOwnerExecutable` gave it.
+// as `chmod u+x` does.
 var fs = require("node:fs");
 
 function make(path, succeed, fail) {

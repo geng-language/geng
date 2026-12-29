@@ -1,5 +1,7 @@
 module Geng.Refine.Check.Cases exposing
-    ( distinct
+    ( caseNamed
+    , distinct
+    , isUnfoldedCase
     , leaveBranch
     , mergeCap
     , mergeValue
@@ -18,11 +20,12 @@ import Geng.Core as Core exposing (Expr, Node(..), Pattern(..), Step(..))
 import Geng.Refine.Atom as Atom exposing (measureKey, tagKey)
 import Geng.Refine.Check.Apply exposing (fieldOf, freshFor)
 import Geng.Refine.Check.Elements exposing (madeOf, madeOfBranches, payloadKnown)
-import Geng.Refine.Check.Facts exposing (define, factOf, isCore, qualKey)
+import Geng.Refine.Check.Facts exposing (define, factOf, isCore, qualKey, spanText)
 import Geng.Refine.Check.Types exposing (Branch, Condition, Context, Custom, Fact, Known, Record, State, Value(..), Walked)
-import Geng.Refine.Check.Values exposing (constantTag, customPart, elementAtom, freshKey, freshKeyAs, keysOf, knowElements, lazyValue, measureOf, nameTag, noteMeasure, recordPart, retypeKey, valueKeys)
+import Geng.Refine.Check.Values exposing (constantTag, customPart, elementAtom, elementTypeOf, foldKey, foldMeasuresOf, foldSequence, freshKey, freshKeyAs, keysOf, knowElements, lazyValue, measureOf, nameTag, noteMeasure, recordPart, retypeKey, valueKeys)
 import Geng.Refine.Formula as F exposing (Formula)
 import Geng.Refine.Lin as Lin exposing (Lin)
+import Geng.Refine.Sequence as Sequence
 import UInt32
 
 
@@ -44,17 +47,31 @@ leaveBranch scope exact condition before value state =
         keys =
             valueKeys value
 
+        -- a fold measure's atom is about its array (`m4-lemmas.md` §LM43),
+        -- and so is its sequence's length (§LM44)
+        keyOf atom =
+            when { parts = Atom.foldAtomParts atom, split = String.split " " atom } is
+                { parts = Just parts } ->
+                    parts.key
+
+                { split = [ _, k ] } ->
+                    Atom.foldAtomParts k |> Maybe.map .key |> Maybe.withDefault k
+
+                _ ->
+                    atom
+
         about atom =
             let
-                key =
-                    when String.split " " atom is
-                        [ _, k ] ->
-                            k
+                -- a sequence's equality or read is about the arrays whose
+                -- lengths it reads
+                atomKeys =
+                    if Atom.seqSameParts atom /= Nothing || Atom.seqReadParts atom /= Nothing then
+                        Dict.keys (Atom.seqAtomOperands atom) |> Array.map keyOf
 
-                        _ ->
-                            atom
+                    else
+                        [ keyOf atom ]
             in
-            Array.any (\k -> key == k || String.startsWith (k ++ ".") key) keys
+            Array.any (\key -> Array.any (\k -> key == k || String.startsWith (k ++ ".") key) keys) atomKeys
     in
     let
         mine =
@@ -95,12 +112,29 @@ leaveBranch scope exact condition before value state =
                             )
                             { more = [], left = [] }
                             acc.rest
+
+                    -- an atom reached that a definition defines reaches
+                    -- what that definition reads: an inner `case`'s value,
+                    -- defined from its branches', reaches the facts each
+                    -- branch left about them, `pushLast x (if c then a else
+                    -- Array.takeFirst 0 a)` the length of the `takeFirst`
+                    -- (`m4-lemmas.md` §LM42)
+                    throughDefinitions =
+                        fresh
+                            |> Array.mapAndFlatten
+                                (\a ->
+                                    if Dict.member a state.defined then
+                                        Dict.get a state.readers.reads |> Maybe.map Dict.keys |> Maybe.withDefault []
+
+                                    else
+                                        []
+                                )
                 in
                 if Array.isEmpty fresh then
                     acc
 
                 else
-                    reach { atoms = atoms, kept = acc.kept ++ sorted.more, rest = sorted.left } (atomsOf sorted.more)
+                    reach { atoms = atoms, kept = acc.kept ++ sorted.more, rest = sorted.left } (atomsOf sorted.more ++ throughDefinitions)
 
             first =
                 Array.keepIf (\l -> Array.any about l.atoms) learned
@@ -154,6 +188,45 @@ noteDropped exact e dropped state =
         state
 
 
+{-| A case's value's name, and where what it is known to be comes from: the
+case's place, or, in a measure's body unfolded at a call, that call, so that
+a goal at the call names nothing in the body (`m4-lemmas.md` §LM31): `the
+case on line 39 in countBelow k xs unfolded`, `from the definition of
+countBelow`. -}
+caseNamed : State -> Core.Span -> Int -> { display : String, origin : String }
+caseNamed state span line =
+    when Array.last state.unfoldedAs is
+        Just { call, measure } ->
+            { display = "the case on line " ++ String.fromInt line ++ " in " ++ call ++ " unfolded"
+            , origin = lineOrigin state line
+            }
+
+        Nothing ->
+            { display = "the case at " ++ spanText span
+            , origin = lineOrigin state line
+            }
+
+
+{-| Whether a value's name is a case's in a measure's body unfolded
+(`caseNamed`): what the call is is shown by the call's own atom, so a
+counterexample leaves it out (§LM31). -}
+isUnfoldedCase : String -> Bool
+isUnfoldedCase shown =
+    String.startsWith "the case on line " shown && String.endsWith " unfolded" shown
+
+
+{-| Where a case's facts come from: its line, or the measure whose body is
+being unfolded (§LM31). -}
+lineOrigin : State -> Int -> String
+lineOrigin state line =
+    when Array.last state.unfoldedAs is
+        Just { measure } ->
+            "from the definition of `" ++ measure ++ "`"
+
+        Nothing ->
+            "from the case on line " ++ String.fromInt line
+
+
 {-| A `case`'s value from its branches' values, each under its branch's
 condition: the one value every branch gives; an `Int`, or a container's
 measure, equal to each branch's under that branch's condition, from up to
@@ -174,10 +247,10 @@ mergeValue display line at type_ branches state =
             many && Array.length branches <= mergeCap
 
         many =
-            Array.length branches >= 2 && Basics.not state.probing
+            Array.length branches >= 2 && (Basics.not state.probing || state.probeMerges)
 
         origin =
-            "from the case on line " ++ String.fromInt line ++ pastCap (Array.length branches)
+            lineOrigin state line ++ pastCap (Array.length branches)
 
         keyed st =
             when at is
@@ -286,6 +359,22 @@ mergeValue display line at type_ branches state =
                                     -- of a branch's (§WR102.1)
                                     |> madeOf (keysKey made.key) origin [] (Array.map (\b -> keysOf (VContainer b.x)) ks)
                                     |> madeBranches (keysKey made.key) (Array.map (\b -> { condition = b.condition, key = keysKey b.x }) ks)
+                                    -- and each fold measure a branch's
+                                    -- (`m4-lemmas.md` §LM43)
+                                    |> foldMerged made.key type_ (Array.map (\b -> { conditions = underCondition b.condition, key = b.x }) ks) origin
+                                    -- and an array's or a `Bytes`'s elements
+                                    -- a branch's, in order (§LM44)
+                                    |> (\st ->
+                                            if merges && (m == "Array.length" || m == "Bytes.length") then
+                                                let
+                                                    named k =
+                                                        Atom.seqName (Atom.SeqNamed { bytes = m == "Bytes.length", key = k })
+                                                in
+                                                sequenceMerged (named made.key) (Array.map (\b -> { conditions = [ b.condition ], seq = named b.x }) ks) origin st
+
+                                            else
+                                                st
+                                       )
                             }
 
                         else
@@ -524,7 +613,7 @@ mergeRecords display line keyed fields branches0 rs merges state0 =
                 , state =
                     define branch.key
                         (F.any (Array.indexedMap (\i b -> F.all [ withoutRepeats b.condition, F.eq s (Lin.fromInt i) ]) branches0))
-                        ("from the case on line " ++ String.fromInt line)
+                        (lineOrigin state0 line)
                         branch.state
                 }
 
@@ -888,3 +977,66 @@ distinct fs =
         { seen = Dict.empty, kept = [] }
         fs
         |> .kept
+
+
+{-| An array chosen by branches (`m4-lemmas.md` §LM43): each fold measure
+of it the branch's, under the branch's condition, where some branch's is
+known by what built it.
+-}
+foldMerged : String -> Core.Type -> Array { conditions : Array Formula, key : String } -> String -> State -> State
+foldMerged key type_ branches origin state =
+    when elementTypeOf type_ is
+        Just element ->
+            Array.foldl
+                (\fm st ->
+                    let
+                        atom =
+                            Lin.variable (foldKey fm key)
+
+                        atoms =
+                            Array.map (\b -> foldKey fm b.key) branches
+                    in
+                    if Array.any (\a -> Dict.member a st.defined) atoms then
+                        define (foldKey fm key) (F.any (Array.map2 (\b a -> F.all (b.conditions ++ [ F.eq atom (Lin.variable a) ])) branches atoms)) origin st
+                            -- a measure's sequence a branch's (§LM44)
+                            |> (\withLength ->
+                                    if fm.sequence /= Nothing && Array.all (\b -> Basics.not (Array.isEmpty b.conditions)) branches then
+                                        sequenceMerged (foldSequence fm key) (Array.map (\b -> { conditions = b.conditions, seq = foldSequence fm b.key }) branches) origin withLength
+
+                                    else
+                                        withLength
+                               )
+
+                    else
+                        st
+                )
+                state
+                (foldMeasuresOf state element)
+
+        Nothing ->
+            state
+
+
+{-| A sequence chosen by branches (`m4-lemmas.md` §LM44): the same as each
+branch's under the branch's condition, a `Sequence.Equal` whose atom is
+defined so, which a question reaches only once it reads the sequence.
+-}
+sequenceMerged : String -> Array { conditions : Array Formula, seq : String } -> String -> State -> State
+sequenceMerged made branches origin state =
+    Array.foldl
+        (\b st ->
+            if b.seq == made then
+                st
+
+            else
+                let
+                    atom =
+                        Atom.seqSame made b.seq
+                in
+                define atom
+                    (F.any [ F.not (F.all b.conditions), F.eq (Lin.variable atom) (Lin.fromInt 1) ])
+                    origin
+                    { st | sequenceDefs = Array.pushLast (Sequence.Agree { atom = atom, left = made, right = b.seq }) st.sequenceDefs }
+        )
+        state
+        branches

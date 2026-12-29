@@ -151,7 +151,7 @@ generate mode program sources =
                 |> JS.addRaw helpers
 
         built =
-            Array.foldl (item env) started (Link.linkOrder program)
+            Array.foldl (item { env = env, files = fileTables program }) started (Link.linkOrder program)
     in
     { code =
         prelude
@@ -193,7 +193,7 @@ prelude =
 
 runtimeFloor : String
 runtimeFloor =
-    "if (typeof String.prototype.isWellFormed !== 'function') throw new Error('This program was built with Geng and needs Node.js 20 or later, or Chrome 111, Firefox 119, Safari 16.4 or later. This JavaScript runtime is older: it has no String.prototype.isWellFormed.');\n"
+    "if (typeof String.prototype.isWellFormed !== 'function') throw new Error('This program was built with Geng and needs Node.js 20.12 or later, or Chrome 111, Firefox 119, Safari 16.4 or later. This JavaScript runtime is older: it has no String.prototype.isWellFormed.');\n"
 
 
 firstGeneratedLineNumber : Int
@@ -221,7 +221,23 @@ maybeToArray m =
             []
 
 
-item : Expression.Env -> Link.Item -> JS.Builder -> JS.Builder
+{-| The environment, and each module's file table by id, for `insideOf` to
+choose from. -}
+type alias Environment =
+    { env : Expression.Env
+    , files : Dict String (Dict Int Core.ModuleName)
+    }
+
+
+fileTables : Link.Program -> Dict String (Dict Int Core.ModuleName)
+fileTables program =
+    Array.foldl
+        (\f acc -> Dict.set (moduleKey f.home) (Array.foldl (\entry_ table -> Dict.set (UInt32.toInt entry_.id) entry_.name table) Dict.empty f.table) acc)
+        Dict.empty
+        program.files
+
+
+item : Environment -> Link.Item -> JS.Builder -> JS.Builder
 item env linked builder =
     when linked is
         Link.Bound b ->
@@ -231,11 +247,14 @@ item env linked builder =
             JS.addRaw (Extern.wrapper x.home x.extern) builder
 
 
-definition : Expression.Env -> Core.QualName -> Core.Bind -> Stmt
+definition : Environment -> Core.QualName -> Core.Bind -> Stmt
 definition env q bind =
     let
         pos =
             Expression.start bind.binder.span
+
+        at =
+            Expression.origin inside bind.binder.span
 
         readable =
             JsName.fromGlobalHumanReadable q.home q.name
@@ -244,10 +263,10 @@ definition env q bind =
             JsName.fromGlobal q.home q.name
 
         inside =
-            { env | home = q.home }
+            insideOf env q.home
 
         whole _ =
-            TrackedVar { home = q.home, pos = pos, name = readable, generated = global, value = Expression.codeToExpr (Expression.generate inside bind.value) }
+            TrackedVar { home = at, pos = pos, name = readable, generated = global, value = Expression.codeToExpr (Expression.generate inside bind.value) }
     in
     when bind.value.node is
         Core.ELam lam ->
@@ -261,13 +280,13 @@ definition env q bind =
                 in
                 Block
                     [ TrackedVar
-                        { home = q.home
+                        { home = at
                         , pos = pos
                         , name = readable
                         , generated = direct
                         , value =
                             TrackedFunction
-                                { home = q.home
+                                { home = at
                                 , pos = pos
                                 , params = Array.map (\n -> { region = { start = pos, end = pos }, name = n }) argNames
                                 , body = Expression.codeToStmtList (Expression.generate inside lam.body)
@@ -281,6 +300,28 @@ definition env q bind =
 
         _ ->
             whole {}
+
+
+{-| A definition's positions are read in its module's file table: most are
+the module's own, and what inlining and FoldSpec copied in from another module
+names that one (`m4-test-gaps.md` §TG6.3). -}
+insideOf : Environment -> Core.ModuleName -> Expression.Env
+insideOf environment home =
+    let
+        env =
+            environment.env
+    in
+    { env
+        | home = home
+        , file = -1
+        , self = home
+        , files = Dict.get (moduleKey home) environment.files |> Maybe.withDefault Dict.empty
+    }
+
+
+moduleKey : Core.ModuleName -> String
+moduleKey home =
+    home.package ++ "\t" ++ home.module_
 
 
 curried : Array String -> String -> Expr
@@ -445,6 +486,9 @@ envFor mode program =
     , prims = Dict.foldl Dict.set forwards direct
     , tails = Dict.empty
     , home = { package = "core", module_ = "Basics" }
+    , file = -1
+    , self = { package = "core", module_ = "Basics" }
+    , files = Dict.empty
     , depth = 0
     , makers = Set.empty
     }

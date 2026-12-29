@@ -54,6 +54,9 @@ has a cache of its own, since the package cache keeps a version's clone by its
 number. `old/` and `new/` hold modules only that version has, and `name.txt`
 the package's name when it is not `example.com/refined`: only a first-party
 package may declare a class (`m4-self-host.md` §SH69).
+package may declare a class (`releasing.md` §RL23). `unexposed.txt` names
+modules of `src/`, `old/` or `new/` the package does not expose, one a line
+(`m4-test-gaps.md` §TG6.14, Dgmk138).
 
 **The package cases** (§RF30, D858–D861). Each `corpus/refine/package/<case>/`
 is a package's one module, `Refined.geng`, and an application's `Main.geng`
@@ -66,10 +69,12 @@ the application's own code (workspaces.md Dnene126). The progress lines a build 
 dropped, each line kept from its last carriage return, and the work directory
 is written `<work>` wherever it shows.
 
-**The bootstrap step** (review-2026-11-21 R13). `GENG_BOOTSTRAP` lets the
-front end's first build through `build_front_end.sh` unchecked, and nothing
-else: `power-bases`, a refused case, is built with it set, to `1` and to the
-fork's own directory, and must be refused both times.
+**Each case as a package** (`as_package.py`, `m4-test-gaps.md` §TG6.11). Each
+case is also made a package, `Main` its one exposed module, renamed and
+documented as a package's rules ask, and `geng package validate` there must
+refuse exactly when `geng make` there does, with the same errors, which must
+be the case's `errors.txt`'s headers. A case that uses `Debug` is skipped and
+says so.
 """
 
 from __future__ import annotations
@@ -84,6 +89,8 @@ import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+
+import as_package
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
@@ -101,7 +108,25 @@ source-directories = ["{src}"]
 """
 
 
-def env(work: Path, with_core: bool = False, explain: bool = False) -> dict[str, str]:
+def standard_library(case: Path, work: Path) -> Path:
+    """The standard library a case is built with: the repository's, or for a
+    case with a `std` of its own, one in its work directory holding the
+    case's packages beside the repository's. Only a standard package may
+    write `@trusted` (corpus/refine/trusted, m4-lemmas.md §LM13, Dbee8)."""
+    own = case / "std"
+    if not own.is_dir():
+        return REPO / "std"
+    std = work / "std"
+    shutil.rmtree(std, ignore_errors=True)
+    std.mkdir(parents=True)
+    for package in (REPO / "std").iterdir():
+        (std / package.name).symlink_to(package)
+    for package in own.iterdir():
+        shutil.copytree(package, std / package.name)
+    return std
+
+
+def env(work: Path, with_core: bool = False, explain: bool = False, std: Path = REPO / "std") -> dict[str, str]:
     e = dict(os.environ)
     if with_core:
         e["GENG_REFINE_CORE"] = "1"
@@ -111,8 +136,7 @@ def env(work: Path, with_core: bool = False, explain: bool = False) -> dict[str,
     if explain:
         e["GENG_REFINE_EXPLAIN"] = "1"
     e["PATH"] = f"{DEVBOX_BIN}{os.pathsep}{e.get('PATH', '')}"
-    e["GENG_BIN"] = str(FORK / "geng")
-    e["GENG_STD"] = str(REPO / "std")
+    e["GENG_STD"] = str(std)
     e["GENG_HOME"] = str(WORK / "home")
     e["NO_COLOR"] = "1"
     e["GENG_UNCHECKED_REFINEMENTS"] = "1"
@@ -153,7 +177,7 @@ def report(case: Path) -> tuple[str | None, str]:
     proc = subprocess.run(
         [str(FORK / "app"), "make", "Main", "--output=app"],
         cwd=work,
-        env=env(work, (case / "checks-core").exists(), (case / "explain").exists()),
+        env=env(work, (case / "checks-core").exists(), (case / "explain").exists(), standard_library(case, work)),
         capture_output=True,
         timeout=600,
     )
@@ -190,7 +214,7 @@ def every_module(case: Path) -> str | None:
     work.mkdir(parents=True)
     shutil.copytree(case / "src", work / "src")
     (work / "geng.toml").write_text(MANIFEST.format(src="src"))
-    e = env(work, (case / "checks-core").exists(), (case / "explain").exists())
+    e = env(work, (case / "checks-core").exists(), (case / "explain").exists(), standard_library(case, work))
     e["GENG_REFINE_EVERY_MODULE"] = "1"
     proc = subprocess.run(
         [str(FORK / "app"), "make", "Main", "--output=out.js"],
@@ -203,35 +227,6 @@ def every_module(case: Path) -> str | None:
     if proc.returncode != 0 or not report_json.exists():
         return None
     return report_json.read_text()
-
-
-def bootstrap_refused() -> str | None:
-    """`GENG_BOOTSTRAP` lets only the front end's first build through
-    unchecked (review-2026-11-21 R13): `power-bases`, which is refused, built
-    with it set to `1` and to the fork's own directory, from the case's, must
-    be refused both times. None if it is, else what happened."""
-    case = CORPUS / "power-bases"
-    work = WORK / "bootstrap"
-    for value in ("1", str(FORK)):
-        shutil.rmtree(work, ignore_errors=True)
-        work.mkdir(parents=True)
-        shutil.copytree(case / "src", work / "src")
-        (work / "geng.toml").write_text(MANIFEST.format(src="src"))
-        e = env(work)
-        e.pop("GENG_UNCHECKED_REFINEMENTS", None)
-        e["GENG_BOOTSTRAP"] = value
-        proc = subprocess.run(
-            [str(FORK / "app"), "make", "Main", "--output=out.js"],
-            cwd=work,
-            env=e,
-            capture_output=True,
-            timeout=600,
-        )
-        if proc.returncode == 0:
-            return f"built with GENG_BOOTSTRAP={value}"
-        if b"CANNOT SHOW A REFINEMENT" not in proc.stdout + proc.stderr:
-            return f"failed with GENG_BOOTSTRAP={value}, but not refused by the checker"
-    return None
 
 
 SEMVER = CORPUS / "semver"
@@ -254,24 +249,22 @@ exposed = ["Refined"]
 def semver_env(work: Path) -> dict[str, str]:
     e = dict(os.environ)
     e["PATH"] = f"{DEVBOX_BIN}{os.pathsep}{e.get('PATH', '')}"
-    e["GENG_BIN"] = str(FORK / "geng")
     e["GENG_STD"] = str(REPO / "std")
     e["NO_COLOR"] = "1"
     e["XDG_CACHE_HOME"] = str(work / "cache")
     e["GIT_CONFIG_GLOBAL"] = str(work / "gitconfig")
     e["GIT_CONFIG_NOSYSTEM"] = "1"
-    for name in ("GENG_REFINE_STAGE", "GENG_REFINE_VERDICTS", "GENG_UNCHECKED_REFINEMENTS"):
+    for name in ("GENG_UNCHECKED_REFINEMENTS",):
         e.pop(name, None)
     return e
 
 
 def semver(
-    case: Path, queries: Path | None = None, root: Path = WORK, inherited: dict[str, str] | None = None
+    case: Path, queries: Path | None = None, root: Path = WORK
 ) -> tuple[str | None, str]:
     """`geng package diff`'s output for the case and `bump`'s, or None and why.
     The case is built under `root`, which the oracle gives its own: run beside
-    this gate, it would otherwise share a directory with it. `inherited` is
-    set in the environment every command inherits (`leftover_handoffs`)."""
+    this gate, it would otherwise share a directory with it."""
     work = root / "semver" / case.name
     shutil.rmtree(work, ignore_errors=True)
     repo = work / "repo"
@@ -285,11 +278,13 @@ def semver(
     package = package.replace('"example.com/refined"', json.dumps(name))
     (repo / "geng.toml").write_text(package)
     (repo / ".gitignore").write_text(".geng/\ngeng.lock\n")
+    # modules the package has and does not expose (Dgmk138)
+    unexposed = set((case / "unexposed.txt").read_text().split()) if (case / "unexposed.txt").exists() else set()
     if (case / "src").is_dir():
         # modules both versions have beside `Refined`, exposed too, since a
         # package compiles only what its exposed modules reach
         shutil.copytree(case / "src", repo / "src", dirs_exist_ok=True)
-        shared = sorted(p.stem for p in (case / "src").glob("*.geng"))
+        shared = sorted(p.stem for p in (case / "src").glob("*.geng") if p.stem not in unexposed)
         package = package.replace('exposed = ["Refined"]', "exposed = " + json.dumps(["Refined", *shared]))
         (repo / "geng.toml").write_text(package)
 
@@ -301,13 +296,12 @@ def semver(
                     stale.unlink()
             if (case / which).is_dir():
                 shutil.copytree(case / which, repo / "src", dirs_exist_ok=True)
-            exposed = sorted({"Refined", *(p.stem for p in (repo / "src").glob("*.geng"))})
+            exposed = sorted({"Refined", *(p.stem for p in (repo / "src").glob("*.geng"))} - unexposed)
             (repo / "geng.toml").write_text(re.sub(r"(?m)^exposed = .*$", lambda _: "exposed = " + json.dumps(exposed), package))
         shutil.copy(case / f"{which}.geng", repo / "src" / "Refined.geng")
 
     version("old")
     e = semver_env(work)
-    e.update(inherited or {})
     (work / "gitconfig").write_text(
         f'[url "file://{work / "published.git"}"]\n\tinsteadOf = https://{name}\n'
         "[user]\n\tname = refine.py\n\temail = refine.py@example.com\n"
@@ -325,7 +319,7 @@ def semver(
     def geng(*command: str, refusing: bool = False) -> str:
         try:
             proc = subprocess.run(
-                [str(FORK / ("app-node" if e.get("GENG_FRONT") == "binary" else "app")), *command],
+                [str(FORK / "app"), *command],
                 cwd=repo,
                 env=e,
                 stdin=subprocess.DEVNULL,
@@ -409,32 +403,6 @@ def unproved_core() -> str | None:
     if len(report.splitlines()) != 1:
         return f"against the proved core the report has {len(report.splitlines())} goals, not the program's one: is core-proved current?"
     return None
-
-
-def leftover_handoffs(case: Path) -> str | None:
-    """Why `geng package diff` and `bump` answered otherwise with the variables
-    the CLI hands the binary between a check's two runs left in the
-    environment it inherits, or None (review-2026-11-21 §8.6). A leftover
-    `GENG_REFINE_VERDICTS` had the binary's first run skip staging the values
-    to compare and read the leftover file as the verdicts; the CLI now hands
-    each one it does not set to the binary empty (`Main.handOffVariables`)."""
-    work = WORK / "leftover"
-    work.mkdir(parents=True, exist_ok=True)
-    verdicts = work / "verdicts"
-    verdicts.write_text("")
-    facts = work / "facts"
-    facts.mkdir(exist_ok=True)
-    inherited = {
-        "GENG_REFINE_VERDICTS": str(verdicts),
-        "GENG_REFINE_CHECKED": "1",
-        "GENG_REFINE_HOLD": "1",
-        "GENG_OWN_FACTS": str(facts),
-    }
-    diff, bump = semver(case, root=work, inherited=inherited)
-    if diff is None:
-        return bump.splitlines()[0] if bump else "failed"
-    wrong = [f for f, got in (("expected.txt", diff), ("versions.txt", bump)) if got != (case / f).read_text()]
-    return ", ".join(f"{f} differs" for f in wrong) or None
 
 
 PACKAGES = CORPUS / "package"
@@ -678,6 +646,18 @@ def main() -> int:
     # the cases' own builds
     pool = ThreadPoolExecutor(max_workers=4)
     everything = {case: pool.submit(every_module, case) for case in cases}
+    # and each as a package, validate held to make (as_package.py, §TG6.11)
+    # with the case's own standard library, if it has one (`trusted`)
+    packaged = {
+        case: pool.submit(
+            as_package.agrees,
+            case,
+            WORK / "as-package" / case.name,
+            FORK,
+            {**semver_env(WORK), "GENG_STD": str(standard_library(case, WORK / "as-package-std" / case.name))},
+        )
+        for case in cases
+    }
     for case in cases:
         text, errors = report(case)
         if text is None:
@@ -756,12 +736,17 @@ def main() -> int:
                         print(f"  only walking every module: {g}")
                     for g in sorted(extra):
                         print(f"  only by default: {g}")
+        kind, why = packaged[case].result()
+        if kind == "FAIL":
+            differs.append("as a package: " + why.splitlines()[0])
+            if args.verbose:
+                print(why)
         if differs:
             print(f"[ FAIL ] {case.name}: " + ", ".join(differs))
             failed.append(case.name)
         else:
             refused = errors.count("\n-- ") + (1 if errors.startswith("-- ") else 0)
-            print(f"[  ok  ] {case.name}: {len(text.splitlines())} goals, {refused} errors")
+            print(f"[  ok  ] {case.name}: {len(text.splitlines())} goals, {refused} errors" + (f"; as a package, skipped: {why}" if kind == "skip" else ""))
             if (case / "checks-core").exists():
                 recorded = record_core(WORK / case.name / "core-fingerprint")
                 if recorded:
@@ -806,14 +791,6 @@ def main() -> int:
             failed.append("core-unproved")
         else:
             print("[  ok  ] core-unproved: a core with findIndex broken is refused, the proved one is not checked")
-    leftovers = [CORPUS / "semver" / "major"] if not args.filter or any(f in "semver/leftover-handoffs" for f in args.filter) else []
-    for major in leftovers:
-        wrong = leftover_handoffs(major)
-        if wrong:
-            print(f"[ FAIL ] semver/leftover-handoffs: semver/major {wrong}")
-            failed.append("semver/leftover-handoffs")
-        else:
-            print("[  ok  ] semver/leftover-handoffs: semver/major's answers, with every hand-off variable left set")
     packages = package_cases()
     if args.filter:
         packages = [c for c in packages if any(f in f"package/{c.name}" for f in args.filter)]
@@ -853,14 +830,6 @@ def main() -> int:
             failed.append(name)
         else:
             print(f"[  ok  ] {name}: {text.splitlines()[0]}")
-    bootstraps = [] if args.filter and not any(f in "bootstrap" for f in args.filter) else ["bootstrap"]
-    for name in bootstraps:
-        why = bootstrap_refused()
-        if why:
-            print(f"[ FAIL ] {name}: {why}")
-            failed.append(name)
-        else:
-            print(f"[  ok  ] {name}: a refused case is refused with GENG_BOOTSTRAP set")
     # the element table's rows held to core's signatures (R21, §WR78)
     tables = [] if args.filter and not any(f in "element-table" for f in args.filter) else ["element-table"]
     for name in tables:
@@ -902,7 +871,7 @@ def main() -> int:
             failed.append(name)
         else:
             print(f"[  ok  ] {name}: the parsers' and the canonicalizer's tables agree with each other and core")
-    cases = cases + unproved + versions + leftovers + packages + reports + bootstraps + tables + bits + grammars
+    cases = cases + unproved + versions + packages + reports + tables + bits + grammars
     print(f"\n{len(cases) - len(failed)}/{len(cases)} cases pass")
     if failed:
         print("failed: " + " ".join(failed))

@@ -1,0 +1,276 @@
+module Case exposing (results)
+
+{-| An operator used as a value, at each type shape, written by
+`scripts/expression-shapes.py` (`docs/m4-test-gaps.md` §TG6.8). Each row
+carries a shape's sample through the form and shows it.
+-}
+
+
+showRecord : { a : Int, b : String } -> String
+showRecord r =
+    String.fromInt r.a ++ " " ++ r.b
+
+
+showExt : { r | a : Int, b : String } -> String
+showExt r =
+    String.fromInt r.a ++ " " ++ r.b
+
+
+showMaybe : Maybe (Int -> Int) -> String
+showMaybe m =
+    when m is
+        Just f ->
+            String.fromInt (f 3)
+
+        Nothing ->
+            "nothing"
+
+
+showNested : { inner : { v : Int, w : String } } -> String
+showNested n =
+    String.fromInt n.inner.v ++ " " ++ n.inner.w
+
+
+sameInt : Int -> Int
+sameInt x =
+    x
+
+
+applyByInt : (Int -> (Int -> Int) -> Int) -> Int -> Int
+applyByInt op x =
+    op x sameInt
+
+
+sameFn1 : (Int -> Int) -> Int -> Int
+sameFn1 x =
+    x
+
+
+applyByFn1 : ((Int -> Int) -> ((Int -> Int) -> Int -> Int) -> Int -> Int) -> (Int -> Int) -> Int -> Int
+applyByFn1 op x =
+    op x sameFn1
+
+
+sameFn2 : (Int -> Int -> Int) -> Int -> Int -> Int
+sameFn2 x =
+    x
+
+
+applyByFn2 : ((Int -> Int -> Int) -> ((Int -> Int -> Int) -> Int -> Int -> Int) -> Int -> Int -> Int) -> (Int -> Int -> Int) -> Int -> Int -> Int
+applyByFn2 op x =
+    op x sameFn2
+
+
+sameRecord : { a : Int, b : String } -> { a : Int, b : String }
+sameRecord x =
+    x
+
+
+applyByRecord : ({ a : Int, b : String } -> ({ a : Int, b : String } -> { a : Int, b : String }) -> { a : Int, b : String }) -> { a : Int, b : String } -> { a : Int, b : String }
+applyByRecord op x =
+    op x sameRecord
+
+
+sameExt : { r | a : Int, b : String } -> { r | a : Int, b : String }
+sameExt x =
+    x
+
+
+applyByExt : ({ r | a : Int, b : String } -> ({ r | a : Int, b : String } -> { r | a : Int, b : String }) -> { r | a : Int, b : String }) -> { r | a : Int, b : String } -> { r | a : Int, b : String }
+applyByExt op x =
+    op x sameExt
+
+
+sameVar : v -> v
+sameVar x =
+    x
+
+
+applyByVar : (v -> (v -> v) -> v) -> v -> v
+applyByVar op x =
+    op x sameVar
+
+
+sameMaybeFn : (Maybe (Int -> Int)) -> Maybe (Int -> Int)
+sameMaybeFn x =
+    x
+
+
+applyByMaybeFn : ((Maybe (Int -> Int)) -> ((Maybe (Int -> Int)) -> Maybe (Int -> Int)) -> Maybe (Int -> Int)) -> (Maybe (Int -> Int)) -> Maybe (Int -> Int)
+applyByMaybeFn op x =
+    op x sameMaybeFn
+
+
+sameNested : { inner : { v : Int, w : String } } -> { inner : { v : Int, w : String } }
+sameNested x =
+    x
+
+
+applyByNested : ({ inner : { v : Int, w : String } } -> ({ inner : { v : Int, w : String } } -> { inner : { v : Int, w : String } }) -> { inner : { v : Int, w : String } }) -> { inner : { v : Int, w : String } } -> { inner : { v : Int, w : String } }
+applyByNested op x =
+    op x sameNested
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "Int, (|>)"
+      , value =
+            String.fromInt ((|>) 42 sameInt)
+      }
+    , { name = "Int, (<|)"
+      , value =
+            String.fromInt ((<|) sameInt 42)
+      }
+    , { name = "Int, (>>)"
+      , value =
+            String.fromInt (((>>) sameInt sameInt) 42)
+      }
+    , { name = "Int, (<<)"
+      , value =
+            String.fromInt (((<<) sameInt sameInt) 42)
+      }
+    , { name = "Int, (|>) passed"
+      , value =
+            String.fromInt (applyByInt (|>) 42)
+      }
+    , { name = "a function of one argument, (|>)"
+      , value =
+            String.fromInt (((|>) (\x -> x * 2 + 1) sameFn1) 3)
+      }
+    , { name = "a function of one argument, (<|)"
+      , value =
+            String.fromInt (((<|) sameFn1 (\x -> x * 2 + 1)) 3)
+      }
+    , { name = "a function of one argument, (>>)"
+      , value =
+            String.fromInt ((((>>) sameFn1 sameFn1) (\x -> x * 2 + 1)) 3)
+      }
+    , { name = "a function of one argument, (<<)"
+      , value =
+            String.fromInt ((((<<) sameFn1 sameFn1) (\x -> x * 2 + 1)) 3)
+      }
+    , { name = "a function of one argument, (|>) passed"
+      , value =
+            String.fromInt ((applyByFn1 (|>) (\x -> x * 2 + 1)) 3)
+      }
+    , { name = "a function of two, (|>)"
+      , value =
+            String.fromInt (((|>) (\x y -> x * 10 + y) sameFn2) 3 4)
+      }
+    , { name = "a function of two, (<|)"
+      , value =
+            String.fromInt (((<|) sameFn2 (\x y -> x * 10 + y)) 3 4)
+      }
+    , { name = "a function of two, (>>)"
+      , value =
+            String.fromInt ((((>>) sameFn2 sameFn2) (\x y -> x * 10 + y)) 3 4)
+      }
+    , { name = "a function of two, (<<)"
+      , value =
+            String.fromInt ((((<<) sameFn2 sameFn2) (\x y -> x * 10 + y)) 3 4)
+      }
+    , { name = "a function of two, (|>) passed"
+      , value =
+            String.fromInt ((applyByFn2 (|>) (\x y -> x * 10 + y)) 3 4)
+      }
+    , { name = "a record, (|>)"
+      , value =
+            showRecord ((|>) { a = 5, b = "five" } sameRecord)
+      }
+    , { name = "a record, (<|)"
+      , value =
+            showRecord ((<|) sameRecord { a = 5, b = "five" })
+      }
+    , { name = "a record, (>>)"
+      , value =
+            showRecord (((>>) sameRecord sameRecord) { a = 5, b = "five" })
+      }
+    , { name = "a record, (<<)"
+      , value =
+            showRecord (((<<) sameRecord sameRecord) { a = 5, b = "five" })
+      }
+    , { name = "a record, (|>) passed"
+      , value =
+            showRecord (applyByRecord (|>) { a = 5, b = "five" })
+      }
+    , { name = "an extensible record, (|>)"
+      , value =
+            showExt ((|>) { a = 6, b = "six", c = True } sameExt)
+      }
+    , { name = "an extensible record, (<|)"
+      , value =
+            showExt ((<|) sameExt { a = 6, b = "six", c = True })
+      }
+    , { name = "an extensible record, (>>)"
+      , value =
+            showExt (((>>) sameExt sameExt) { a = 6, b = "six", c = True })
+      }
+    , { name = "an extensible record, (<<)"
+      , value =
+            showExt (((<<) sameExt sameExt) { a = 6, b = "six", c = True })
+      }
+    , { name = "an extensible record, (|>) passed"
+      , value =
+            showExt (applyByExt (|>) { a = 6, b = "six", c = True })
+      }
+    , { name = "a type variable, (|>)"
+      , value =
+            String.fromInt ((|>) 42 sameVar)
+      }
+    , { name = "a type variable, (<|)"
+      , value =
+            String.fromInt ((<|) sameVar 42)
+      }
+    , { name = "a type variable, (>>)"
+      , value =
+            String.fromInt (((>>) sameVar sameVar) 42)
+      }
+    , { name = "a type variable, (<<)"
+      , value =
+            String.fromInt (((<<) sameVar sameVar) 42)
+      }
+    , { name = "a type variable, (|>) passed"
+      , value =
+            String.fromInt (applyByVar (|>) 42)
+      }
+    , { name = "Maybe of a function, (|>)"
+      , value =
+            showMaybe ((|>) (Just (\x -> x - 1)) sameMaybeFn)
+      }
+    , { name = "Maybe of a function, (<|)"
+      , value =
+            showMaybe ((<|) sameMaybeFn (Just (\x -> x - 1)))
+      }
+    , { name = "Maybe of a function, (>>)"
+      , value =
+            showMaybe (((>>) sameMaybeFn sameMaybeFn) (Just (\x -> x - 1)))
+      }
+    , { name = "Maybe of a function, (<<)"
+      , value =
+            showMaybe (((<<) sameMaybeFn sameMaybeFn) (Just (\x -> x - 1)))
+      }
+    , { name = "Maybe of a function, (|>) passed"
+      , value =
+            showMaybe (applyByMaybeFn (|>) (Just (\x -> x - 1)))
+      }
+    , { name = "a nested record, (|>)"
+      , value =
+            showNested ((|>) { inner = { v = 9, w = "nine" } } sameNested)
+      }
+    , { name = "a nested record, (<|)"
+      , value =
+            showNested ((<|) sameNested { inner = { v = 9, w = "nine" } })
+      }
+    , { name = "a nested record, (>>)"
+      , value =
+            showNested (((>>) sameNested sameNested) { inner = { v = 9, w = "nine" } })
+      }
+    , { name = "a nested record, (<<)"
+      , value =
+            showNested (((<<) sameNested sameNested) { inner = { v = 9, w = "nine" } })
+      }
+    , { name = "a nested record, (|>) passed"
+      , value =
+            showNested (applyByNested (|>) { inner = { v = 9, w = "nine" } })
+      }
+    ]

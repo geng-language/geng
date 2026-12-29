@@ -30,7 +30,6 @@ STRATEGIES = [zlib.Z_DEFAULT_STRATEGY, zlib.Z_FILTERED, zlib.Z_HUFFMAN_ONLY, zli
 
 def build(host: str) -> None:
     env = {**os.environ,
-           "GENG_BIN": os.environ.get("GENG_BIN", str(REPO / "compiler/geng")),
            "GENG_STD": str(REPO / "std")}
     made = subprocess.run([str(REPO / "compiler/app"), "make", "Main", "--optimize", "--output=out"],
                           cwd=HERE / host, env=env, capture_output=True, text=True)

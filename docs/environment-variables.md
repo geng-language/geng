@@ -3,15 +3,15 @@
 A survey, written 2026-12-18 at geng-lang `31ee8aefd`, of every environment
 variable that the compiler, the programs it builds, the standard library and
 the scripts beside them read. It has been brought up to date since then with
-§EV10 (Dnene178): one rule for an empty value, and `GENG_DEP_ERRORS` is gone. It is the list to decide from, not a user
+§EV10 (Dnene178): one rule for an empty value, and `GENG_DEP_ERRORS` is gone;
+and with `m4-self-host.md` §SH94, which took the compiler in Haskell out and
+with it the variables only that read (§EV11). It is the list to decide from, not a user
 page: which variables a user should be told about, which stay developer
 switches, and what to change before they are presented.
 
 **How the list was made.** Every read in each language was searched for, and
 each hit was read in context:
 
-- Haskell: `lookupEnv`, and the helpers built on it (`nonEmpty`, `isSet`,
-  `dirFromEnv`, `fromEnv`);
 - the Geng front end: `Dict.get`/`Dict.member` on the environment
   `Node.getEnvironmentVariables` gives it, and every upper-case string
   literal in `compiler/src`;
@@ -25,13 +25,9 @@ the toolchain. Names that are only C macros (`GENG_GC_STRESS`, `GENG_RESERVE`,
 `GENG_ORACLE`, `GENG_STACK`) are compile-time `-D` settings, not environment
 variables, and are not listed.
 
-**Who reads it.** *FE* is the Geng front end (`compiler/src`, run by node);
-*BE* is the Haskell backend (`compiler/geng`), which the front end starts as a
-child with its own environment plus what it adds, and since the cut starts only
-for `GENG_FRONT=binary` (§EV7; `m4-self-host.md` §SH78): what a variable marked
-*BE* does is done by the front end in Geng, but for those `GENG_FRONT`'s row
-says it ignores. *Program* is a program Geng
-built, at run time.
+**Who reads it.** Everything in §EV1 to §EV4, §EV6 and §EV7 is read by
+`geng` itself, one process (`compiler/src` and `internal/`). §EV5's are read
+by a program Geng built, at run time.
 
 **Set or empty.** Since Dnene178 (§EV10), **an empty value is unset**, for
 every variable the compiler, its runtimes and its tools read. A few
@@ -41,19 +37,18 @@ say so. The exceptions are the platform's own variables in §EV5 (`TZ`,
 
 ## EV1 · Installing and running `geng`
 
-| variable | read by | value | what it does |
-|---|---|---|---|
-| `GENG_BIN` | FE | path | The backend binary, which only `GENG_FRONT=binary` starts. When it is unset, the front end looks for the backend in the cache root, and nothing is downloaded. An install has no backend (`m4-self-host.md` §SH90). In a checkout, it points at `compiler/geng`. |
-| `GENG_STD` | FE, `build_front_end.sh` | directory | The standard library. When it is unset, the front end uses the `std` beside the directory it runs from. The launcher sets it. `core` is found here, as are the packages that no manifest lists. |
-| `GENG_HELP` | FE | directory | Where `geng help`'s pages are. When it is unset, the front end uses the `help` beside it. The launcher sets it. |
-| `GENG_HOME` | FE, BE | directory | The compiler's home: package sources, the backend and the build caches. When it is unset, it is the platform's cache directory plus `geng`. The front end always passes its choice to the backend, so both keep one home (Dgmk95). The site's docs mention it. |
-| `XDG_CACHE_HOME` | FE, BE | directory | Linux: where the home goes when `GENG_HOME` is unset (`~/.cache` otherwise). The backend uses `getXdgDirectory`, which reads it too. |
-| `LOCALAPPDATA` | FE | directory | Windows: the same, falling back to `~/AppData/Local`. macOS uses `~/Library/Caches` and reads no variable. |
-| `GENG_CACHE_KEEP_DAYS` | BE | digits | How many days an unused cache directory is kept before pruning. The default is 30, and a value that is not all digits gives 30. The site's docs mention it. |
-| `XDG_CONFIG_HOME` | FE | directory | Where the user's `geng/config.toml` (`[sources]`) is; `~/.config` otherwise. Help mentions it. |
-| `HOME` / `USERPROFILE` | FE (via node's `os.homedir`) | directory | The fallback for the three above. |
-| `NO_COLOR` | FE, BE | set | No color. The front end decides once and hands the backend `NO_COLOR=1` or `FORCE_COLOR=1`. |
-| `FORCE_COLOR` | FE, BE | set, and not `0` | Color even when the output is not a terminal. |
+| variable | value | what it does |
+|---|---|---|
+| `GENG_STD` | directory | The standard library. `build_front_end.sh` reads it too. When it is unset, the front end uses the `std` beside the directory it runs from. The launcher sets it. `core` is found here, as are the packages that no manifest lists. |
+| `GENG_HELP` | directory | Where `geng help`'s pages are. When it is unset, the front end uses the `help` beside it. The launcher sets it. |
+| `GENG_HOME` | directory | The compiler's home: package sources and the build caches. When it is unset, it is the platform's cache directory plus `geng`. The site's docs mention it. |
+| `XDG_CACHE_HOME` | directory | Linux: where the home goes when `GENG_HOME` is unset (`~/.cache` otherwise). |
+| `LOCALAPPDATA` | directory | Windows: the same, falling back to `~/AppData/Local`. macOS uses `~/Library/Caches` and reads no variable. |
+| `GENG_CACHE_KEEP_DAYS` | digits | How many days an unused cache directory is kept before pruning. The default is 30, and a value that is not all digits gives 30. The site's docs mention it. |
+| `XDG_CONFIG_HOME` | directory | Where the user's `geng/config.toml` (`[sources]`) is; `~/.config` otherwise. Help mentions it. |
+| `HOME` / `USERPROFILE` | directory | The fallback for the three above. |
+| `NO_COLOR` | set | No color. |
+| `FORCE_COLOR` | set, and not `0` | Color even when the output is not a terminal. |
 
 **Git, when `geng` fetches packages.** The front end runs git with the user's
 environment plus three variables, each added only if the user hasn't set it
@@ -103,25 +98,23 @@ the variable, then the bare name on `PATH`.
 ## EV4 · The checkers' reports and switches
 
 These are user-facing, and `geng help refinements` and `geng help quadratic`
-document the first five. The front end runs the checkers, so most of them are
-read there. A few reach the backend too, because the front end passes the
-environment on.
+document the first five.
 
-| variable | read by | value | what it does |
-|---|---|---|---|
-| `GENG_REFINE_JSON` | FE | file | Writes every goal checked, as JSON. |
-| `GENG_REFINE_SUMMARY` | FE | file | Writes the goals grouped by what was asked. |
-| `GENG_REFINE_PROFILE` | FE | file | Writes the checker's work, by goal. Setting it also turns profiling on. |
-| `GENG_REFINE_EXPLAIN` | FE | set | Each refinement error names the values in its counterexample. |
-| `GENG_QUAD_REPORT` | BE | file | Lists the quadratic shapes (`geng help quadratic`). |
-| `GENG_REFINE_REPORT` | FE | file | The refinement report as text. Not in help. |
-| `GENG_REFINE_QUERIES` | FE | file | Writes the solver queries. Setting it also asks the worker to keep them. Not in help. |
-| `GENG_REFINE_ERRORS` | FE | file | Writes the refinement errors as laid out. Not in help. |
-| `GENG_OWN_ERRORS` | FE | file | Writes the ownership errors. Not in help. |
-| `GENG_OWN_REPORT` | FE, BE | file | Appends the ownership checker's lines. In the backend, it also stages every build for the check. Not in help. |
-| `GENG_REFINE_CORE` | FE, BE | set | Checks `core`'s goals too, and stages all of `core`. |
-| `GENG_REFINE_EVERY_MODULE` | FE, BE | set | Checks every module, not only those that owe a check. |
-| `GENG_UNCHECKED_REFINEMENTS` | FE, BE | set | A goal the checker didn't prove no longer stops the build, and stderr says so on every build. It never lets an ownership refusal through (D977). |
+| variable | value | what it does |
+|---|---|---|
+| `GENG_REFINE_JSON` | file | Writes every goal checked, as JSON. |
+| `GENG_REFINE_SUMMARY` | file | Writes the goals grouped by what was asked. |
+| `GENG_REFINE_PROFILE` | file | Writes the checker's work, by goal. Setting it also turns profiling on. |
+| `GENG_REFINE_EXPLAIN` | set | Each refinement error names the values in its counterexample. |
+| `GENG_QUAD_REPORT` | file | Lists the quadratic shapes (`geng help quadratic`). |
+| `GENG_REFINE_REPORT` | file | The refinement report as text. Not in help. |
+| `GENG_REFINE_QUERIES` | file | Writes the solver queries. Setting it also asks the worker to keep them. Not in help. |
+| `GENG_REFINE_ERRORS` | file | Writes the refinement errors as laid out. Not in help. |
+| `GENG_OWN_ERRORS` | file | Writes the ownership errors. Not in help. |
+| `GENG_OWN_REPORT` | file | Appends the ownership checker's lines. Not in help. |
+| `GENG_REFINE_CORE` | set | Checks `core`'s goals too, and stages all of `core`. |
+| `GENG_REFINE_EVERY_MODULE` | set | Checks every module, not only those that owe a check. |
+| `GENG_UNCHECKED_REFINEMENTS` | set | A goal the checker didn't prove no longer stops the build, and stderr says so on every build. It never lets an ownership refusal through (D977). |
 
 ## EV5 · What a built program reads at run time
 
@@ -175,28 +168,18 @@ A program's own reads through `Node.getEnvironmentVariables`,
 `Os.Env.getEnvironmentVariables` and `Beam.getEnvironmentVariables` are its
 own business, and are not listed.
 
-## EV6 · Between the front end and the backend
+## EV6 · Set by `geng` for its own builds
 
-The front end sets these for the backend; the user isn't meant to. Since
-`startBackend` (`Main.geng`), the first nine are *scrubbed*: each one
-the front end didn't set for this run is passed as empty, which the backend
-reads as unset, so a value in the user's shell never reaches the backend.
+`geng` sets these for a build it starts inside itself; the user isn't meant
+to. A BEAM or native build stops at the stage and compiles nothing when
+`GENG_STAGE_WRITE` is set (§EV7).
 
-| variable | set by | what it tells the backend |
+| variable | set by | what it says |
 |---|---|---|
-| `GENG_REFINE_STAGE` | refine check | The directory to stage Core in for the checker. It also holds the build's "Success!" (`Make.hs`). |
-| `GENG_REFINE_HOLD` | refine check | After staging, print the staged line and wait for `go` on stdin (D876). |
-| `GENG_REFINE_CHECKED` | refine check | The front end's check ran, so the build may go on. |
-| `GENG_REFINE_VERDICTS` | refine check | The file of verdicts to fold into the documentation. |
-| `GENG_OWN_CHECKER` | every build | The checker script, whose bytes key the ownership records. Without it or `GENG_OWN_REPORT`, a program build is refused as unchecked. |
-| `GENG_OWN_STAGE` | `package docs/diff/bump/validate` | Where to stage for the ownership facts. |
-| `GENG_OWN_FACTS` | the same, and refine | The facts file to put into docs. |
 | `GENG_OWN_PACKAGES` | workspace builds | Lines of package name, a tab, and directory: errors in those packages are printed with their file paths. |
 | `GENG_PROJECT_CACHE` | `geng test` | The cache directory for a build that isn't the project's own (`.geng/test/<runtime>/`, Dnene123). |
-| `GENG_HOME` | always | See §EV1. Set, not scrubbed. |
-| `GENG_STAGE_WRITE` | BEAM and native builds | `passed:<dir>`: stop after the passes and write the Core there, since the BEAM and C backends are Geng code. These builds **refuse to start** when `GENG_STAGE_WRITE` or `GENG_STAGE_READ` is already set, rather than override a developer's setting. |
 
-## EV7 · Compiler developers' switches (backend)
+## EV7 · Compiler developers' switches
 
 All of these are read once per process. A user is never told about them; the
 harness and `geng profile` set some.
@@ -212,35 +195,23 @@ harness and `geng profile` set some.
 | `GENG_DUMP_PRIMS` | file | Which primitives the program reaches (D337). |
 | `GENG_DUMP_PRIM_JS` | file | Each numeric primitive's JavaScript, for `beam-prim-diff`. |
 | `GENG_DUMP_LINK_ORDER` | file | The JavaScript link's items in emission order, a name a line (`m4-self-host.md` §SH14). |
-| `GENG_DUMP_JS_REQUEST` | directory | What a JavaScript build asked the backend for besides the program: `request.txt` (shape, root module, simulate or real, and `bodies` or `externs` as `GENG_EXTERN_BODIES` says), `externs/` (each extern file it used, as `<n>.js`, with `index.tsv` naming its package and module) and, with `--sourcemaps`, `sources/` (each module's text, the same way) (`m4-self-host.md` §SH15, §SH16). |
-| `GENG_JS_HANDOFF` | directory | Set by the front end on every build, not by hand: where the binary's JavaScript backend leaves the `passed` stage, the request, the target path and the report, and writes no JavaScript; the front end's backend in Geng writes the file (`m4-self-host.md` §SH17, Dnene190). |
-| `GENG_JS_BACKEND` | `binary` | Read by the front end: set no `GENG_JS_HANDOFF`, so the binary writes the JavaScript itself, as before the cut. `bench/js` sets it for the side it holds the backend in Geng to (§SH17). |
-| `GENG_FRONT` | `binary` | Read by the front end: the compiler binary compiles, as it did before the cut, for holding the front end in Geng to it until P5 (`m4-self-host.md` §SH78, Dnene226). With anything else, or unset, `geng make` and the checks before it (§SH73), `geng generate docs`, `geng doc` and `geng package diff`, `bump`, `validate` and `preview` (§SH74) are made by the front end in Geng, in the command line's own process; the binary is not started, or looked for. The front in Geng answers `GENG_DUMP_IR`, `_PROGRAM_IR`, `_WIRE`, `_PASSED`, `_TYPES`, `_LINK`, `_PRIMS`, `_LINK_ORDER`, `_SYNTAX`, the errors of `_CANONICAL`, `_PRIM_JS`, `GENG_CORE_FINGERPRINT`, `GENG_STAGE_WRITE`, `GENG_STAGE_READ` (§SH75) and every variable of the passes; it ignores the others in this table. |
-| `GENG_DUMP_CANONICAL` | directory | Each module's canonical form, numbered, as Haskell's `show` writes it, `<author>/<project>/<Module>.can.txt`; a module canonicalize refuses writes its errors' tree instead, `.can-errors.txt` (`m4-self-host.md` §SH39; goes with P4). |
-| `GENG_DUMP_INTERFACE` | directory | Each module about to be compiled writes the interfaces it is given, in `schema/geng/interface/v1.proto` (Dnene199): `<package>/<Module>.imports.pb`, the names and their packages, each `<home>/<Module>.iface.pb`, and `<package>/<Module>.source.geng`, the bytes the module was parsed from (`m4-self-host.md` §SH40; goes with P4). |
-| `GENG_DUMP_SOLVE` | directory | Each module's constraint before the solve, and the result as text, for the solver in Geng (`m4-self-host.md` §SH12; goes with P4). |
-| `GENG_DUMP_SOLVE_BRIEF` | set | With `GENG_DUMP_SOLVE`: the text without alias bodies or aliased records' fields. |
-| `GENG_DUMP_SOLVE_TIMES` | set | With `GENG_DUMP_SOLVE`: only each module's solve time, `.solve.ns`. |
-| `GENG_DUMP_FRONT_TIMES` | directory | Each module's front, timed: `<package>/<Module>.parse.ns`, the parse, and `.front.ns`, canonicalize with numbering and the constraint made and solved, each run again from its input and forced (`m4-self-host.md` §SH42; goes with P4). |
-| `GENG_DUMP_SYNTAX` | file | A module the parser refuses appends a line: its path, a tab, and the error as Haskell's `show` writes it, which a `syntax-*` corpus case pins (`m4-self-host.md` §SH38; goes with P4). |
+| `GENG_DUMP_CANONICAL` | directory | Each module's canonical form, numbered, as the Haskell compiler's `show` wrote it, `<author>/<project>/<Module>.can.txt`; a module canonicalize refuses writes its errors' tree instead, `.can-errors.txt` (`m4-self-host.md` §SH39). |
+| `GENG_DUMP_SYNTAX` | file | A module the parser refuses appends a line: its path, a tab, and the error as the Haskell compiler's `show` wrote it, which a `syntax-*` corpus case pins (`m4-self-host.md` §SH38). |
+| `GENG_DUMP_COMMAND` | file | Writes what `geng make` has resolved, the modules, their sources and the build's settings, as the JSON its front end is given, and builds nothing; `harness/scaling.py` gives it to a driver of the front (`m4-self-host.md` §SH94). |
 | `GENG_LINK_ROOTS` | `exports` | Link from every export instead of `main`; for measurement. |
 | `GENG_CORE_PASSES` | `none` or a list | Which Core passes run. |
 | `GENG_SPECIALIZE_STRICT` | `1` | Refuse a program that still has a witness (D127). |
 | `GENG_MONO_STRICT` | `1` | Refuse a type variable left after mono (D491). |
 | `GENG_EXTERN_BODIES` | `1` | Compile externs as their Geng bodies (D225). |
 | `GENG_WIRE` | `1` | Round-trip every module through the wire format (D90). |
-| `GENG_WIRE_READ` | file | Decode one wire file, print it, and exit. |
-| `GENG_DIFF_DOCS` | file | Compare pairs of `docs.json`, a line of four paths each, and exit (`m4-self-host.md` §SH70). |
 | `GENG_STAGE_READ` | `stage:dir` | Start the build at a stage. A malformed value is fatal. |
 | `GENG_STAGE_WRITE` | `stage:dir` | Stop after a stage and write it. |
 | `GENG_CORE_LINT` | non-empty | Lint the Core between passes. |
-| `GENG_CHECK_NODE_TYPES` | non-empty | Check node types against the checker's. |
 | `GENG_SPECIALIZE_REPORT` | file | Bindings left with witnesses (`suites.py`, D356). |
 | `GENG_INLINE_REPORT` | file | The calls Inline left as calls; `geng profile` sets it (D1005). |
 | `GENG_INPLACE_REPORT`, `GENG_DROP_REPORT`, `GENG_APPEND_REPORT` | file | What the InPlace pass did. |
 | `GENG_ARRAYTR_CENSUS`, `GENG_FLOATIN_CENSUS`, `GENG_FOLDSPEC_CENSUS`, `GENG_TRANSIENT_CENSUS` | file | Pass censuses. |
 | `GENG_CORE_FINGERPRINT` | file | Writes `core`'s fingerprint, for `harness/refine.py`. |
-| `GENG_BOOTSTRAP` | directory | A first build by the binary, which nothing makes since `m4-self-host.md` §SH90. It is neither refinement- nor ownership-checked. It counts only when it names the binary's own directory and the build runs from there. It says so on stderr. |
 
 ## EV8 · Scripts beside the toolchain
 
@@ -253,7 +224,7 @@ version of this survey.
 
 - **`compiler/build_front_end.sh`** sets `GENG_STD`, `GENG_C_PARTS` (to `8`)
   and `GENG_CC` (to the repository's devbox's clang, where there is one), each
-  when it is not already set, and `GENG_BIN`. It reads `GENG_STAGE0`: where
+  when it is not already set. It reads `GENG_STAGE0`: where
   the pinned stage 0 is unpacked, `/opt/geng-<version>` when it is unset
   (`m4-self-host.md` §SH11, §SH89). It clears all but the last for stage 0's
   build. `scripts/stage0.sh` and `harness/stage0.py` read `GENG_STAGE0` too.
@@ -267,10 +238,10 @@ version of this survey.
 - **`harness/`**:
   - `GENG_RUN_CFLAGS` is added to `geng-c`'s flags;
   - `GENG_GATES_REMOTE` is `gates.py`'s default for `--remote`;
-  - the harness also reads `GENG_GHC_LOG`, `GENG_APP`, `FUZZ_PROJECT_KEEP`,
+  - the harness also reads `GENG_APP`, `FUZZ_PROJECT_KEEP`,
     `FUZZRUN_TOKEN`, `REC_DIR` and `TZ`.
 - **`std/format/tests`** reads `GREN_FORMAT_NODE`.
-- **`tools/coverage/run-coverage.sh`** sets `GENG_BIN` and `GENG_STD`.
+- **`tools/coverage/run-coverage.sh`** sets `GENG_STD`.
 
 ## EV9 · Things found, for the decision
 
@@ -289,7 +260,7 @@ version of this survey.
 3. **About half the user-facing ones are undocumented for users.** `geng help`
    names most of §EV2, the first five of §EV4, and `GENG_GC_PAUSES` from
    §EV5. The site names `GENG_HOME` and `GENG_CACHE_KEEP_DAYS`, and
-   INSTALL.md names `GENG_BIN`, `GENG_STD` and `GENG_HELP`. Nothing names:
+   INSTALL.md names `GENG_STD` and `GENG_HELP`. Nothing names:
    - from §EV3: `GENG_ERLC`, `GENG_ESCRIPT`, `GENG_ERL`;
    - from §EV4: `GENG_REFINE_REPORT`, `GENG_REFINE_QUERIES`,
      `GENG_REFINE_ERRORS`, `GENG_OWN_ERRORS`, `GENG_OWN_REPORT`,
@@ -310,8 +281,9 @@ version of this survey.
    Building Boehm with `-DNO_GETENV` would turn all of them off. That would
    also drop `GC_MARKERS`/`GC_NPROCS`, which someone might want, so it is a
    decision, not a fix.
-5. **The scrubbing in §EV6 covers nine of the hand-off variables, not all of
-   them.** `GENG_OWN_REPORT`, `GENG_QUAD_REPORT` and every §EV7 switch pass from
+5. **The scrubbing in §EV6 covered nine of the hand-off variables, not all of
+   them.** *There is no hand-off since §EV11, but a stray switch still changes a
+   build.* `GENG_OWN_REPORT`, `GENG_QUAD_REPORT` and every §EV7 switch pass from
    the user's shell to the backend. That is how the harness drives them. It
    also means a stray `GENG_CORE_PASSES=none` or `GENG_WIRE=1` left in a shell
    quietly changes every build, and nothing says so. The two exceptions are
@@ -427,3 +399,22 @@ work, each fixed here:
   are older: since §DC26 the front end imports `FileSystem.watch` and the
   `HttpServer` externs, which have no simulation, so `geng simulate`
   cannot build the front end. They are not fixed here.
+
+## EV11 · The compiler in Haskell is gone, and its variables (2026-12-29, on nene)
+
+`m4-self-host.md` §SH94 removed the Haskell backend, so there is no second
+program to hand anything to. §EV1 to §EV8 above are what is read now; §EV9 and
+§EV10 are as they were written. **Nothing reads these any more**, and a value
+left in a shell does nothing:
+
+- which program compiled, and how the two talked: `GENG_BIN`, `GENG_FRONT`,
+  `GENG_JS_BACKEND`, `GENG_JS_HANDOFF`, `GENG_BOOTSTRAP`, `GENG_REFINE_STAGE`,
+  `GENG_REFINE_HOLD`, `GENG_REFINE_CHECKED`, `GENG_REFINE_VERDICTS`,
+  `GENG_OWN_CHECKER`, `GENG_OWN_STAGE` and `GENG_OWN_FACTS`;
+- what held the ports to the Haskell: `GENG_DUMP_JS_REQUEST`,
+  `GENG_DUMP_INTERFACE`, `GENG_DUMP_SOLVE`, `_BRIEF` and `_TIMES`,
+  `GENG_DUMP_FRONT_TIMES`, `GENG_DIFF_DOCS`, `GENG_WIRE_READ` and
+  `GENG_CHECK_NODE_TYPES`.
+
+`compiler/build_front_end.sh` and `harness/stage0.py` still clear `GENG_BIN`
+for stage 0, since the released 0.1.0 reads it. `GENG_DUMP_COMMAND` is new.

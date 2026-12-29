@@ -77,8 +77,14 @@ type alias Encoded =
 
 
 encode : Array JS.Mapping -> Encoded
-encode mappings =
+encode allMappings =
     let
+        -- A position on row 0 is no position: code the compiler made with no
+        -- source, which written as it was named line -1 of its module
+        -- (m4-test-gaps.md §TG6.3).
+        mappings =
+            Array.keepIf (\m -> m.srcLine > 0) allMappings
+
         byLine =
             Array.foldl
                 (\m acc ->
@@ -260,11 +266,24 @@ json sources e =
     in
     object
         [ { key = "version", value = "3" }
-        , { key = "sources", value = array "    " (Array.map (\home -> quote home.module_) modules) }
+        , { key = "sources", value = array "    " (Array.map (\home -> quote (sourceName modules home)) modules) }
         , { key = "sourcesContent", value = array "    " (Array.map content modules) }
         , { key = "names", value = array "    " (Array.map quote e.names.items) }
         , { key = "mappings", value = quote (String.join "" e.vlqs) }
         ]
+
+
+{-| A source's name: its module's, or the package and the module when another
+package's module of the program has the same name. A module of a project's own
+may take a name of `core`'s, which `core`'s own modules still use, and the two
+were one name in the map, with one text for both (`m4-test-gaps.md` §TG6.3). -}
+sourceName : Array Core.ModuleName -> Core.ModuleName -> String
+sourceName all home =
+    if Array.length (Array.keepIf (\other -> other.module_ == home.module_) all) > 1 then
+        home.package ++ "/" ++ home.module_
+
+    else
+        home.module_
 
 
 object : Array { key : String, value : String } -> String

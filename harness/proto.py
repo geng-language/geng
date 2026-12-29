@@ -33,9 +33,7 @@ user generates, so a refusal from the mangling (D182) and one from the checker
 look the same. `schema/geng/core/v7.proto` must be accepted and generate
 exactly `internal/core-wire/src/Geng/Core/V7.geng`: that is M2's Core codec,
 checked in so a Geng program can depend on it, and `harness/wire.py` runs it.
-`schema/geng/solve/v1.proto` likewise generates exactly
-`internal/solve/src/Geng/Solve/V1.geng`, the constraint dump the solver in Geng
-reads (`docs/m4-self-host.md` §SH12), and `schema/geng/interface/v1.proto`
+`schema/geng/interface/v1.proto` likewise
 generates exactly `internal/front/src/Geng/Interface/V1.geng`, a module's
 interface as the front in Geng reads it (§SH40, Dnene199), and
 `schema/geng/build/v1.proto` exactly `internal/front/src/Geng/Build/V1.geng`,
@@ -69,7 +67,6 @@ V7 = REPO / "schema" / "geng" / "core" / "v7.proto"
 # module's path under a generated `src/`.
 SCHEMAS = [
     (V7, Path("Geng") / "Core" / "V7.geng"),
-    (REPO / "schema" / "geng" / "solve" / "v1.proto", Path("Geng") / "Solve" / "V1.geng"),
     (REPO / "schema" / "geng" / "interface" / "v1.proto", Path("Geng") / "Interface" / "V1.geng"),
     (REPO / "schema" / "geng" / "build" / "v1.proto", Path("Geng") / "Build" / "V1.geng"),
 ]
@@ -81,7 +78,6 @@ WORK = REPO / ".harness-work" / "proto"
 def env() -> dict[str, str]:
     e = dict(os.environ)
     e["PATH"] = f"{DEVBOX_BIN}{os.pathsep}{e.get('PATH', '')}"
-    e["GENG_BIN"] = str(FORK / "geng")
     e["GENG_STD"] = str(REPO / "std")
     return e
 

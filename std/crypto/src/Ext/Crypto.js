@@ -163,11 +163,27 @@ function exportKey(error, format, key, succeed, fail) {
     });
 }
 
+// A JWK's members are written in the order of their names, so that its text
+// is the same from every engine: Node.js 20 and 22.0 put `alg` after `k`, and
+// 22.22 before `kty` (m4-test-gaps.md §TG6.9). RFC 7638's thumbprint orders
+// them so too.
+function sortedJson(value) {
+  if (Array.isArray(value)) {
+    return "[" + value.map(sortedJson).join(",") + "]";
+  }
+  if (value !== null && typeof value === "object") {
+    return "{" + Object.keys(value).sort().map(function (name) {
+      return JSON.stringify(name) + ":" + sortedJson(value[name]);
+    }).join(",") + "}";
+  }
+  return JSON.stringify(value);
+}
+
 function exportJwk(error, key, succeed, fail) {
   impl.subtle
     .exportKey("jwk", key)
     .then(function (res) {
-      succeed(JSON.stringify(res));
+      succeed(sortedJson(res));
     }, function (err) {
       fail(error);
     });

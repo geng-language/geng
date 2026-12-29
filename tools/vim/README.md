@@ -42,6 +42,6 @@ Your configuration needs `filetype plugin on` and `syntax enable` (or
 `class`, `instance`, `alias`, `infix` and `taken` are contextual keywords,
 which are names everywhere else, so they are colored only where the parser
 reads them as keywords. `tools/check-keywords.py` fails when a keyword the parser knows,
-from `Parse/Variable.hs`'s `reservedWords` or `Parse/Keyword.hs`, is missing
-from `syntax/geng.vim`. Run it after adding a keyword to the language; the
+from `Variable.geng`'s `isReservedWord` or `Keyword.geng` in
+`internal/front/src/Geng/Front/Parser`, is missing from `syntax/geng.vim`. Run it after adding a keyword to the language; the
 `fmt` gate runs it too.

@@ -1,0 +1,49 @@
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`copiedWrong` promises this of its result:
+
+    r == xs
+
+and I cannot show it here:
+
+21|     Array.foldl (\x acc -> Array.pushLast x acc) [] (Array.dropFirst 1 xs)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Here, with this value for its result, that is:
+
+    xs == foldl's step's result at 21:5
+
+What I know here:
+
+    Array.length (the folded value) <= Array.length xs
+        && (Array.length xs <= 0 || (0 < Array.length xs && Array.length xs ==
+            Array.length (the folded value) + 1))
+        from the result refinement of `dropFirst`
+    0 <= Array.length (the folded value)
+        from the invariant of `foldl's step`, whose result is its parameter
+    Array.length (the folded value) == Array.length (foldl's step's result at
+        21:5)
+        from the invariant of `foldl's step`, whose result is its parameter
+    foldl's step's result at 21:5 == Array.slice 0 (Array.length (the folded
+        value)) (the folded value)
+        from the invariant of `foldl's step`, whose result is its parameter
+    (the turns < Array.length (the folded value) && Array.length (foldl's step's
+        result at 21:5) == Array.length (the case at 21:5))
+        || (Array.length (the folded value) <= the turns && Array.length acc ==
+            Array.length (the case at 21:5))
+        from the case on line 21
+    Array.length (the folded value) <= the turns
+        || foldl's step's result at 21:5 == the case at 21:5
+        from the case on line 21
+    the turns < Array.length (the folded value) || the case at 21:5 == acc
+        from the case on line 21
+
+With `(foldl's step's result at 21:5 == Array.slice 0 (Array.length (the folded
+value)) (the folded value)) = True`, `(foldl's step's result at 21:5 == the case
+at 21:5) = True`, `(the case at 21:5 == acc) = False`, `(xs == foldl's step's
+result at 21:5) = False`, `Array.length (Array.slice 0 (Array.length (the folded
+value)) (the folded value)) = 0`, `Array.length (foldl's step's result at 21:5)
+= 0`, `Array.length (pushLast's result at 21:28) = 1`, `Array.length (the case
+at 21:5) = 0`, `Array.length (the folded value) = 0`, `Array.length acc = 0`,
+`Array.length xs = 1`, `the turns = -1` and `x = 0`, it is False.
+

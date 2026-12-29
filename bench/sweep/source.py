@@ -77,6 +77,47 @@ def literal_items(n: int, series: dict[str, str]) -> dict[str, str]:
 
 
 @source
+def nested_literals(n: int, series: dict[str, str]) -> dict[str, str]:
+    """Literals inside literals, N leaves in all, rows of eight
+    (`docs/m4-test-gaps.md` §TG6.15, P6): an array of arrays of integers or of
+    strings, an array of records each holding an array, an array of arrays
+    of records, an array of `Maybe` arrays, a record of two arrays, and an
+    array three deep. `std/unicode`'s tables are the first two."""
+    shape = series["SHAPE"]
+    rows = max(1, n // 8)
+    width = range(8)
+    if shape == "ints":
+        items = ["[ " + ", ".join(str(r * 8 + c) for c in width) + " ]" for r in range(rows)]
+        ty, fold = "Array (Array Int)", "Array.foldl (\\row acc -> Array.foldl (+) acc row) 0 items"
+    elif shape == "strings":
+        items = ["[ " + ", ".join(f'"s{r * 8 + c}"' for c in width) + " ]" for r in range(rows)]
+        ty, fold = "Array (Array String)", "Array.foldl (\\row acc -> Array.foldl (\\s a -> a + String.count s) acc row) 0 items"
+    elif shape == "records-holding-arrays":
+        items = [f"{{ key = {r}, values = [ " + ", ".join(str(r * 8 + c) for c in width) + " ] }" for r in range(rows)]
+        ty, fold = "Array { key : Int, values : Array Int }", "Array.foldl (\\row acc -> Array.foldl (+) (acc + row.key) row.values) 0 items"
+    elif shape == "arrays-of-records":
+        items = ["[ " + ", ".join(f'{{ a = {r * 8 + c}, b = "{c}" }}' for c in width) + " ]" for r in range(rows)]
+        ty, fold = "Array (Array { a : Int, b : String })", "Array.foldl (\\row acc -> Array.foldl (\\x a -> a + x.a + String.count x.b) acc row) 0 items"
+    elif shape == "maybe-arrays":
+        items = ["Nothing" if r % 5 == 0 else "Just [ " + ", ".join(str(r * 8 + c) for c in width) + " ]" for r in range(rows)]
+        ty, fold = "Array (Maybe (Array Int))", "Array.foldl (\\row acc -> acc + Maybe.withDefault 0 (Maybe.map (Array.foldl (+) 0) row)) 0 items"
+    elif shape == "record-of-arrays":
+        half = max(1, n // 2)
+        a = lines([str(k) for k in range(half)], "[", ",", "]", "        ")
+        b = lines([f'"s{k}"' for k in range(half)], "[", ",", "]", "        ")
+        return probe(
+            f"{RUN}    String.fromInt (Array.foldl (+) 0 tables.a + Array.foldl (\\s acc -> acc + String.count s) 0 tables.b)\n\n\n"
+            f"tables : {{ a : Array Int, b : Array String }}\ntables =\n    {{ a =\n{a}\n    , b =\n{b}\n    }}\n"
+        )
+    else:
+        cubes = max(1, n // 64)
+        items = ["[ " + ", ".join("[ " + ", ".join(str(q * 64 + r * 8 + c) for c in width) + " ]" for r in width) + " ]" for q in range(cubes)]
+        ty, fold = "Array (Array (Array Int))", "Array.foldl (\\plane acc -> Array.foldl (\\row a -> Array.foldl (+) a row) acc plane) 0 items"
+    body = lines(items, "[", ",", "]", "    ")
+    return probe(f"{RUN}    String.fromInt ({fold})\n\n\nitems : {ty}\nitems =\n{body}\n")
+
+
+@source
 def long_lines(n: int, series: dict[str, str]) -> dict[str, str]:
     """Each of the other shapes on one line: an array literal, a record
     literal, a sum, and a call with N arguments."""

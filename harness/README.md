@@ -15,18 +15,7 @@ platform" has a definition rather than a vibe.
 
 Exit status is non-zero if any case-run is `FAIL` or `STALE`.
 
-Every gate builds with the front end in Geng, as a user's build does. One runs
-with the compiler binary, the oracle until P5, when `GENG_FRONT=binary` is set
-for it (`docs/m4-self-host.md` §SH78):
-
-```bash
-GENG_FRONT=binary ./harness/gates.py -g core-golden -g refine
-```
-
-The builds that ask for something only the binary has (`js`, `scaling`'s
-driver and the benches that hold the front to it) set `GENG_FRONT=binary`
-themselves, and run `compiler/app-node`, which alone can start it
-(`docs/m4-self-host.md` §SH89).
+Every gate builds with `compiler/app`, as a user's build does.
 
 `--optimize` compiles every accept case with `--optimize`. It is a different
 backend in the ways that matter — an unboxed constructor becomes
@@ -164,6 +153,12 @@ nursery to deep stacks: `full-reservation`, pinned objects filling a small
 reservation (D643), and `deep-old-roots`, a full collection behind a stack of
 old objects with the nursery's chunks scattered (D787, `docs/m3-closeout.md`
 §CL28).
+Two hold large literals' C to its shape: `nested-literal-tables`, an array of
+arrays written as one table (Dgmk114), by `max-c-lines`, and
+`nested-literal-fills`, records holding arrays, `Maybe` arrays and an array
+three deep filled by functions of their own (Dgmk140, `docs/m4-test-gaps.md`
+§TG6.16), by `max-c-function`, the most statements its largest function may
+have.
 Two C programs test the runtime alone, each scenario in a process of its own
 and under clang, gcc and UBSan: `c-runtime/loop.c`, the scheduler's loop with
 descriptors in it (D527), and `c-runtime/builder-limit.c`, a push onto a
@@ -220,10 +215,9 @@ program — and there is one frontend, so that test cannot run. What can run is
 the half of it that does not need a second *frontend*: a second **codec**. So
 this file is one. It parses `schema/geng/core/v7.proto` and drives an encoder
 and a decoder from the schema alone, in a different language and to a different
-strategy — the Haskell reader walks the schema's fields in order and takes each
-if it is next, which is how it enforces the profile's ascending-tag rule for
-free, while this one reads records in stream order and checks the ordering
-afterwards. Two implementations that agreed by construction would prove nothing.
+strategy — the compiler's reader is the protobuf decoder generated from the
+schema with the profile's checks over it, while this one reads records in stream
+order and checks the ordering afterwards. Two implementations that agreed by construction would prove nothing.
 
 ```bash
 ./harness/wire.py                       # every check
@@ -235,7 +229,7 @@ It builds `core-golden`'s probes too, with `GENG_UNCHECKED_REFINEMENTS`
 (`docs/m4-refine.md` D825): `probe/refined-signatures` holds every shape of
 `Module.signatures`, proved or not, and the checker refuses a program whose
 goals are not all proved (D833). A probe's module goes through every check that reads a file,
-and through the Haskell reader, and stays out of the reports.
+and stays out of the reports, and one whose build writes no Core fails.
 
 Six checks, and two of them are reports rather than pass/fail:
 
@@ -251,8 +245,8 @@ Six checks, and two of them are reports rather than pass/fail:
   profile plus the three tables' own invariants, fed to *both* readers. They are
   **authored, not captured** (D68): the bytes are written out in `wire.py` as the
   executable form of §B7, not recorded from a run. Both readers must refuse each
-  one and the Haskell reader must say why — bar the cases marked
-  `HASKELL_ONLY` (four at first, thirteen since §Q19 added the Core layer's
+  one, bar this file's on the cases marked
+  `CORE_ONLY` (four at first, thirteen since §Q19 added the Core layer's
   rules), which are a real limit of a reader driven by the schema alone rather
   than an oversight. **The schema
   cannot say which `uint32` is an index**, so a codec driven by the schema alone
@@ -267,8 +261,7 @@ Six checks, and two of them are reports rather than pass/fail:
   tree's own framing, at 43.4%.
 - `harness/wire/COVERAGE.txt` — which of Core's expression, pattern and literal
   constructors the corpus actually encodes, so that "the round-trip passes" is
-  not read as "the codec is exercised". The ones it cannot reach are covered by
-  hand in `tests/Core/WireSpec.hs` in the fork.
+  not read as "the codec is exercised".
 - **The generated codec and Core's Geng reader** (`docs/m1b-protobuf.md` §Q18,
   §Q19). A third codec, the module `geng generate protobuf` writes from `v7.proto`, and
   `Geng.Core.Wire.read` over it, both in `internal/core-wire`, compiled with
@@ -276,7 +269,7 @@ Six checks, and two of them are reports rather than pass/fail:
   back to the same bytes, pass `canonical` and be read. Each malformed file must
   get the three answers `GENG_SAYS` authors for it: `canonical` refuses what
   breaks a protobuf rule (§Q2's split), and `read` refuses every one, the
-  `HASKELL_ONLY` files included.
+  `CORE_ONLY` files included.
 
 The whole-program half of the same gate is not here: it is `run.py`'s
 `geng-hs-wire` target (D90), which runs the corpus through the bytes and fails
@@ -347,9 +340,8 @@ first line says whether `protoc` accepts it, since some files are refused only
 because `geng generate protobuf` does not read them yet. `--protoc` checks those lines,
 and each accepted file's description, against `protoc` itself, given a Python
 with `grpcio-tools`; the gate does not need one. `schema/geng/core/v7.proto`
-must be accepted as well, and so must `schema/geng/solve/v1.proto`, the
-constraint dump the solver in Geng reads (`docs/m4-self-host.md` §SH12), which
-must generate exactly `internal/solve/src/Geng/Solve/V1.geng`.
+must be accepted as well, and so must the `interface` and `build` schemas beside
+it; each generates exactly the module checked in for it.
 
 Every accepted file must also generate a module. A file whose opening comment
 says `// generates: PATH` must generate exactly that file, which is how
@@ -381,6 +373,21 @@ and write both (D825). The report must equal the case's authored
 prints diffs, and `--show CASE` and `--show-errors CASE` print a case's report
 and errors as they are now, which is how each file is checked by hand before
 it is written.
+
+A case with a `std/` of its own is built with a standard library in its work
+directory: the case's packages beside links to the repository's `std/`. That
+is how `trusted` is a standard package, the only kind that may write
+`@trusted` (`docs/m4-lemmas.md` §LM13).
+
+Each case is also built as a package (`harness/as_package.py`,
+`docs/m4-test-gaps.md` §TG6.11): `Main` is its one exposed module, with
+`main` renamed `program` and documented as a package's rules ask, and
+`geng package validate` must refuse it exactly when `geng make` in the
+package does, with the same errors. Those must have the headers of the
+case's `errors.txt`. A case that uses `Debug` is skipped, since a package may
+not, and its line says so. A case with a `std/` of its own is built as a
+package with that standard library too, and a comment `Main` is given goes
+above the attributes of what it documents (`@measure`, `@proofBudget(4096)`).
 
 `GENG_REFINE_JSON` has the CLI write the same goals as JSON, for tools
 (`m4-refine-wrap.md` §WR10, Dgmk10). For every case the gate holds it to the
@@ -414,7 +421,9 @@ naming, so the module's targets change while the package's do not (Dgmk49).
 package's name when it must be a first-party one, to declare a class
 (`semver/every-change`, `semver/classes`; `m4-self-host.md` §SH69).
 `published.txt` lists more tags, published after 1.0.0, which `bump` may not
-move to (`semver/already-published`; §SH71, Dnene225).
+move to (`semver/already-published`; §SH71, Dnene225). `unexposed.txt`
+names modules the package has and does not expose, whose types an exposed
+signature may name (`semver/hidden-type-loses-eq`, Dgmk138).
 
 The cases in `corpus/refine/package/` are a package and an application that
 lists it by path (§RF31, D858–D861). The package is committed, tagged and
@@ -422,11 +431,6 @@ published the same way, and `geng make` in it, `geng package validate` as a
 first release, and `geng make Main` in the application must print
 `expected.txt`, with progress lines dropped and the work directory written
 `<work>`. `--show package/unproved` prints it.
-
-The `bootstrap` step builds `power-bases`, a refused case, with
-`GENG_BOOTSTRAP` set, to `1` and to the fork's own directory, and holds it
-refused both times: the flag lets only `build_front_end.sh`'s first build
-through unchecked (`m4-refine-wrap.md` §WR66, review-2026-11-21 R13).
 
 The `element-table` step runs `harness/element_table.py`, which holds each
 row of the checker's table of what `core`'s functions do with elements
@@ -452,25 +456,17 @@ functions it may call, with their operand counts, from one module,
 signatures, and the canonicalizer's types for `BigInt`'s functions to
 `core`'s (`m4-refine-wrap.md` §WR85, review-2026-11-21 §8.8).
 
-`semver/leftover-handoffs` runs `semver/major`'s `package diff`, `bump` and
-`validate` again with `GENG_REFINE_VERDICTS`, `GENG_REFINE_CHECKED`,
-`GENG_REFINE_HOLD` and `GENG_OWN_FACTS` left in the environment, and holds
-them to the case's own answers: the CLI hands the binary each variable it
-uses between a check's two runs empty unless it sets it, where a leftover one
-was read as the other run's answer and `validate` hung (`m4-refine-wrap.md`
-§WR79, review-2026-11-21 §8.6).
-
 Each case is built a second time with `GENG_REFINE_EVERY_MODULE=1`, which
 stages and walks every module, and its refusals outside `core` must be the
-default build's (review-2026-11-21 §8.2): the binary decides which modules
+default build's (review-2026-11-21 §8.2): the compiler decides which modules
 owe a check, and a module it wrongly passes over is a goal never asked.
-R3, an alias refined only on its elements that the binary never staged,
+R3, an alias refined only on its elements that the compiler never staged,
 would have failed it. The second builds run four at a time beside the
 cases'.
 
 The `core` case, which checks every goal `core` raises, runs first, and when
 it passes it writes the fork's `core-proved`: the fingerprint of the `core`
-it proved, which the `geng` binary beside it reads (`m4-refine-wrap.md`
+it proved, which the compiler beside it reads (`m4-refine-wrap.md`
 §WR94, Dnene73, review-2026-11-21 R16). A build whose `core` is not named
 there checks `core`'s goals itself. After an edit to `core` the gate says
 it recorded a new fingerprint, and the record is committed with the fork.
@@ -493,6 +489,14 @@ colour, and `GENG_OWN_REPORT` the checker's lines; the errors must equal the
 case's authored `errors.txt`, empty for a case the checker accepts, and the
 lines of the case's own modules its `lines.txt`. A case with errors must be
 refused, with the errors on its output, and one without must build.
+
+Each case is also built as a package (`harness/as_package.py`,
+`docs/m4-test-gaps.md` §TG6.11): `Main` is its one exposed module, with
+`main` renamed `program` and documented as a package's rules ask, and
+`geng package validate` must refuse it exactly when `geng make` in the
+package does, with the same errors. Those must have the headers of the
+case's `errors.txt`. A case that uses `Debug` is skipped, since a package may
+not, and its line says so.
 
 Every case is built twice with a `GENG_HOME` the gate makes afresh, and the
 second build, which reads each module's check from its record (§OW26), must
@@ -585,7 +589,11 @@ name it, written from `core`'s `Bitwise` with Z3's own operators and answered
 by Z3's bit-blasting tactic, so that a refutation's values must be ones the
 program can have. The questions the checker asks to find a product's bound
 before it puts an obligation again (`productBounds`, §WR65) are written too,
-of kind `bound` (`m4-refine-wrap.md` §WR80, review-2026-11-21 §8.7). Z3 is `devbox.json`'s, from nixpkgs, a development
+of kind `bound` (`m4-refine-wrap.md` §WR80, review-2026-11-21 §8.7), and
+those that ask whether the hypotheses fix a product's factor to one value
+(`fixedFactors`) of kind `fixed` (`m4-lemmas.md` §LM25). A case with a `std`
+of its own, `refine/trusted`, is built with it beside the repository's, as
+the refine gate builds it. Z3 is `devbox.json`'s, from nixpkgs, a development
 dependency only. `-f` picks programs, `-v` prints every disagreement and each kind's count, and
 `--keep` leaves `.harness-work/oracle/<program>/queries.smt2` and the Z3
 script.
@@ -698,6 +706,12 @@ not what the standard packages' manifests make. `help/found` checks that
 `geng help` finds its pages on disk: beside the front end through a link to
 it, in the directory `GENG_HELP` names (a page added there is listed), and
 refused with exit 1 when `GENG_HELP` names nothing.
+`help/commands` holds every `geng X` a help page, a message or a comment
+names, in the front end's and the backend's sources and the help pages, to a
+command `geng --help` lists. It holds `geng X Y` to a subcommand that
+`geng X --help` lists, `geng help X` to a topic `geng help` lists, and `geng
+help hint X` to a page `geng help hint` lists. 0.1.0 named `geng diff` and
+`geng bump`, which do not exist (`m4-test-gaps.md` §TG6.2).
 `help/examples` compiles every `geng` block of the language guide, the
 testing and simulation pages (the latter's with the simulation package,
 `m4-simulation.md` §SM25), `--llm`'s page and the hints, each wrapped in a module exposing its names and built
@@ -891,7 +905,7 @@ went to `bench/beam-interop`.
 
 **The link agrees with the compiler's.** `Geng.Core.Link` is
 `Core/Program.hs`'s `link` ported onto `Geng.Core`, because a Geng backend
-outside the Haskell binary cannot call the compiler's (`m2-beam.md` §BM17.2).
+could not call the compiler's while that was in Haskell (`m2-beam.md` §BM17.2).
 So every accept case is compiled with `GENG_STAGE_WRITE=passed:`,
 `harness/beam-backend`'s driver is run over the stage directory — which is
 this gate's way in, `geng make` having no way to be asked for the `js` link —
@@ -1094,6 +1108,16 @@ stage is judged on (`judged = { front = ["instructions"] }` in its
 checkers after the front end. `source/local-functions` (§OW42) and
 `source/let-helpers` are the two.
 
+None of those counts sees the C: the native build's stub compiles nothing, so a
+literal written a statement per item in one C function, which clang takes
+minutes and gigabytes over, is linear in every count here (`docs/m4-test-gaps.md`
+§TG6.15). A compile probe's `c_sizes = [n1, n2, n3]` holds the written C's
+largest function, by its statements, to growing at most 1.25 a step and 64
+statements besides (Dgmk141, §TG6.16): the stub, given `GENG_STUB_KEEP`, keeps
+`program.c`, and `run.c_largest` counts it. A table's rows end in `,` and are
+not counted. `source/nested-literals` has it, and turning off Dgmk140's fills
+makes three of its shapes fail ("the C grows").
+
 ```bash
 ./harness/scaling.py -j 4                  # the gate
 ./harness/scaling.py -v --probe set-union  # one probe, every judged count printed
@@ -1120,8 +1144,10 @@ answering as the real one; and faults, stand-ins that talk, and a host's
 files. They also cover the compiler as the program simulated, building
 projects and `core` whole (§SM28). Only `erlc`, `escript` and `clang` are
 stood in for, by recordings of their runs (`backend/recordings/`, made by
-`backend/record.sh`). It prints a line per check and passes when every check
-does.
+`backend/record.sh`). Commands that write are run twice at once: two
+builds, two `cache clean`s, a clean during a build, and two `generate docs
+--html` into one directory (`docs/m4-test-gaps.md` §TG6.10). It prints a
+line per check and passes when every check does.
 
 It joined the gates on 2026-12-15 (`docs/releasing.md` §RL22.12, Dgmk93),
 after two regressions got past all twenty: a stale recording and a native build
@@ -1178,7 +1204,8 @@ Dnene234), each to a recording under `harness/reports/`:
   `package_cases.py`'s packages, each in a repository on this machine:
   a version that does not build, one that may not follow, `bump`'s question
   answered at a terminal, a manifest written in other ways.
-- **`errors/`**: 6,240 errors made at random, at least ten of every
+- **`errors/`**: 6,240 errors made at random by benches that went with
+  the Haskell compiler, at least ten of every
   constructor the parser's and canonicalize's errors have, and each one's
   report. Most are errors no case reaches. The values are committed, since
   what made them read the Haskell's types. **A constructor added since has no
@@ -1197,34 +1224,128 @@ A recording says that something changed, not that it is right: read what
 checkout is; a dependency beside its project is named by its path because each
 case is a repository (Dnene126).
 
-## A few programs' JavaScript, and the backend in Geng against the binary's: `js.py`
+## A few programs' JavaScript: `js.py`
 
-**The recordings.** `harness/js/<case>/` is the JavaScript of fifteen programs
+`harness/js/<case>/` is the JavaScript of fifteen programs
 that have every shape of it between them, `prim-coverage` among them, which
 calls every primitive: plain, optimized, the source map, a simulation, a page
 and a script. What programs do is the other gates' to hold; this shows a
-change in how they are written as text to read. `--recorded-only` runs these
-alone, in seconds, and `--record` writes them again. The maps are recorded as
+change in how they are written as text to read. `--record` writes
+them again. The maps are recorded as
 they are, which is often not where they should point (`docs/open-items.md`).
-
-**The binary's.**
-
-Since the cut (`docs/m4-self-host.md` §SH17, Dnene190) every JavaScript
-build's file is written by the backend in Geng (`internal/js-backend`), on
-the front end's backend worker, and since the front was cut over too (§SH78)
-from the Core in memory; the other gates hold it there. `js.py` holds it to the
-binary's own JavaScript backend, which still writes the file under
-`GENG_FRONT=binary` and `GENG_JS_BACKEND=binary`: it runs `bench/js/run.py` in dev and
-under `--optimize`, which stages every accept case and every `corpus/browser`
-case, emits each variant from the stage with the binary (a bare `.js`, a
-Node script with a source map, a simulation where every extern has one, a
-page with a source map and a script a page loads), has the backend in Geng
-write the same request, and compares the files byte for byte (Dgmk106,
-Dnene188). This half goes when the binary's backend does.
 
 ```bash
 ./harness/js.py -j 8
 ```
+
+## The warning policy: `warning_policy.py`
+
+A warning is a finding, never noise (`docs/m4-test-gaps.md` §TG6.4). Geng's
+compiler gives none. So a warning in a build is a defect in what Geng emitted
+or in the backend, and one in a run is a defect in what the program does to
+its runtime. `harness/warning_policy.py` holds the two patterns:
+
+- **A build** warns with a line that has `Warning: ` (`erlc`, and Node.js
+  running the front end) or `warning: ` (clang, gcc).
+- **A run** warns with a standard-error line that starts `(node:PID) `, which
+  is how Node.js writes every process warning.
+
+`run.py` fails a case whose build or run warns. `geng-beam`'s `erlc` warnings
+are its `miscompiled`, which a case may record (`erlc-warnings`), and a run's
+lines may be the case's `stderr` or `stderr-js`. `suites.py` fails a suite
+whose builds or runs warn, with nothing recorded. `release/session.sh` fails
+a step whose output warns. It runs inside the release images with nothing
+else of this tree, so it carries its own copy of the patterns, and `run.py`
+refuses to start unless that copy is this one (`./harness/warning_policy.py`
+says which).
+
+Emitted C is built with `-Wall -Wextra -Werror` besides, in `run`'s `geng-c`,
+`native` and `suites.py`.
+
+## What the compiler writes for other programs: `outputs.py`
+
+`./harness/outputs.py` reads what the compiler writes for a debugger, an editor
+or a build tool, the way they read it (`docs/m4-test-gaps.md` §TG6.3). 0.1.0
+wrote a source map whose `sourcesContent` had each character past ASCII
+encoded twice, and a JSON report that a control character made invalid, and
+nothing read either back.
+
+- **Every accept case's source map.** Each case is built on `geng-hs` with
+  `--sourcemaps`. The map at the end of the JavaScript must be base64 of UTF-8
+  and parse as strict JSON. It must be version 3, with one `sourcesContent` for
+  each of `sources`, and each source must be its file's text exactly. The map
+  names a source by module, which is read as the case's own module or the one
+  standard package's that has it. Every mapping must be well-formed VLQ and
+  inside its source.
+- **Every reject case's `--report=json`.** Standard error must parse as strict
+  JSON with `"type"` `compile-errors` or `error`.
+
+`accept/source-text-past-ascii` is the odd input: names, strings and comments
+past ASCII, and a tab and control characters in a comment. `run` holds it on
+every target.
+
+    ./harness/outputs.py -j 14
+
+## A release rehearsal: `rehearse.py`
+
+`./harness/rehearse.py` does what cutting a release does, at versions no
+release has had (`docs/m4-test-gaps.md` §TG6.7). Every other gate runs at the
+tree's own version. So two bugs met only while cutting 0.1.1 went unseen: a
+range `bootstrap.js` wrote, which agreed with the front end's only at x.y.0,
+and a `0.1.0` written into the simulated install's cache path.
+
+- **The version is written only where it should be.** In this tree, a line of
+  source code that holds the version, as `Meta.geng` has it, is either one
+  `release/set-version.py` writes or one `harness/rehearse/allowed.txt` lists.
+  An allowed line is another program's version that happens to be the same.
+  Records, fixtures and documents are not source code.
+- **At two other versions,** by default a patch past this one (X.Y.7) and a
+  later major (1.2.3), each in a scratch worktree of this tree's commit and
+  its tracked changes under `.harness-work/rehearse/`:
+  1. `set-version.py`, then a build;
+  2. what is a digest of the standard library, made again: `core-proved`
+     and the simulation's two backend recordings;
+  3. `corpus/resolve/`'s and `corpus/doc/`'s expectations given the new
+     version, its range and its series' floor, in the forms the compiler
+     writes them;
+  4. `resolve`, `docs`, `simulation` and `cache`.
+
+A failure is a place where the version means more than its text. On `main`,
+where there was a `bootstrap.js`, `resolve` failed at 0.2.7 with its old range
+put back.
+
+    ./harness/rehearse.py                # both versions, about an hour
+    ./harness/rehearse.py -V 0.2.9 --keep
+
+## Generated programs: `gen_programs.py` and `gen_run.py`
+
+`./harness/gen_programs.py` writes random well-typed Geng programs, each an
+accept case whose `expected.txt` the generator worked out as it wrote the
+program (`docs/m4-test-gaps.md` §TG6.12, P1's survey). It is a tool, not a
+gate. `./harness/gen_run.py` runs such cases, from outside the corpus, on any
+of `run.py`'s targets, with `--lint` setting `GENG_CORE_LINT`:
+
+```bash
+./harness/gen_programs.py /tmp/gen 3 200          # seed 3, 200 programs, 8 rows, depth 4
+./harness/gen_programs.py /tmp/deep 5 300 8 6     # deeper
+./harness/gen_run.py --lint -j 12 -t geng-hs -t geng-beam -t geng-c /tmp/gen/*
+./harness/gen_programs.py --split /tmp/gen/g3-49 /tmp/rows   # one case a row
+```
+
+A program is the same for the same seed. `--split` is the first step in
+shrinking a failure: each row becomes a case of its own, with its helpers.
+
+## A semver oracle: `semver_oracle.py`
+
+`./harness/semver_oracle.py [FILTER...]` holds `geng package diff` to a
+consumer (`docs/m4-test-gaps.md` §TG6.13, P9's survey). It is a tool, not a
+gate. One package is published at 1.0.0, and an application that lists it
+by path uses everything it exposes every way the tool knows. Each of a list
+of changes is applied, the consumer built again and `diff` asked. A line is
+`ok` when `diff` gives the consumer's verdict (MAJOR when it stops building,
+MINOR when the change only adds), `HOLE` when the consumer broke and `diff`
+said less, and `OVER` when `diff` said MAJOR and this consumer still built.
+It exits 1 on a `HOLE`, and takes about 85 s.
 
 ## What the tests run: `coverage.py`
 
@@ -1247,6 +1368,15 @@ node .harness-work/coverage/tool/app render text .harness-work/coverage/merged.j
 Run it by itself: `suites.py`'s timing tests are among what it runs.
 
 ## Running the gates together
+
+### The release set (Dgmk139, 2026-12-28)
+
+Two gates are for a release, not for every change: `gen`, the generated
+programs (`gen.py`: 200 of seed 3 on `geng-hs`, `geng-beam` and `geng-c` with
+`Core.Lint`, about 40 minutes at `-j 3`, §TG6.12), and `semver-oracle`
+(`semver_oracle.py`, about 90 s, §TG6.13). `gates.py` leaves them out unless
+`--release` asks for the set or `-g` names one. `./harness/gen.py --seed N
+--count M` is the long run on new seeds.
 
 `./harness/gates.py` runs `suites` alone first, since some of the packages'
 suites measure wall-clock time (`docs/m1b-test.md` §TS10.6), and then all the
@@ -1289,7 +1419,7 @@ Every gate's output is the same as a serial run's, line for line, apart from
 `run.py`, which prints in the order its workers finish (as it always has). With
 all seven running, the load average sits near 19 whether `-j` is 3 or 8, and the
 totals were 452 s and 456 s. So the machine is CPU-bound, and the default is
-3. Of that CPU, 96% of a cold compile is the Haskell backend, which
+3. Of that CPU, 96% of a cold compile was the Haskell backend, which
 `build_dev_bin.sh` built with `-f dev`, meaning `-O0`. Since D691
 (`m3-sweep.md` §SW41.1) `devbox run build` builds it `-O2`, as a release is
 built, and `devbox run build-dev` builds the `-O0` one.
@@ -1483,14 +1613,15 @@ A target is a (compiler, backend, runtime) triple, not just a backend.
 | Target | What it is |
 |---|---|
 | `stock-gren` | The published `gren` 0.6.6 from devbox → JS → node. The pre-fork baseline. |
-| `geng-hs` | The Haskell fork in `compiler` on the `geng` branch → JS → node, as it ships. One backend: `Generate.CoreJS` reads `Core.Program.link`'s output and writes JavaScript. Since D169 (`docs/m1b-classes.md` §G47.7) that includes all three Core→Core passes — specialization, decision trees, self tail calls — which are the compiler's default. It is the target where a join point compiles to a labelled block and a `break` rather than to a closure and a call. |
+| `geng-hs` | `compiler/app` → JS → node, as it ships. The name is from when the compiler was in Haskell (`docs/m4-self-host.md` §SH94), and the cases and recordings keep it. One backend: `internal/js-backend` reads `Geng.Core.Link`'s output and writes JavaScript. Since D169 (`docs/m1b-classes.md` §G47.7) that includes all three Core→Core passes — specialization, decision trees, self tail calls — which are the compiler's default. It is the target where a join point compiles to a labelled block and a `break` rather than to a closure and a call. |
 | `geng-hs-nopasses` | The same with `GENG_CORE_PASSES=none`: witnesses passed at run time, pattern matches as nested tests, tail calls as calls. `docs/core.md` C4 says the passes are optional and their output is still Core, so this and `geng-hs` answering identically is what makes that true rather than stated. It was `geng-hs-passes`, the passes turned *on*, until the default flipped on 2026-09-13. |
 | `geng-hs-spec` | The same with `GENG_CORE_PASSES=specialize` and nothing else: a constrained definition is compiled once per witness it is handed and the witness is gone from the emitted program (`docs/m1b-classes.md` §G27). It has a target of its own rather than riding on `geng-hs` because it is the one pass that is not a function of a single module — it reads every module's Core and writes new bindings into the module that declared the generic one — so a failure here is the specializer's and a failure only in `geng-hs` is the three of them interacting. It also sets `GENG_SPECIALIZE_STRICT=1`, which refuses to emit a linked program still carrying a witness node (D127): the corpus running green is the standing form of "the pass is complete on every program we have". |
 | `geng-hs-mono` | `geng-hs` with native's pass list (`NATIVE_PASSES`: `specialize`, `mono`, then the rest) and `GENG_MONO_STRICT=1`. `Core.Pass.Mono` copies every polymorphic definition a program reaches once per shape of its variables and leaves no type variable behind (D491–D493, D498, `docs/m3-native.md` §NA19). It is native's pass and there is no native backend yet, but JavaScript runs what it makes, so the copies, their names and every rewritten reference are held to what the program answered before the pass, and the strict flag refuses a linked program in which a reachable binding still has a type variable. What it cannot see is a wrong shape, since JavaScript erases types; `core-golden.py`'s `mono/` and `accept/mono-shapes` hold that. |
 | `geng-hs-wire` | The same again with `GENG_WIRE=1`: every module is encoded to the C10 wire format, decoded back, and the backend is handed what came out. D90 is why it exists — a codec that nothing calls is a codec whose bugs are found at M2 — and it fails the way the corpus fails, on a program computing a different answer rather than on an assertion. `wire.py` is the other half. |
 | `geng-hs-sim` | `geng-hs` with `--simulate` (`docs/m4-simulation.md` §SM12, §SM13, Dgmk63): each extern that returns a `Task` is its package's simulation from `src/Ext/Sim/`, on the engine's virtual clock, at seed 1. A case that reaches only simulated effects must print what it prints on `geng-hs`, so every such case checks `core`'s simulations against the real externs. A case that reaches an extern with no simulation is refused at build time, EXTERN HAS NO SIMULATION, and is a skip naming the files it lacks, not a failure. `harness/simulation/check.sh` makes the checks a corpus case cannot: seeds, lateness, a program's own simulation, a simulation missing a function, the beam target refused, faults (§SM21), stand-ins that talk, a host's files, and `geng make` with a recorded backend (§SM23). |
+| `geng-hs-node20` | `geng-hs`'s programs run under Node.js 20.12.2, the oldest the release notes promise that devbox offers (`docs/m4-test-gaps.md` §TG6.9, Dgmk137). Its node is `harness/node20`'s own devbox project, so it is on no other target's PATH, and `GENG_HARNESS_NODE20` names another to run in its place. Every other JavaScript target runs the devbox's one Node.js, so a program needing something newer than the floor passes there. A reject case is skipped, since it compiles as it does on `geng-hs`. |
 | `geng-hs-bodies` | `geng-hs` with `GENG_EXTERN_BODIES=1`: every extern that has a Geng body (D222) is compiled as its body, even where JavaScript has an implementation. On every other target the implementation wins, so this is the only place a body runs until a backend without a `js` row exists, and D225 makes it a target over the whole corpus so that an implementation and its body are held to the same answers. `accept/ffi-extern-body`'s `path` row is the one recorded difference, and it is there to show the setting is on. |
-| `geng-hs-staged` | `geng-hs` built as four processes over Core files, one of them Geng, which is `docs/m2-seam.md` §DS3's seam cut (§DS5 items 5 and 6). `Core.Stage`'s two switches make one `geng make` three — the front end writes its Core to a directory, the passes read a directory and write theirs, and the backend reads that one — and `harness/core-pass` is the fourth, between the first two: a Geng program that reads the front end's Core into `Geng.Core`, writes it back with D92–D94's tables and D95's deltas rebuilt from the content (D381), and fails if the bytes are not the ones it read. A directory is a `.corepb` per module beside a `program.corepb` holding D378's roots, target, mode and runtime. `geng-hs-wire` puts Core through the bytes inside one process; this puts it through files between four, one of which is not the Haskell binary. **Reject cases are compiled in one process here**: most refusals come before a program exists, so there would be no directory for a second process to read, and a build that failed for that reason is indistinguishable from one that refused the case. A failure names the stage that ended the build, `geng pass` among them. |
+| `geng-hs-staged` | `geng-hs` built as four processes over Core files, one of them Geng, which is `docs/m2-seam.md` §DS3's seam cut (§DS5 items 5 and 6). `Core.Stage`'s two switches make one `geng make` three — the front end writes its Core to a directory, the passes read a directory and write theirs, and the backend reads that one — and `harness/core-pass` is the fourth, between the first two: a Geng program that reads the front end's Core into `Geng.Core`, writes it back with D92–D94's tables and D95's deltas rebuilt from the content (D381), and fails if the bytes are not the ones it read. A directory is a `.corepb` per module beside a `program.corepb` holding D378's roots, target, mode and runtime. `geng-hs-wire` puts Core through the bytes inside one process; this puts it through files between four, one of which is not the compiler. **Reject cases are compiled in one process here**: most refusals come before a program exists, so there would be no directory for a second process to read, and a build that failed for that reason is indistinguishable from one that refused the case. A failure names the stage that ended the build, `geng pass` among them. |
 | `geng-beam` | The fork's front end and passes, and then a **Geng** backend that writes Erlang: **one process, `geng make Main`**, which is the command a person runs. Inside it the binary is run with `GENG_STAGE_WRITE=passed:`, the stage directory is linked and emitted in that same process — the backend being a Geng package the front end imports (D382, `m2-beam.md` §BM23) — the runtime the compiler carries is written out beside the emitted modules, `erlc` compiles those and each package's `src/Ext/*.erl`, and `geng_escript.erl` writes the escript (§BM24). `erlc` and `escript` come off `PATH`, which `Target.env` puts the devbox profile on; `--erlc=` and `--escript=` point a build at another toolchain (D390). What runs the program is **the escript**, by its shebang and with nothing on the code path: D384's build writes both a directory of `.beam` files and a self-contained escript beside it, and the escript carries the runtime (`m2-beam.md` §BM22). `geng_main:main/1` is what an escript enters and `main/0` is what `erl -s` enters; either way it halts with what `geng_rt:run_main` answered. It is the first target whose runtime is not JavaScript, and the first whose backend is not in the Haskell binary at all (D382): the compiler builds for `target = "beam"`, has no backend for it, and says so only where a backend is needed, so a build that stops at a stage is one the compiler's own front end finishes. **A case the backend has no Erlang for yet is a skip, and the skip says what is missing** — `harness/run.py`'s `Target.unbuilt` — so the corpus measures how far the backend has got rather than being kept to a list. |
 | `geng-c` | The fork built for **`target = "native"`**, as a `native` application running on `os`, as far as a native pipeline exists: the front end, D320's gate, native's passes with `GENG_MONO_STRICT=1`, the passed stage written (`GENG_STAGE_WRITE=passed:`), and then **that stage read back in Geng** by `harness/core-pass`, byte for byte, since `Geng.Core.Wire` is what `internal/c-backend` will read it with (`docs/m3-native.md` §NA20). There is no C backend yet, so a case that builds is **skipped, and the skip says it built** (`Target.unrun`). `GENG_STAGE_WRITE` is in every build's environment, a reject case's too, so a build nothing refuses exits 0 rather than on `NO BACKEND FOR THE TARGET`. A case refused at the gate is a skip naming the externs with no `c` row (`Target.unbuilt`): three today, the ones §NA4 said need rows of their own or a package's. Its features are `geng-beam`'s. |
 | `geng-c-gc` | `geng-c` with the runtime built with `-DGENG_GC_STRESS=1000`: Boehm collects before every thousandth allocation, so an object held only by a pointer Boehm does not recognise is freed and its memory reused, and the output shows it. It holds D521's premise, that with interior pointers off nothing in the heap keeps an object only through a pointer more than 4 KB into it (`docs/m3-native.md` §NA36). It also allocates each object by its header word (D559, `docs/m3-memory.md` §MM11), Boehm's typed allocation with the header's map as the descriptor, so the collector scans only the words the header says are pointers: a header that leaves one out has what it points at freed (`accept/gc-wide-layouts` for the widest structs). `accept/json-deep` is skipped by name (`Target.skipped`): its live heap makes the collections quadratic, and it does not finish. |
@@ -1620,7 +1751,7 @@ than an authored answer — inventing exact error text by hand would test nothin
 | `debug` | accept only: `true` when the case calls `Debug.todo` on purpose, as the one crash every backend has. `--optimize` refuses any `Debug` use, on every target since D346, so `run.py --optimize` skips such a case with that reason. |
 | `parses` | reject only: `false` when the case is refused by the **parser**, so `fmt.py` expects its source not to parse. |
 | `runs-where-recorded` | reject only: `true` when the case's subject is its wording alone, so it runs only on the targets in `error-recorded-for` and is not listed on the others. A syntax error is the front's, and the front is the same on every `geng-*` target, so the `syntax-*` cases run on `geng-hs` alone (`docs/m4-self-host.md` §SH38, Dnene204). |
-| `syntax-error` | reject only: the parse error the binary raises for the case, as Haskell's `show` writes it with its rows and columns, which a build under `GENG_DUMP_SYNTAX=<file>` appends to the file. On a target in `error-recorded-for`, `run.py` compares it after the text, so a case says which `Error/Syntax` constructor its message is, and the front's port is held to the constructor before its message (§SH38, Dnene201). |
+| `syntax-error` | reject only: the parse error the front end raises for the case, as Haskell's `show` writes it with its rows and columns, which a build under `GENG_DUMP_SYNTAX=<file>` appends to the file. On a target in `error-recorded-for`, `run.py` compares it after the text, so a case says which `Error/Syntax` constructor its message is, and the front's port is held to the constructor before its message (§SH38, Dnene201). |
 | `canonicalize-errors` | reject only: each module canonicalize refuses, by name, to its errors' `OneOrMore` tree as Haskell's `show` writes it, which a build under `GENG_DUMP_CANONICAL=<dir>` writes as `<Module>.can-errors.txt`. On a target in `error-recorded-for`, `run.py` compares them after the text, as it does `syntax-error`, so the canonicalizer in Geng is held to the errors and the order they were found in before their messages (`m4-self-host.md` §SH40). |
 | `generated-by` | the script that writes this case's `src/` and `expected.txt`, for a case generated from a specification file rather than written. `accept/graphemes` is the only one: `scripts/unicode-tables.py` reads the pinned `GraphemeBreakTest.txt` and writes both halves, so the case is the conformance suite rather than a reading of it (`docs/m1b-str.md` §T19.2). It is not a D68 exception — nothing is captured from a run — and `--check` on that script is what says the case still matches the file. |
 | `erlc-warnings` | The warnings `erlc` is known to give on the case's BEAM build, each without its place. `geng-beam` fails a build that gives one not listed, and one listed that it no longer gives, so the list comes down with a fix (`m4-terminal.md` §TU20.3, `m3-sweep.md` §SW51). `accept/let-signature-beside-inferred` and `accept/case-of-known-constructor-field` have them. |

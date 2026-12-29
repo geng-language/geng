@@ -1680,8 +1680,11 @@ by the same command.**
   (`search-index.js`) and `llms.txt`, which lists every module's markdown.
 - **The whole tree, every time.** The command keeps what it read as
   `DIR/<package>/package.json` (the manifest's name, version, summary and
-  groups, the README, and `docs.json`), adds the package to
-  `DIR/packages.json`, and writes every page again from every package kept.
+  groups, the README, and `docs.json`), and writes every page again from
+  every package kept: each directory under `DIR` that holds a
+  `package.json`, listed in `DIR/packages.json`. A run writes the tree again
+  if a package was kept while it wrote it, so two runs at once into one
+  tree leave both packages in it (`m4-test-gaps.md` §TG6.10).
   So packages can be documented into one tree in any order and still link to
   each other, and a tree can be written again by a newer renderer from what
   it keeps. `--output FILE.json` writes `docs.json` as well; without it none

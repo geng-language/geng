@@ -6,7 +6,6 @@ module Geng.Front.Interface exposing
     , Union(..)
     , fromModule
     , fromV1
-    , importsFromV1
     , ownOnly
     , toPublicAlias
     , toPublicClass
@@ -17,11 +16,11 @@ module Geng.Front.Interface exposing
     )
 
 {-| A module's interface, as canonicalize reads it: `Gren/Interface.hs`'s
-`Interface`, from `GENG_DUMP_INTERFACE`'s `.iface.pb` (geng-lang
+`Interface`, read from the schema `geng/interface/v1.proto` (geng-lang
 `m4-self-host.md` §SH40, Dnene199), and made from a module the front has
 compiled (`fromModule`, P4 step 4), with `toV1` to write it in the schema.
 
-@docs Interface, Union, Alias, Class, Binop, fromModule, ownOnly, withImports, fromV1, toV1, importsFromV1, toPublicUnion, toPublicAlias, toPublicClass, typeOf
+@docs Interface, Union, Alias, Class, Binop, fromModule, ownOnly, withImports, fromV1, toV1, toPublicUnion, toPublicAlias, toPublicClass, typeOf
 
 -}
 
@@ -115,13 +114,6 @@ toPublicClass class =
 
 
 -- FROM THE SCHEMA
-
-
-{-| The names a module may import, each with its interface's package.
--}
-importsFromV1 : V1.Imports -> Array { name : String, home : String }
-importsFromV1 (V1.Imports imports) =
-    Array.map (\(V1.Import i) -> { name = i.name, home = i.home }) imports.imports
 
 
 {-| -}

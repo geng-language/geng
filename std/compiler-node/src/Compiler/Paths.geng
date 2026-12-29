@@ -1,7 +1,6 @@
 module Compiler.Paths exposing
     --
     ( CacheRoot
-    , backendBinary
     , cacheHome
     , cacheRoot
     , cacheRootToPath
@@ -13,7 +12,7 @@ module Compiler.Paths exposing
 
 {-| Paths commonly used by the compiler.
 
-@docs projectRoot, projectOutline, CacheRoot, cacheRoot, cacheHome, cacheRootToPath, backendBinary, packageSources, exists
+@docs projectRoot, projectOutline, CacheRoot, cacheRoot, cacheHome, cacheRootToPath, packageSources, exists
 -}
 
 import Dict exposing (Dict)
@@ -58,7 +57,7 @@ projectOutlineHelp perm dir =
 
 
 {-| A system specific `Path` to a directory where it's common to cache things. The compiler
-will use this path to store package sources and the backend binary.
+will use this path to store package sources and what it has compiled.
 -}
 type CacheRoot
     = CacheRoot Path
@@ -67,7 +66,7 @@ type CacheRoot
 {-| Construct a [CacheRoot](#CacheRoot) using the current `Platform`, environment variables,
 the user's home directory and the current compiler version: `GENG_HOME` when it
 is set, otherwise the platform's cache directory and `geng`, and in it the
-version. The compiler's front end hands its backend the same home, so everything the compiler caches is in one place.
+version.
 -}
 cacheRoot : Node.Platform -> Dict String String -> Path -> SemanticVersion -> CacheRoot
 cacheRoot platform envVars homeDir grenVersion =
@@ -125,22 +124,6 @@ cacheHome (CacheRoot path) =
 cacheRootToPath : CacheRoot -> Path
 cacheRootToPath (CacheRoot path) =
     path
-
-
-{-| The `Path` where we'll store the backend binary.
--}
-backendBinary : Node.Platform -> CacheRoot -> Path
-backendBinary platform (CacheRoot cache) =
-    let
-        binPath =
-            when platform is
-                Node.Win32 ->
-                    Path.fromPosixString "bin/geng.exe"
-
-                _ ->
-                    Path.fromPosixString "bin/geng"
-    in
-    Path.append binPath cache
 
 
 {-| The `Path` where the compiler keeps the package sources it fetches.

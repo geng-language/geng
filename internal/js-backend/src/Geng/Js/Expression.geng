@@ -12,6 +12,7 @@ module Geng.Js.Expression exposing
     , generate
     , generateField
     , isBool
+    , origin
     , start
     )
 
@@ -45,6 +46,13 @@ type Mode
     | Prod (Dict String String)
 
 
+{-| `home` is the module the expression being generated came from, which the
+source map records as the origin of its positions. `generate` sets it from each
+node's span, whose file `files` names: `self`'s table, the module whose
+definition is being generated, which names the modules inlining and FoldSpec
+copied code in from (`m4-test-gaps.md` §TG6.3). `file` is the file `home` was
+last read from, so that a node in the same one keeps the record; none is -1.
+-}
 type alias Env =
     { mode : Mode
     , ctors : Dict String Ctor
@@ -52,6 +60,9 @@ type alias Env =
     , prims : Dict String String
     , tails : Dict String Join
     , home : Core.ModuleName
+    , file : Int
+    , self : Core.ModuleName
+    , files : Dict Int Core.ModuleName
     , depth : Int
     , makers : Set String
     }
@@ -191,10 +202,20 @@ jsExpr env e =
 
 
 generate : Env -> Core.Expr -> Code
-generate env whole =
+generate outer whole =
     let
         pos =
             start whole.span
+
+        file =
+            UInt32.toInt whole.span.file
+
+        env =
+            if file == outer.file then
+                outer
+
+            else
+                { outer | home = origin outer whole.span, file = file }
     in
     when stringAppend env whole is
         Just pair ->
@@ -316,7 +337,7 @@ localBind env bind =
             bind.binder.name
 
         var e =
-            TrackedVar { home = env.home, pos = start bind.binder.span, name = name, generated = JsName.fromLocal name, value = e }
+            TrackedVar { home = origin env bind.binder.span, pos = start bind.binder.span, name = name, generated = JsName.fromLocal name, value = e }
     in
     when generate env bind.value is
         JsBlock stmts ->
@@ -2391,6 +2412,13 @@ patternLiteral lit =
 
 
 -- SPANS
+
+
+{-| The module a span is in: its file in the definition's table, or the
+definition's own module for a file the table does not name. -}
+origin : Env -> Core.Span -> Core.ModuleName
+origin env sp =
+    Dict.get (UInt32.toInt sp.file) env.files |> Maybe.withDefault env.self
 
 
 start : Core.Span -> JS.Position

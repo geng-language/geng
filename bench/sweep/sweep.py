@@ -272,6 +272,10 @@ class Probe:
     # small for the probe's growth to show: `chosen_seconds = { native = 5.0 }`
     # (m3-scaling.md §SG14, Dnene153).
     chosen_seconds: dict[str, float] = field(default_factory=dict)
+    # A compile probe's sizes at which the scaling gate holds the native C's
+    # largest function to not growing: `c_sizes = [4000, 16000, 64000]`
+    # (m4-test-gaps.md §TG6.16, Dgmk141).
+    c_sizes: list[int] = field(default_factory=list)
 
     @property
     def id(self) -> str:
@@ -327,6 +331,7 @@ def load_probes() -> list[Probe]:
                 rebuild=meta.get("rebuild", False),
                 judged=meta.get("judged", {}),
                 chosen_seconds=meta.get("chosen_seconds", {}),
+                c_sizes=meta.get("c_sizes", []),
             )
         )
     return found
@@ -764,7 +769,7 @@ def compile_point(probe: "Probe", series: dict[str, str], size: int, targets: li
                 state, seconds, rss, out = make(project, t, t.env())
                 add("js-rebuild", state, seconds, rss, out)
 
-    for target, phases in (("native", {"bin": "GENG_BIN", "cc": "GENG_CC"}), ("beam", {"bin": "GENG_BIN", "erlc": "GENG_ERLC"})):
+    for target, phases in (("native", {"cc": "GENG_CC"}), ("beam", {"erlc": "GENG_ERLC"})):
         if target not in targets and not (target == "native" and "gcc" in targets):
             continue
         project = where / target
@@ -772,7 +777,7 @@ def compile_point(probe: "Probe", series: dict[str, str], size: int, targets: li
         t = run.TARGETS[TARGETS[target]]
         log = project / "phases.log"
         env = native_env(project / "cc.log") if target == "native" else t.env()
-        real = {"GENG_BIN": env["GENG_BIN"], "GENG_CC": str(run.devbox_bin() / "clang"), "GENG_ERLC": str(run.devbox_bin() / "erlc")}
+        real = {"GENG_CC": str(run.devbox_bin() / "clang"), "GENG_ERLC": str(run.devbox_bin() / "erlc")}
         env.update({var: phase_wrapper(name, real[var]) for name, var in phases.items()})
         env["GENG_PHASE_LOG"] = str(log)
         if target == "native" and "gcc" in targets:

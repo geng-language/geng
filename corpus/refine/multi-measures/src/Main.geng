@@ -1,0 +1,104 @@
+module Main exposing (Ints(..), count, countWrong, length, main, span, spanNonNegative, sumFrom, sumFromStep, sumPlus, sumPlusCons, sumPlusOf, twoPlusOne, width)
+
+{-| Measures of several arguments (`docs/m4-lemmas.md` §LM24): two `Int`s,
+`span` and the recursive `sumFrom`, and an `Int` with a list, `sumPlus`,
+called in predicates with several arguments, an `Int`'s any term, and in
+code; lemmas and results proved with them, a constant's value refused when it
+is not the measure's, and a call on a list the program wrote read through to
+its end.
+-}
+
+import Task exposing (Task)
+
+
+type Ints
+    = Nil
+    | Cons { head : Int, rest : Ints }
+
+
+-- two Ints, not recursive
+@measure
+span : Int -> Int -> Int
+span lo hi =
+    hi - lo
+
+
+width : (lo : Int where 0 <= lo && lo <= 100) -> (hi : Int where lo <= hi && hi <= 100) -> (r : Int where r == span lo hi)
+width lo hi =
+    hi - lo
+
+
+@lemma
+spanNonNegative : (lo : Int) -> (hi : Int where lo <= hi) -> ({} where 0 <= span lo hi)
+spanNonNegative _ _ =
+    {}
+
+
+-- two Ints, recursive
+@measure
+sumFrom : Int -> Int -> Int
+sumFrom lo hi =
+    if hi <= lo then
+        0
+
+    else
+        lo + sumFrom (lo + 1) hi
+
+
+@lemma
+sumFromStep : (lo : Int where 0 <= lo) -> (hi : Int where lo < hi) -> ({} where sumFrom lo hi == lo + sumFrom (lo + 1) hi)
+sumFromStep _ _ =
+    {}
+
+
+-- an Int and a list
+@measure
+sumPlus : Int -> Ints -> Int
+sumPlus k xs =
+    when xs is
+        Nil ->
+            0
+
+        Cons { head, rest } ->
+            head + k + sumPlus k rest
+
+
+sumPlusCons : (k : Int) -> (x : Int) -> (xs : Ints) -> (r : Ints where sumPlus k r == x + k + sumPlus k xs)
+sumPlusCons _ x xs =
+    Cons { head = x, rest = xs }
+
+
+sumPlusOf : (k : Int) -> (xs : Ints) -> (r : Int where r == sumPlus k xs)
+sumPlusOf k xs =
+    sumPlus k xs
+
+
+@measure
+length : Ints -> Int
+length xs =
+    when xs is
+        Nil ->
+            0
+
+        Cons { rest } ->
+            1 + length rest
+
+
+twoPlusOne : (r : Int where r == 6)
+twoPlusOne =
+    sumPlus 1 (Cons { head = 1, rest = Cons { head = 3, rest = Nil } })
+
+
+count : (r : Int where r == span 2 7)
+count =
+    5
+
+
+countWrong : (r : Int where r == span 2 7)
+countWrong =
+    6
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

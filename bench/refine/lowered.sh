@@ -32,7 +32,7 @@ runtime = "node"
 EOF
 
 (cd "$work/project" &&
-  GENG_BIN="$fork/geng" GENG_DUMP_IR="$work/dump" GENG_HOME="$work/home" \
+  GENG_DUMP_IR="$work/dump" GENG_HOME="$work/home" \
     "$fork/app" make Case --output=/dev/null >/dev/null 2>&1)
 
 if [[ "${1:-}" == "--check" ]]; then

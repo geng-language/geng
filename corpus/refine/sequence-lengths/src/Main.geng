@@ -1,0 +1,97 @@
+module Main exposing (Run, appendLen, flattenLen, main, missesLen, needsTwo, pushLen, pushTwice, pushedLen, runText, sameLen, sliceLen, tooLong, usesLen)
+
+{-| The length of a sequence a predicate makes (`m4-lemmas.md` §LM48,
+Dbee33): of a measure's call, `Bytes.length (runText runs)`, and of what
+`core`'s sequence functions make, `Array.length (Array.pushLast x xs)`. The
+checker reads each as the sequence's own length, which the sequence's
+definitions say: a push is one longer, a join as long as its two parts.
+`tooLong` promises a push of a run makes the bytes longer, which an empty
+run does not, and `missesLen` gives `needsTwo` runs of one byte more than
+none; both are refuted.
+-}
+
+import Bytes exposing (Bytes)
+import Task exposing (Task)
+
+
+main : Task Never {}
+main =
+    Task.succeed {}
+
+
+type alias Run =
+    { control : Bool, bytes : Bytes, name : String }
+
+
+{-| The bytes runs send, in order. -}
+@measure
+runText : Array Run -> Bytes
+runText runs =
+    Array.foldl (\r acc -> Bytes.flatten [ acc, r.bytes ]) Bytes.empty runs
+
+
+{-| The length of the bytes the runs are. -}
+sameLen : (runs : Array Run) -> (bytes : Bytes where runText runs == bytes) -> (r : Int where r == Bytes.length (runText runs))
+sameLen runs bytes =
+    Bytes.length bytes
+
+
+{-| A run pushed adds its bytes' length. -}
+pushLen : (runs : Array Run) -> (run : Run) -> (r : Array Run where Bytes.length (runText r) == Bytes.length (runText runs) + Bytes.length run.bytes)
+pushLen runs run =
+    Array.pushLast run runs
+
+
+{-| Two pushed add both. -}
+pushTwice : (runs : Array Run) -> (a : Run) -> (b : Run) -> (r : Array Run where Bytes.length (runText r) == Bytes.length (runText runs) + Bytes.length a.bytes + Bytes.length b.bytes)
+pushTwice runs a b =
+    Array.pushLast b (Array.pushLast a runs)
+
+
+{-| Runs whose bytes are at least two long. -}
+needsTwo : (runs : Array Run where Bytes.length (runText runs) >= 2) -> Int
+needsTwo runs =
+    Array.length runs
+
+
+{-| A run of two bytes pushed onto any runs is enough for `needsTwo`. -}
+usesLen : Array Run -> (run : Run where Bytes.length run.bytes == 2) -> Int
+usesLen runs run =
+    needsTwo (pushLen runs run)
+
+
+{-| A run of one byte is not: the runs before it may send none. Refuted. -}
+missesLen : Array Run -> (run : Run where Bytes.length run.bytes == 1) -> Int
+missesLen runs run =
+    needsTwo (pushLen runs run)
+
+
+{-| A run pushed need not make the bytes longer: its own may be empty.
+Refuted. -}
+tooLong : (runs : Array Run) -> Run -> (r : Array Run where Bytes.length (runText r) > Bytes.length (runText runs))
+tooLong runs run =
+    Array.pushLast run runs
+
+
+{-| A push is one longer. -}
+pushedLen : (xs : Array Int where Array.length xs < 1000) -> (x : Int) -> (r : Int where r == Array.length (Array.pushLast x xs))
+pushedLen xs x =
+    Array.length xs + 1
+
+
+{-| What code appends is what the predicate appends. -}
+appendLen : (xs : Array Int) -> (ys : Array Int) -> (r : Int where r == Array.length (Array.append xs ys))
+appendLen xs ys =
+    Array.length (Array.append xs ys)
+
+
+{-| Two `Bytes` joined are as long as both. -}
+flattenLen : (a : Bytes where Bytes.length a < 1000) -> (b : Bytes where Bytes.length b < 1000) -> (r : Int where r == Bytes.length (Bytes.flatten [ a, b ]))
+flattenLen a b =
+    Bytes.length a + Bytes.length b
+
+
+{-| A slice in range is as long as its range. -}
+sliceLen : (b : Bytes) -> (n : Int where 0 <= n && n <= Bytes.length b) -> (r : Int where r == Bytes.length (Bytes.slice 0 n b))
+sliceLen b n =
+    n

@@ -58,7 +58,6 @@ makeWith output fs title name names check =
         -- (releasing.md Dgmk84); harness/native.py checks the search.
         |> Simulation.withEnvironment
             (Dict.singleton "GENG_STD" "/geng/std"
-                |> Dict.set "GENG_FRONT" "geng"
                 |> Dict.set "GENG_CC" "clang"
             )
         |> Simulation.withPrograms (Recorded.tools fs places)
@@ -127,6 +126,21 @@ main =
                                 |> Task.andThen (\js -> expect "out.js says hello" "yes" (yes (String.contains "hello" js)))
                                 |> Task.andThen (\_ -> exists fs (work ++ "/geng.lock"))
                                 |> Task.andThen (\b -> expect "geng.lock is written" "yes" (yes b))
+                                |> Task.andThen (\_ -> noStage fs)
+                        )
+                    , make fs
+                        "two builds at once in one project both build it"
+                        "hello"
+                        (\_ ->
+                            -- The first build made the cache; these two
+                            -- start together, as two terminals' do
+                            -- (m4-test-gaps.md §TG6.10, P13).
+                            FileSystem.remove fs { recursive = False } (Path.fromPosixString (work ++ "/out.js"))
+                                |> Task.mapError FileSystem.errorToString
+                                |> Task.andThen (\_ -> Task.concurrent [ build "out.js" fs, build "out.js" fs ])
+                                |> Task.andThen (\statuses -> expect "the exit statuses" "0 0" (statuses |> Array.map String.fromInt |> String.join " "))
+                                |> Task.andThen (\_ -> read fs (work ++ "/out.js"))
+                                |> Task.andThen (\js -> expect "out.js says hello" "yes" (yes (String.contains "hello" js)))
                                 |> Task.andThen (\_ -> noStage fs)
                         )
                     , make fs

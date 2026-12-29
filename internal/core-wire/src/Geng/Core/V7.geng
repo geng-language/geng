@@ -53,6 +53,7 @@ module Geng.Core.V7 exposing
     , Pattern(..)
     , Pattern_Pattern(..)
     , Program(..)
+    , ProofBudget(..)
     , QualName(..)
     , RecGroup(..)
     , Root(..)
@@ -118,6 +119,7 @@ module Geng.Core.V7 exposing
     , decodePRecord
     , decodePattern
     , decodeProgram
+    , decodeProofBudget
     , decodeQualName
     , decodeRecGroup
     , decodeRoot
@@ -176,6 +178,7 @@ module Geng.Core.V7 exposing
     , defaultPRecord
     , defaultPattern
     , defaultProgram
+    , defaultProofBudget
     , defaultQualName
     , defaultRecGroup
     , defaultRoot
@@ -237,6 +240,7 @@ module Geng.Core.V7 exposing
     , encodePRecord
     , encodePattern
     , encodeProgram
+    , encodeProofBudget
     , encodeQualName
     , encodeRecGroup
     , encodeRoot
@@ -1645,6 +1649,9 @@ type Module
         , measures : Array.Array Basics.UInt32
         , marks : Array.Array Meant
         , candidates : Array.Array Basics.UInt32
+        , trusted : Array.Array Basics.UInt32
+        , lemmas : Array.Array Basics.UInt32
+        , proofBudgets : Array.Array ProofBudget
         , unknown_fields : Array.Array Protobuf.Unknown.Field
         }
 
@@ -1672,6 +1679,9 @@ defaultModule =
         , measures = []
         , marks = []
         , candidates = []
+        , trusted = []
+        , lemmas = []
+        , proofBudgets = []
         , unknown_fields = []
         }
 
@@ -1743,6 +1753,15 @@ decodeModule =
                     22 ->
                         Maybe.Just (Protobuf.Decode.repeated Protobuf.Decode.uint32 (\(Module m) -> m.candidates) (\v (Module m) -> Module { m | candidates = v }))
 
+                    23 ->
+                        Maybe.Just (Protobuf.Decode.repeated Protobuf.Decode.uint32 (\(Module m) -> m.trusted) (\v (Module m) -> Module { m | trusted = v }))
+
+                    24 ->
+                        Maybe.Just (Protobuf.Decode.repeated Protobuf.Decode.uint32 (\(Module m) -> m.lemmas) (\v (Module m) -> Module { m | lemmas = v }))
+
+                    25 ->
+                        Maybe.Just (Protobuf.Decode.repeated decodeProofBudget (\(Module m) -> m.proofBudgets) (\v (Module m) -> Module { m | proofBudgets = v }))
+
                     _ ->
                         Maybe.Nothing
         , unknown = \u (Module m) -> Module { m | unknown_fields = Array.pushLast u m.unknown_fields }
@@ -1773,6 +1792,56 @@ encodeModule =
             , Protobuf.Encode.repeated Protobuf.Encode.uint32 20 m.measures
             , Protobuf.Encode.repeated encodeMeant 21 m.marks
             , Protobuf.Encode.repeated Protobuf.Encode.uint32 22 m.candidates
+            , Protobuf.Encode.repeated Protobuf.Encode.uint32 23 m.trusted
+            , Protobuf.Encode.repeated Protobuf.Encode.uint32 24 m.lemmas
+            , Protobuf.Encode.repeated encodeProofBudget 25 m.proofBudgets
+            , Protobuf.Encode.unknown m.unknown_fields
+            ]
+        )
+
+
+type ProofBudget
+    = ProofBudget
+        { name : Basics.UInt32
+        , tests : Basics.UInt32
+        , unknown_fields : Array.Array Protobuf.Unknown.Field
+        }
+
+
+defaultProofBudget : ProofBudget
+defaultProofBudget =
+    ProofBudget
+        { name = 0
+        , tests = 0
+        , unknown_fields = []
+        }
+
+
+decodeProofBudget : Protobuf.Decode.Decoder ProofBudget
+decodeProofBudget =
+    Protobuf.Decode.message
+        { default = defaultProofBudget
+        , field =
+            \number ->
+                when number is
+                    1 ->
+                        Maybe.Just (Protobuf.Decode.field Protobuf.Decode.uint32 (\v (ProofBudget m) -> ProofBudget { m | name = v }))
+
+                    2 ->
+                        Maybe.Just (Protobuf.Decode.field Protobuf.Decode.uint32 (\v (ProofBudget m) -> ProofBudget { m | tests = v }))
+
+                    _ ->
+                        Maybe.Nothing
+        , unknown = \u (ProofBudget m) -> ProofBudget { m | unknown_fields = Array.pushLast u m.unknown_fields }
+        }
+
+
+encodeProofBudget : Protobuf.Encode.Encoder ProofBudget
+encodeProofBudget =
+    Protobuf.Encode.message
+        (\(ProofBudget m) ->
+            [ Protobuf.Encode.field Protobuf.Encode.uint32 1 m.name
+            , Protobuf.Encode.field Protobuf.Encode.uint32 2 m.tests
             , Protobuf.Encode.unknown m.unknown_fields
             ]
         )

@@ -28,6 +28,8 @@ import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import warning_policy
+
 REPO = Path(__file__).resolve().parent.parent
 CORPUS = REPO / "corpus"
 WORK = REPO / ".harness-work"
@@ -502,6 +504,24 @@ class Target:
         return runner_source(case.shape, case.meta, "task-main" in self.features)
 
 
+def c_largest(text: str) -> int:
+    """The statements of the largest function in a program's C: the lines that
+    end in `;` between a function's head, at the start of a line, and its
+    closing brace there. A table's rows end in `,` and are not counted
+    (Dgmk141, `docs/m4-test-gaps.md` §TG6.16)."""
+    most = n = 0
+    inside = False
+    for line in text.splitlines():
+        if not inside:
+            if line.endswith("{") and "(" in line and "=" not in line and not line.startswith((" ", "#", "struct", "typedef", "/*")):
+                inside, n = True, 0
+        elif line == "}":
+            most, inside = max(most, n), False
+        elif line.rstrip().endswith(";"):
+            n += 1
+    return most
+
+
 def devbox_bin() -> Path:
     return REPO / ".devbox" / "nix" / "profile" / "default" / "bin"
 
@@ -582,18 +602,13 @@ class StockGren(GrenJsTarget):
         return ["gren"]
 
 
-class GengHaskell(GrenJsTarget):
-    """The Haskell fork in `compiler`, on the `geng` branch.
+class GengJs(GrenJsTarget):
+    """Geng, `compiler/app`, making JavaScript for node: `internal/js-backend`
+    links the program and writes it. `devbox run build` in `compiler` makes it.
 
-    Built by `devbox run build` in that checkout, which produces the `geng`
-    backend binary and the `app` front-end bundle.
-
-    One compiler with one backend: `Generate.CoreJS` reads `Core.Program.link`'s
-    output and writes JavaScript. There were four `geng-*` targets until the old
-    pipeline was retired (`docs/m1a-js-on-core.md` §J18), because both pipelines
-    were in the binary and the corpus ran every case through each. `stock-gren`
-    is what remains of that comparison, and it is the half that was always the
-    oracle: it predates the fork.
+    The name is from when the compiler was in Haskell and one in Geng was to be
+    beside it (`docs/m4-self-host.md` §SH94). `stock-gren` is the oracle here: it
+    predates the fork.
 
     It is the compiler as it ships, so it runs the Core->Core passes, which are
     the default since D169 (`docs/m1b-classes.md` §G47.7): specialization,
@@ -820,7 +835,7 @@ class GengHaskell(GrenJsTarget):
         base = super().available()
         if base:
             return base
-        if not (self.root / "geng").exists() or not (self.root / "app").exists():
+        if not (self.root / "app").exists():
             return (
                 "not built — run `devbox run build` in compiler"
             )
@@ -828,15 +843,12 @@ class GengHaskell(GrenJsTarget):
 
     def env(self) -> dict[str, str]:
         e = super().env()
-        e["GENG_BIN"] = str(self.root / "geng")
         e["GENG_STD"] = str(FORK_STD)
         return e
 
-    def gren(self, binary: bool = False) -> list[str]:
-        """The command line, `compiler/app`. For the front end in Haskell it is
-        node's build of it, which alone can start that (m4-self-host.md §SH89)."""
-        binary = binary or os.environ.get("GENG_FRONT") == "binary"
-        return [str(self.root / ("app-node" if binary else "app"))]
+    def gren(self) -> list[str]:
+        """The command line, `compiler/app`."""
+        return [str(self.root / "app")]
 
     def core(self) -> str:
         return f"local:{FORK_CORE}"
@@ -883,7 +895,7 @@ class GengHaskell(GrenJsTarget):
         return "geng.toml", "\n".join(lines) + "\n"
 
 
-class GengNoPasses(GengHaskell):
+class GengNoPasses(GengJs):
     """The fork with every Core->Core pass turned off.
 
     `docs/core.md` C4 says decision-tree construction is an *optional* pass
@@ -908,7 +920,7 @@ class GengNoPasses(GengHaskell):
         return e
 
 
-class GengSpecialize(GengHaskell):
+class GengSpecialize(GengJs):
     """The fork with specialization on, and nothing else.
 
     `docs/m1b-classes.md` §G27 is the pass and this is its gate: the same
@@ -943,7 +955,7 @@ class GengSpecialize(GengHaskell):
         return e
 
 
-class GengMono(GengHaskell):
+class GengMono(GengJs):
     """The fork with native's passes, monomorphization among them, run on node.
 
     `Core.Pass.Mono` is the native target's (D491, `docs/m3-native.md` §NA19):
@@ -970,7 +982,7 @@ class GengMono(GengHaskell):
         return e
 
 
-class GengArrayTransient(GengHaskell):
+class GengArrayTransient(GengJs):
     """The fork with JavaScript's passes and `arraytr`, run on node.
 
     `Core.Pass.ArrayTransient` (D697, `docs/m3-pushlast.md` §PL16) is the
@@ -993,7 +1005,7 @@ class GengArrayTransient(GengHaskell):
         return e
 
 
-class GengSimulate(GengHaskell):
+class GengSimulate(GengJs):
     """The fork with `--simulate`: every effect on the engine's virtual clock.
 
     `docs/m4-simulation.md` §SM12, Dgmk63. A simulation build takes each
@@ -1035,7 +1047,48 @@ class GengSimulate(GengHaskell):
         return None
 
 
-class GengWire(GengHaskell):
+# `GENG_HARNESS_NODE20` names another node to run in its place, to find which
+# release of 20 a case first passes on (m4-test-gaps.md §TG6.9).
+NODE20 = Path(os.environ.get("GENG_HARNESS_NODE20") or REPO / "harness" / "node20" / ".devbox" / "nix" / "profile" / "default" / "bin" / "node")
+
+
+class GengNode20(GengJs):
+    """`geng-hs`'s programs run under Node.js 20.12.2, the oldest engine the
+    release notes promise that devbox offers (Dgmk69, Dgmk137;
+    m4-test-gaps.md §TG6.9, P5).
+
+    Every other JavaScript target runs the devbox's one Node.js, so a program
+    that needs something newer than the floor passes everywhere. Bug 1 of
+    §TG1 was one: a name with a letter past the engine's Unicode stopped the
+    program loading, and the harness's engine knew the letter. 20.12.2 is at
+    Unicode 15.0. Its own devbox project, `harness/node20`, keeps its `node`
+    off every other target's PATH. A reject case compiles here exactly as it
+    does on `geng-hs`, so it is skipped.
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.name = "geng-hs-node20"
+        self.description = "geng-hs's programs under Node.js 20.12.2, the oldest the notes promise"
+
+    def available(self) -> str | None:
+        base = super().available()
+        if base:
+            return base
+        if not NODE20.exists():
+            return f"no node at {NODE20} (run `devbox install` in harness/node20)"
+        return None
+
+    def skipped(self, case: "Case") -> str | None:
+        if case.kind == "reject":
+            return "a reject case compiles as it does on geng-hs"
+        return None
+
+    def run_cmd(self, output: str) -> list[str]:
+        return [str(NODE20), output]
+
+
+class GengWire(GengJs):
     """The fork with every module put through the Core wire format.
 
     `docs/core.md` C10 is the wire format and D90 is why this target exists: a
@@ -1062,7 +1115,7 @@ class GengWire(GengHaskell):
         return e
 
 
-class GengBodies(GengHaskell):
+class GengBodies(GengJs):
     """The fork with every extern that has a Geng body compiled as its body.
 
     D222 lets an `@extern` carry a Geng body, which a backend with no row in the
@@ -1090,7 +1143,7 @@ class GengBodies(GengHaskell):
         return e
 
 
-class GengStaged(GengHaskell):
+class GengStaged(GengJs):
     """The fork with the driver seam cut: a build is four processes, one of
     them Geng.
 
@@ -1117,7 +1170,7 @@ class GengStaged(GengHaskell):
     a Geng program produced, and a divergence ends the build at the stage that
     caused it rather than surviving into the answer. It is folded into this
     target rather than given one of its own because a second target would
-    re-run the same three Haskell processes for a claim this one already
+    re-run the same three processes for a claim this one already
     makes, at four times the cost of the process it is here to add.
 
     __Only accept cases are staged.__ A reject case's subject is a refusal,
@@ -1369,7 +1422,7 @@ def erlc_warnings(text: str) -> list[str]:
     ]
 
 
-class GengBeam(GengHaskell):
+class GengBeam(GengJs):
     """The fork's front end and passes, and a Geng backend that writes Erlang.
 
     `docs/m2-beam.md` §BM17.8's fourth commit, and the first target whose
@@ -1496,7 +1549,7 @@ class GengBeam(GengHaskell):
         return ["./" + output]
 
 
-class GengC(GengHaskell):
+class GengC(GengJs):
     """The fork built for `target = "native"`: `geng make`, which runs the
     front end, D320's gate and native's passes, then `internal/c-backend` and
     the C compiler in the same process (`Terminal.Native`, §NA25), and then
@@ -1772,7 +1825,7 @@ JS_PASSES = ["specialize", "foldspec", "transient", "arraypop", "inlinematch", "
 ABLATED = ["foldspec", "transient", "arraypop", "inlinematch", "float", "floatin", "case", "inplace"]
 
 
-class GengWithout(GengHaskell):
+class GengWithout(GengJs):
     """`geng-hs` with one of its passes taken out (review-2026-11-21 §8.7).
 
     No pass but `specialize` has unit tests, and nothing tests two together:
@@ -1956,13 +2009,14 @@ TARGETS: dict[str, Target] = {
     t.name: t
     for t in [
         StockGren(),
-        GengHaskell(),
+        GengJs(),
         GengNoPasses(),
         GengSpecialize(),
         GengMono(),
         GengArrayTransient(),
         GengWire(),
         GengSimulate(),
+        GengNode20(),
         GengBodies(),
         GengStaged(),
         GengBeam(),
@@ -2426,6 +2480,9 @@ def run_reject(ws: Workspace, case: Case, timeout: int) -> Result:
             FAIL,
             "compiled, but the case must be rejected",
         )
+    crash = crashed(proc)
+    if crash is not None:
+        return Result(case, ws.target.name, FAIL, crash, normalize(proc.stderr + "\n" + proc.stdout) + "\n")
 
     # The rejection is the specification; the wording is not. `expected.txt` is
     # checked only against the compiler it was recorded for, because Geng's
@@ -2490,7 +2547,7 @@ def run_reject(ws: Workspace, case: Case, timeout: int) -> Result:
 
 def canonicalize_errors(dump: Path) -> dict[str, str]:
     """What `GENG_DUMP_CANONICAL` wrote for each module canonicalize refused:
-    its name, to the errors' tree as Haskell's `show` writes it (§SH40)."""
+    its name, to the errors' tree as a derived `show` in Haskell writes it (§SH40)."""
     return {f.name[: -len(".can-errors.txt")]: f.read_text().rstrip("\n") for f in sorted(dump.rglob("*.can-errors.txt"))}
 
 
@@ -2508,6 +2565,21 @@ def runs_on(case: Case, target: "Target") -> bool:
     front is the same on every `geng-*` target, so running it on the others
     would refuse it 22 more times and check nothing more (§SH38, Dnene204)."""
     return case.meta.get("runs-where-recorded") is not True or recorded(case, target)
+
+
+def crashed(proc: subprocess.CompletedProcess) -> str | None:
+    """Why a compile was a crash, not a refusal: the front end ended by a
+    signal (a negative status), or its status 128 and a signal's number, which
+    it passes on when a signal ended the backend, with the report that says so
+    (m4-test-gaps.md §TG3 P7). A reject case passed on any non-zero status, so
+    a crash counted as the refusal it asked for, and an accept case's crash read
+    as a build that failed."""
+    rc = proc.returncode
+    if rc < 0:
+        return f"the compiler crashed: signal {-rc}"
+    if "THE COMPILER BACKEND CRASHED" in proc.stderr or 128 < rc < 128 + 32:
+        return f"the compiler crashed: status {rc}, signal {rc - 128}" if rc > 128 else "the compiler crashed"
+    return None
 
 
 def run_accept(ws: Workspace, case: Case, timeout: int) -> Result:
@@ -2528,13 +2600,23 @@ def run_accept(ws: Workspace, case: Case, timeout: int) -> Result:
             case,
             ws.target.name,
             FAIL,
-            f"did not compile{built.where}",
+            (crashed(proc) or "did not compile") + built.where,
             normalize(proc.stderr + "\n" + proc.stdout) + "\n",
         )
 
     miscompiled = ws.target.miscompiled(built, case)
     if miscompiled is not None:
         return Result(case, ws.target.name, FAIL, miscompiled, normalize(proc.stderr + "\n" + proc.stdout) + "\n")
+
+    # A warning in the build, the backend's or the C compiler's, is a defect
+    # in what Geng emits (harness/warning_policy.py, m4-test-gaps.md §TG6.4).
+    # `erlc`'s, `Warning: `, are `geng-beam`'s `miscompiled`, which a case
+    # may record.
+    warned = warning_policy.in_build(proc.stdout + proc.stderr)
+    if isinstance(ws.target, GengBeam):
+        warned = [w for w in warned if "Warning: " not in w]
+    if warned:
+        return Result(case, ws.target.name, FAIL, f"the build warns: {warned[0]}", normalize(proc.stderr + "\n" + proc.stdout) + "\n")
 
     unrun = ws.target.unrun()
     if unrun is not None:
@@ -2577,6 +2659,14 @@ def run_accept(ws: Workspace, case: Case, timeout: int) -> Result:
     unanswered = ws.target.unanswered(run)
     if unanswered is not None:
         return Result(case, ws.target.name, SKIP, unanswered)
+
+    # A warning Node.js gives the program is a defect in what the program
+    # does to its runtime, unless the case's `stderr` or `stderr-js` says it
+    # is what the program writes (harness/warning_policy.py, §TG6.4).
+    expected_stderr = set(case.meta.get("stderr") or []) | set(case.meta.get("stderr-js") or [])
+    node_warned = [w for w in warning_policy.in_run(normalize(run.stderr)) if w not in expected_stderr]
+    if node_warned:
+        return Result(case, ws.target.name, FAIL, f"Node.js warns: {node_warned[0]}", normalize(run.stderr) + "\n")
 
     got = normalize(case.stdout_text(run))
     want = normalize(case.expected())
@@ -2862,6 +2952,16 @@ def main() -> int:
     ap.add_argument("--list-targets", action="store_true")
     ap.add_argument("--list", action="store_true", help="list cases and exit")
     args = ap.parse_args()
+    # The release gate's copy of the warning policy is this one (§TG6.4).
+    differs = warning_policy.session_differs()
+    if differs is not None:
+        sys.exit(differs)
+    # The expression-shapes cases are written by a script, so a hand edit, or
+    # a change to the script not run again, is a failure here (m4-test-gaps.md
+    # §TG6.8).
+    shapes = subprocess.run([sys.executable, str(REPO / "scripts" / "expression-shapes.py"), "--check"])
+    if shapes.returncode != 0:
+        return 1
 
     global OPTIMIZE, WORK
     OPTIMIZE = args.optimize

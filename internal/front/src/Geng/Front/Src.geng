@@ -28,6 +28,7 @@ module Geng.Front.Src exposing
     , Value
     , VarType(..)
     , getName
+    , unnamed
     )
 
 {-| The binary's source tree, `AST/Source.hs`, without the comments the
@@ -38,7 +39,7 @@ Haskell's (§SH54, Dnene213).
 A string or a character is its `ES.String`, the escaped text the binary
 keeps; an integer its decimal text; a float its text.
 
-@docs Module, getName, Import, Exposing, Exposed, Privacy, Docs, DocComment, Value, Class, ClassMethod, Instance, Union, UnionVariant, Alias, Infix, Expr, Expr_, VarType, ExternImpl, Def, Pattern, Pattern_, RecordFieldPattern, IntFormat, Type, Type_, Annotation, Constraint
+@docs Module, getName, unnamed, Import, Exposing, Exposed, Privacy, Docs, DocComment, Value, Class, ClassMethod, Instance, Union, UnionVariant, Alias, Infix, Expr, Expr_, VarType, ExternImpl, Def, Pattern, Pattern_, RecordFieldPattern, IntFormat, Type, Type_, Annotation, Constraint
 
 -}
 
@@ -64,7 +65,17 @@ type alias Module =
     , affines : Array (Located String)
     , measures : Array { name : Located String, source : String }
     , candidates : Array (Located String)
+    , trusted : Array (Located String)
+    , lemmas : Array (Located String)
+    , proofBudgets : Array { name : Located String, budget : Located String }
     }
+
+
+{-| The name a refined type written with none is given, `({} where P)`
+(geng-lang `m4-lemmas.md` §LM20): one no program can write. -}
+unnamed : String
+unnamed =
+    "_"
 
 
 {-| -}

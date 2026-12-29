@@ -394,28 +394,39 @@ separator gives a piece per character, none for an empty string.
 @externPure(erlang, "geng_core_string", "split")
 split : (sep : String) -> String -> (r : Array String where 1 <= Array.length r || String.count sep == 0)
 split sep string =
-    if primEq sep "" then
+    let
+        sepEnd =
+            primEnd sep
+    in
+    if sepEnd == 0 then
         -- A codepoint each. JavaScript's `split("")` cut an astral character
         -- into its two surrogates, which a `String` cannot hold (D209).
         foldl (\c acc -> Array.Builder.pushLast (fromChar c) acc) (Array.Builder.empty 0) string
             |> Array.Builder.toArray
 
     else
-        splitHelp sep (primEnd sep) string (Offset 0) (Array.Builder.empty 0)
+        splitHelp sep sepEnd string (primEnd string) 0 (Array.Builder.empty 0)
 
 
-splitHelp : String -> Int -> String -> Offset -> (taken acc : Array.Builder.Builder String) -> (r : Array String where 1 <= Array.length r)
-splitHelp sep sepEnd string (Offset start) acc =
+{-| The pieces from `start` on. Each search starts past the last match, a
+separator not being empty, so `end - start` goes down and the recursion ends
+(`m4-lemmas.md` §LM12, Dbee9). Two tests that never hold for what `split`
+gives end it too: a `start` past `end`, which shows `end - start` is at least
+0, and a match that would end past `end`, which keeps `found + sepEnd`
+inside `Int`; no contract says a match ends inside the string.
+-}
+splitHelp : (sep : String where 1 <= String.count sep) -> (sepEnd : Int where 1 <= sepEnd) -> String -> (end : Int where 0 <= end) -> Int -> (taken acc : Array.Builder.Builder String) -> (r : Array String where 1 <= Array.length r)
+splitHelp sep sepEnd string end start acc =
     let
         found =
             primFind string sep start
     in
-    if found < 0 then
-        Array.Builder.pushLast (primSlice string start (primEnd string)) acc
+    if found < 0 || end < start || end - sepEnd < found then
+        Array.Builder.pushLast (primSlice string start end) acc
             |> Array.Builder.toArray
 
     else
-        splitHelp sep sepEnd string (Offset (found + sepEnd)) (Array.Builder.pushLast (primSlice string start found) acc)
+        splitHelp sep sepEnd string end (found + sepEnd) (Array.Builder.pushLast (primSlice string start found) acc)
 
 
 {-| Put many strings together with a given separator.
@@ -2071,8 +2082,12 @@ primEnd : (s : String) -> (r : Int where 0 <= r && 0 <= String.count s && (r == 
 primSlice : String -> Int -> Int -> String
 
 
+{-| The offset of the first `sub` in `s` at or after `start`, or -1. Every
+backend clamps `start` to the string, so a match is at `start` or after it;
+an empty `sub` is found at the clamped offset, which for a `start` past the
+end is before it (`m4-lemmas.md` §LM12). -}
 @prim("str_find")
-primFind : String -> String -> Int -> Int
+primFind : String -> (sub : String) -> (start : Int) -> (r : Int where r < 0 || start <= r || String.count sub == 0)
 
 
 @prim("str_find_last")
