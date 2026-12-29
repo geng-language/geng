@@ -1,0 +1,27 @@
+module Main exposing (run)
+
+{-| `accept/httpclient-crash-in-continuation`, shortened, with one token changed
+so that it is refused with TYPE MISMATCH: “The right side of (|>) needs to
+be a function so I can pipe arguments to it!”. Its report runs code of the
+binary's reports that no other case runs (`m4-self-host.md` §SH56,
+Dnene214).
+-}
+
+import HttpClient
+import Task exposing (Task)
+
+
+run : (String -> Task Never {}) -> HttpClient.Permission -> Task Never {}
+run write http =
+    let
+        request : Task Never {}
+        request =
+            HttpClient.get "data:text/plain,hello"
+                |> HttpClient.expectString
+                |> HttpClient.send http
+                > Task.mapError (\_ -> "failed")
+                |> Task.andThen (\_ -> Debug.todo "after the response")
+                |> Task.onError write
+    in
+    write "before the request"
+        |> Task.andThen (\_ -> request)

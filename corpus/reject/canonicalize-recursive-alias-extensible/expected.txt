@@ -1,0 +1,19 @@
+-- ALIAS PROBLEM ------------------------------------------------- src/Main.geng
+
+This type alias is recursive, forming an infinite type!
+
+18| type alias Node r =
+               ^^^^
+When I expand a recursive type alias, it just keeps getting bigger and bigger.
+So dealiasing results in an infinitely large type! Try this instead:
+
+    type Node r =
+        Node
+            { r | kid : Node r }
+
+Hint: This is kind of a subtle distinction. I suggested the naive fix, but I
+recommend reading `geng help hint recursive-alias` for ideas on how to do
+better.
+
+
+Detected problems in 1 module.

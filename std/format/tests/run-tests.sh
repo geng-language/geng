@@ -48,7 +48,7 @@ export GENG_STD="${GENG_STD:-$geng_lang/std}"
 # build is still sitting there, so running it reports a green for the code as it
 # was BEFORE the edit that broke the compile. It is removed first for that.
 rm -f app
-GENG_BIN="$compiler/geng" node "$compiler/app" make Main --output=app || {
+"$compiler/app" make Main --output=app || {
   echo "run-tests.sh: build failed" >&2
   exit 1
 }

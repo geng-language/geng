@@ -7,31 +7,17 @@ module Compiler.Backend exposing
     , PackageDiffFlags
     , PackageValidateFlags
     , SourceFile
-    --
-    , UnsupportedPlatform(..)
-    , download
-    , downloadUrl
     , encodeCommand
-    , run
     )
 
-{-| Functions for working with the Haskell-based Gren compiler backend.
+{-| The commands the front end answers, as the command line makes them and
+`Geng.Front.Command` reads them: JSON, which a worker is given as text.
 
-The Gren compiler is currently split into two parts. One part written in Gren, and one
-written in Haskell.
-
-The end goal is to have everything written in Gren, and to have as
-much code as possible shared with the community through `gren-lang/compiler-node` and
-`gren-lang/compiler-common`.
-
-@docs UnsupportedPlatform, downloadUrl, download
-
-@docs Command, MakeFlags, MakeOutput, DocsFlags, DocsOutput, PackageValidateFlags, PackageDiffFlags, SourceFile, encodeCommand, run
+@docs Command, MakeFlags, MakeOutput, DocsFlags, DocsOutput, PackageValidateFlags, PackageDiffFlags, SourceFile, encodeCommand
 
 -}
 
 import Bytes exposing (Bytes)
-import ChildProcess exposing (Shell(..))
 import Compiler.ModuleName as ModuleName exposing (ModuleName)
 import Compiler.Outline as Outline exposing (Outline)
 import Compiler.PackageName as PackageName exposing (PackageName)
@@ -39,73 +25,11 @@ import Compiler.Platform as Platform exposing (Platform)
 import Dict exposing (Dict)
 import FileSystem
 import FileSystem.Path as Path exposing (Path)
-import HttpClient
 import Json.Encode as Json
-import Node
 import SemanticVersion exposing (SemanticVersion)
-import Task exposing (Task)
-import WebStream
 
 
-{-| Type used to signal that the given platform isn't supported. Meaning that there doesn't exist
-a pre-built compiler blob.
--}
-type UnsupportedPlatform
-    = UnsupportedPlatform
-
-
-{-| Construct a URL from which you can download a compiler blob compatible with the given
-platform and cpu architecture.
--}
-downloadUrl : SemanticVersion -> Node.Platform -> Node.CpuArchitecture -> Result UnsupportedPlatform String
-downloadUrl version platform cpuArch =
-    let
-        maybeFilename =
-            when { platform = platform, cpuArch = cpuArch } is
-                { platform = Node.Win32, cpuArch = Node.X64 } ->
-                    Just "gren.exe"
-
-                { platform = Node.Darwin, cpuArch = Node.X64 } ->
-                    Just "gren_mac"
-
-                { platform = Node.Darwin, cpuArch = Node.Arm64 } ->
-                    Just "gren_mac_aarch64"
-
-                { platform = Node.Linux, cpuArch = Node.X64 } ->
-                    Just "gren_linux"
-
-                { platform = Node.Linux, cpuArch = Node.Arm64 } ->
-                    Just "gren_linux_aarch64"
-
-                _ ->
-                    Nothing
-    in
-    when maybeFilename is
-        Just filename ->
-            Ok <|
-                String.join "/"
-                    [ "https://github.com/gren-lang/compiler/releases/download"
-                    , SemanticVersion.toString version
-                    , filename
-                    ]
-
-        Nothing ->
-            Err UnsupportedPlatform
-
-
-{-| Downlod the compiler blob.
--}
-download : HttpClient.Permission -> String -> Task HttpClient.Error (HttpClient.Response (WebStream.Readable Bytes))
-download permission url =
-    HttpClient.get url
-        |> HttpClient.expectStream
-        |> HttpClient.send permission
-
-
--- Compiler Commands
-
-
-{-| Commands supported by the compiler blob.
+{-| The commands.
 
 * `Make`: compile a project
 * `Docs`: generate a docs.json file
@@ -222,49 +146,6 @@ type alias PackageDiffFlags =
         , dependencies : Dict String { path : Path, outline : Outline.PkgOutline, sources : Dict String String, local : Bool }
         }
     }
-
-
-{-| `environment` is what the caller wants set in the backend's environment on
-top of this process's own, which is how a driver tells the backend something
-the JSON command has no field for. `GENG_STAGE_WRITE` is the one that matters:
-a build for a target whose backend is not in the binary stops at a stage and
-the driver takes it from there, and the stage switches are environment
-variables rather than command fields ("Core.Stage", geng-lang `m2-seam.md`
-§DS5).
--}
-type alias RunOptions =
-    { useColor : Bool
-    , compilerPath : Path
-    , pathToString : (Path -> String)
-    , environment : Dict String String
-    }
-
-
-{-| Start the compiler backend, connected by its three streams: the caller
-writes the command to its input and reads what it writes. The task completes
-once the backend has started, and [`ChildProcess.waitForExit`](ChildProcess#waitForExit)
-waits for it to finish.
--}
-run : ChildProcess.Permission -> RunOptions -> Task ChildProcess.SpawnError ChildProcess.Child
-run permission options =
-    let
-        colorEnvVar =
-            if options.useColor then
-                Dict.singleton "FORCE_COLOR" "1"
-
-            else
-                Dict.singleton "NO_COLOR" "1"
-    in
-    ChildProcess.spawn
-        permission
-        (options.pathToString options.compilerPath)
-        []
-        { (ChildProcess.defaultSpawnOptions ChildProcess.External)
-            | shell = NoShell
-            , environmentVariables =
-                ChildProcess.MergeWithEnvironmentVariables
-                    (Dict.union options.environment colorEnvVar)
-        }
 
 
 {-| Encode a backend command to JSON. This should be fed to the compiler backend upon

@@ -1,0 +1,761 @@
+module Geng.Front.Parser.Expression exposing
+    ( chompMatchingName
+    , expression
+    )
+
+{-| `Parse/Expression.hs` (geng-lang `m4-self-host.md` §SH54):
+expressions. The recursive parsers are functions of `{}`.
+
+@docs expression, chompMatchingName
+
+-}
+
+import Geng.Front.Canonical as Can
+import Geng.Front.Parser.Error as E
+import Geng.Front.Parser.Keyword as Keyword
+import Geng.Front.Parser.Number as Number
+import Geng.Front.Parser.Pattern as Pattern
+import Geng.Front.Parser.Primitives as P
+import Geng.Front.Parser.Space as Space
+import Geng.Front.Parser.String as Str
+import Geng.Front.Parser.Symbol as Symbol
+import Geng.Front.Parser.Type as Type
+import Geng.Front.Parser.Variable as Var
+import Geng.Front.Src as Src
+
+
+type alias Ended =
+    { value : Src.Expr, end : Can.Position }
+
+
+-- TERMS
+
+
+term : {} -> P.Parser E.Expr Src.Expr
+term {} =
+    P.getPosition
+        |> P.andThen
+            (\start ->
+                P.oneOf E.start
+                    [ variable start |> P.andThen (accessible start)
+                    , string start
+                    , number start
+                    , parenthesizedExpr start |> P.andThen (accessible start)
+                    , array start
+                    , record start |> P.andThen (accessible start)
+                    , accessor start
+                    , character start
+                    , wildcard
+                    ]
+            )
+
+
+string : Can.Position -> P.Parser E.Expr Src.Expr
+string start =
+    Str.string E.start E.string |> P.andThen (\str -> P.addEnd start (Src.Str str.value))
+
+
+character : Can.Position -> P.Parser E.Expr Src.Expr
+character start =
+    Str.character E.start E.char |> P.andThen (\chr -> P.addEnd start (Src.Chr chr))
+
+
+number : Can.Position -> P.Parser E.Expr Src.Expr
+number start =
+    Number.number E.start E.number
+        |> P.andThen
+            (\n ->
+                P.addEnd start
+                    (when n is
+                        Number.Int i ->
+                            Src.Int { value = i.value, format = i.format }
+
+                        Number.Float float ->
+                            Src.Float float
+                    )
+            )
+
+
+parenthesizedExpr : Can.Position -> P.Parser E.Expr Src.Expr
+parenthesizedExpr start =
+    P.inContext E.parenthesized
+        (P.word1 0x28 E.start)
+        (Space.chompAndCheckIndent E.parenthesizedSpace E.parenthesizedIndentOpen
+            |> P.skip
+                (P.oneOf E.parenthesizedOpen
+                    [ Symbol.operator E.parenthesizedOpen E.parenthesizedOperatorReserved
+                        |> P.andThen
+                            (\op ->
+                                if op == "-" then
+                                    P.oneOf E.parenthesizedOperatorClose
+                                        [ P.word1 0x29 E.parenthesizedOperatorClose |> P.skip (P.addEnd start (Src.Op op))
+                                        , P.specialize E.parenthesizedExpr (negatedTerm start)
+                                            |> P.andThen
+                                                (\negated ->
+                                                    Space.checkIndent negated.end E.parenthesizedIndentEnd
+                                                        |> P.skip (closeParenthesized start { row = start.row, col = start.col + 2 } negated.value E.parenthesizedOperatorClose)
+                                                )
+                                        ]
+
+                                else
+                                    P.word1 0x29 E.parenthesizedOperatorClose |> P.skip (P.addEnd start (Src.Op op))
+                            )
+                    , P.getPosition
+                        |> P.andThen
+                            (\exprStart ->
+                                P.specialize E.parenthesizedExpr (expressionOpen {})
+                                    |> P.andThen (\inner -> closeParenthesized start exprStart inner.value E.parenthesizedEnd)
+                            )
+                    ]
+                )
+        )
+
+
+{-| `(-x ...)`: the term after the minus negated, and the rest of the
+expression it starts. -}
+negatedTerm : Can.Position -> P.Parser E.Expr Ended
+negatedTerm start =
+    term {}
+        |> P.andThen
+            (\negated ->
+                Space.chomp E.space
+                    |> P.skip
+                        (let
+                            exprStart =
+                                { row = start.row, col = start.col + 2 }
+                         in
+                         chompExprEnd exprStart { ops = [], expr = P.at exprStart negated.region.end (Src.Negate negated), args = [], end = negated.region.end }
+                        )
+            )
+
+
+{-| `)`, or an annotation and then `)` (D358, §EA8). -}
+closeParenthesized : Can.Position -> Can.Position -> Src.Expr -> (Int -> Int -> E.Parenthesized) -> P.Parser E.Parenthesized Src.Expr
+closeParenthesized start exprStart expr closeError =
+    P.oneOf closeError
+        [ P.word1 0x29 closeError |> P.skip (P.addEnd start (Src.Parens expr))
+        , P.word1 0x3A closeError
+            |> P.skip (Space.chompAndCheckIndent E.parenthesizedSpace E.parenthesizedIndentEnd)
+            |> P.skip (P.specialize E.parenthesizedType (Type.expression {}))
+            |> P.andThen
+                (\tipe ->
+                    Space.checkIndent tipe.end E.parenthesizedIndentEnd
+                        |> P.skip (P.word1 0x29 E.parenthesizedEnd)
+                        |> P.skip (P.addEnd start (Src.Parens (P.at exprStart tipe.end (Src.Annotated { expr = expr, type_ = tipe.value }))))
+                )
+        ]
+
+
+accessor : Can.Position -> P.Parser E.Expr Src.Expr
+accessor start =
+    P.word1 0x2E E.dot
+        |> P.skip (Var.lower E.access)
+        |> P.andThen (\field -> P.addEnd start (Src.Accessor field))
+
+
+variable : Can.Position -> P.Parser E.Expr Src.Expr
+variable start =
+    Var.foreignAlpha E.start |> P.andThen (\var -> P.addEnd start var)
+
+
+wildcard : P.Parser E.Expr a
+wildcard =
+    P.word1 0x5F E.start
+        |> P.skip (Var.lower E.start)
+        |> P.andThen
+            (\name ->
+                P.Parser (\state -> P.Cerr { row = state.row, col = state.col, toError = E.wildCard (E.WildCardAttempt name) })
+            )
+
+
+accessible : Can.Position -> Src.Expr -> P.Parser E.Expr Src.Expr
+accessible start expr =
+    P.oneOfWithFallback
+        [ P.word1 0x2E E.dot
+            |> P.skip P.getPosition
+            |> P.andThen
+                (\pos ->
+                    Var.lower E.access
+                        |> P.andThen
+                            (\field ->
+                                P.getPosition
+                                    |> P.andThen (\end -> accessible start (P.at start end (Src.Access { record = expr, field = P.at pos end field })))
+                            )
+                )
+        ]
+        expr
+
+
+-- ARRAYS
+
+
+array : Can.Position -> P.Parser E.Expr Src.Expr
+array start =
+    P.inContext E.array
+        (P.word1 0x5B E.start)
+        (Space.chompAndCheckIndent E.arraySpace E.arrayIndentOpen
+            |> P.skip
+                (P.oneOf E.arrayOpen
+                    [ P.specialize E.arrayExpr (expression {})
+                        |> P.andThen
+                            (\entry ->
+                                Space.checkIndent entry.end E.arrayIndentEnd
+                                    |> P.skip (chompArrayEnd start [ entry.value ])
+                            )
+                    , P.word1 0x5D E.arrayOpen |> P.skip (P.addEnd start (Src.Array []))
+                    ]
+                )
+        )
+
+
+chompArrayEnd : Can.Position -> Array Src.Expr -> P.Parser E.EArray Src.Expr
+chompArrayEnd start entries =
+    P.oneOf E.arrayEnd
+        [ P.word1 0x2C E.arrayEnd
+            |> P.skip (Space.chompAndCheckIndent E.arraySpace E.arrayIndentExpr)
+            |> P.skip (P.specialize E.arrayExpr (expression {}))
+            |> P.andThen
+                (\entry ->
+                    Space.checkIndent entry.end E.arrayIndentEnd
+                        |> P.skip (chompArrayEnd start (Array.pushLast entry.value entries))
+                )
+        , P.word1 0x5D E.arrayEnd |> P.skip (P.addEnd start (Src.Array entries))
+        ]
+
+
+-- RECORDS
+
+
+type alias Field =
+    { field : Can.Located String, value : Src.Expr }
+
+
+record : Can.Position -> P.Parser E.Expr Src.Expr
+record start =
+    P.inContext E.record
+        (P.word1 0x7B E.start)
+        (Space.chompAndCheckIndent E.recordSpace E.recordIndentOpen
+            |> P.skip
+                (P.oneOf E.recordOpen
+                    [ P.word1 0x7D E.recordEnd |> P.skip (P.addEnd start (Src.Record []))
+                    , P.specialize E.recordUpdateExpr (term {})
+                        |> P.andThen
+                            (\firstTerm ->
+                                Space.chompAndCheckIndent E.recordSpace E.recordIndentEquals
+                                    |> P.skip
+                                        (P.oneOf E.recordEquals
+                                            [ P.word1 0x7C E.recordPipe
+                                                |> P.skip (Space.chompAndCheckIndent E.recordSpace E.recordIndentField)
+                                                |> P.skip chompField
+                                                |> P.andThen (\firstField -> chompFields [ firstField ])
+                                                |> P.andThen (\fields -> P.addEnd start (Src.Update { record = firstTerm, fields = fields }))
+                                            , P.word1 0x3D E.recordEquals
+                                                |> P.skip (Space.chompAndCheckIndent E.recordSpace E.recordIndentExpr)
+                                                |> P.skip (P.specialize E.recordExpr (expression {}))
+                                                |> P.andThen
+                                                    (\value ->
+                                                        Space.checkIndent value.end E.recordIndentEnd
+                                                            |> P.skip
+                                                                (when firstName firstTerm is
+                                                                    Just name ->
+                                                                        chompFields [ { field = { region = firstTerm.region, value = name }, value = value.value } ]
+                                                                            |> P.andThen (\fields -> P.addEnd start (Src.Record fields))
+
+                                                                    Nothing ->
+                                                                        P.Parser (\_ -> P.Eerr { row = firstTerm.region.start.row, col = firstTerm.region.start.col, toError = E.recordField })
+                                                                )
+                                                    )
+                                            ]
+                                        )
+                            )
+                    ]
+                )
+        )
+
+
+firstName : Src.Expr -> Maybe String
+firstName expr =
+    when expr.value is
+        Src.Var v ->
+            when v.varType is
+                Src.LowVar ->
+                    Just v.name
+
+                Src.CapVar ->
+                    Nothing
+
+        _ ->
+            Nothing
+
+
+chompFields : Array Field -> P.Parser E.Record (Array Field)
+chompFields fields =
+    P.oneOf E.recordEnd
+        [ P.word1 0x2C E.recordEnd
+            |> P.skip (Space.chompAndCheckIndent E.recordSpace E.recordIndentField)
+            |> P.skip chompField
+            |> P.andThen (\f -> chompFields (Array.pushLast f fields))
+        , P.word1 0x7D E.recordEnd |> P.map (\_ -> fields)
+        ]
+
+
+chompField : P.Parser E.Record Field
+chompField =
+    P.addLocation (Var.lower E.recordField)
+        |> P.andThen
+            (\key ->
+                Space.chompAndCheckIndent E.recordSpace E.recordIndentEquals
+                    |> P.skip (P.word1 0x3D E.recordEquals)
+                    |> P.skip (Space.chompAndCheckIndent E.recordSpace E.recordIndentExpr)
+                    |> P.skip (P.specialize E.recordExpr (expression {}))
+                    |> P.andThen
+                        (\value ->
+                            Space.checkIndent value.end E.recordIndentEnd
+                                |> P.map (\_ -> { field = key, value = value.value })
+                        )
+            )
+
+
+-- EXPRESSIONS
+
+
+{-| An expression that nothing may follow with a lone `:` (D358). -}
+expression : {} -> Space.Parser E.Expr Src.Expr
+expression {} =
+    expressionOpen {}
+        |> P.andThen (\result -> Symbol.refuseHasType E.operatorReserved |> P.map (\_ -> result))
+
+
+{-| An expression that may be followed by a lone `:`, left for whatever
+encloses it. -}
+expressionOpen : {} -> Space.Parser E.Expr Src.Expr
+expressionOpen {} =
+    P.getPosition
+        |> P.andThen
+            (\start ->
+                P.oneOf E.start
+                    [ let_ start
+                    , if_ start
+                    , case_ start
+                    , meant_ start
+                    , function start
+                    , possiblyNegativeTerm start
+                        |> P.andThen
+                            (\expr ->
+                                P.getPosition
+                                    |> P.andThen
+                                        (\end ->
+                                            Space.chomp E.space
+                                                |> P.skip (chompExprEnd start { ops = [], expr = expr, args = [], end = end })
+                                        )
+                            )
+                    ]
+            )
+
+
+type alias State =
+    { ops : Array { expr : Src.Expr, op : Can.Located String }
+    , expr : Src.Expr
+    , args : Array Src.Expr
+    , end : Can.Position
+    }
+
+
+chompExprEnd : Can.Position -> State -> Space.Parser E.Expr Src.Expr
+chompExprEnd start state =
+    P.oneOfWithFallback
+        [ Space.checkIndent state.end E.start
+            |> P.skip (term {})
+            |> P.andThen
+                (\arg ->
+                    P.getPosition
+                        |> P.andThen
+                            (\newEnd ->
+                                Space.chomp E.space
+                                    |> P.skip (chompExprEnd start { state | args = Array.pushLast arg state.args, end = newEnd })
+                            )
+                )
+        , Space.checkIndent state.end E.start
+            |> P.skip (Symbol.hasTypeEnds E.start)
+            |> P.skip (P.addLocation (Symbol.operator E.start E.operatorReserved))
+            |> P.andThen (\op -> operatorRight start state op)
+        ]
+        (if Array.isEmpty state.ops then
+            { value = toCall state.expr state.args, end = state.end }
+
+         else
+            { value = P.at start state.end (Src.Binops { segments = state.ops, final = toCall state.expr state.args }), end = state.end }
+        )
+
+
+operatorRight : Can.Position -> State -> Can.Located String -> Space.Parser E.Expr Src.Expr
+operatorRight start state op =
+    Space.chompAndCheckIndent E.space (E.indentOperatorRight op.value)
+        |> P.skip P.getPosition
+        |> P.andThen
+            (\newStart ->
+                if "-" == op.value && state.end /= op.region.start && op.region.end == newStart then
+                    term {}
+                        |> P.andThen
+                            (\negated ->
+                                P.getPosition
+                                    |> P.andThen
+                                        (\newEnd ->
+                                            Space.chomp E.space
+                                                |> P.skip (chompExprEnd start { state | args = Array.pushLast (P.at op.region.start newEnd (Src.Negate negated)) state.args, end = newEnd })
+                                        )
+                            )
+
+                else
+                    let
+                        err =
+                            E.operatorRight op.value
+
+                        newOps =
+                            Array.pushLast { expr = toCall state.expr state.args, op = op } state.ops
+                    in
+                    P.oneOf err
+                        [ possiblyNegativeTerm newStart
+                            |> P.andThen
+                                (\newExpr ->
+                                    P.getPosition
+                                        |> P.andThen
+                                            (\newEnd ->
+                                                Space.chomp E.space
+                                                    |> P.skip (chompExprEnd start { ops = newOps, expr = newExpr, args = [], end = newEnd })
+                                            )
+                                )
+                        , P.oneOf err
+                            [ let_ newStart
+                            , case_ newStart
+                            , if_ newStart
+                            , meant_ newStart
+                            , function newStart
+                            ]
+                            |> P.map (\newLast -> { value = P.at start newLast.end (Src.Binops { segments = newOps, final = newLast.value }), end = newLast.end })
+                        ]
+            )
+
+
+possiblyNegativeTerm : Can.Position -> P.Parser E.Expr Src.Expr
+possiblyNegativeTerm start =
+    P.oneOf E.start
+        [ P.word1 0x2D E.start
+            |> P.skip (term {})
+            |> P.andThen (\expr -> P.addEnd start (Src.Negate expr))
+        , term {}
+        ]
+
+
+toCall : Src.Expr -> Array Src.Expr -> Src.Expr
+toCall func args =
+    when Array.last args is
+        Nothing ->
+            func
+
+        Just lastArg ->
+            { region = { start = func.region.start, end = lastArg.region.end }, value = Src.Call { function = func, args = args } }
+
+
+-- MEANT
+
+
+{-| `meant Reason expr` (TO23). -}
+meant_ : Can.Position -> Space.Parser E.Expr Src.Expr
+meant_ start =
+    Keyword.meant_ E.start
+        |> P.skip (Space.chompAndCheckIndent E.space E.meantReason)
+        |> P.skip P.getPosition
+        |> P.andThen
+            (\reasonStart ->
+                Var.foreignUpper E.meantReason
+                    |> P.andThen
+                        (\upper ->
+                            P.getPosition
+                                |> P.andThen
+                                    (\reasonEnd ->
+                                        let
+                                            reason =
+                                                P.at reasonStart
+                                                    reasonEnd
+                                                    (when upper is
+                                                        Var.Unqualified name ->
+                                                            { qualifier = Nothing, name = name }
+
+                                                        Var.Qualified q ->
+                                                            { qualifier = Just q.home, name = q.name }
+                                                    )
+                                        in
+                                        Space.chompAndCheckIndent E.space E.start
+                                            |> P.skip (expressionOpen {})
+                                            |> P.map (\body -> { value = P.at start body.end (Src.Meant { reason = reason, expr = body.value }), end = body.end })
+                                    )
+                        )
+            )
+
+
+-- IF
+
+
+if_ : Can.Position -> Space.Parser E.Expr Src.Expr
+if_ start =
+    P.inContext E.if_ (Keyword.if_ E.start) (chompIfEnd start [])
+
+
+chompIfEnd : Can.Position -> Array { condition : Src.Expr, branch : Src.Expr } -> Space.Parser E.If Src.Expr
+chompIfEnd start branches =
+    Space.chompAndCheckIndent E.ifSpace E.ifIndentCondition
+        |> P.skip (P.specialize E.ifCondition (expression {}))
+        |> P.andThen
+            (\condition ->
+                Space.checkIndent condition.end E.ifIndentThen
+                    |> P.skip (Keyword.then_ E.ifThen)
+                    |> P.skip (Space.chompAndCheckIndent E.ifSpace E.ifIndentThenBranch)
+                    |> P.skip (P.specialize E.ifThenBranch (expression {}))
+                    |> P.andThen
+                        (\thenBranch ->
+                            let
+                                newBranches =
+                                    Array.pushLast { condition = condition.value, branch = thenBranch.value } branches
+                            in
+                            Space.checkIndent thenBranch.end E.ifIndentElse
+                                |> P.skip (Keyword.else_ E.ifElse)
+                                |> P.skip (Space.chompAndCheckIndent E.ifSpace E.ifIndentElseBranch)
+                                |> P.skip
+                                    (P.oneOf E.ifElseBranchStart
+                                        [ Keyword.if_ E.ifElseBranchStart |> P.skip (chompIfEnd start newBranches)
+                                        , P.specialize E.ifElseBranch (expressionOpen {})
+                                            |> P.map (\elseBranch -> { value = P.at start elseBranch.end (Src.If { branches = newBranches, final = elseBranch.value }), end = elseBranch.end })
+                                        ]
+                                    )
+                        )
+            )
+
+
+-- LAMBDA
+
+
+function : Can.Position -> Space.Parser E.Expr Src.Expr
+function start =
+    P.inContext E.func
+        (P.word1 0x5C E.start)
+        (Space.chompAndCheckIndent E.funcSpace E.funcIndentArg
+            |> P.skip (P.specialize E.funcArg (Pattern.term {}))
+            |> P.andThen
+                (\arg ->
+                    Space.chompAndCheckIndent E.funcSpace E.funcIndentArrow
+                        |> P.skip (chompArgs [ arg ])
+                        |> P.andThen
+                            (\args ->
+                                Space.chompAndCheckIndent E.funcSpace E.funcIndentBody
+                                    |> P.skip (P.specialize E.funcBody (expressionOpen {}))
+                                    |> P.map (\body -> { value = P.at start body.end (Src.Lambda { patterns = args, body = body.value }), end = body.end })
+                            )
+                )
+        )
+
+
+chompArgs : Array Src.Pattern -> P.Parser E.Func (Array Src.Pattern)
+chompArgs args =
+    P.oneOf E.funcArrow
+        [ P.specialize E.funcArg (Pattern.term {})
+            |> P.andThen
+                (\arg ->
+                    Space.chompAndCheckIndent E.funcSpace E.funcIndentArrow
+                        |> P.skip (chompArgs (Array.pushLast arg args))
+                )
+        , P.word2 0x2D 0x3E E.funcArrow |> P.map (\_ -> args)
+        ]
+
+
+-- CASE
+
+
+type alias Branch =
+    { pattern : Src.Pattern, body : Src.Expr }
+
+
+case_ : Can.Position -> Space.Parser E.Expr Src.Expr
+case_ start =
+    P.inContext E.case_
+        (Keyword.when_ E.start)
+        (Space.chompAndCheckIndent E.caseSpace E.caseIndentExpr
+            |> P.skip (P.specialize E.caseExpr (expression {}))
+            |> P.andThen
+                (\subject ->
+                    Space.checkIndent subject.end E.caseIndentOf
+                        |> P.skip (Keyword.is_ E.caseOf)
+                        |> P.skip (Space.chompAndCheckIndent E.caseSpace E.caseIndentPattern)
+                        |> P.skip
+                            (P.withIndent
+                                (chompBranch
+                                    |> P.andThen (\first -> chompCaseEnd [ first.value ] first.end)
+                                    |> P.map (\branches -> { value = P.at start branches.end (Src.Case { subject = subject.value, branches = branches.value }), end = branches.end })
+                                )
+                            )
+                )
+        )
+
+
+chompBranch : Space.Parser E.Case Branch
+chompBranch =
+    P.specialize E.casePattern (Pattern.expression {})
+        |> P.andThen
+            (\pattern ->
+                Space.checkIndent pattern.end E.caseIndentArrow
+                    |> P.skip (P.word2 0x2D 0x3E E.caseArrow)
+                    |> P.skip (Space.chompAndCheckIndent E.caseSpace E.caseIndentBranch)
+                    |> P.skip (P.specialize E.caseBranch (expressionOpen {}))
+                    |> P.map (\body -> { value = { pattern = pattern.value, body = body.value }, end = body.end })
+            )
+
+
+chompCaseEnd : Array Branch -> Can.Position -> Space.Parser E.Case (Array Branch)
+chompCaseEnd branches end =
+    P.oneOfWithFallback
+        [ Space.checkAligned E.casePatternAlignment
+            |> P.skip chompBranch
+            |> P.andThen (\branch -> chompCaseEnd (Array.pushLast branch.value branches) branch.end)
+        ]
+        { value = branches, end = end }
+
+
+-- LET
+
+
+let_ : Can.Position -> Space.Parser E.Expr Src.Expr
+let_ start =
+    P.inContext E.let_
+        (Keyword.let_ E.start)
+        (P.withBacksetIndent 3
+            (Space.chompAndCheckIndent E.letSpace E.letIndentDef
+                |> P.skip
+                    (P.withIndent
+                        (chompLetDef
+                            |> P.andThen (\def -> chompLetDefs [ def.value ] def.end)
+                        )
+                    )
+            )
+            |> P.andThen
+                (\defs ->
+                    Space.checkIndent defs.end E.letIndentIn
+                        |> P.skip (Keyword.in_ E.letIn)
+                        |> P.skip (Space.chompAndCheckIndent E.letSpace E.letIndentBody)
+                        |> P.skip (P.specialize E.letBody (expressionOpen {}))
+                        |> P.map (\body -> { value = P.at start body.end (Src.Let { defs = defs.value, body = body.value }), end = body.end })
+                )
+        )
+
+
+chompLetDefs : Array (Can.Located Src.Def) -> Can.Position -> Space.Parser E.Let (Array (Can.Located Src.Def))
+chompLetDefs defs end =
+    P.oneOfWithFallback
+        [ Space.checkAligned E.letDefAlignment
+            |> P.skip chompLetDef
+            |> P.andThen (\def -> chompLetDefs (Array.pushLast def.value defs) def.end)
+        ]
+        { value = defs, end = end }
+
+
+chompLetDef : Space.Parser E.Let (Can.Located Src.Def)
+chompLetDef =
+    P.oneOf E.letDefName
+        [ definition
+        , destructure
+        ]
+
+
+definition : Space.Parser E.Let (Can.Located Src.Def)
+definition =
+    P.addLocation (Var.lower E.letDefName)
+        |> P.andThen
+            (\aname ->
+                P.specialize (E.letDef aname.value)
+                    (Space.chompAndCheckIndent E.defSpace E.defIndentEquals
+                        |> P.skip
+                            (P.oneOf E.defEquals
+                                [ P.word1 0x3A E.defEquals
+                                    |> P.skip (Space.chompAndCheckIndent E.defSpace E.defIndentType)
+                                    |> P.skip (P.specialize E.defType Type.annotation)
+                                    |> P.andThen
+                                        (\annotation ->
+                                            Space.checkAligned E.defAlignment
+                                                |> P.skip (chompMatchingName aname.value)
+                                                |> P.andThen
+                                                    (\defName ->
+                                                        Space.chompAndCheckIndent E.defSpace E.defIndentEquals
+                                                            |> P.skip (chompDefArgsAndBody aname.region.start defName (Just annotation.value) [])
+                                                    )
+                                        )
+                                , chompDefArgsAndBody aname.region.start aname Nothing []
+                                ]
+                            )
+                    )
+            )
+
+
+chompDefArgsAndBody : Can.Position -> Can.Located String -> Maybe Src.Annotation -> Array Src.Pattern -> Space.Parser E.Def (Can.Located Src.Def)
+chompDefArgsAndBody start name tipe args =
+    P.oneOf E.defEquals
+        [ P.specialize E.defArg (Pattern.term {})
+            |> P.andThen
+                (\arg ->
+                    Space.chompAndCheckIndent E.defSpace E.defIndentEquals
+                        |> P.skip (chompDefArgsAndBody start name tipe (Array.pushLast arg args))
+                )
+        , P.word1 0x3D E.defEquals
+            |> P.skip (Space.chompAndCheckIndent E.defSpace E.defIndentBody)
+            |> P.skip (P.specialize E.defBody (expression {}))
+            |> P.map (\body -> { value = P.at start body.end (Src.Define { name = name, args = args, body = body.value, annotation = tipe }), end = body.end })
+        ]
+
+
+{-| The name after a signature, which must be the signature's. -}
+chompMatchingName : String -> P.Parser E.Def (Can.Located String)
+chompMatchingName expectedName =
+    P.Parser
+        (\state ->
+            let
+                located name newState =
+                    { region = { start = { row = state.row, col = state.col }, end = { row = newState.row, col = newState.col } }, value = name }
+            in
+            when P.run (Var.lower E.defNameRepeat) state is
+                P.Cok ok ->
+                    if expectedName == ok.value then
+                        P.Cok { value = located ok.value ok.state, state = ok.state }
+
+                    else
+                        P.Cerr { row = state.row, col = state.col, toError = E.defNameMatch ok.value }
+
+                P.Eok ok ->
+                    if expectedName == ok.value then
+                        P.Eok { value = located ok.value ok.state, state = ok.state }
+
+                    else
+                        P.Eerr { row = state.row, col = state.col, toError = E.defNameMatch ok.value }
+
+                P.Cerr e ->
+                    P.Cerr e
+
+                P.Eerr e ->
+                    P.Eerr e
+        )
+
+
+destructure : Space.Parser E.Let (Can.Located Src.Def)
+destructure =
+    P.specialize E.letDestruct
+        (P.getPosition
+            |> P.andThen
+                (\start ->
+                    P.specialize E.destructPattern (Pattern.term {})
+                        |> P.andThen
+                            (\pattern ->
+                                Space.chompAndCheckIndent E.destructSpace E.destructIndentEquals
+                                    |> P.skip (P.word1 0x3D E.destructEquals)
+                                    |> P.skip (Space.chompAndCheckIndent E.destructSpace E.destructIndentBody)
+                                    |> P.skip (P.specialize E.destructBody (expression {}))
+                                    |> P.map (\body -> { value = P.at start body.end (Src.Destruct { pattern = pattern, body = body.value }), end = body.end })
+                            )
+                )
+        )

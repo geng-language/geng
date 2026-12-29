@@ -1,0 +1,33 @@
+=== color output, exit 1
+Compiling ...
+Detected problems in 1 module.
+
+=== color error
+\e[0;36m-- MISSING ARROW ------------------------------------------------- src/Main.geng\e[0m
+
+I am partway through parsing a `when` expression, but I got stuck here:
+
+4|     when a is
+5|         b :: 
+             \e[0;91m^\e[0m
+I was expecting to see an arrow next.
+
+\e[0;4mNote\e[0m: Sometimes I get confused by indentation, so try to make your `when` look
+something like this:
+
+    \e[0;96mwhen\e[0m maybeWidth \e[0;96mis\e[0m
+      \e[0;94mJust\e[0m width ->
+        width + \e[0;33m200\e[0m
+
+      \e[0;94mNothing\e[0m ->
+        \e[0;33m400\e[0m
+
+Notice the indentation! Patterns are aligned with each other. Same indentation.
+The expressions after each arrow are all indented a bit more than the patterns.
+That is important!
+
+
+=== json output, exit 1
+
+=== json error
+{"type":"compile-errors","errors":[{"path":"<case>/project/src/Main.geng","name":"Main","problems":[{"title":"MISSING ARROW","region":{"start":{"line":5,"column":11},"end":{"line":5,"column":11}},"message":["I am partway through parsing a `when` expression, but I got stuck here:\n\n4|     when a is\n5|         b :: \n             ^\nI was expecting to see an arrow next.\n\nNote: Sometimes I get confused by indentation, so try to make your `when` look\nsomething like this:\n\n    when maybeWidth is\n      Just width ->\n        width + 200\n\n      Nothing ->\n        400\n\nNotice the indentation! Patterns are aligned with each other. Same indentation.\nThe expressions after each arrow are all indented a bit more than the patterns.\nThat is important!"]}]}]}

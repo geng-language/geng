@@ -1,0 +1,386 @@
+module Compression.Huffman exposing (Table, codes, decoding, lengths)
+
+{-| Canonical Huffman codes as deflate has them (RFC 1951 §3.2.2): the length
+of each symbol's code is all that is written down, and the codes follow.
+Not exposed.
+-}
+
+import Array.Builder as Builder exposing (Builder)
+import Bitwise
+
+
+{-| Entry `i` answers for the input whose next `width` bits are `i`: the
+symbol times 16 and the length of its code, or 0 where no code begins so. -}
+type alias Table =
+    { width : Int, entries : Array Int }
+
+
+at : Int -> Array Int -> Int
+at i array =
+    if i >= 0 && i < Array.length array then
+        Array.getProven i array
+
+    else
+        0
+
+
+{-| How many symbols have each length, 0 to 15. -}
+count : Array Int -> Array Int
+count each =
+    Array.foldl (\length counts -> Builder.update (Bitwise.and 15 length) (\n -> Bitwise.and 0xFFFF (n + 1)) counts) (Builder.repeat 16 0) each
+        |> Builder.toArray
+
+
+{-| The first code of each length. -}
+firsts : Array Int -> Array Int
+firsts counts =
+    firstsFrom 1 0 counts [ 0 ]
+
+
+firstsFrom : Int -> Int -> Array Int -> Array Int -> Array Int
+firstsFrom length code counts made =
+    if length > 15 then
+        made
+
+    else
+        let
+            shorter =
+                if length == 1 then
+                    0
+
+                else
+                    at (length - 1) counts
+
+            next =
+                Bitwise.shiftLeftBy 1 (Bitwise.and 0xFFFF (code + Bitwise.and 0xFFFF shorter))
+        in
+        firstsFrom (length + 1) (Bitwise.and 0xFFFF next) counts (Array.pushLast (Bitwise.and 0xFFFF next) made)
+
+
+{-| Each symbol's code times 16 and its length, or 0 for a symbol with none.
+The code's bits are reversed, since deflate writes one from its first bit. -}
+codes : Array Int -> Array Int
+codes each =
+    codesFrom each 0 (Builder.fromArray (firsts (count each))) (Builder.empty (Array.length each))
+
+
+codesFrom : Array Int -> Int -> (taken next : Builder Int) -> (taken made : Builder Int) -> Array Int
+codesFrom each symbol next made =
+    if symbol < 0 || symbol >= Array.length each then
+        Builder.toArray made
+
+    else
+        let
+            length =
+                Array.getProven symbol each
+        in
+        if length == 0 then
+            codesFrom each (symbol + 1) next (Builder.pushLast 0 made)
+
+        else
+            let
+                code =
+                    Builder.get length next |> Maybe.withDefault 0
+            in
+            codesFrom each
+                (symbol + 1)
+                (Builder.set length (Bitwise.and 0xFFFF (code + 1)) next)
+                (Builder.pushLast (Bitwise.or (Bitwise.shiftLeftBy 4 (reversed length code 0)) length) made)
+
+
+reversed : Int -> Int -> Int -> Int
+reversed n code made =
+    if n <= 0 then
+        made
+
+    else
+        reversed (n - 1) (Bitwise.shiftRightZfBy 1 code) (Bitwise.or (Bitwise.shiftLeftBy 1 made) (Bitwise.and code 1))
+
+
+{-| The table to read codes of these lengths by, or why they are not a code.
+
+Every sequence of bits has to begin one code and no more. The exception, which
+RFC 1951 makes for distances and zlib takes for either, is `lone`: a single
+code of one bit, or no code at all.
+-}
+decoding : { lone : Bool } -> Array Int -> Result String Table
+decoding { lone } each =
+    let
+        counts =
+            count each
+
+        width =
+            Array.foldl max 0 each
+
+        left =
+            room 1 1 counts
+    in
+    if left < 0 then
+        Err "more codes than their lengths have room for"
+
+    else if left > 0 && not (lone && width <= 1) then
+        Err "codes that leave some bits without a meaning"
+
+    else
+        Ok
+            { width = width
+            , entries = spreadAll (codes each) 0 (Bitwise.shiftLeftBy width 1) (Builder.repeat (Bitwise.shiftLeftBy width 1) 0)
+            }
+
+
+{-| How many codes of 15 bits could still be added, or less than 0. -}
+room : Int -> Int -> Array Int -> Int
+room length left counts =
+    if length > 15 || left < 0 then
+        left
+
+    else
+        room (length + 1) (2 * Bitwise.and 0xFFFF left - Bitwise.and 0xFFFF (at length counts)) counts
+
+
+spreadAll : Array Int -> Int -> Int -> (taken entries : Builder Int) -> Array Int
+spreadAll made symbol size entries =
+    if symbol < 0 || symbol >= Array.length made then
+        Builder.toArray entries
+
+    else
+        let
+            code =
+                Array.getProven symbol made
+
+            length =
+                Bitwise.and 15 code
+        in
+        if length == 0 then
+            spreadAll made (symbol + 1) size entries
+
+        else
+            spreadAll made
+                (symbol + 1)
+                size
+                (spread (Bitwise.shiftRightZfBy 4 code) (Bitwise.shiftLeftBy length 1) size (Bitwise.or (Bitwise.shiftLeftBy 4 symbol) length) entries)
+
+
+{-| The entry at every index that ends in the code. -}
+spread : Int -> Int -> Int -> Int -> (taken entries : Builder Int) -> Builder Int
+spread i step size entry entries =
+    if i >= size || step <= 0 then
+        entries
+
+    else
+        spread (Bitwise.and 0xFFFF i + Bitwise.and 0xFFFF step) step size entry (Builder.set i entry entries)
+
+
+-- MAKING A CODE
+
+
+{-| The code lengths, none over `limit`, that write symbols used this often in
+the fewest bits, or nearly: where the best code is deeper than the limit, its
+deepest symbols are moved up and others down until it fits.
+
+There are always two codes at least, so that every reader takes them.
+-}
+lengths : Int -> Array Int -> Array Int
+lengths limit frequencies =
+    let
+        used =
+            Array.indexedMap (\symbol n -> { symbol = symbol, n = n }) frequencies
+                |> Array.keepIf (\s -> s.n > 0)
+                |> Array.sortBy (\s -> s.n)
+    in
+    when used is
+        [] ->
+            give [ 0, 1 ] [ 1, 1 ] (Array.length frequencies)
+
+        [ one ] ->
+            give
+                [ one.symbol
+                , if one.symbol == 0 then
+                    1
+
+                  else
+                    0
+                ]
+                [ 1, 1 ]
+                (Array.length frequencies)
+
+        _ ->
+            let
+                n =
+                    Array.length used
+
+                parents =
+                    join (Array.map (\s -> s.n) used) n 0 0 (Builder.empty n) (Builder.repeat (2 * Bitwise.and 0xFFFF n) 0)
+
+                -- how many leaves each depth has, those past the limit counted
+                -- at it
+                deep =
+                    depths parents limit (2 * Bitwise.and 0xFFFF n - 3) n (Builder.repeat (2 * Bitwise.and 0xFFFF n) 0) (Builder.repeat 16 0)
+            in
+            give (Array.map (\s -> s.symbol) used) (longestFirst limit (fit limit deep)) (Array.length frequencies)
+
+
+{-| The parent of each node. The leaves are 0 to n - 1, rarest first, and each
+join makes the next; the two rarest nodes left are at the front of the leaves
+or at the front of the joins, since both are in order. -}
+join : Array Int -> Int -> Int -> Int -> (taken joins : Builder Int) -> (taken parents : Builder Int) -> Array Int
+join leaves n leaf joined joins parents =
+    let
+        made =
+            Builder.length joins
+    in
+    if made >= n - 1 then
+        Builder.toArray parents
+
+    else
+        let
+            one =
+                leafFirst leaves n leaf (weigh joined joins)
+
+            leaf1 =
+                if one then
+                    leaf + 1
+
+                else
+                    leaf
+
+            joined1 =
+                if one then
+                    joined
+
+                else
+                    joined + 1
+
+            two =
+                leafFirst leaves n leaf1 (weigh joined1 joins)
+
+            first =
+                if one then
+                    { node = leaf, weight = at leaf leaves }
+
+                else
+                    { node = n + joined, weight = max 0 (weigh joined joins) }
+
+            second =
+                if two then
+                    { node = leaf1, weight = at leaf1 leaves }
+
+                else
+                    { node = n + joined1, weight = max 0 (weigh joined1 joins) }
+        in
+        join leaves
+            n
+            (if two then
+                leaf1 + 1
+
+             else
+                leaf1
+            )
+            (if two then
+                joined1
+
+             else
+                joined1 + 1
+            )
+            (Builder.pushLast (Bitwise.and 0x3FFFFFFF first.weight + Bitwise.and 0x3FFFFFFF second.weight) joins)
+            (parents |> Builder.set first.node (n + made) |> Builder.set second.node (n + made))
+
+
+{-| A join's weight, or -1 where it is not made yet. -}
+weigh : Int -> Builder Int -> Int
+weigh i joins =
+    if i >= 0 && i < Builder.length joins then
+        Builder.getProven i joins
+
+    else
+        -1
+
+
+{-| Whether the next leaf is rarer than the next join, or there is no join. -}
+leafFirst : Array Int -> Int -> Int -> Int -> Bool
+leafFirst leaves n leaf join_ =
+    leaf < n && (join_ < 0 || at leaf leaves <= join_)
+
+
+{-| From the node under the root down, since a parent is made after what it
+joins. -}
+depths : Array Int -> Int -> Int -> Int -> (taken depth : Builder Int) -> (taken counts : Builder Int) -> Array Int
+depths parents limit node n depth counts =
+    if node < 0 then
+        Builder.toArray counts
+
+    else
+        let
+            own =
+                1 + Bitwise.and 0xFFFF (Builder.get (at node parents) depth |> Maybe.withDefault 0)
+        in
+        if node < n then
+            depths parents limit (node - 1) n depth (Builder.update (min limit own) (\c -> Bitwise.and 0xFFFF (c + 1)) counts)
+
+        else
+            depths parents limit (node - 1) n (Builder.set node own depth) counts
+
+
+{-| Counting those too deep at the limit takes more room than there is. Each
+turn gives one place back: a symbol at the limit goes, and one above it moves
+down a level to make room for two. -}
+fit : Int -> Array Int -> Array Int
+fit limit counts =
+    let
+        taken_ =
+            Array.indexedFoldl
+                (\length n sum ->
+                    if length == 0 then
+                        sum
+
+                    else
+                        Bitwise.and 0xFFFFFF sum + Bitwise.and 0xFFFFFF (Bitwise.shiftLeftBy (max 0 (limit - min 15 length)) (Bitwise.and 0x1FF n))
+                )
+                0
+                counts
+    in
+    fitFrom limit (taken_ - Bitwise.shiftLeftBy limit 1) counts
+
+
+fitFrom : Int -> Int -> Array Int -> Array Int
+fitFrom limit over counts =
+    if over <= 0 then
+        counts
+
+    else
+        let
+            above =
+                lastUsed (limit - 1) counts
+
+            change by i array =
+                Array.set i (Bitwise.and 0xFFFF (at i array + by)) array
+        in
+        if above <= 0 then
+            counts
+
+        else
+            fitFrom limit (over - 1) (counts |> change -1 limit |> change -1 above |> change 2 (above + 1))
+
+
+lastUsed : Int -> Array Int -> Int
+lastUsed length counts =
+    if length <= 0 || at length counts > 0 then
+        length
+
+    else
+        lastUsed (length - 1) counts
+
+
+longestFirst : Int -> Array Int -> Array Int
+longestFirst limit counts =
+    Array.range 1 limit
+        |> Array.reverse
+        |> Array.mapAndFlatten (\length -> Array.repeat (at length counts) length)
+
+
+{-| An array of `size` lengths, 0 but for these symbols'. -}
+give : Array Int -> Array Int -> Int -> Array Int
+give symbols each size =
+    Array.map2 (\symbol length -> { symbol = symbol, length = length }) symbols each
+        |> Array.foldl (\s made -> Builder.set s.symbol s.length made) (Builder.repeat size 0)
+        |> Builder.toArray

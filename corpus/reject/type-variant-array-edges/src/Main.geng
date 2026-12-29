@@ -1,0 +1,63 @@
+module Main exposing (results)
+
+{-| `accept/array-edges`, shortened, with one token changed so that it is
+refused with TYPE MISMATCH: “The 2nd element of this array does not match
+all the previous elements”. Its report runs code of the binary's reports
+that no other case runs (`m4-self-host.md` §SH56, Dnene214).
+-}
+
+three : Array Int
+three =
+    [ 10, 20, 30 ]
+
+
+show : Array Int -> String
+show array =
+    String.fromInt (Array.length array)
+        ++ " ["
+        ++ String.join "," (Array.map String.fromInt array)
+        ++ "]"
+
+
+maybe : Maybe Int -> String
+maybe m =
+    when m is
+        Just value ->
+            String.fromInt value
+
+        Nothing ->
+            "-"
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "get -5"
+      }
+    , { name = "slice -4 2"
+      , value = show (Array.slice (-(Just 1)) 2 three)
+      }
+    , { name = "popFirst of empty"
+      , value = when Array.popFirst [] is
+                Just _ ->
+                    "something"
+
+                Nothing ->
+                    "-"
+      }
+    , { name = "findFirst that matches nothing"
+      , value = when Array.findFirst (\x -> x > 100) three is
+                Just _ ->
+                    "something"
+
+                Nothing ->
+                    "-"
+      }
+    , { name = "findLast that matches the first"
+      , value = when Array.findLast (\x -> x < 20) three is
+                Just found ->
+                    String.fromInt found.index ++ ":" ++ String.fromInt found.value
+
+                Nothing ->
+                    "-"
+      }
+    ]

@@ -112,6 +112,7 @@ STANDARD = {
     "argparse-os": REPO / "std/argparse-os",
     "argparse-beam": REPO / "std/argparse-beam",
     "unicode": REPO / "std/unicode",
+    "compression": REPO / "std/compression",
     "ansi": REPO / "std/ansi",
     "termui-screen": REPO / "std/termui-screen",
     "termui": REPO / "std/termui",
@@ -157,7 +158,7 @@ def docs(work: Path, *args: str) -> tuple[int, str, dict | None]:
     out = work / "docs.json"
     out.unlink(missing_ok=True)
     p = subprocess.run(
-        ["node", str(FORK / "app"), "generate", "docs", f"--output={out}", *args],
+        [str(FORK / "app"), "generate", "docs", f"--output={out}", *args],
         cwd=work,
         env=env(),
         capture_output=True,
@@ -343,7 +344,7 @@ def doc(cwd: Path, args: list[str], command: str = "doc") -> tuple[int, str]:
     e = env()
     e["NO_COLOR"] = "1"
     p = subprocess.run(
-        ["node", str(FORK / "app"), command, *args],
+        [str(FORK / "app"), command, *args],
         cwd=cwd,
         env=e,
         capture_output=True,
@@ -366,7 +367,7 @@ def doc_tty(cwd: Path, args: list[str], command: str = "doc") -> tuple[int, str,
     pid, fd = pty.fork()
     if pid == 0:
         os.chdir(cwd)
-        os.execvpe("node", ["node", str(FORK / "app"), command, *args], e)
+        os.execvpe(str(FORK / "app"), [str(FORK / "app"), command, *args], e)
     chunks = []
     while True:
         try:
@@ -496,7 +497,7 @@ LLM_BUDGET = 48_000
 
 # The node packages of the standard library: the project that reaches the most
 # of them, for the budget.
-NODE_STANDARD = ["node", "web-streams", "url", "log", "crypto", "protobuf", "test", "test-runner-node", "simulation", "argparse", "argparse-node", "unicode", "ansi", "termui-screen", "termui", "termui-node"]
+NODE_STANDARD = ["node", "web-streams", "url", "log", "crypto", "protobuf", "test", "test-runner-node", "simulation", "argparse", "argparse-node", "unicode", "compression", "ansi", "termui-screen", "termui", "termui-node"]
 
 
 # The pages whose examples are whole declarations, compiled (Dgmk54): the
@@ -555,7 +556,7 @@ def help_examples() -> list[str]:
                     f"module Main exposing (main)\n\nimport Console\nimport {name}\nimport Task exposing (Task)\n\n\nmain : Task Never {{}}\nmain =\n    Console.write \"\"\n"
                 )
             p = subprocess.run(
-                ["node", str(FORK / "app"), "make", "Main", "--output=out.js"],
+                [str(FORK / "app"), "make", "Main", "--output=out.js"],
                 cwd=work, env=env(), capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=900,
             )
             if p.returncode != 0:
@@ -653,7 +654,7 @@ def help_found() -> list[str]:
             e = {**env(), "NO_COLOR": "1", **extra}
             if "GENG_HELP" not in extra:
                 e.pop("GENG_HELP", None)
-            return subprocess.run(["node", str(script), "help"], cwd=tmp, env=e, capture_output=True, text=True,
+            return subprocess.run([str(script), "help"], cwd=tmp, env=e, capture_output=True, text=True,
                                   stdin=subprocess.DEVNULL, timeout=300)
 
         p = run(link, {})
@@ -686,6 +687,7 @@ WIDE_SOURCE = [
     "(m : { items : Array Item, index : Int } where",  # refinements: Move
     ", pc : Int where 0 <= pc && pc < Builder.length memory",  # refinements: Machine
     "= Path { bytes : Bytes, sep : Int where",  # refinements: Path
+    "clampedSum : Int -> Int -> Int -> Int -> Int -> Int -> Int -> Int -> (r : Int",  # refinements: @proofBudget
     '"codeberg.org/someone/toml" = { git =',  # packages: an inline table
 ]
 
@@ -700,7 +702,7 @@ def help_width() -> list[str]:
     problems = []
     used = set()
     for args in [[], ["hint"]] + [[p] for p in pages] + [["hint", h] for h in hints]:
-        p = subprocess.run(["node", str(FORK / "app"), "help", *args], env={**env(), "NO_COLOR": "1"},
+        p = subprocess.run([str(FORK / "app"), "help", *args], env={**env(), "NO_COLOR": "1"},
                            capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300)
         where = " ".join(["geng help", *args])
         if p.returncode != 0:
@@ -726,9 +728,9 @@ def doc_kept() -> list[str]:
     """`geng doc` keeps the standard library's lookup for an install and
     answers from it (geng-doc.md §DC28, Dnene180): in a copy of an install's
     layout around this tree's standard library, outside a project and in an
-    application of no dependencies, the first run asks the binary and keeps
-    its answer, and the second gives the same answer from it; a backend that
-    changed is asked again; and the tree's own standard library, which is
+    application of no dependencies, the first run asks the compiler and keeps
+    its answer, and the second gives the same answer from it; a compiler that
+    changed, the binary or the front end in Geng, is asked again; and the tree's own standard library, which is
     not an install's, keeps nothing."""
     import tempfile
 
@@ -738,7 +740,8 @@ def doc_kept() -> list[str]:
         lib = tmp / "lib" / "geng"
         (lib / "bin").mkdir(parents=True)
         (lib / "std").symlink_to(REPO / "std")
-        shutil.copy2(env()["GENG_BIN"], lib / "bin" / "geng-backend")
+        # as an install has it: one program, and no backend (m4-self-host.md §SH90)
+        shutil.copy2(FORK / "app", lib / "bin" / "geng")
         (lib / "SOURCES").write_text(".\tthe tree\n")
         (lib / "VERSION").write_text(toolchain_version() + "\n")
         home = tmp / "home"
@@ -747,10 +750,11 @@ def doc_kept() -> list[str]:
         (app / "geng.toml").write_text('[application]\ngeng = "0.1.0 <= v"\nruntime = "node"\nsource-directories = ["src"]\n')
         outside = tmp / "outside"
         outside.mkdir()
-        installed = {**env(), "NO_COLOR": "1", "GENG_HOME": str(home), "GENG_BIN": str(lib / "bin" / "geng-backend"), "GENG_STD": str(lib / "std")}
+        installed = {**env(), "NO_COLOR": "1", "GENG_HOME": str(home), "GENG_STD": str(lib / "std")}
 
         def doc(cwd: Path, e: dict[str, str], *args: str) -> str:
-            p = subprocess.run(["node", str(FORK / "app"), "doc", *args], cwd=cwd, env=e, capture_output=True, text=True,
+            app = lib / "bin" / "geng" if e is installed else FORK / "app"
+            p = subprocess.run([str(app), "doc", *args], cwd=cwd, env=e, capture_output=True, text=True,
                                stdin=subprocess.DEVNULL, timeout=300)
             return f"exit {p.returncode}\n{p.stdout}{p.stderr}"
 
@@ -770,14 +774,14 @@ def doc_kept() -> list[str]:
                 problems.append(f"{where.name}: an installed answer differs from the tree's:\n{second[:300]}")
         if list((tmp / "plain").rglob("standard-*.json")):
             problems.append("the tree's own standard library kept a lookup")
-        backend = lib / "bin" / "geng-backend"
-        changed = backend.stat().st_mtime + 10
-        os.utime(backend, (changed, changed))
+        compiler = lib / "bin" / "geng"
+        changed = compiler.stat().st_mtime + 10
+        os.utime(compiler, (changed, changed))
         stamp = next(home.rglob("standard-all.json")).read_bytes().split(b"\n", 1)[0]
         doc(outside, installed, "Array.get")
         after = next(home.rglob("standard-all.json")).read_bytes().split(b"\n", 1)[0]
         if after == stamp:
-            problems.append("a backend that changed was not asked again")
+            problems.append("a compiler that changed was not asked again")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     return problems
@@ -790,7 +794,8 @@ def doc_side() -> list[str]:
     writes a `.docs` beside each `.dat`; the second answers the same with
     every `.dat` made unreadable, which it would compile again if it read
     them; with the `.docs` gone or damaged the lookup loads the artifacts as
-    a build does, writes them again, and answers the same."""
+    a build does, writes them again, and answers the same. The front end in
+    Geng's files are named otherwise and held to the same."""
     import tempfile
 
     problems = []
@@ -813,7 +818,7 @@ def doc_side() -> list[str]:
         def answers() -> list[str]:
             out = []
             for args in ((), ("Lib",), ("FileSystem",), ("Array.get",)):
-                p = subprocess.run(["node", str(FORK / "app"), "doc", *args], cwd=app, env=e, capture_output=True,
+                p = subprocess.run([str(FORK / "app"), "doc", *args], cwd=app, env=e, capture_output=True,
                                    text=True, stdin=subprocess.DEVNULL, timeout=300)
                 out.append(f"exit {p.returncode}\n{p.stdout}{p.stderr}")
             return out
@@ -824,27 +829,34 @@ def doc_side() -> list[str]:
         first = answers()
         if not all(a.startswith("exit 0") for a in first) or "Lib" not in first[0]:
             problems.append(f"the first lookup: {[a[:200] for a in first]}")
-        dats, sides = files(".dat"), files(".docs")
-        dats = [d for d in dats if d.with_suffix(".docs") in sides]
-        if len(sides) < 2 or len(dats) != len(sides):
-            problems.append(f"not a .docs beside each dependency's .dat: {len(dats)} .dat, {len(sides)} .docs")
+        # the binary's cache has a `.docs` beside each `.dat`; the front end's
+        # has a directory a package, `docs.json` beside its modules' Core
+        # (m4-self-host.md §SH51)
+        sides = files(".docs")
+        if sides:
+            name, dats = ".docs", [s.with_suffix(".dat") for s in sides]
+        else:
+            name, sides = "docs.json", files("docs.json")
+            dats = [d for s in sides for d in sorted(s.parent.glob("*.core.pb"))]
+        if len(sides) < 2 or not all(d.exists() for d in dats) or {d.parent for d in dats} != {s.parent for s in sides}:
+            problems.append(f"not a {name} beside each dependency's artifacts: {len(dats)} artifacts, {len(sides)} {name}")
             return problems
         kept = {d: d.read_bytes() for d in dats}
         for d in dats:
             d.write_bytes(b"not an artifact")
         if answers() != first:
-            problems.append("the lookup from the .docs answers differently")
+            problems.append(f"the lookup from the {name} answers differently")
         if any(d.read_bytes() != b"not an artifact" for d in dats):
-            problems.append("the lookup read a .dat when the .docs were there")
+            problems.append(f"the lookup read a dependency's artifacts when the {name} were there")
         for d, b in kept.items():
             d.write_bytes(b)
         for side in sides[1:]:
             side.unlink()
         sides[0].write_bytes(b"damaged")
         if answers() != first:
-            problems.append("the lookup without the .docs answers differently")
-        if len(files(".docs")) != len(sides) or sides[0].read_bytes() == b"damaged":
-            problems.append("the lookup without the .docs did not write them again")
+            problems.append(f"the lookup without the {name} answers differently")
+        if len(files(name)) != len(sides) or sides[0].read_bytes() == b"damaged":
+            problems.append(f"the lookup without the {name} did not write them again")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     return problems
@@ -861,7 +873,7 @@ def help_pages_current() -> list[str]:
 # end's sources, the backend's, and the packages a program that reads Geng is
 # built from (m4-test-gaps.md §TG3 P14). `Terminal/Unknown.geng` names
 # misspelled commands on purpose, to suggest the right one.
-COMMAND_SOURCES = ["compiler/help", "compiler/src", "compiler/cli", "compiler/terminal", "compiler/builder/src", "compiler/compiler/src", "std/compiler/src", "std/compiler-node/src"]
+COMMAND_SOURCES = ["compiler/help", "compiler/src", "compiler/cli", "compiler/node", "compiler/browse", "compiler/native/src", "internal/front/src", "compiler/terminal", "compiler/builder/src", "compiler/compiler/src", "std/compiler/src", "std/compiler-node/src"]
 COMMAND_EXEMPT = {"compiler/src/Terminal/Unknown.geng"}
 # "geng" followed by a word that is English, not a command: "the geng
 # repository", "Written by geng from", "run geng again"
@@ -872,7 +884,7 @@ TOPIC = re.compile(r"^  ([a-z][a-z-]*)(?: NAME)? {2,}", re.M)
 
 
 def geng_out(*args: str) -> str:
-    return subprocess.run(["node", str(FORK / "app"), *args], cwd=REPO, env=env(), capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300).stdout
+    return subprocess.run([str(FORK / "app"), *args], cwd=REPO, env=env(), capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300).stdout
 
 
 def commands_known() -> tuple[dict[str, set[str]], set[str], set[str]]:
@@ -897,7 +909,7 @@ def help_commands() -> list[str]:
     files = subprocess.run(["git", "ls-files", *COMMAND_SOURCES], cwd=REPO, capture_output=True, text=True).stdout.split()
     problems = []
     for name in files:
-        if not name.endswith((".md", ".geng", ".hs", ".js")) or name in COMMAND_EXEMPT:
+        if not name.endswith((".md", ".geng", ".js")) or name in COMMAND_EXEMPT:
             continue
         for n, line in enumerate((REPO / name).read_text(errors="replace").splitlines(), 1):
             for m in COMMAND_NAMED.finditer(line):
@@ -956,7 +968,7 @@ def site_build(out: Path, names: list[str], app: str | None = None, say=print) -
         if (path / "README.md").exists():
             shutil.copy(path / "README.md", dest / "README.md")
         p = subprocess.run(
-            ["node", app or str(FORK / "app"), "generate", "docs", f"--html={out}"],
+            [app or str(FORK / "app"), "generate", "docs", f"--html={out}"],
             cwd=dest, env=env(), capture_output=True, text=True, timeout=1800,
         )
         if p.returncode != 0:
@@ -1070,7 +1082,7 @@ def site_unbranded() -> list[str]:
     for d in (work, out):
         shutil.rmtree(d, ignore_errors=True)
     shutil.copytree(DOC / "packages" / "clock", work)
-    p = subprocess.run(["node", str(FORK / "app"), "generate", "docs", f"--html={out}"],
+    p = subprocess.run([str(FORK / "app"), "generate", "docs", f"--html={out}"],
                        cwd=work, env=env(), capture_output=True, text=True, timeout=900)
     if p.returncode != 0:
         return [f"geng generate docs --html failed on doc-clock:\n{ANSI.sub('', p.stdout + p.stderr)[-3000:]}"]
@@ -1142,7 +1154,7 @@ def preview() -> list[str]:
 
     source = work / "src" / "Rough.geng"
     with open(log, "w") as out:
-        server = subprocess.Popen(["node", str(FORK / "app"), "package", "preview", f"--port={port}"],
+        server = subprocess.Popen([str(FORK / "app"), "package", "preview", f"--port={port}"],
                                   cwd=work, env=env(), stdout=out, stderr=subprocess.STDOUT, start_new_session=True)
     try:
         if not wait("first build", lambda: "The preview is at" in log.read_text()):
@@ -1199,7 +1211,7 @@ def preview() -> list[str]:
 
         # a port in use, said before a build
         start = time.time()
-        p = subprocess.run(["node", str(FORK / "app"), "package", "preview", f"--port={port}"],
+        p = subprocess.run([str(FORK / "app"), "package", "preview", f"--port={port}"],
                            cwd=work, env=env(), capture_output=True, text=True, timeout=120)
         if p.returncode == 0 or "is in use" not in p.stdout + p.stderr or "Building" in p.stdout:
             problems.append(f"a second preview on the same port does not stop before building:\n{ANSI.sub('', p.stdout + p.stderr)[-1500:]}")
@@ -1218,7 +1230,7 @@ def preview() -> list[str]:
 
 def ast(cwd: Path, args: list[str]) -> tuple[int, list, list]:
     """`geng generate ast` in `cwd`: its exit status, its trees and its JSON reports."""
-    r = subprocess.run(["node", str(FORK / "app"), "generate", "ast", "--report=json", *args],
+    r = subprocess.run([str(FORK / "app"), "generate", "ast", "--report=json", *args],
                        cwd=cwd, env=env(), capture_output=True, text=True)
     trees = [json.loads(line) for line in r.stdout.splitlines() if line]
     reports, rest = [], r.stderr.strip()
@@ -1261,7 +1273,7 @@ def browse_words() -> list[str]:
     if not files:
         return ["no standard docs.json to read: run the gate without a filter first"]
     out = WORK / "browse-words"
-    p = subprocess.run(["node", str(FORK / "app"), "make", "Words", f"--output={out}"],
+    p = subprocess.run([str(FORK / "app"), "make", "Words", f"--output={out}"],
                        cwd=REPO / "compiler" / "browse-tests", env=env(), capture_output=True, text=True, timeout=1800)
     if p.returncode != 0:
         return [f"geng make Words failed:\n{ANSI.sub('', p.stdout + p.stderr)[-3000:]}"]

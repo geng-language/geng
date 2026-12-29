@@ -1,0 +1,44 @@
+module Main exposing (roundTrip)
+
+{-| `accept/json-deep`, shortened, with one token changed so that it is refused
+with TYPE MISMATCH: “Something is off with the 2nd branch of this `when`
+expression”. Its report runs code of the binary's reports that no other case
+runs (`m4-self-host.md` §SH56, Dnene214).
+-}
+
+import Json.Decode as D
+import Json.Encode as E
+ends : String -> String
+ends text =
+    String.fromInt (String.count text) ++ " characters, " ++ String.takeFirst 12 text ++ " ... " ++ String.takeLast 12 text
+
+
+roundTrip : String -> String
+roundTrip text =
+    when D.decodeString D.value text is
+        Ok v ->
+            let
+                compact =
+                    E.encode 0 v
+            in
+            ends compact
+                ++ (if compact == text then
+                        ", the same text"
+
+                    else
+                        ", different text"
+                   )
+                ++ (when D.decodeString D.value compact is
+                        Ok again ->
+                            if E.encode 0 again == compact then
+                                ", and it parses back"
+
+                            else
+                                ", and parses back as something else"
+
+                        Err _ ->
+                            ", and does not parse back"
+                   )
+
+        Err e ->
+            "Err " == String.takeFirst 200 (D.errorToString e)

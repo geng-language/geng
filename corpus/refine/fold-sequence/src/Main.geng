@@ -1,0 +1,87 @@
+module Main exposing (Run, flat, flatCalled, flatOne, flatPushed, flatPushedWrong, main, text, textEmpty, textOne, textTwo, textWrong)
+
+{-| A measure that folds an array to a sequence (`m4-lemmas.md` §LM44): its
+step appends to what the fold has made, and the measure of an array is a
+sequence whose reads each push defines, the new array's the step's of the
+old one's and the element. An equality of such a sequence is proved, as any
+of §LM44's, at an index of its own.
+-}
+
+import Bytes exposing (Bytes)
+import Task exposing (Task)
+
+
+main : Task Never {}
+main =
+    Task.succeed {}
+
+
+{-| An array of arrays flattened. -}
+@measure
+flat : Array (Array Int) -> Array Int
+flat xss =
+    Array.foldl (\xs acc -> Array.append acc xs) [] xss
+
+
+{-| A push is the step: the old flattening and the element after it. -}
+flatPushed : (xss : Array (Array Int)) -> (ys : Array Int) -> (r : Array (Array Int) where flat r == Array.append (flat xss) ys)
+flatPushed xss ys =
+    Array.pushLast ys xss
+
+
+{-| Refuted, with the arrays it fails at. -}
+flatPushedWrong : (xss : Array (Array Int)) -> Array Int -> (r : Array (Array Int) where flat r == flat xss)
+flatPushedWrong xss ys =
+    Array.pushLast ys xss
+
+
+{-| An empty array's flattening is empty, so one pushed onto it is the
+element. -}
+flatOne : (ys : Array Int) -> (r : Array (Array Int) where flat r == ys)
+flatOne ys =
+    Array.pushLast ys []
+
+
+{-| Through a call: what `flatPushed` promises, at each of two. -}
+flatCalled : (xss : Array (Array Int)) -> (a : Array Int) -> (b : Array Int) -> (r : Array (Array Int) where flat r == Array.append (Array.append (flat xss) a) b)
+flatCalled xss a b =
+    flatPushed (flatPushed xss a) b
+
+
+type alias Run =
+    { control : Bool, bytes : Bytes }
+
+
+{-| The bytes of runs, in order: `core` has no `Bytes.append`, and
+`Bytes.flatten` of two is one. -}
+@measure
+text : Array Run -> Bytes
+text runs =
+    Array.foldl (\r acc -> Bytes.flatten [ acc, r.bytes ]) Bytes.empty runs
+
+
+textEmpty : (b : Bytes) -> (r : Array Run where text r == Bytes.slice 0 0 b)
+textEmpty _ =
+    []
+
+
+textOne : (b : Bytes) -> (r : Array Run where text r == b)
+textOne b =
+    Array.pushLast { control = False, bytes = b } []
+
+
+{-| The first run's bytes come first. -}
+textTwo : (a : Bytes) -> Bytes -> (r : Array Run where Bytes.slice 0 (Bytes.length a) (text r) == a)
+textTwo a b =
+    []
+        |> Array.pushLast { control = False, bytes = a }
+        |> Array.pushLast { control = True, bytes = b }
+
+
+{-| False wherever `b` is not empty, and undecided: the reads it reaches do
+not end within the bounds. -}
+textWrong : (a : Bytes) -> Bytes -> (r : Array Run where text r == a)
+textWrong a b =
+    []
+        |> Array.pushLast { control = False, bytes = a }
+        |> Array.pushLast { control = True, bytes = b }

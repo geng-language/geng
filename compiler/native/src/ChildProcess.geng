@@ -1,0 +1,283 @@
+module ChildProcess exposing
+    ( Child
+    , Connection(..)
+    , EnvironmentVariables(..)
+    , FailedRun(..)
+    , Permission
+    , ProgramEnding(..)
+    , RunDuration(..)
+    , RunOptions
+    , Shell(..)
+    , SpawnError
+    , SpawnOptions
+    , SuccessfulRun
+    , WorkingDirectory(..)
+    , defaultRunOptions
+    , defaultSpawnOptions
+    , describeEnding
+    , initialize
+    , run
+    , spawn
+    , waitForExit
+    )
+
+{-| Node's `ChildProcess` for the native command line, over `os`: what the
+command line uses of it, by the same names, so that its modules are compiled
+for either host (geng-lang `docs/m4-self-host.md` §SH81, §SH86). There is no
+shell, and no `External`, since the command line reads no running child.
+-}
+
+import Bytes exposing (Bytes)
+import Dict exposing (Dict)
+import Host.Failure as Failure
+import Os.Error
+import Os.Path as Path
+import Os.Process as Process
+import Task exposing (Task)
+
+
+type Permission
+    = Permission Process.Permission
+
+
+@capability
+initialize : Task x Permission
+initialize =
+    Task.map Permission Process.initialize
+
+
+-- OPTIONS
+
+
+type Shell
+    = NoShell
+
+
+type WorkingDirectory
+    = InheritWorkingDirectory
+    | SetWorkingDirectory String
+
+
+type EnvironmentVariables
+    = InheritEnvironmentVariables
+    | MergeWithEnvironmentVariables (Dict String String)
+    | ReplaceEnvironmentVariables (Dict String String)
+
+
+type RunDuration
+    = NoLimit
+    | Milliseconds Int
+
+
+type alias RunOptions =
+    { shell : Shell
+    , workingDirectory : WorkingDirectory
+    , environmentVariables : EnvironmentVariables
+    , maximumBytesWrittenToStreams : Int
+    , runDuration : RunDuration
+    }
+
+
+defaultRunOptions : RunOptions
+defaultRunOptions =
+    { shell = NoShell
+    , workingDirectory = InheritWorkingDirectory
+    , environmentVariables = InheritEnvironmentVariables
+    , maximumBytesWrittenToStreams = 1024 * 1024
+    , runDuration = NoLimit
+    }
+
+
+directoryOf : WorkingDirectory -> Maybe Path.Path
+directoryOf given =
+    when given is
+        InheritWorkingDirectory ->
+            Nothing
+
+        SetWorkingDirectory path ->
+            Just (Path.fromString path)
+
+
+variablesOf : EnvironmentVariables -> Process.EnvironmentVariables
+variablesOf given =
+    when given is
+        InheritEnvironmentVariables ->
+            Process.InheritEnvironmentVariables
+
+        MergeWithEnvironmentVariables changed ->
+            Process.MergeWithEnvironmentVariables changed
+
+        ReplaceEnvironmentVariables all ->
+            Process.ReplaceEnvironmentVariables all
+
+
+{-| Node's 0 is no limit, and so is less. -}
+durationOf : RunDuration -> Process.RunDuration
+durationOf given =
+    when given is
+        NoLimit ->
+            Process.NoLimit
+
+        Milliseconds count ->
+            if count <= 0 then
+                Process.NoLimit
+
+            else
+                Process.Milliseconds count
+
+
+-- RUN
+
+
+type FailedRun
+    = InitError SpawnError
+    | ProgramError
+        { ending : ProgramEnding
+        , stdout : Bytes
+        , stderr : Bytes
+        }
+
+
+type ProgramEnding
+    = ExitedWith Int
+    | TimedOut
+    | KilledBy String
+    | WroteTooMuch
+
+
+type alias SuccessfulRun =
+    { stdout : Bytes
+    , stderr : Bytes
+    }
+
+
+{-| The program's standard input is empty here. Node's is a pipe nothing is
+written to and nothing closes, so a program that reads it waits.
+-}
+run : Permission -> String -> Array String -> RunOptions -> Task FailedRun SuccessfulRun
+run (Permission permission) program arguments options =
+    Process.run permission
+        program
+        arguments
+        { workingDirectory = directoryOf options.workingDirectory
+        , environmentVariables = variablesOf options.environmentVariables
+        , maximumBytesWrittenToStreams = options.maximumBytesWrittenToStreams
+        , runDuration = durationOf options.runDuration
+        }
+        |> Task.mapError
+            (\error ->
+                when error is
+                    Process.InitError why ->
+                        InitError (notStarted program arguments why)
+
+                    Process.ProgramError failed ->
+                        ProgramError { ending = endingOf failed.ending, stdout = failed.stdout, stderr = failed.stderr }
+            )
+
+
+notStarted : String -> Array String -> Os.Error.Error -> SpawnError
+notStarted program arguments why =
+    { program = program, arguments = arguments, errorCode = (Failure.ofOs why).code }
+
+
+{-| One the system kept no record of is a signal with no name, whose words
+are "was ended by a signal". -}
+endingOf : Process.ProgramEnding -> ProgramEnding
+endingOf ending =
+    when ending is
+        Process.ExitedWith code ->
+            ExitedWith code
+
+        Process.TimedOut ->
+            TimedOut
+
+        Process.KilledBy signal ->
+            KilledBy signal
+
+        Process.WroteTooMuch ->
+            WroteTooMuch
+
+        Process.EndingUnknown ->
+            KilledBy ""
+
+
+describeEnding : ProgramEnding -> String
+describeEnding ending =
+    when ending is
+        ExitedWith code ->
+            "exited with status " ++ String.fromInt code
+
+        TimedOut ->
+            "ran past its time limit, and was stopped"
+
+        KilledBy "" ->
+            "was ended by a signal"
+
+        KilledBy signal ->
+            "was ended by " ++ signal
+
+        WroteTooMuch ->
+            "wrote more than its output limit, and was stopped"
+
+
+-- SPAWN
+
+
+type alias SpawnOptions =
+    { shell : Shell
+    , workingDirectory : WorkingDirectory
+    , environmentVariables : EnvironmentVariables
+    , runDuration : RunDuration
+    , connection : Connection
+    }
+
+
+type Connection
+    = Integrated
+    | Ignored
+
+
+defaultSpawnOptions : Connection -> SpawnOptions
+defaultSpawnOptions connection =
+    { shell = NoShell
+    , workingDirectory = InheritWorkingDirectory
+    , environmentVariables = InheritEnvironmentVariables
+    , runDuration = NoLimit
+    , connection = connection
+    }
+
+
+type alias SpawnError =
+    { program : String
+    , arguments : Array String
+    , errorCode : String
+    }
+
+
+type Child
+    = Child Process.Child
+
+
+spawn : Permission -> String -> Array String -> SpawnOptions -> Task SpawnError Child
+spawn (Permission permission) program arguments options =
+    Process.spawn permission
+        program
+        arguments
+        { workingDirectory = directoryOf options.workingDirectory
+        , environmentVariables = variablesOf options.environmentVariables
+        , runDuration = durationOf options.runDuration
+        , connection =
+            when options.connection is
+                Integrated ->
+                    Process.Integrated
+
+                Ignored ->
+                    Process.Ignored
+        }
+        |> Task.map Child
+        |> Task.mapError (notStarted program arguments)
+
+
+waitForExit : Child -> Task x ProgramEnding
+waitForExit (Child child) =
+    Process.waitForExit child |> Task.map endingOf

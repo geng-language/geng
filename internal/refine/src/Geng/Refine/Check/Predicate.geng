@@ -7,6 +7,7 @@ module Geng.Refine.Check.Predicate exposing
     , patternMatch
     , predicate
     , predicateOver
+    , seqTerm
     , simplify
     , term
     )
@@ -26,7 +27,7 @@ import Geng.Core as Core exposing (Expr, Node(..), Pattern(..), Step(..))
 import Geng.Refine.Atom as Atom exposing (heldToType, isMeasure, isProduct, measureKey)
 import Geng.Refine.Bits as Bits
 import Geng.Refine.Check.Arith exposing (multiply, remainder, retypeLin, truncatedQuotient, wideLiteral)
-import Geng.Refine.Check.Facts exposing (headOf, isCore, isJust, isTruth)
+import Geng.Refine.Check.Facts exposing (headOf, isCore, isJust, isTruth, stripTypes)
 import Geng.Refine.Check.Ops exposing (bigTest, equivalent, nameCall, numMethod, operation, pureCallAtom)
 import Geng.Refine.Check.Types exposing (Identity(..), Integral(..), Kind(..), Operation(..), State, SumUse(..), TagName, Value(..))
 import Geng.Refine.Check.Values exposing (boolAtom, containerKey, containerOrInt, customAt, customPart, fieldValue, keysOf, lazyValue, memberFormula, memberIdentity, payloadOf, recordPart, widthOf)
@@ -234,7 +235,12 @@ predicate names e =
                     memberIdentity m.value |> Maybe.map (\id -> memberFormula id m.container)
 
                 Nothing ->
-                    predicateApp names fn args
+                    when seqCompare names fn args is
+                        Just same ->
+                            Just same
+
+                        Nothing ->
+                            predicateApp names fn args
 
         _ ->
             Nothing
@@ -513,7 +519,10 @@ term names e =
                 terms =
                     Array.map (term names) args
             in
-            when { op = operation Dict.empty (headOf fn) args, terms = terms, num = numTerm (headOf fn) e terms } is
+            when { op = operation Dict.empty (headOf fn) args, terms = terms, num = numTerm (headOf fn) e terms, element = elementRead names fn args } is
+                { element = Just read } ->
+                    Just read
+
                 { num = Just read } ->
                     read
 
@@ -555,10 +564,180 @@ term names e =
                             Just (Lin.variable (measureKey m key))
 
                         _ ->
+                            -- the length of a sequence the predicate makes,
+                            -- `Array.length (Array.pushLast x a)`: its own
+                            -- length atom, which its definition says
+                            -- (`m4-lemmas.md` §LM48)
+                            when { m = m, args = args } is
+                                { m = "Array.length", args = [ s ] } ->
+                                    seqTerm names False s |> Maybe.map Atom.seqLength
+
+                                { m = "Bytes.length", args = [ s ] } ->
+                                    seqTerm names True s |> Maybe.map Atom.seqLength
+
+                                _ ->
+                                    Nothing
+
+                _ ->
+                    Nothing
+
+        _ ->
+            Nothing
+
+
+{-| `a == b` and `a /= b` of two sequences in a predicate (`m4-lemmas.md`
+§LM44, Dbee29), `Bytes` or `Array`s of integers, by the `Eq` instance Core
+names: the `Bool` atom `Atom.seqSame` of the two, which
+`Geng.Refine.Sequence`'s lemmas define where a question reaches it. -}
+seqCompare : Dict String Value -> Expr -> Array Expr -> Maybe Formula
+seqCompare names fn args =
+    let
+        head =
+            headOf fn
+
+        -- the instance's sequence: `Bytes`'s, or an `Array`'s
+        instanceOf e =
+            when (headOf e).fn.node is
+                EGlobal q ->
+                    if q.home.package == "core" && q.home.module_ == "Bytes" && String.startsWith "$i$Eq$Bytes" q.name then
+                        Just True
+
+                    else if q.home.package == "core" && q.home.module_ == "Array" && String.startsWith "$i$Eq$Array" q.name then
+                        Just False
+
+                    else
+                        Nothing
+
+                _ ->
+                    Nothing
+
+        compared =
+            when head.fn.node is
+                EGlobal q ->
+                    if isCore "Basics" "notEqual" q then
+                        head.witness |> Maybe.andThen instanceOf |> Maybe.map (\bytes -> { bytes = bytes, same = False })
+
+                    else
+                        instanceOf fn |> Maybe.map (\bytes -> { bytes = bytes, same = True })
+
+                _ ->
+                    Nothing
+    in
+    when { compared = compared, args = args } is
+        { compared = Just c, args = [ a, b ] } ->
+            when { left = seqTerm names c.bytes a, right = seqTerm names c.bytes b } is
+                { left = Just l, right = Just r } ->
+                    let
+                        atom =
+                            Lin.variable (Atom.seqSame l r)
+                    in
+                    if c.same then
+                        Just (F.eq atom (Lin.fromInt 1))
+
+                    else
+                        Just (F.ne atom (Lin.fromInt 1))
+
+                _ ->
+                    Nothing
+
+        _ ->
+            Nothing
+
+
+{-| A sequence in a predicate, as `Atom.seqName` names it: a name or field
+the checker knows by its key, or `core`'s `Array.pushLast`,
+`Array.append`, `Array.slice`, `Bytes.slice` or `Bytes.fromUInt8s` of
+others. `bytes` says which a name is, as the comparison's instance did. -}
+seqTerm : Dict String Value -> Bool -> Expr -> Maybe String
+seqTerm names bytes e =
+    let
+        made q args =
+            when { m = q.home.module_, f = q.name, args = args } is
+                { m = "Array", f = "pushLast", args = [ x, a ] } ->
+                    when { value = term names x, onto = seqTerm names False a } is
+                        { value = Just value, onto = Just onto } ->
+                            Just (Atom.SeqPush { value = value, onto = onto })
+
+                        _ ->
+                            Nothing
+
+                { m = "Array", f = "append", args = [ a, b ] } ->
+                    when { left = seqTerm names False a, right = seqTerm names False b } is
+                        { left = Just left, right = Just right } ->
+                            Just (Atom.SeqAppend { left = left, right = right })
+
+                        _ ->
+                            Nothing
+
+                { m = "Array", f = "slice", args = [ lo, hi, a ] } ->
+                    sliceOf False lo hi a
+
+                { m = "Bytes", f = "slice", args = [ lo, hi, b ] } ->
+                    sliceOf True lo hi b
+
+                { m = "Bytes", f = "fromUInt8s", args = [ a ] } ->
+                    seqTerm names False a |> Maybe.map (\from -> Atom.SeqOf { from = from })
+
+                -- two `Bytes` joined, a fold measure's step's (§LM44)
+                { m = "Bytes", f = "flatten", args = [ pieces ] } ->
+                    when (stripTypes pieces).node is
+                        EArray { items = [ a, b ] } ->
+                            when { left = seqTerm names True a, right = seqTerm names True b } is
+                                { left = Just left, right = Just right } ->
+                                    Just (Atom.SeqAppend { left = left, right = right })
+
+                                _ ->
+                                    Nothing
+
+                        _ ->
                             Nothing
 
                 _ ->
                     Nothing
+
+        sliceOf ofBytes lo hi s =
+            when { lo = term names lo, hi = term names hi, from = seqTerm names ofBytes s } is
+                { lo = Just l, hi = Just h, from = Just from } ->
+                    Just (Atom.SeqSlice { bytes = ofBytes, lo = l, hi = h, from = from })
+
+                _ ->
+                    Nothing
+    in
+    when e.node is
+        EApp { fn, args } ->
+            when (headOf fn).fn.node is
+                EGlobal q ->
+                    if q.home.package == "core" then
+                        made q args |> Maybe.map Atom.seqName
+
+                    else
+                        Nothing
+
+                _ ->
+                    Nothing
+
+        _ ->
+            pathValue names e
+                |> Maybe.andThen containerKey
+                |> Maybe.map (\key -> Atom.seqName (Atom.SeqNamed { bytes = bytes, key = key }))
+
+
+{-| `Array.getProven i a` or `Bytes.getProven i b` in a predicate
+(`m4-lemmas.md` §LM44): the atom of the sequence's element at `i`. -}
+elementRead : Dict String Value -> Expr -> Array Expr -> Maybe Lin
+elementRead names fn args =
+    when { head = (headOf fn).fn.node, args = args } is
+        { head = EGlobal q, args = [ i, s ] } ->
+            if q.home.package == "core" && q.name == "getProven" && Array.member q.home.module_ [ "Array", "Bytes" ] then
+                when { index = term names i, seq = seqTerm names (q.home.module_ == "Bytes") s } is
+                    { index = Just index, seq = Just seq } ->
+                        Just (Lin.variable (Atom.seqRead seq index))
+
+                    _ ->
+                        Nothing
+
+            else
+                Nothing
 
         _ ->
             Nothing
@@ -740,10 +919,16 @@ predicateOver keys e =
 
 {-| What every problem knows of its atoms: each within its type's range,
 which its name says (`Width.ofAtom`, §WR15), `Int`'s 32 bits when it says
-none, and a measure at least 0.
+none, and a measure at least 0. A measure's own arithmetic is exact (D809),
+so what only it makes is held to no range (`m4-lemmas.md` §LM50, Dbee36): a
+user `@measure`'s atom to none, a fold measure's or a recursive one's (which
+`exact` says of the function a call atom names), and the length of a
+sequence a predicate or a fold measure makes to at least 0. A recursive
+measure whose every answer is at least 0 by its body, `length xs`, is held
+to at least 0 (§LM51, Dbee37).
 -}
-atomBounds : Array String -> Array Formula
-atomBounds atoms =
+atomBounds : (String -> Maybe { nonNegative : Bool }) -> Array String -> Array Formula
+atomBounds exact atoms =
     Array.mapAndFlatten
         (\a ->
             let
@@ -754,6 +939,24 @@ atomBounds atoms =
                 -- exact, as a refinement's arithmetic is (D809): a product in
                 -- code owes its range as the sum that holds it
                 []
+
+            else if Atom.classify a == Atom.UserMeasure then
+                -- exact, as its step is: `total [2147483647, 1]` passes
+                -- Int's top where no value of the program does (Dbee36)
+                []
+
+            else if Atom.callParts a |> Maybe.andThen (\c -> exact c.function) |> (/=) Nothing then
+                -- exact too, `size (Node t t)`, and at least 0 where its
+                -- body says so (§LM51)
+                when Atom.callParts a |> Maybe.andThen (\c -> exact c.function) is
+                    Just { nonNegative = True } ->
+                        [ F.ge atom (Lin.fromInt 0) ]
+
+                    _ ->
+                        []
+
+            else if Atom.lengthSequence a /= Nothing then
+                [ F.ge atom (Lin.fromInt 0) ]
 
             else if isMeasure a then
                 [ F.ge atom (Lin.fromInt 0), F.le atom (Lin.fromInt Width.intHi) ]

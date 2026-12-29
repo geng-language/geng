@@ -1,0 +1,44 @@
+=== color output, exit 1
+Compiling ...
+Detected problems in 1 module.
+
+=== color error
+\e[0;36m-- REDUNDANT PATTERN --------------------------------------------- src/Main.geng\e[0m
+
+The 2nd pattern is redundant:
+
+13|     when s is
+14|         "A" ->
+15|             "the letter"
+16| 
+17|\e[0;91m>\e[0m        "\u{0041}" ->
+18|             "the letter again"
+19| 
+20|         _ ->
+21|             "other"
+
+Any value with this shape will be handled by a previous pattern, so it should be
+removed.
+
+\e[0;36m-- REDUNDANT PATTERN --------------------------------------------- src/Main.geng\e[0m
+
+The 2nd pattern is redundant:
+
+26|     when c is
+27|         '\u{0027}' ->
+28|             "a quote"
+29| 
+30|\e[0;91m>\e[0m        '\'' ->
+31|             "a quote again"
+32| 
+33|         _ ->
+34|             "other"
+
+Any value with this shape will be handled by a previous pattern, so it should be
+removed.
+
+
+=== json output, exit 1
+
+=== json error
+{"type":"compile-errors","errors":[{"path":"<case>/project/src/Main.geng","name":"Main","problems":[{"title":"REDUNDANT PATTERN","region":{"start":{"line":17,"column":9},"end":{"line":17,"column":19}},"message":["The 2nd pattern is redundant:\n\n13|     when s is\n14|         \"A\" ->\n15|             \"the letter\"\n16| \n17|>        \"\\u{0041}\" ->\n18|             \"the letter again\"\n19| \n20|         _ ->\n21|             \"other\"\n\nAny value with this shape will be handled by a previous pattern, so it should be\nremoved."]},{"title":"REDUNDANT PATTERN","region":{"start":{"line":30,"column":9},"end":{"line":30,"column":13}},"message":["The 2nd pattern is redundant:\n\n26|     when c is\n27|         '\\u{0027}' ->\n28|             \"a quote\"\n29| \n30|>        '\\'' ->\n31|             \"a quote again\"\n32| \n33|         _ ->\n34|             \"other\"\n\nAny value with this shape will be handled by a previous pattern, so it should be\nremoved."]}]}]}

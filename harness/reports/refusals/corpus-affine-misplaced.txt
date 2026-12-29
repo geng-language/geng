@@ -1,0 +1,32 @@
+=== color output, exit 1
+Compiling ...
+Detected problems in 1 module.
+
+=== color error
+\e[0;36m-- MISPLACED ATTRIBUTE ------------------------------------------- src/Main.geng\e[0m
+
+I am partway through an attribute, but I got stuck here:
+
+10| type alias Report =
+    \e[0;91m^\e[0m
+I was expecting a custom type after this attribute. `@affine` says a value of a
+type is used at most once. A record is affine when one of its fields is, so a
+type alias has nothing to declare.
+
+The attributes look like this:
+
+    @derive(Eq, Ord, Inspect)
+    \e[0;96mtype\e[0m UserId = UserId Int
+
+    @prim("i32_add")
+    addInt : Int -> Int -> Int
+
+    @extern(js, "geng_time", "now")
+    @extern(c, "geng_time_now")
+    now : {} -> Task x Posix
+
+
+=== json output, exit 1
+
+=== json error
+{"type":"compile-errors","errors":[{"path":"<case>/project/src/Main.geng","name":"Main","problems":[{"title":"MISPLACED ATTRIBUTE","region":{"start":{"line":10,"column":1},"end":{"line":10,"column":1}},"message":["I am partway through an attribute, but I got stuck here:\n\n10| type alias Report =\n    ^\nI was expecting a custom type after this attribute. `@affine` says a value of a\ntype is used at most once. A record is affine when one of its fields is, so a\ntype alias has nothing to declare.\n\nThe attributes look like this:\n\n    @derive(Eq, Ord, Inspect)\n    type UserId = UserId Int\n\n    @prim(\"i32_add\")\n    addInt : Int -> Int -> Int\n\n    @extern(js, \"geng_time\", \"now\")\n    @extern(c, \"geng_time_now\")\n    now : {} -> Task x Posix"]}]}]}

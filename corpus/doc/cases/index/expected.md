@@ -81,8 +81,14 @@ Node specific functionality of the Geng compiler
 
 - Compiler.Lock [js, wasm]: `geng.lock`: the versions a project was built with, and where each came from.
 - Compiler.Outline [js, wasm]: Module for working with `geng.toml` files.
-- Compiler.Package [js, wasm]: A module for loading and saving the outline and source code of packages (projects whose `geng.toml` has a `[package]`...
+- Compiler.Package [js, wasm]: A module for loading the outline and source code of packages (projects whose `geng.toml` has a `[package]` table).
 - Compiler.Paths [js, wasm]: Paths commonly used by the compiler.
+
+## compression 0.2.0  (standard)
+
+gzip, zlib and deflate: bytes made smaller, and made whole again
+
+- Compression: Bytes made smaller, and made whole again, in the three forms the web and most file formats use.
 
 ## crypto 0.2.0  (standard)
 

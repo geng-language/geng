@@ -82,7 +82,7 @@ def run(work: Path, exposed, old: dict, new: dict, consumer: str, new_exposed=No
     (app / "src" / "Main.geng").write_text(consumer)
 
     def geng(where, *cmd):
-        p = subprocess.run(["node", str(refine.FORK / "app"), *cmd], cwd=where, env=e,
+        p = subprocess.run([str(refine.FORK / "app"), *cmd], cwd=where, env=e,
                            stdin=subprocess.DEVNULL, capture_output=True, timeout=600)
         return p.returncode, (p.stdout + p.stderr).decode("utf-8", "replace")
 

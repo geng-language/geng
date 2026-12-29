@@ -1,0 +1,23 @@
+=== color output, exit 1
+Compiling ...
+Detected problems in 1 module.
+
+=== color error
+\e[0;36m-- MISPLACED TAKEN ----------------------------------------------- src/Main.geng\e[0m
+
+This signature says an element, a `Maybe`'s payload, a `Result`'s `Ok` or a
+`Dict`'s key or value is `taken`:
+
+7| consume : Array (taken c : Int where 0 <= c) -> Int
+                    \e[0;91m^^^^^\e[0m
+`taken` says that a function takes the value of one of its arguments, so that
+its caller cannot use it after the call. It goes on an argument of a value's
+signature, top-level or in a `let`, and nowhere else. An element is taken with
+what holds it, a payload with its `Maybe` and a key or value with its `Dict`, so
+write it on the argument that holds it.
+
+
+=== json output, exit 1
+
+=== json error
+{"type":"compile-errors","errors":[{"path":"<case>/project/src/Main.geng","name":"Main","problems":[{"title":"MISPLACED TAKEN","region":{"start":{"line":7,"column":18},"end":{"line":7,"column":23}},"message":["This signature says an element, a `Maybe`'s payload, a `Result`'s `Ok` or a\n`Dict`'s key or value is `taken`:\n\n7| consume : Array (taken c : Int where 0 <= c) -> Int\n                    ^^^^^\n`taken` says that a function takes the value of one of its arguments, so that\nits caller cannot use it after the call. It goes on an argument of a value's\nsignature, top-level or in a `let`, and nowhere else. An element is taken with\nwhat holds it, a payload with its `Maybe` and a key or value with its `Dict`, so\nwrite it on the argument that holds it."]}]}]}

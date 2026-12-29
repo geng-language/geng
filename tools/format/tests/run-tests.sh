@@ -9,8 +9,7 @@ cd "$(dirname "$0")"
 geng_lang="$(cd ../../.. && pwd)"
 compiler="$geng_lang/compiler"
 export PATH="$geng_lang/.devbox/nix/profile/default/bin:$PATH"
-export GENG_BIN="$compiler/geng"
 
 (cd .. && ./build.sh)
-node "$compiler/app" make Main --output=app
+"$compiler/app" make Main --output=app
 node app "$@"

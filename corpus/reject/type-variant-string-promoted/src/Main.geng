@@ -1,0 +1,141 @@
+module Main exposing (results)
+
+{-| `accept/string-promoted`, shortened, with one token changed so that it is
+refused with TYPE MISMATCH: “Multiplication does not work with this value”.
+Its report runs code of the binary's reports that no other case runs
+(`m4-self-host.md` §SH56, Dnene214).
+-}
+
+import Dict exposing (Dict)
+
+
+{-| D612 and D613: natively, a string of at most 32 bytes is promoted out of
+the nursery as one object with its bytes in itself, leaving its buffer or the
+can fold it into a literal, which has no buffer.
+-}
+
+
+row : String -> String -> { name : String, value : String }
+row name value =
+    { name = name, value = value }
+
+
+{-| `modBy` for a non-negative `n`, which stock keeps in `Math` and the fork
+in `Basics`. -}
+rem : Int -> Int -> Int
+rem d n =
+    n - (n // d) * d
+
+
+built : String -> Int -> String
+built piece n =
+    Array.foldl (\_ acc -> acc ++ piece) "" (Array.range 1 n)
+
+
+{-| `x`, after allocating about 5 MB that dies at once: more than the native
+nursery's budget, so that what is live is promoted, and nothing large live,
+so that collecting every few hundred allocations stays cheap. -}
+churn : a -> a
+churn x =
+    if spin 1 >= 0 then
+        x
+
+    else
+        churn x
+
+
+{-| 160,000 steps, each allocating an array that dies at once. Two folds over
+short ranges rather than one over a long one, since without the passes
+neither a long `Array.range` nor a self tail call is a loop. -}
+spin : Int -> Int
+spin seed =
+    Array.foldl
+        (\i s -> Array.foldl (\j t -> rem 1000003 (t + Maybe.withDefault 0 (Array.last (Array.pushLast (i + j) [ t ])))) s (Array.range 1 400))
+        seed
+        (Array.range 1 400)
+
+
+{-| `churn` at every fifth step of a fold, so that what it builds is promoted
+part-way through. -}
+sometimes : Int -> a -> a
+sometimes i x =
+    if rem 5 i == 0 then
+        churn x
+
+    else
+        x
+
+
+ends : String -> String
+ends s =
+    String.fromInt (String.count s) ++ " " ++ String.takeFirst 6 s ++ "…" ++ String.takeLast 6 s
+
+
+results : Array { name : String, value : String }
+results =
+    let
+        numbers =
+            churn (Array.map (\i -> String.fromInt (i * 7919)) (Array.range 1 1000))
+
+        keys =
+            churn (Array.foldl (\i d -> Dict.set ("k" ++ String.fromInt i) i d) Dict.empty (Array.range 1 1000))
+
+        -- Built and sliced in one expression, so that the long string is
+        -- still young when its slices are promoted: a binding of its own
+        -- could be made before `numbers` and promoted by its `churn`. 12,000
+        -- bytes, so that it fits in a nursery chunk.
+        sliced =
+            churn
+                (let
+                    made =
+                        built (built "abcdefghij" 100) 12
+                 in
+                 { long = made, slices = Array.map (\i -> String.slice (i * 11) (i * 11 + 10) made) (Array.range 0 999) }
+                )
+
+        long =
+            sliced.long
+
+        slices =
+            sliced.slices
+
+        sizes =
+            churn
+                (Array.map (\n -> { n = n, ascii = built "a" n, two = built "é" n, four = built "😀" n })
+                    [ 1, 7, 8, 15, 16, 17, 31, 32, 33, 64, 100 ]
+                )
+
+        shared =
+            built "s" 50
+
+        sharedLonger =
+            shared ++ "LONGER"
+
+        keptShared =
+            churn { short = shared, longer = sharedLonger }
+
+        fromFront =
+            Array.foldl (\i acc -> String.fromInt (rem 10 i) ++ acc) "" (Array.range 1 100)
+
+        keptFront =
+            churn fromFront
+
+        growing =
+            Array.foldl (\i acc -> sometimes i (acc ++ String.fromInt (rem 10 i))) "" (Array.range 1 40)
+
+        both =
+            Array.foldl (\i acc -> sometimes i ("<" ++ acc ++ String.fromInt (rem 10 i))) "" (Array.range 1 12)
+
+        sizeRow s =
+            row ("size " ++ String.fromInt s.n)
+                (String.join " "
+                    [ String.fromInt (String.count s.ascii)
+                    ]
+                )
+    in
+    [ row "numbers, first and last" (String.join " " [ Maybe.withDefault "" (Array.first numbers), Maybe.withDefault "" (Array.last numbers) ])
+    , row "keys, found" (String.fromInt (Array.foldl (\i n -> if Dict.get ("k" ++ String.fromInt i) keys * Just i then n + 1 else n) 0 (Array.range 1 1000)))
+    ]
+        ++ Array.map sizeRow sizes
+        ++ [ row "shared, the shorter appended to" (ends (keptShared.short ++ "!"))
+           ]

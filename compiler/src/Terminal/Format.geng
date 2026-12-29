@@ -61,13 +61,12 @@ import Json.Encode as Encode
 import String.Parser.Advanced as Parser
 import Task exposing (Task)
 import Terminal.BackendWorker as BackendWorker
+import Terminal.Output as Output exposing (Output)
 import Terminal.PackageInstall as PackageInstall
-import WebStream
-import WebStream.Log
 
 
 type alias Config =
-    { stdout : WebStream.Writable Bytes
+    { stdout : Output
     , fsPermission : FileSystem.Permission
     , pathToString : Path -> String
     , pathFromString : String -> Path
@@ -197,7 +196,7 @@ expandPath config path =
                         expandDirectory config path
 
                     FileSystem.Symlink ->
-                        WebStream.Log.line config.stdout (Path.toPosixString path ++ ": skipped (symbolic link)")
+                        Output.line config.stdout (Path.toPosixString path ++ ": skipped (symbolic link)")
                             |> Task.map (\_ -> [])
 
                     _ ->

@@ -59,6 +59,6 @@ if [ ! -f "$compiler/app" ]; then
 fi
 # GENG_STD: the tree's std/ (geng-lang releasing.md §RL15), which the front
 # end also finds beside compiler/.
-PATH="$geng_lang/.devbox/nix/profile/default/bin:$PATH" GENG_BIN="$compiler/geng" GENG_STD="${GENG_STD:-$geng_lang/std}" \
-    node "$compiler/app" make Main --output=app
+PATH="$geng_lang/.devbox/nix/profile/default/bin:$PATH" GENG_STD="${GENG_STD:-$geng_lang/std}" \
+    "$compiler/app" make Main --output=app
 chmod +x app

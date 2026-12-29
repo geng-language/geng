@@ -1,0 +1,384 @@
+module Geng.Front.Parser.Number exposing
+    ( Number(..)
+    , isDecimalDigit
+    , isHexSuffix
+    , number
+    , precedence
+    )
+
+{-| `Parse/Number.hs` (geng-lang `m4-self-host.md` §SH54): number
+literals, and an infix declaration's precedence. An integer's value is
+its decimal digits, which is what the Haskell's `Integer` shows as.
+
+@docs Number, number, precedence, isDecimalDigit, isHexSuffix
+
+-}
+
+import BigInt
+import Bytes exposing (Bytes)
+import Geng.Front.Parser.Error as E
+import Geng.Front.Parser.Primitives as P
+import Geng.Front.Parser.Variable as Var
+import Geng.Front.Src as Src
+
+
+{-| -}
+type Number
+    = Int { value : String, format : Src.IntFormat }
+    | Float String
+
+
+{-| -}
+isDecimalDigit : Int -> Bool
+isDecimalDigit word =
+    word <= 0x39 && word >= 0x30
+
+
+isDirtyEnd : Bytes -> Int -> Int -> Bool
+isDirtyEnd src pos end =
+    Var.getInnerWidth src pos end > 0
+
+
+type Outcome
+    = Err { pos : Int, problem : E.Number }
+    | Suffixed { pos : Int, suffix : E.Suffix }
+    | OkInt { pos : Int, format : Src.IntFormat }
+    | OkFloat Int
+
+
+{-| Every exit from a number: it ends cleanly, or with one of the retired
+suffixes (D359), named so that the error can say what to write. -}
+endOfNumber : Bytes -> Int -> Int -> (Int -> Outcome) -> Outcome
+endOfNumber src pos end ok =
+    let
+        dirty p =
+            p < end && isDirtyEnd src p end
+    in
+    when chompSuffix src pos end is
+        Just found ->
+            if dirty found.end then
+                Err { pos = found.end, problem = E.NumberEnd }
+
+            else
+                Suffixed { pos = pos, suffix = found.suffix }
+
+        Nothing ->
+            if dirty pos then
+                Err { pos = pos, problem = E.NumberEnd }
+
+            else
+                ok pos
+
+
+chompSuffix : Bytes -> Int -> Int -> Maybe { suffix : E.Suffix, end : Int }
+chompSuffix src pos end =
+    let
+        a =
+            P.byteAt src pos
+
+        b =
+            P.byteAt src (pos + 1)
+
+        c =
+            P.byteAt src (pos + 2)
+
+        three suffix =
+            Just { suffix = suffix, end = pos + 3 }
+
+        two suffix =
+            Just { suffix = suffix, end = pos + 2 }
+
+        wide =
+            if pos + 3 > end then
+                Nothing
+
+            else if a == 0x69 && b == 0x36 && c == 0x34 then
+                three E.I64
+
+            else if a == 0x75 && b == 0x33 && c == 0x32 then
+                three E.U32
+
+            else if a == 0x75 && b == 0x36 && c == 0x34 then
+                three E.U64
+
+            else if a == 0x66 && b == 0x33 && c == 0x32 then
+                three E.F32
+
+            else if a == 0x69 && b == 0x31 && c == 0x36 then
+                three E.I16
+
+            else if a == 0x75 && b == 0x31 && c == 0x36 then
+                three E.U16
+
+            else
+                Nothing
+    in
+    when wide is
+        Just found ->
+            Just found
+
+        Nothing ->
+            if pos + 2 > end then
+                Nothing
+
+            else if a == 0x69 && b == 0x38 then
+                two E.I8
+
+            else if a == 0x75 && b == 0x38 then
+                two E.U8
+
+            else
+                Nothing
+
+
+{-| Whether a retired suffix starts at `pos`, after a hex literal's
+digits: all but `f32`, whose letters are hex digits. -}
+isHexSuffix : Bytes -> Int -> Int -> Bool
+isHexSuffix src pos end =
+    when chompSuffix src pos end is
+        Just found ->
+            found.suffix /= E.F32
+
+        Nothing ->
+            False
+
+
+-- NUMBERS
+
+
+{-| -}
+number : (Int -> Int -> x) -> (E.Number -> Int -> Int -> x) -> P.Parser x Number
+number toExpectation toError =
+    P.Parser
+        (\state ->
+            let
+                pos =
+                    state.pos
+
+                word =
+                    P.byteAt state.src pos
+            in
+            if pos >= state.end || not (isDecimalDigit word) then
+                P.Eerr { row = state.row, col = state.col, toError = toExpectation }
+
+            else
+                let
+                    outcome =
+                        if word == 0x30 then
+                            chompZero state.src (pos + 1) state.end
+
+                        else
+                            chompInt state.src (pos + 1) state.end pos
+
+                    colAt newPos =
+                        state.col + (newPos - pos)
+                in
+                when outcome is
+                    Err e ->
+                        P.Cerr { row = state.row, col = colAt e.pos, toError = toError e.problem }
+
+                    Suffixed s ->
+                        P.Cerr { row = state.row, col = colAt s.pos, toError = toError (E.NumberSuffix { suffix = s.suffix, text = P.slice state.src pos s.pos }) }
+
+                    OkInt ok ->
+                        P.Cok
+                            { value = Int { value = decimal (P.slice state.src pos ok.pos), format = ok.format }
+                            , state = { state | pos = ok.pos, col = colAt ok.pos }
+                            }
+
+                    OkFloat newPos ->
+                        P.Cok
+                            { value = Float (P.slice state.src pos newPos)
+                            , state = { state | pos = newPos, col = colAt newPos }
+                            }
+        )
+
+
+decimal : String -> String
+decimal text =
+    BigInt.fromString text
+        |> Maybe.map BigInt.toString
+        |> Maybe.withDefault text
+
+
+chompInt : Bytes -> Int -> Int -> Int -> Outcome
+chompInt src pos end start =
+    if pos >= end then
+        OkInt { pos = pos, format = Src.DecimalInt }
+
+    else
+        let
+            word =
+                P.byteAt src pos
+        in
+        if isDecimalDigit word then
+            chompInt src (pos + 1) end start
+
+        else if word == 0x2E then
+            chompFraction src pos end (decimal (P.slice src start pos))
+
+        else if word == 0x65 || word == 0x45 then
+            chompExponent src (pos + 1) end
+
+        else
+            endOfNumber src pos end (\newPos -> OkInt { pos = newPos, format = Src.DecimalInt })
+
+
+chompFraction : Bytes -> Int -> Int -> String -> Outcome
+chompFraction src pos end n =
+    if pos + 1 >= end then
+        Err { pos = pos, problem = E.NumberDot n }
+
+    else if isDecimalDigit (P.byteAt src (pos + 1)) then
+        chompFractionHelp src (pos + 2) end
+
+    else
+        Err { pos = pos, problem = E.NumberDot n }
+
+
+chompFractionHelp : Bytes -> Int -> Int -> Outcome
+chompFractionHelp src pos end =
+    if pos >= end then
+        OkFloat pos
+
+    else
+        let
+            word =
+                P.byteAt src pos
+        in
+        if isDecimalDigit word then
+            chompFractionHelp src (pos + 1) end
+
+        else if word == 0x65 || word == 0x45 then
+            chompExponent src (pos + 1) end
+
+        else
+            endOfNumber src pos end OkFloat
+
+
+chompExponent : Bytes -> Int -> Int -> Outcome
+chompExponent src pos end =
+    if pos >= end then
+        Err { pos = pos, problem = E.NumberEnd }
+
+    else
+        let
+            word =
+                P.byteAt src pos
+        in
+        if isDecimalDigit word then
+            chompExponentHelp src (pos + 1) end
+
+        else if word == 0x2B || word == 0x2D then
+            if pos + 1 < end && isDecimalDigit (P.byteAt src (pos + 1)) then
+                chompExponentHelp src (pos + 2) end
+
+            else
+                Err { pos = pos, problem = E.NumberEnd }
+
+        else
+            Err { pos = pos, problem = E.NumberEnd }
+
+
+chompExponentHelp : Bytes -> Int -> Int -> Outcome
+chompExponentHelp src pos end =
+    if pos >= end then
+        OkFloat pos
+
+    else if isDecimalDigit (P.byteAt src pos) then
+        chompExponentHelp src (pos + 1) end
+
+    else
+        endOfNumber src pos end OkFloat
+
+
+chompZero : Bytes -> Int -> Int -> Outcome
+chompZero src pos end =
+    if pos >= end then
+        OkInt { pos = pos, format = Src.DecimalInt }
+
+    else
+        let
+            word =
+                P.byteAt src pos
+        in
+        if word == 0x78 then
+            chompHexInt src (pos + 1) end
+
+        else if word == 0x2E then
+            chompFraction src pos end "0"
+
+        else if isDecimalDigit word then
+            Err { pos = pos, problem = E.NumberNoLeadingZero }
+
+        else
+            endOfNumber src pos end (\newPos -> OkInt { pos = newPos, format = Src.DecimalInt })
+
+
+chompHexInt : Bytes -> Int -> Int -> Outcome
+chompHexInt src pos end =
+    let
+        hex =
+            chompHex src pos end Nothing
+    in
+    when hex.answer is
+        Digits ->
+            endOfNumber src hex.pos end (\afterDigits -> OkInt { pos = afterDigits, format = Src.HexInt })
+
+        _ ->
+            Err { pos = hex.pos, problem = E.NumberHexDigit }
+
+
+type HexAnswer
+    = NoDigits
+    | BadDigits
+    | Digits
+
+
+{-| The hex digits from `pos`: none, a bad one (a letter or digit that
+ends them, not a retired suffix), or some. -}
+chompHex : Bytes -> Int -> Int -> Maybe HexAnswer -> { pos : Int, answer : HexAnswer }
+chompHex src pos end answer =
+    let
+        sofar =
+            Maybe.withDefault NoDigits answer
+    in
+    if pos >= end then
+        { pos = pos, answer = sofar }
+
+    else
+        let
+            word =
+                P.byteAt src pos
+        in
+        if (0x30 <= word && word <= 0x39) || (0x61 <= word && word <= 0x66) || (0x41 <= word && word <= 0x46) then
+            chompHex src (pos + 1) end (Just Digits)
+
+        else if isHexSuffix src pos end then
+            { pos = pos, answer = sofar }
+
+        else if isDirtyEnd src pos end then
+            { pos = pos, answer = BadDigits }
+
+        else
+            { pos = pos, answer = sofar }
+
+
+-- PRECEDENCE
+
+
+{-| -}
+precedence : (Int -> Int -> x) -> P.Parser x Int
+precedence toExpectation =
+    P.Parser
+        (\state ->
+            let
+                word =
+                    P.byteAt state.src state.pos
+            in
+            if state.pos < state.end && isDecimalDigit word then
+                P.Cok { value = word - 0x30, state = { state | pos = state.pos + 1, col = state.col + 1 } }
+
+            else
+                P.Eerr { row = state.row, col = state.col, toError = toExpectation }
+        )

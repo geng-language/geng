@@ -1,0 +1,63 @@
+-- TYPE MISMATCH ------------------------------------------------- src/Main.geng
+
+The 2nd element of this array does not match all the previous elements:
+
+74|                             [ opened gate |> Task.map (\_ -> "first")
+75|>                            , Source.close gate || Task.map (\_ -> "third")
+76|                             ]
+
+The 2nd element is:
+
+    Bool
+
+But all the previous elements in the array are:
+
+    Task x String
+
+Hint: Everything in a array must be the same type of value. This way, we never
+run into unexpected values partway through a Array.map, Array.foldl, etc. Read
+`geng help hint custom-types` to learn how to “mix” types.
+
+-- TYPE MISMATCH ------------------------------------------------- src/Main.geng
+
+I am struggling with this boolean operation:
+
+75|                             , Source.close gate || Task.map (\_ -> "third")
+                                                       ^^^^^^^^^^^^^^^^^^^^^^^^
+Both sides of (||) must be Bool values, but the right side is:
+
+    Task x a -> Task x String
+
+-- TYPE MISMATCH ------------------------------------------------- src/Main.geng
+
+I am struggling with this boolean operation:
+
+75|                             , Source.close gate || Task.map (\_ -> "third")
+                                  ^^^^^^^^^^^^^^^^^
+Both sides of (||) must be Bool values, but the left side is:
+
+    Task x {}
+
+-- TYPE MISMATCH ------------------------------------------------- src/Main.geng
+
+Something is off with the body of the `work` definition:
+
+ 96|>                    Task.succeed {}
+ 97|>                        |> Task.map
+ 98|>                            (\_ ->
+ 99|>                                { total = Array.foldl (+) 0 (Array.map (\k -> k * n) (Array.range 1 1000))
+100|>                                }
+101|>                            )
+
+The body is:
+
+    Task String { total : Int }
+
+But the type annotation on `work` says it should be:
+
+    Task String { echo : Int -> Int, found : Int, total : Int }
+
+Hint: Looks like fields echo and found are missing.
+
+
+Detected problems in 1 module.

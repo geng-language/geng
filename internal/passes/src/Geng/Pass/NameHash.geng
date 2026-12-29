@@ -1,0 +1,89 @@
+module Geng.Pass.NameHash exposing (Fingerprint, chars, empty, fingerprint, toHex, word64)
+
+{-| A fingerprint: FNV-1a over 64 bits and a count of the bytes fed, as
+`builder/src/Gren/NameHash.hs` has it (`m4-self-host.md` §SH21). The
+specializer names a copy by one (D456).
+-}
+
+import Bitwise
+import UInt64
+
+
+type alias Fingerprint =
+    { count : UInt64, hash : UInt64 }
+
+
+empty : Fingerprint
+empty =
+    { count = 0, hash = 14695981039346656037 }
+
+
+prime : UInt64
+prime =
+    1099511628211
+
+
+step : UInt64 -> Fingerprint -> Fingerprint
+step byte fp =
+    { count = fp.count + 1, hash = Bitwise.xor fp.hash byte * prime }
+
+
+{-| Eight bytes, least significant first. -}
+word64 : UInt64 -> Fingerprint -> Fingerprint
+word64 n fp =
+    Array.foldl (\i acc -> step (Bitwise.and (Bitwise.shiftRightZfBy (8 * i) n) 255) acc) fp (Array.range 0 7)
+
+
+{-| A string's UTF-8 bytes, their count first. -}
+chars : String -> Fingerprint -> Fingerprint
+chars s fp =
+    let
+        encoded =
+            utf8 s
+    in
+    Array.foldl (\b acc -> step (UInt64.fromInt b) acc) (word64 (UInt64.fromInt (Array.length encoded)) fp) encoded
+
+
+utf8 : String -> Array Int
+utf8 s =
+    String.foldl
+        (\c acc ->
+            let
+                n =
+                    Char.toCode c
+            in
+            if n < 128 then
+                Array.pushLast n acc
+
+            else if n < 2048 then
+                acc ++ [ 192 + n // 64, 128 + modBy 64 n ]
+
+            else if n < 65536 then
+                acc ++ [ 224 + n // 4096, 128 + modBy 64 (n // 64), 128 + modBy 64 n ]
+
+            else
+                acc ++ [ 240 + n // 262144, 128 + modBy 64 (n // 4096), 128 + modBy 64 (n // 64), 128 + modBy 64 n ]
+        )
+        []
+        s
+
+
+{-| Another fingerprint fed in: its count, then its hash. -}
+fingerprint : Fingerprint -> Fingerprint -> Fingerprint
+fingerprint inner fp =
+    word64 inner.hash (word64 inner.count fp)
+
+
+{-| The hash's sixteen hex digits. -}
+toHex : Fingerprint -> String
+toHex fp =
+    Array.map
+        (\i ->
+            let
+                d =
+                    UInt64.toIntWrap (Bitwise.and (Bitwise.shiftRightZfBy (4 * (15 - i)) fp.hash) 15)
+            in
+            String.fromChar (Maybe.withDefault '0' (Array.get d (String.toArray "0123456789abcdef")))
+        )
+        (Array.range 0 15)
+        |> String.join ""

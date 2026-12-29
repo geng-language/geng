@@ -1,0 +1,703 @@
+module Compression.Deflate exposing (onto)
+
+{-| Packing as deflate (RFC 1951). Not exposed.
+
+The bytes are read into tokens, each a byte or a copy of bytes before it, found
+by a chain of the places that began with the same three bytes. A block is
+16,384 tokens, and is written in whichever of the three ways is shortest.
+
+How hard to look is zlib's level 6: at most 128 places, a copy of 128 is good
+enough, and a copy under 16 is dropped where one from the next byte is longer.
+-}
+
+import Array.Builder as Builder exposing (Builder)
+import Bitwise
+import Bytes exposing (Bytes)
+import Compression.Huffman as Huffman
+import UInt8
+
+
+window : Int
+window =
+    32768
+
+
+blockTokens : Int
+blockTokens =
+    16384
+
+
+at : Int -> Array Int -> Int
+at i array =
+    if i >= 0 && i < Array.length array then
+        Array.getProven i array
+
+    else
+        0
+
+
+byteAt : Int -> Bytes -> Int
+byteAt i bytes =
+    if i >= 0 && i < Bytes.length bytes then
+        Bitwise.and 255 (UInt8.toInt (Bytes.getProven i bytes))
+
+    else
+        0
+
+
+{-| Bits not yet written, lowest first, fewer than 8 between calls. -}
+type alias Writer =
+    { bits : Int, count : Int, out : Builder UInt8 }
+
+
+{-| At most 16 bits. -}
+put : Int -> Int -> (taken w : Writer) -> Writer
+put n bits w =
+    settle { bits = Bitwise.or w.bits (Bitwise.shiftLeftBy w.count bits), count = Bitwise.and 31 w.count + Bitwise.and 31 n, out = w.out }
+
+
+settle : (taken w : Writer) -> Writer
+settle w =
+    if w.count < 8 then
+        w
+
+    else
+        settle { bits = Bitwise.shiftRightZfBy 8 w.bits, count = w.count - 8, out = Builder.pushLast (UInt8.fromIntWrap w.bits) w.out }
+
+
+{-| Zeros to the next whole byte. -}
+align : (taken w : Writer) -> Writer
+align w =
+    if w.count > 0 then
+        { bits = 0, count = 0, out = Builder.pushLast (UInt8.fromIntWrap w.bits) w.out }
+
+    else
+        w
+
+
+onto : Bytes -> (taken out : Builder UInt8) -> Builder UInt8
+onto bytes out =
+    let
+        done =
+            blocks bytes 0 (Builder.repeat window 0) (Builder.repeat window 0) { bits = 0, count = 0, out = out }
+
+        whole =
+            align done
+    in
+    whole.out
+
+
+blocks : Bytes -> Int -> (taken heads : Builder Int) -> (taken links : Builder Int) -> (taken w : Writer) -> Writer
+blocks bytes start heads links w =
+    let
+        found =
+            tokenize bytes start 0 heads links (Builder.empty blockTokens)
+
+        end =
+            found.at
+
+        last =
+            end >= Bytes.length bytes
+
+        tokens =
+            Builder.toArray found.tokens
+
+        written =
+            block bytes start end last tokens w
+    in
+    if last then
+        written
+
+    else
+        blocks bytes end found.heads found.links written
+
+
+-- TOKENS
+
+
+{-| A token is a byte, or a copy's length times 65,536 and its distance. -}
+type alias Found =
+    { at : Int, heads : Builder Int, links : Builder Int, tokens : Builder Int }
+
+
+{-| `heads` has one more than the last place each hash was seen, and `links` the
+same for the place before a place, by its lowest 15 bits.
+
+`waiting` is the copy found at the byte before, or 0: it is written unless the
+one from here is longer.
+-}
+tokenize : Bytes -> Int -> Int -> (taken heads : Builder Int) -> (taken links : Builder Int) -> (taken tokens : Builder Int) -> Found
+tokenize bytes i waiting heads links tokens =
+    if i < 0 || i >= Bytes.length bytes || (waiting == 0 && Builder.length tokens >= blockTokens) then
+        { at = i, heads = heads, links = links, tokens = tokens }
+
+    else
+        let
+            hash =
+                hashAt bytes i
+
+            seen =
+                Builder.get hash heads |> Maybe.withDefault 0
+
+            had =
+                Bitwise.shiftRightZfBy 16 waiting
+
+            copy =
+                if hash < 0 || had >= 16 then
+                    0
+
+                else
+                    search bytes
+                        i
+                        (Bitwise.and 0x7FFFFFFF seen - 1)
+                        (if had >= 8 then
+                            32
+
+                         else
+                            128
+                        )
+                        (Bitwise.and -65536 waiting)
+                        (min 258 (Bytes.length bytes - i))
+                        links
+
+            -- `search` answers no distance where it found nothing longer
+            length =
+                if Bitwise.and 0xFFFF copy == 0 then
+                    0
+
+                else
+                    Bitwise.shiftRightZfBy 16 copy
+
+            heads1 =
+                if hash < 0 then
+                    heads
+
+                else
+                    Builder.set hash (i + 1) heads
+
+            links1 =
+                if hash < 0 then
+                    links
+
+                else
+                    Builder.set (Bitwise.and 0x7FFF i) seen links
+        in
+        if waiting /= 0 && length <= had then
+            let
+                noted =
+                    note bytes (i + 1) (had - 2) heads1 links1
+            in
+            tokenize bytes (Bitwise.and 0x7FFFFFFF (i + (had - 1))) 0 noted.heads noted.links (Builder.pushLast waiting tokens)
+
+        else if waiting /= 0 then
+            tokenize bytes (i + 1) copy heads1 links1 (Builder.pushLast (byteAt (i - 1) bytes) tokens)
+
+        else if length < 3 then
+            tokenize bytes (i + 1) 0 heads1 links1 (Builder.pushLast (byteAt i bytes) tokens)
+
+        else if length < 16 then
+            tokenize bytes (i + 1) copy heads1 links1 tokens
+
+        else
+            let
+                noted =
+                    note bytes (i + 1) (length - 1) heads1 links1
+            in
+            tokenize bytes (Bitwise.and 0x7FFFFFFF (i + length)) 0 noted.heads noted.links (Builder.pushLast copy tokens)
+
+
+{-| Of the three bytes at `i`, 15 bits, or -1 where there are not three. -}
+hashAt : Bytes -> Int -> Int
+hashAt bytes i =
+    if i >= 0 && i < Bytes.length bytes - 2 then
+        Bitwise.shiftLeftBy 10 (UInt8.toInt (Bytes.getProven i bytes))
+            |> Bitwise.xor (Bitwise.shiftLeftBy 5 (UInt8.toInt (Bytes.getProven (i + 1) bytes)))
+            |> Bitwise.xor (UInt8.toInt (Bytes.getProven (i + 2) bytes))
+            |> Bitwise.and 0x7FFF
+
+    else
+        -1
+
+
+type alias Noted =
+    { heads : Builder Int, links : Builder Int }
+
+
+{-| The next `n` places noted, those inside a copy. -}
+note : Bytes -> Int -> Int -> (taken heads : Builder Int) -> (taken links : Builder Int) -> Noted
+note bytes i n heads links =
+    let
+        hash =
+            hashAt bytes i
+    in
+    if n <= 0 || hash < 0 || i >= 0x7FFFFFFF then
+        { heads = heads, links = links }
+
+    else
+        let
+            seen =
+                Builder.get hash heads |> Maybe.withDefault 0
+        in
+        note bytes (i + 1) (n - 1) (Builder.set hash (i + 1) heads) (Builder.set (Bitwise.and 0x7FFF i) seen links)
+
+
+{-| The longest copy for `i` that is longer than `best`'s, the nearest of
+those, looking at `tries` places from `place` back. -}
+search : Bytes -> Int -> Int -> Int -> Int -> Int -> Builder Int -> Int
+search bytes i place tries best most links =
+    if place < 0 || place >= i || i - place > window || tries <= 0 then
+        best
+
+    else
+        let
+            had =
+                Bitwise.shiftRightZfBy 16 best
+
+            length =
+                -- one that is longer matches at the byte past the best, which
+                -- is one of the bytes, `had` being below `most` and `most` no
+                -- more than what is left
+                if had < Bytes.length bytes - i && Bytes.getProven (place + had) bytes == Bytes.getProven (i + had) bytes then
+                    matching bytes place i 0 most
+
+                else
+                    0
+
+            better =
+                length > had && length >= 3 && not (length == 3 && i - place > 4096)
+
+            next =
+                Bitwise.and 0x7FFFFFFF (Builder.get (Bitwise.and 0x7FFF place) links |> Maybe.withDefault 0) - 1
+
+            now =
+                if better then
+                    Bitwise.or (Bitwise.shiftLeftBy 16 length) (i - place)
+
+                else
+                    best
+        in
+        if had >= most || (better && (length >= 128 || length >= most)) || next >= place then
+            now
+
+        else
+            search bytes i next (tries - 1) now most links
+
+
+{-| How many bytes from `a` and `b` are the same, at most `most`. -}
+matching : Bytes -> Int -> Int -> Int -> Int -> Int
+matching bytes a b n most =
+    if n < most && a >= 0 && a < b && b < Bytes.length bytes && Bytes.getProven a bytes == Bytes.getProven b bytes then
+        matching bytes (a + 1) (b + 1) (n + 1) most
+
+    else
+        n
+
+
+-- SYMBOLS
+
+
+{-| Where the highest bit of a number above 0 is. -}
+highest : Int -> Int
+highest n =
+    31 - Bitwise.and 31 (Bitwise.countLeadingZeros n)
+
+
+{-| A copy's length as its symbol, the bits after it and how many, packed as
+the three of them: symbol times 65,536, bits times 16, count. -}
+lengthSymbol : Int -> Int
+lengthSymbol length =
+    let
+        n =
+            Bitwise.and 255 (length - 3)
+    in
+    if length < 3 || length >= 258 then
+        packed 285 0 0
+
+    else if n < 8 then
+        packed (257 + n) 0 0
+
+    else
+        let
+            top =
+                highest n
+
+            extra =
+                top - 2
+        in
+        packed (257 + 4 * (top - 1) + Bitwise.and 3 (Bitwise.shiftRightZfBy extra n)) (lowest extra n) extra
+
+
+distanceSymbol : Int -> Int
+distanceSymbol distance =
+    let
+        n =
+            Bitwise.and 0x7FFF (distance - 1)
+    in
+    if n < 4 then
+        packed n 0 0
+
+    else
+        let
+            top =
+                highest n
+
+            extra =
+                top - 1
+        in
+        packed (2 * top + Bitwise.and 1 (Bitwise.shiftRightZfBy extra n)) (lowest extra n) extra
+
+
+packed : Int -> Int -> Int -> Int
+packed symbol bits n =
+    Bitwise.or (Bitwise.shiftLeftBy 20 symbol) (Bitwise.or (Bitwise.shiftLeftBy 4 bits) n)
+
+
+lowest : Int -> Int -> Int
+lowest n bits =
+    Bitwise.and bits (Bitwise.complement (Bitwise.shiftLeftBy n -1))
+
+
+type alias Counts =
+    { literals : Builder Int, distances : Builder Int }
+
+
+tally : Array Int -> Int -> (taken literals : Builder Int) -> (taken distances : Builder Int) -> Counts
+tally tokens i literals distances =
+    if i < 0 || i >= Array.length tokens then
+        { literals = more 256 literals, distances = distances }
+
+    else
+        let
+            token =
+                Array.getProven i tokens
+        in
+        if token < 65536 then
+            tally tokens (i + 1) (more token literals) distances
+
+        else
+            tally tokens
+                (i + 1)
+                (more (Bitwise.shiftRightZfBy 20 (lengthSymbol (Bitwise.shiftRightZfBy 16 token))) literals)
+                (more (Bitwise.shiftRightZfBy 20 (distanceSymbol (Bitwise.and 0xFFFF token))) distances)
+
+
+more : Int -> (taken counts : Builder Int) -> Builder Int
+more i counts =
+    Builder.update i (\n -> Bitwise.and 0xFFFFFF (n + 1)) counts
+
+
+-- BLOCKS
+
+
+fixedLiterals : Array Int
+fixedLiterals =
+    Array.initialize 288
+        0
+        (\n ->
+            if n < 144 then
+                8
+
+            else if n < 256 then
+                9
+
+            else if n < 280 then
+                7
+
+            else
+                8
+        )
+
+
+fixedDistances : Array Int
+fixedDistances =
+    Array.repeat 30 5
+
+
+fixedLiteralCodes : Array Int
+fixedLiteralCodes =
+    Huffman.codes fixedLiterals
+
+
+fixedDistanceCodes : Array Int
+fixedDistanceCodes =
+    Huffman.codes fixedDistances
+
+
+{-| The bits the symbols take, without those after them, which are the same
+whatever the codes. -}
+cost : Array Int -> Array Int -> Int
+cost counts lengths =
+    Array.map2 (\n length -> Bitwise.and 0xFFFFF n * Bitwise.and 15 length) counts lengths
+        |> Array.foldl (\n sum -> Bitwise.and 0x3FFFFFFF (Bitwise.and 0x1FFFFFFF n + Bitwise.and 0x1FFFFFFF sum)) 0
+
+
+{-| The bits after symbols. -}
+extraCost : Array Int -> Int
+extraCost tokens =
+    Array.foldl
+        (\token sum ->
+            if token < 65536 then
+                sum
+
+            else
+                Bitwise.and 0xFFFFFF sum + Bitwise.and 15 (lengthSymbol (Bitwise.shiftRightZfBy 16 token)) + Bitwise.and 15 (distanceSymbol (Bitwise.and 0xFFFF token))
+        )
+        0
+        tokens
+
+
+order : Array Int
+order =
+    [ 16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15 ]
+
+
+block : Bytes -> Int -> Int -> Bool -> Array Int -> (taken w : Writer) -> Writer
+block bytes start end last tokens w =
+    let
+        counts =
+            tally tokens 0 (Builder.repeat 286 0) (Builder.repeat 30 0)
+
+        literals =
+            Builder.toArray counts.literals
+
+        distances =
+            Builder.toArray counts.distances
+
+        literalLengths =
+            trimmed 257 (Huffman.lengths 15 literals)
+
+        distanceLengths =
+            trimmed 1 (Huffman.lengths 15 distances)
+
+        runs =
+            runLengths (literalLengths ++ distanceLengths)
+
+        runCounts =
+            Array.foldl (\r made -> more (Bitwise.shiftRightZfBy 20 r) made) (Builder.repeat 19 0) runs |> Builder.toArray
+
+        runCodes =
+            Huffman.lengths 7 runCounts
+
+        own =
+            trimmed 4 (Array.map (\symbol -> at symbol runCodes) order)
+
+        extra =
+            extraCost tokens
+
+        dynamicCost =
+            total
+                [ 14
+                , 3 * Bitwise.and 31 (Array.length own)
+                , cost runCounts runCodes
+                , 2 * at 16 runCounts |> Bitwise.and 0xFFFF
+                , 3 * Bitwise.and 0xFFFF (at 17 runCounts)
+                , 7 * Bitwise.and 0xFFFF (at 18 runCounts)
+                , cost literals literalLengths
+                , cost distances distanceLengths
+                , extra
+                ]
+
+        fixedCost =
+            total [ cost literals fixedLiterals, cost distances fixedDistances, extra ]
+
+        size =
+            Bitwise.and 0x7FFFFFFF (end - max 0 start)
+
+        -- a copy of 258 for each token at most, so this fits
+        storedCost =
+            8 * Bitwise.and 0x0FFFFFFF size + 40 * (size // 65535 + 1)
+
+        final =
+            if last then
+                1
+
+            else
+                0
+    in
+    if storedCost < dynamicCost && storedCost < fixedCost then
+        stored bytes start end last w
+
+    else if fixedCost <= dynamicCost then
+        put 3 (2 + final) w
+            |> body tokens 0 fixedLiteralCodes fixedDistanceCodes
+
+    else
+        put 3 (4 + final) w
+            |> put 5 (Array.length literalLengths - 257)
+            |> put 5 (Array.length distanceLengths - 1)
+            |> put 4 (Array.length own - 4)
+            |> putAll own
+            |> putRuns (Huffman.codes runCodes) runs
+            |> body tokens 0 (Huffman.codes literalLengths) (Huffman.codes distanceLengths)
+
+
+total : Array Int -> Int
+total parts =
+    Array.foldl (\n sum -> Bitwise.and 0x3FFFFFFF n + Bitwise.and 0x3FFFFFFF sum) 0 parts
+
+
+{-| Without the zeros at the end, but at least `least` long. -}
+trimmed : Int -> Array Int -> Array Int
+trimmed least lengths =
+    let
+        go n =
+            if n > least && at (n - 1) lengths == 0 then
+                go (n - 1)
+
+            else
+                n
+    in
+    Array.slice 0 (go (Array.length lengths)) lengths
+
+
+putAll : Array Int -> (taken w : Writer) -> Writer
+putAll own w =
+    Array.foldl (\length made -> put 3 length made) w own
+
+
+stored : Bytes -> Int -> Int -> Bool -> (taken w : Writer) -> Writer
+stored bytes start end last w =
+    let
+        from =
+            max 0 start
+
+        length =
+            min 65535 (Bitwise.and 0x7FFFFFFF (end - from))
+
+        final =
+            last && length == end - from
+
+        opened =
+            put 3
+                (if final then
+                    1
+
+                 else
+                    0
+                )
+                w
+                |> align
+                |> put 16 length
+                |> put 16 (65535 - length)
+
+        done =
+            { bits = 0, count = 0, out = storedBytes bytes from length opened.out }
+    in
+    if length <= 0 || length >= end - from then
+        done
+
+    else
+        stored bytes (Bitwise.and 0x7FFFFFFF (from + length)) end last done
+
+
+storedBytes : Bytes -> Int -> Int -> (taken out : Builder UInt8) -> Builder UInt8
+storedBytes bytes i n out =
+    if n <= 0 || i < 0 || i >= Bytes.length bytes then
+        out
+
+    else
+        storedBytes bytes (i + 1) (n - 1) (Builder.pushLast (Bytes.getProven i bytes) out)
+
+
+{-| The tokens in these codes, and the end's. -}
+body : Array Int -> Int -> Array Int -> Array Int -> (taken w : Writer) -> Writer
+body tokens i literals distances w =
+    if i < 0 || i >= Array.length tokens then
+        code (at 256 literals) w
+
+    else
+        let
+            token =
+                Array.getProven i tokens
+        in
+        if token < 65536 then
+            body tokens (i + 1) literals distances (code (at token literals) w)
+
+        else
+            let
+                length =
+                    lengthSymbol (Bitwise.shiftRightZfBy 16 token)
+
+                distance =
+                    distanceSymbol (Bitwise.and 0xFFFF token)
+            in
+            w
+                |> code (at (Bitwise.shiftRightZfBy 20 length) literals)
+                |> after length
+                |> code (at (Bitwise.shiftRightZfBy 20 distance) distances)
+                |> after distance
+                |> body tokens (i + 1) literals distances
+
+
+{-| A symbol's code, as `Huffman.codes` has it. -}
+code : Int -> (taken w : Writer) -> Writer
+code entry w =
+    put (Bitwise.and 15 entry) (Bitwise.shiftRightZfBy 4 entry) w
+
+
+{-| The bits after a symbol. -}
+after : Int -> (taken w : Writer) -> Writer
+after symbol w =
+    if Bitwise.and 15 symbol == 0 then
+        w
+
+    else
+        put (Bitwise.and 15 symbol) (Bitwise.and 0xFFFF (Bitwise.shiftRightZfBy 4 symbol)) w
+
+
+-- CODE LENGTHS
+
+
+{-| Code lengths as the symbols they are written in, packed as a copy's are:
+0 to 15 is a length, 16 the one before 3 to 6 times, 17 a zero 3 to 10 times
+and 18 a zero 11 to 138 times. -}
+runLengths : Array Int -> Array Int
+runLengths lengths =
+    runsFrom lengths 0 (Builder.empty 320)
+
+
+runsFrom : Array Int -> Int -> (taken made : Builder Int) -> Array Int
+runsFrom lengths i made =
+    if i < 0 || i >= Array.length lengths then
+        Builder.toArray made
+
+    else
+        let
+            length =
+                Array.getProven i lengths
+
+            same =
+                alike lengths length i 0
+
+            again =
+                min 6 (same - 1)
+        in
+        if length == 0 && same >= 11 then
+            runsFrom lengths (i + min 138 same) (Builder.pushLast (packed 18 (min 138 same - 11) 7) made)
+
+        else if length == 0 && same >= 3 then
+            runsFrom lengths (i + min 10 same) (Builder.pushLast (packed 17 (min 10 same - 3) 3) made)
+
+        else if length /= 0 && again >= 3 then
+            runsFrom lengths (i + 1 + again) (made |> Builder.pushLast (packed length 0 0) |> Builder.pushLast (packed 16 (again - 3) 2))
+
+        else
+            runsFrom lengths (i + 1) (Builder.pushLast (packed length 0 0) made)
+
+
+{-| How many are the same from `i` on, 138 at most. -}
+alike : Array Int -> Int -> Int -> Int -> (r : Int where 0 <= r && r <= 138)
+alike lengths length i n =
+    if n < 0 then
+        0
+
+    else if n < 138 && i >= 0 && i < Array.length lengths && Array.getProven i lengths == length then
+        alike lengths length (i + 1) (n + 1)
+
+    else
+        min 138 n
+
+
+putRuns : Array Int -> Array Int -> (taken w : Writer) -> Writer
+putRuns codes runs w =
+    Array.foldl (\run made -> made |> code (at (Bitwise.shiftRightZfBy 20 run) codes) |> after run) w runs

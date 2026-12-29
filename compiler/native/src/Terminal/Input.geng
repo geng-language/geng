@@ -1,0 +1,62 @@
+module Terminal.Input exposing (Input, handle, none, read, standard)
+
+{-| What a person types at the command line's questions, natively (geng-lang
+`docs/m4-self-host.md` §SH86). Node's build has a module of this name.
+-}
+
+import Bytes
+import Os.File
+import Task exposing (Task)
+
+
+type Input
+    = None
+    | Standard Os.File.Handle
+
+
+{-| For a step that asks nothing. -}
+none : Input
+none =
+    None
+
+
+standard : Os.File.Handle -> Input
+standard =
+    Standard
+
+
+{-| What comes next, a line where a person types it, or `Nothing` when there is
+no more. The error is why it could not be read. -}
+read : Input -> Task String (Maybe String)
+read input =
+    when input is
+        None ->
+            Task.succeed Nothing
+
+        Standard given ->
+            Os.File.read given
+                |> Task.mapError .detail
+                |> Task.andThen
+                    (\bytes ->
+                        if Bytes.isEmpty bytes then
+                            Task.succeed Nothing
+
+                        else
+                            when Bytes.toString bytes is
+                                Just text ->
+                                    Task.succeed (Just text)
+
+                                Nothing ->
+                                    Task.fail "Cancelled: Failed to convert bytes to string"
+                    )
+
+
+{-| The handle itself, for what only the native build does with it. -}
+handle : Input -> Maybe Os.File.Handle
+handle input =
+    when input is
+        None ->
+            Nothing
+
+        Standard given ->
+            Just given

@@ -1,0 +1,27 @@
+module Terminal.Machine exposing (again, makeExecutable, outputsAreTerminals)
+
+{-| Two things the command line asks of the machine that no package's module
+answers in one name on every host (geng-lang `docs/m4-self-host.md` §SH81).
+This is node's; `compiler/node` holds what only node's build of the command
+line has.
+-}
+
+import Task exposing (Task)
+
+
+{-| Whether standard output and standard error are both terminals. -}
+@extern(js, "TerminalColor", "outputsAreTerminals")
+outputsAreTerminals : Task x Bool
+
+
+{-| How this program starts itself again: `Node.getEnvironment`'s first two
+arguments, and the ones to start it with. -}
+again : { node : String, script : String } -> Array String -> { program : String, arguments : Array String }
+again { node, script } arguments =
+    { program = node, arguments = Array.pushFirst script arguments }
+
+
+{-| The file's owner may execute it; the rest of its mode is as it was. The
+task fails with why. -}
+@extern(js, "Executable", "make")
+makeExecutable : String -> Task String {}

@@ -9,9 +9,8 @@
 # Without names it builds all three. Each application is its committed tree
 # (`git archive HEAD` of PURITTY, SALOON and OHNOTYPE, by default ~/prj/<name>),
 # built by its own scripts, which run a geng-lang checkout's compiler from
-# GENG_LANG. Here GENG_LANG is a stand-in whose compiler/app, compiler/geng,
-# compiler/help and std are the tarball's front end, backend, help pages and
-# standard library, so every build uses the released toolchain and nothing of
+# GENG_LANG. Here GENG_LANG is a stand-in whose compiler/app, compiler/help and
+# std are the tarball's program, help pages and standard library, so every build uses the released toolchain and nothing of
 # this tree's. What a machine supplies beside a release comes from this tree's
 # devbox, as a user's machine would supply it: Node, clang, mingw-w64 for
 # Windows (scripts/windows-toolchain.sh, which reads its devbox.json), Erlang and rebar3 (the saloon's
@@ -41,11 +40,10 @@ status=0
 mkdir -p "$work/opt"
 tar -xJf "$tarball" -C "$work/opt"
 L=$work/opt/geng-$version/lib/geng
-[ -x "$L/bin/geng-backend" ] || { echo "apps.sh: $name has no lib/geng/bin/geng-backend" >&2; exit 2; }
+[ -x "$L/bin/geng" ] || { echo "apps.sh: $name has no lib/geng/bin/geng" >&2; exit 2; }
 G=$work/geng-lang
 mkdir -p "$G/compiler"
-ln -s "$L/bin/geng.js" "$G/compiler/app"
-ln -s "$L/bin/geng-backend" "$G/compiler/geng"
+ln -s "$L/bin/geng" "$G/compiler/app"
 ln -s "$L/help" "$G/compiler/help"
 ln -s "$L/std" "$G/std"
 ln -s "$tree/.devbox" "$G/.devbox"

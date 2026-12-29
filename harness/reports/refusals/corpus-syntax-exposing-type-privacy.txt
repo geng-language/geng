@@ -1,0 +1,25 @@
+=== color output, exit 1
+Compiling ...
+Detected problems in 1 module.
+
+=== color error
+\e[0;36m-- PROBLEM EXPOSING CUSTOM TYPE VARIANTS ------------------------- src/Main.geng\e[0m
+
+It looks like you are trying to expose the variants of a custom type:
+
+1| module Main exposing (T(x))
+                           \e[0;91m^\e[0m
+You need to write something like \e[0;33mStatus(..)\e[0m or \e[0;33mEntity(..)\e[0m though. It is all or
+nothing, otherwise `when` expressions could miss a variant and crash!
+
+\e[0;4mNote\e[0m: It is often best to keep the variants hidden! If someone pattern matches
+on the variants, it is a MAJOR change if any new variants are added. Suddenly
+their `when` expressions do not cover all variants! So if you do not need people
+to pattern match, keep the variants hidden and expose functions to construct
+values of this type. This way you can add new variants as a MINOR change!
+
+
+=== json output, exit 1
+
+=== json error
+{"type":"compile-errors","errors":[{"path":"<case>/project/src/Main.geng","name":"Main","problems":[{"title":"PROBLEM EXPOSING CUSTOM TYPE VARIANTS","region":{"start":{"line":1,"column":25},"end":{"line":1,"column":25}},"message":["It looks like you are trying to expose the variants of a custom type:\n\n1| module Main exposing (T(x))\n                           ^\nYou need to write something like Status(..) or Entity(..) though. It is all or\nnothing, otherwise `when` expressions could miss a variant and crash!\n\nNote: It is often best to keep the variants hidden! If someone pattern matches\non the variants, it is a MAJOR change if any new variants are added. Suddenly\ntheir `when` expressions do not cover all variants! So if you do not need people\nto pattern match, keep the variants hidden and expose functions to construct\nvalues of this type. This way you can add new variants as a MINOR change!"]}]}]}

@@ -1,0 +1,627 @@
+module FileSystem exposing
+    ( AccessPermission(..)
+    , EntityType(..)
+    , Error
+    , Metadata
+    , Permission
+    , WatchEvent(..)
+    , Watcher
+    , appendToFile
+    , checkAccess
+    , copyFile
+    , currentWorkingDirectory
+    , errorCode
+    , errorIsNoSuchFileOrDirectory
+    , errorPath
+    , errorToString
+    , homeDirectory
+    , initialize
+    , listDirectory
+    , makeDirectory
+    , makeTempDirectory
+    , metadata
+    , move
+    , readFile
+    , realPath
+    , remove
+    , unwatch
+    , watchRecursive
+    , writeFile
+    )
+
+{-| What the command line uses of node's `FileSystem`, over `os` (geng-lang
+`docs/m4-self-host.md` §SH81, §SH82). Each function has the type, the answer
+and the error node's has, down to the message, which names the system call
+node's makes.
+-}
+
+import Bytes exposing (Bytes)
+import Dict exposing (Dict)
+import FileSystem.Path as Path exposing (Path)
+import Host.Failure as Failure exposing (Failure)
+import Os.Directory
+import Os.Env
+import Os.Error
+import Os.File
+import Os.Path
+import Process
+import Source exposing (Source)
+import Task exposing (Task)
+import Time
+
+
+type Permission
+    = Permission Os.File.Permission
+
+
+initialize : Task x Permission
+initialize =
+    Task.map Permission Os.File.initialize
+
+
+-- ERRORS
+
+
+type Error
+    = Error { path : Path, code : String, message : String }
+
+
+errorPath : Error -> Path
+errorPath (Error e) =
+    e.path
+
+
+errorCode : Error -> String
+errorCode (Error e) =
+    e.code
+
+
+errorToString : Error -> String
+errorToString (Error e) =
+    e.message
+
+
+errorIsNoSuchFileOrDirectory : Error -> Bool
+errorIsNoSuchFileOrDirectory (Error e) =
+    e.code == "ENOENT"
+
+
+{-| A failure of the call named, about this path. -}
+failure : Path -> String -> Failure -> Error
+failure path call f =
+    Error { path = path, code = f.code, message = Failure.message f call }
+
+
+{-| An `os` task, its error made node's: about `path`, from `call`. -}
+as_ : Path -> String -> Task Os.Error.Error a -> Task Error a
+as_ path call =
+    Task.mapError (\e -> failure path call (Failure.ofOs e))
+
+
+{-| A call and the path it was given, as node writes them. -}
+on : String -> Path -> String
+on call path =
+    call ++ " '" ++ text path ++ "'"
+
+
+between : String -> Path -> Path -> String
+between call from to =
+    on call from ++ " -> '" ++ text to ++ "'"
+
+
+-- PATHS
+
+
+text : Path -> String
+text path =
+    if windows then
+        Path.toWin32String path
+
+    else
+        Path.toPosixString path
+
+
+toOs : Path -> Os.Path.Path
+toOs path =
+    Os.Path.fromString (text path)
+
+
+fromString : String -> Path
+fromString string =
+    if windows then
+        Path.fromWin32String string
+
+    else
+        Path.fromPosixString string
+
+
+fromOs : Os.Path.Path -> Path
+fromOs path =
+    fromString (Os.Path.toString path)
+
+
+{-| `Os.Path` reads `\` as a separator on Windows alone. -}
+windows : Bool
+windows =
+    Os.Path.filename (Os.Path.fromString "a\\b") == "b"
+
+
+-- METADATA
+
+
+{-| Of node's, what the command line reads. -}
+type alias Metadata =
+    { entityType : EntityType
+    , byteSize : Int64
+    , lastAccessed : Time.Posix
+    , lastModified : Time.Posix
+    }
+
+
+{-| `os` does not tell a pipe, a socket and a device apart, and each is a
+`Device`. -}
+type EntityType
+    = File
+    | Directory
+    | Symlink
+    | Device
+
+
+entityType : Os.File.Kind -> EntityType
+entityType kind =
+    when kind is
+        Os.File.File ->
+            File
+
+        Os.File.Directory ->
+            Directory
+
+        Os.File.Link ->
+            Symlink
+
+        Os.File.Other ->
+            Device
+
+
+metadata : Permission -> { resolveLink : Bool } -> Path -> Task Error Metadata
+metadata (Permission fs) { resolveLink } path =
+    (if resolveLink then
+        Os.File.metadata fs (toOs path) |> as_ path (on "stat" path)
+
+     else
+        Os.File.linkMetadata fs (toOs path) |> as_ path (on "lstat" path)
+    )
+        |> Task.map
+            (\m ->
+                { entityType = entityType m.kind
+                , byteSize = m.size
+                , lastAccessed = m.accessed
+                , lastModified = m.modified
+                }
+            )
+
+
+type AccessPermission
+    = Read
+    | Write
+    | Execute
+
+
+checkAccess : Permission -> Array AccessPermission -> Path -> Task Error Path
+checkAccess _ permissions path =
+    let
+        bit permission =
+            when permission is
+                Read ->
+                    4
+
+                Write ->
+                    2
+
+                Execute ->
+                    1
+
+        asked permission =
+            if Array.member permission permissions then
+                bit permission
+
+            else
+                0
+    in
+    accessExtern (Bytes.fromString (text path)) (asked Read + asked Write + asked Execute)
+        |> Task.mapError (\code -> failure path (on "access" path) (Failure.named code))
+        |> Task.map (\_ -> path)
+
+
+{-| The first path is where it goes, as node's is. -}
+move : Permission -> Path -> Path -> Task Error Path
+move (Permission fs) new old =
+    Os.File.move fs { from = toOs old, to = toOs new }
+        |> as_ new (between "rename" old new)
+        |> Task.map (\_ -> new)
+
+
+{-| Node's walks the path from its root, so its error names the first part of
+it that is not there. -}
+realPath : Permission -> Path -> Task Error Path
+realPath (Permission fs) path =
+    Os.File.realPath fs (toOs path)
+        |> Task.map fromOs
+        |> Task.onError
+            (\e ->
+                Os.Env.workingDirectory
+                    |> Task.map fromOs
+                    |> Task.onError (\_ -> Task.succeed Path.empty)
+                    |> Task.andThen
+                        (\here ->
+                            let
+                                whole =
+                                    if path.root /= "" then
+                                        path
+
+                                    else
+                                        fromString (text (Path.append path here))
+                            in
+                            firstMissing fs path e { whole | directory = [], filename = "", extension = "" } (names whole)
+                        )
+            )
+
+
+names : Path -> Array String
+names path =
+    Array.pushLast (Path.filenameWithExtension path) path.directory |> Array.keepIf (\n -> n /= "" && n /= ".")
+
+
+firstMissing : Os.File.Permission -> Path -> Os.Error.Error -> Path -> Array String -> Task Error Path
+firstMissing fs asked problem reached rest =
+    when Array.popFirst rest is
+        Nothing ->
+            Task.fail (failure asked (on "lstat" reached) (Failure.ofOs problem))
+
+        Just { first, rest = after } ->
+            let
+                next =
+                    Path.append (fromString first) reached
+            in
+            Os.File.linkMetadata fs (toOs next)
+                |> as_ asked (on "lstat" next)
+                |> Task.andThen
+                    (\m ->
+                        if m.kind == Os.File.Link then
+                            Os.File.realPath fs (toOs next)
+                                |> as_ asked (on "stat" next)
+                                |> Task.andThen (\real -> firstMissing fs asked problem (fromOs real) after)
+
+                        else
+                            firstMissing fs asked problem next after
+                    )
+
+
+-- FILES
+
+
+{-| What node says when a file cannot be read or written: opening it fails
+with its path, and `call`, once it is open, without one. Which of the two
+failed is told by the error: a directory opens and cannot be read, and a disk
+that fails or is full does so after the open. -}
+opening : String -> Path -> Task Os.Error.Error a -> Task Error a
+opening call path =
+    Task.mapError
+        (\e ->
+            let
+                f =
+                    Failure.ofOs e
+
+                opened =
+                    Array.member f.code [ "EIO", "ENOSPC", "EDQUOT", "EFBIG" ] || (f.code == "EISDIR" && call == "read")
+            in
+            failure path
+                (if opened then
+                    call
+
+                 else
+                    on "open" path
+                )
+                f
+        )
+
+
+readFile : Permission -> Path -> Task Error Bytes
+readFile (Permission fs) path =
+    Os.File.readFile fs (toOs path) |> opening "read" path
+
+
+writeFile : Permission -> Bytes -> Path -> Task Error Path
+writeFile (Permission fs) bytes path =
+    Os.File.writeFile fs bytes (toOs path)
+        |> opening "write" path
+        |> Task.map (\_ -> path)
+
+
+appendToFile : Permission -> Bytes -> Path -> Task Error Path
+appendToFile (Permission fs) bytes path =
+    Os.File.appendFile fs bytes (toOs path)
+        |> opening "write" path
+        |> Task.map (\_ -> path)
+
+
+{-| The first path is where it goes. The copy has the file's mode, whether it
+was there before or not. -}
+copyFile : Permission -> Path -> Path -> Task Error Path
+copyFile (Permission fs) dest src =
+    Os.File.copy fs { from = toOs src, to = toOs dest }
+        |> as_ dest (between "copyfile" src dest)
+        |> Task.andThen
+            (\_ ->
+                copyModeExtern (Bytes.fromString (text src)) (Bytes.fromString (text dest))
+                    |> Task.mapError (\code -> failure dest (between "copyfile" src dest) (Failure.named code))
+            )
+        |> Task.map (\_ -> dest)
+
+
+remove : Permission -> { recursive : Bool } -> Path -> Task Error Path
+remove (Permission fs) { recursive } path =
+    Os.File.linkMetadata fs (toOs path)
+        |> as_ path (on "lstat" path)
+        |> Task.andThen
+            (\m ->
+                if m.kind /= Os.File.Directory then
+                    Os.File.remove fs (toOs path) |> as_ path (on "unlink" path)
+
+                else if recursive then
+                    Os.Directory.removeAll fs (toOs path) |> as_ path (on "rm" path)
+
+                else
+                    Task.fail (Error { path = path, code = "ERR_FS_EISDIR", message = "Path is a directory: rm returned EISDIR (is a directory) " ++ text path })
+            )
+        |> Task.map (\_ -> path)
+
+
+-- DIRECTORIES
+
+
+{-| Each path is relative to the directory. -}
+listDirectory : Permission -> Path -> Task Error (Array { path : Path, entityType : EntityType })
+listDirectory (Permission fs) path =
+    Os.Directory.list fs (toOs path)
+        |> as_ path (on "scandir" path)
+        |> Task.map (Array.map (\entry -> { path = fromString (Os.Path.filename entry.path), entityType = entityType entry.kind }))
+
+
+makeDirectory : Permission -> { recursive : Bool } -> Path -> Task Error Path
+makeDirectory (Permission fs) { recursive } path =
+    (if recursive then
+        Os.Directory.createAll fs (toOs path)
+
+     else
+        Os.Directory.create fs (toOs path)
+    )
+        |> as_ path (on "mkdir" path)
+        |> Task.map (\_ -> path)
+
+
+makeTempDirectory : Permission -> String -> Task Error Path
+makeTempDirectory (Permission fs) prefix =
+    Task.await Os.Directory.temporary <| \directory ->
+        let
+            template =
+                Path.append (fromString (prefix ++ "XXXXXX")) (fromOs directory)
+        in
+        Os.Directory.makeTemporary fs prefix
+            |> as_ template (on "mkdtemp" template)
+            |> Task.map fromOs
+
+
+-- WATCHING
+
+
+{-| The path is relative to the directory watched. -}
+type WatchEvent
+    = Changed (Maybe Path)
+    | Moved (Maybe Path)
+
+
+type Watcher
+    = Watcher (Source Seen)
+
+
+{-| A change in the directory `at`, which is relative to the one watched. -}
+type alias Seen =
+    { at : String, change : Os.Directory.Change }
+
+
+type alias Watched =
+    Dict String Os.Directory.Watcher
+
+
+{-| Every change in a directory and in those below it, those made later among
+them. `os` watches one directory at a time, so each has a watcher, and a
+process of this function's own reads them all. Only the first directory has to
+be watchable: one below that cannot be read is left out, as node's leaves it.
+-}
+watchRecursive : Permission -> Source msg -> (WatchEvent -> msg) -> Path -> Task Error Watcher
+watchRecursive (Permission fs) events toMsg path =
+    Task.await Source.new <| \changes ->
+        watchOne fs path changes ""
+            |> as_ path (on "watch" path)
+            |> Task.andThen (\watcher -> watchBelow fs path changes "" (Dict.set "" watcher Dict.empty))
+            |> Task.andThen (\watched -> Process.spawn (forward fs path changes (\event -> Source.emit events (toMsg event)) watched))
+            |> Task.map (\_ -> Watcher changes)
+
+
+{-| Stopping one twice is not an error. -}
+unwatch : Watcher -> Task x {}
+unwatch (Watcher changes) =
+    Source.close changes
+
+
+under : Path -> String -> Path
+under root at =
+    if at == "" then
+        root
+
+    else
+        Path.append (Path.fromPosixString at) root
+
+
+inside : String -> String -> String
+inside at name =
+    if at == "" then
+        name
+
+    else
+        at ++ "/" ++ name
+
+
+watchOne : Os.File.Permission -> Path -> Source Seen -> String -> Task Os.Error.Error Os.Directory.Watcher
+watchOne fs root changes at =
+    Os.Directory.watch fs (toOs (under root at)) changes (\change -> { at = at, change = change })
+
+
+{-| Watch the directories in `at`, and those in them. -}
+watchBelow : Os.File.Permission -> Path -> Source Seen -> String -> Watched -> Task x Watched
+watchBelow fs root changes at watched =
+    Os.Directory.list fs (toOs (under root at))
+        |> Task.onError (\_ -> Task.succeed [])
+        |> Task.andThen
+            (\entries ->
+                entries
+                    |> Array.keepIf (\entry -> entry.kind == Os.File.Directory)
+                    |> Array.foldl
+                        (\entry -> Task.andThen (watchTree fs root changes (inside at (Os.Path.filename entry.path))))
+                        (Task.succeed watched)
+            )
+
+
+watchTree : Os.File.Permission -> Path -> Source Seen -> String -> Watched -> Task x Watched
+watchTree fs root changes at watched =
+    if Dict.member at watched then
+        Task.succeed watched
+
+    else
+        watchOne fs root changes at
+            |> Task.map Just
+            |> Task.onError (\_ -> Task.succeed Nothing)
+            |> Task.andThen
+                (\made ->
+                    when made is
+                        Just watcher ->
+                            watchBelow fs root changes at (Dict.set at watcher watched)
+
+                        Nothing ->
+                            Task.succeed watched
+                )
+
+
+{-| Stop watching a directory and those that were in it. -}
+forget : String -> Watched -> Task x Watched
+forget at watched =
+    let
+        gone key =
+            key == at || String.startsWith (at ++ "/") key
+    in
+    Dict.foldl
+        (\key watcher after ->
+            if gone key then
+                Task.andThen (\_ -> Os.Directory.unwatch watcher) after
+
+            else
+                after
+        )
+        (Task.succeed {})
+        watched
+        |> Task.map (\_ -> Dict.keepIf (\key _ -> not (gone key)) watched)
+
+
+forward : Os.File.Permission -> Path -> Source Seen -> (WatchEvent -> Task Never {}) -> Watched -> Task Never {}
+forward fs root changes emit watched =
+    let
+        continue next =
+            Task.andThen (forward fs root changes emit) next
+
+        named_ seen changed =
+            inside seen.at (Os.Path.filename changed)
+
+        moved name next =
+            emit (Moved (Just (Path.fromPosixString name))) |> Task.andThen (\_ -> next) |> continue
+    in
+    Source.next changes
+        |> Task.andThen
+            (\message ->
+                when message is
+                    Nothing ->
+                        Dict.foldl (\_ watcher -> Task.andThen (\_ -> Os.Directory.unwatch watcher)) (Task.succeed {}) watched
+
+                    Just seen ->
+                        when seen.change is
+                            Os.Directory.Changed changed ->
+                                emit (Changed (Just (Path.fromPosixString (named_ seen changed))))
+                                    |> Task.map (\_ -> watched)
+                                    |> continue
+
+                            Os.Directory.Added changed ->
+                                let
+                                    name =
+                                        named_ seen changed
+                                in
+                                -- another directory may have been moved over
+                                -- one of this name
+                                moved name
+                                    (forget name watched
+                                        |> Task.andThen
+                                            (\rest ->
+                                                Os.File.metadata fs (toOs (under root name))
+                                                    |> Task.map (\m -> m.kind == Os.File.Directory)
+                                                    |> Task.onError (\_ -> Task.succeed False)
+                                                    |> Task.andThen
+                                                        (\isDirectory ->
+                                                            if isDirectory then
+                                                                watchTree fs root changes name rest
+
+                                                            else
+                                                                Task.succeed rest
+                                                        )
+                                            )
+                                    )
+
+                            Os.Directory.Removed changed ->
+                                let
+                                    name =
+                                        named_ seen changed
+                                in
+                                moved name (forget name watched)
+
+                            Os.Directory.Lost ->
+                                emit (Changed Nothing) |> Task.map (\_ -> watched) |> continue
+
+                            Os.Directory.Gone ->
+                                if seen.at == "" then
+                                    emit (Moved Nothing) |> Task.map (\_ -> watched) |> continue
+
+                                else
+                                    forget seen.at watched |> continue
+            )
+
+
+-- SPECIAL PATHS
+
+
+homeDirectory : Permission -> Task x Path
+homeDirectory _ =
+    Os.Env.homeDirectory |> Task.map fromOs |> Task.onError (\_ -> Task.succeed Path.empty)
+
+
+currentWorkingDirectory : Permission -> Task x Path
+currentWorkingDirectory _ =
+    Os.Env.workingDirectory |> Task.map fromOs |> Task.onError (\_ -> Task.succeed Path.empty)
+
+
+-- EXTERNS
+
+
+@extern(c, "geng_host_access")
+accessExtern : Bytes -> Int -> Task Int {}
+
+
+@extern(c, "geng_host_copyMode")
+copyModeExtern : Bytes -> Bytes -> Task Int {}

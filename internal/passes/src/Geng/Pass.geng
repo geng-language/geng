@@ -1,0 +1,335 @@
+module Geng.Pass exposing (defaults, order, run)
+
+{-| The Core passes in Geng (`docs/m4-self-host.md` §SH19): what
+`Generate.hs`'s `passed` does between the front end's Core and a backend,
+`Erase.aliases` on every module and then the passes `names` lists, in
+`Core/Pass.hs`'s order. A pass not ported yet is refused by name.
+-}
+
+import Geng.Core as Core
+import Geng.Pass.ArrayTransient as ArrayTransient
+import Geng.Pass.Case as Case
+import Geng.Pass.Erase as Erase
+import Geng.Pass.Float as Float
+import Geng.Pass.FloatIn as FloatIn
+import Geng.Pass.FoldSpec as FoldSpec
+import Geng.Pass.InPlace as InPlace
+import Geng.Pass.Inline as Inline
+import Geng.Pass.Lint as Lint
+import Geng.Pass.Mono as Mono
+import Geng.Pass.Mutual as Mutual
+import Geng.Pass.Quad as Quad
+import Geng.Pass.Specialize as Specialize
+import Geng.Pass.TailCall as TailCall
+import Geng.Pass.Transient as Transient
+import Set exposing (Set)
+
+
+{-| The modules after the passes named, or the first name that is not a pass
+this has. `none` is no pass: the modules erased. With them, the reports asked
+for, by the variable that asks the binary for each, and the text it writes
+to that file (§SH23); `GENG_DUMP_PASSED` is the caller's, from the modules.
+`GENG_EXTERN_BODIES` asked is `Mono`'s switch of that name (the binary's
+`Dump.externBodies`, set only by `1`). With `GENG_CORE_LINT` asked, the Core
+is checked as `runAccounted` checks it
+(`Geng.Pass.Lint`, §SH24): as it came in (`lowering`), after each pass run,
+and after `case` and `tailcall` together, whether or not either ran.
+-}
+run : Array String -> Set String -> Core.Program -> Array Core.Module -> Result String { modules : Array Core.Module, reports : Array { name : String, text : String } }
+run names asked program modules =
+    let
+        erased =
+            Array.map Erase.aliases modules
+
+        linting =
+            Set.member "GENG_CORE_LINT" asked
+
+        lint what ms =
+            if linting then
+                Lint.checked what ms
+
+            else
+                Ok ms
+
+        roots =
+            Array.map (\r -> { home = { package = r.package, module_ = r.module_ }, name = r.name }) program.roots
+
+        step name done =
+            Result.andThen
+                (\ms ->
+                    when name is
+                        "none" ->
+                            Ok ms
+
+                        "specialize" ->
+                            Specialize.run ms
+
+                        "foldspec" ->
+                            FoldSpec.run ms
+
+                        "transient" ->
+                            Transient.run ms
+
+                        "arraytr" ->
+                            ArrayTransient.run False ms
+
+                        "arraypop" ->
+                            ArrayTransient.run True ms
+
+                        "mono" ->
+                            Mono.run (language program.target) (Set.member "GENG_EXTERN_BODIES" asked) ms
+
+                        "inline" ->
+                            Inline.run Inline.Full ms
+
+                        "inlinematch" ->
+                            Inline.run Inline.Matched ms
+
+                        "float" ->
+                            Ok (Array.map Float.run ms)
+
+                        "floatin" ->
+                            let
+                                prog =
+                                    FloatIn.program ms
+                            in
+                            Ok (Array.map (FloatIn.run prog) ms)
+
+                        "mutual" ->
+                            Ok (Array.map Mutual.run ms)
+
+                        "case" ->
+                            let
+                                tbl =
+                                    Case.table ms
+                            in
+                            Array.foldl (\m acc -> Result.andThen (\compiled -> Result.map (\one -> Array.pushLast one compiled) (Case.run tbl m)) acc) (Ok []) ms
+
+                        "tailcall" ->
+                            Ok (Array.map TailCall.run ms)
+
+                        _ ->
+                            Err ("the pass " ++ name ++ " is not in Geng yet")
+                )
+                done
+
+        -- the ownership walks, which write their reports as they go
+        stepR name ms =
+            when name is
+                "inplace" ->
+                    InPlace.run InPlace.Marks asked roots ms
+
+                "drop" ->
+                    InPlace.run InPlace.Drops asked roots ms
+
+                "appends" ->
+                    InPlace.run InPlace.Appends asked roots ms
+
+                "foldspec" ->
+                    if Set.member "GENG_FOLDSPEC_CENSUS" asked then
+                        FoldSpec.census ms |> Result.map (\done -> { modules = done.modules, report = Just { name = "GENG_FOLDSPEC_CENSUS", text = done.census } })
+
+                    else
+                        plain name ms
+
+                "transient" ->
+                    if Set.member "GENG_TRANSIENT_CENSUS" asked then
+                        Result.map2 (\text out -> { modules = out, report = Just { name = "GENG_TRANSIENT_CENSUS", text = text } }) (Transient.census ms) (Transient.run ms)
+
+                    else
+                        plain name ms
+
+                "arraytr" ->
+                    arrays False name ms
+
+                "arraypop" ->
+                    arrays True name ms
+
+                "floatin" ->
+                    if Set.member "GENG_FLOATIN_CENSUS" asked then
+                        let
+                            prog =
+                                FloatIn.program ms
+
+                            done =
+                                Array.map (FloatIn.census prog) ms
+
+                            text =
+                                Array.map2 (\m d -> { m = m, lines = d.lines }) ms done
+                                    |> Array.sortWith (\a b -> Specialize.compareQual { home = a.m.name, name = "" } { home = b.m.name, name = "" })
+                                    |> Array.mapAndFlatten .lines
+                                    |> Array.map (\l -> l ++ "\n")
+                                    |> String.join ""
+                        in
+                        Ok { modules = Array.map .module_ done, report = Just { name = "GENG_FLOATIN_CENSUS", text = text } }
+
+                    else
+                        plain name ms
+
+                _ ->
+                    plain name ms
+
+        plain name ms =
+            Result.map (\out -> { modules = out, report = Nothing }) (step name (Ok ms))
+
+        arrays popsOnly name ms =
+            if Set.member "GENG_ARRAYTR_CENSUS" asked then
+                Result.map2 (\text out -> { modules = out, report = Just { name = "GENG_ARRAYTR_CENSUS", text = text } }) (ArrayTransient.census popsOnly ms) (ArrayTransient.run popsOnly ms)
+
+            else
+                plain name ms
+    in
+    Array.foldl
+        (\name acc ->
+            Result.andThen
+                (\sofar ->
+                    (if name == looped then
+                        lint "case and tailcall" sofar.ms |> Result.map (\ms -> { modules = ms, report = Nothing })
+
+                     else if name == "none" || name == "case" || name == "tailcall" then
+                        stepR name sofar.ms
+
+                     else
+                        stepR name sofar.ms |> Result.andThen (\one -> lint name one.modules |> Result.map (\ms -> { one | modules = ms }))
+                    )
+                        |> Result.map
+                            (\one ->
+                                { ms = one.modules
+                                , walked =
+                                    when one.report is
+                                        Just r ->
+                                            Array.pushLast r sofar.walked
+
+                                        Nothing ->
+                                            sofar.walked
+                                , inlined =
+                                    if name == "inline" || name == "inlinematch" then
+                                        Just { mode = name, ms = one.modules }
+
+                                    else
+                                        sofar.inlined
+                                }
+                            )
+                )
+                acc
+        )
+        (lint "lowering" erased |> Result.map (\ms -> { ms = ms, walked = [], inlined = Nothing }))
+        (withLoopCheck (inOrder names))
+        |> Result.andThen (\done -> Result.map (\reports -> { modules = done.ms, reports = done.walked ++ reports }) (reportsOf asked erased done.inlined))
+
+
+{-| The reports a run writes, as `Core/Pass.hs`'s `runAccounted` and
+`Generate.hs`'s `passed` write them. `GENG_QUAD_REPORT` reads the Core that came
+in (`Geng.Pass.Quad`), with the sets `ArrayTransient.writtenAt` finds over it
+specialized, folded and made transient, whichever passes are asked.
+`GENG_INLINE_REPORT` reads the Core as the inline passes left it, and is empty
+when neither ran (`Inline.account`). -}
+reportsOf : Set String -> Array Core.Module -> Maybe { mode : String, ms : Array Core.Module } -> Result String (Array { name : String, text : String })
+reportsOf asked given inlined =
+    let
+        quad _ =
+            Specialize.run given
+                |> Result.andThen FoldSpec.run
+                |> Result.andThen Transient.run
+                |> Result.andThen ArrayTransient.writtenAt
+                |> Result.map (\inPlace -> [ { name = "GENG_QUAD_REPORT", text = Quad.report inPlace given } ])
+
+        inline _ =
+            [ { name = "GENG_INLINE_REPORT"
+              , text =
+                    when inlined is
+                        Just i ->
+                            if i.mode == "inline" then
+                                Inline.account Inline.Full i.ms
+
+                            else
+                                Inline.account Inline.Matched i.ms
+
+                        Nothing ->
+                            ""
+              }
+            ]
+    in
+    (if Set.member "GENG_QUAD_REPORT" asked then
+        quad {}
+
+     else
+        Ok []
+    )
+        |> Result.map
+            (\q ->
+                if Set.member "GENG_INLINE_REPORT" asked then
+                    q ++ inline {}
+
+                else
+                    q
+            )
+
+
+{-| The names given, in the order `Core/Pass.hs`'s `runAccounted` runs them,
+whatever order they are named in. That is not its lists' order: `arraytr` runs
+before `arraypop`, `inline` before `inlinematch`, and `tailcall` before `case`,
+since `step "case" … . step "tailcall" …` applies `tailcall` first. -}
+inOrder : Array String -> Array String
+inOrder names =
+    let
+        known =
+            order ++ Array.keepIf (\n -> Basics.not (Array.member n order)) names
+    in
+    Array.keepIf (\n -> Array.member n names) known
+
+
+{-| Where the check after `case` and `tailcall` goes: before the ownership
+passes, or last. -}
+withLoopCheck : Array String -> Array String
+withLoopCheck names =
+    let
+        ownership n =
+            n == "inplace" || n == "drop" || n == "appends"
+    in
+    Array.keepIf (\n -> Basics.not (ownership n)) names ++ [ looped ] ++ Array.keepIf ownership names
+
+
+{-| Not a pass's name: the place of the check after `case` and `tailcall`. -}
+looped : String
+looped =
+    "$case and tailcall"
+
+
+{-| The passes that run for a target when `GENG_CORE_PASSES` names none:
+`Core/Pass.hs`'s `defaults`. Every pass, less `inline` on JavaScript (D487),
+which runs `inlinematch` in its place (D792), `mono` only natively (D491), and
+`arraypop` natively and on JavaScript (D713); `arraytr` is in none. -}
+defaults : Core.Target -> Array String
+defaults target =
+    when target is
+        Core.TargetJs ->
+            [ "specialize", "foldspec", "transient", "arraypop", "inlinematch", "float", "floatin", "mutual", "case", "tailcall", "inplace" ]
+
+        Core.TargetNative ->
+            [ "specialize", "foldspec", "transient", "arraypop", "mono", "inline", "float", "floatin", "mutual", "case", "tailcall", "inplace", "drop", "appends" ]
+
+        _ ->
+            [ "specialize", "foldspec", "inline", "float", "floatin", "mutual", "case", "tailcall" ]
+
+
+order : Array String
+order =
+    [ "none", "specialize", "foldspec", "transient", "arraytr", "arraypop", "mono", "inline", "inlinematch", "float", "floatin", "mutual", "tailcall", "case", "inplace", "drop", "appends" ]
+
+
+{-| `Core/Target.hs`'s `language`: the extern rows a target's backend reads. -}
+language : Core.Target -> Core.ExternLanguage
+language target =
+    when target is
+        Core.TargetBeam ->
+            Core.ExternErlang
+
+        Core.TargetJs ->
+            Core.ExternJs
+
+        Core.TargetNative ->
+            Core.ExternC
+
+        Core.TargetWasm ->
+            Core.ExternJs

@@ -1,0 +1,137 @@
+module Main exposing (results)
+
+{-| `accept/float-in`, shortened, with one token changed so that it is refused
+with TYPE MISMATCH: “I cannot do addition with String values like this one”.
+Its report runs code of the binary's reports that no other case runs
+(`m4-self-host.md` §SH56, Dnene214).
+-}
+
+fork : Int -> Int -> Array Int -> Array Int
+fork i n acc =
+    if i > n then
+        acc
+
+    else
+        let
+            withX =
+                Array.pushLast i acc
+
+            withMarker =
+                Array.pushLast -1 acc
+        in
+        fork (i + 1) n (if (i // 3) * 3 == i then withMarker else withX)
+
+
+{-| Read in the inner `if` of the `else`: it goes to the innermost branch. -}
+nested : Int -> Int
+nested x =
+    let
+        squared =
+            x * x
+    in
+    if x < 0 then
+        0
+
+    else if x < 10 then
+        squared + 1
+
+    else
+        x
+
+
+{-| Read by one branch of a `when` behind another `let`. -}
+behindLet : Maybe Int -> Int
+behindLet m =
+    let
+        doubled =
+            Maybe.withDefault 0 m * 2
+
+        label =
+            3
+    in
+    when m is
+        Just n ->
+            n + doubled + label
+
+        Nothing ->
+            label
+
+
+{-| Read by one branch of an `if` in a call's argument, a record's field, a
+constructor's field and an array literal's item. -}
+operands : Bool -> { call : Int, record : { a : Int, b : Int }, ctor : Maybe Int, items : Array Int }
+operands flag =
+    let
+        a =
+            String.count "four"
+
+        b =
+            String.count "seven!!"
+
+        c =
+            String.count "two"
+
+        d =
+            String.count "eleven....."
+    in
+    { call = max 0 (if flag then a else 1)
+    }
+
+
+{-| Read by nothing. -}
+unread : Int -> Int
+unread x =
+    let
+        ignored =
+            Array.repeat x x
+    in
+    x + 1
+
+
+{-| Read in the scrutinee only, and by both branches: neither moves. -}
+stays : Int -> Int
+stays x =
+    let
+        half =
+            x // 2
+
+        both =
+            x + 100
+    in
+    if half > 2 then
+        both
+
+    else
+        both - 1
+
+
+{-| A closure, which may move: making one runs none of its body. -}
+closure : Bool -> Int -> Int
+closure flag x =
+    let
+        add n =
+            n + x
+    in
+    if flag then
+        add 10
+
+    else
+        x
+
+
+showOperands : Bool -> String
+showOperands flag =
+    let
+        o =
+            operands flag
+    in
+    String.join " "
+        [ String.fromInt o.call
+        ]
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "fork 10", value = String.join "," (Array.map String.fromInt (fork 1 10 [])) }
+    , { name = "stays", value = String.fromInt (stays 10) ++ " " + String.fromInt (stays 2) }
+    ]

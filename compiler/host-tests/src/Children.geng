@@ -1,0 +1,143 @@
+module Children exposing (main)
+
+{-| Programs run and started, and each way one can end or not start (geng-lang
+`docs/m4-self-host.md` §SH86). `run.py` gives it a directory of links, a
+script and files its user may not open.
+-}
+
+import Bytes exposing (Bytes)
+import ChildProcess exposing (Connection(..), EnvironmentVariables(..), FailedRun(..), ProgramEnding, RunDuration(..), RunOptions, WorkingDirectory(..))
+import Console
+import Dict
+import Task exposing (Task)
+
+
+type alias Case =
+    { name : String, program : String, arguments : Array String, options : RunOptions }
+
+
+defaults : RunOptions
+defaults =
+    ChildProcess.defaultRunOptions
+
+
+sh : String -> String -> RunOptions -> Case
+sh name script options =
+    { name = name, program = "sh", arguments = [ "-c", script ], options = options }
+
+
+cases : Array Case
+cases =
+    [ { name = "arguments as given", program = "printf", arguments = [ "[%s]", "a b", "*", "$HOME", "", "한글", "'\"\\", "x; id" ], options = defaults }
+    , sh "both outputs" "echo out; echo err >&2" defaults
+    , sh "bytes that are no text" "printf '\\377\\000\\n'" defaults
+    , sh "a status" "echo said; exit 7" defaults
+    , sh "status 255" "exit 255" defaults
+    , sh "a signal" "echo said; kill -KILL $$" defaults
+    , sh "another signal" "kill -TERM $$" defaults
+    , sh "a crash" "kill -SEGV $$" defaults
+    , sh "too long" "echo said; exec sleep 20" { defaults | runDuration = Milliseconds 300 }
+    , sh "in time" "echo said" { defaults | runDuration = Milliseconds 5000 }
+    , sh "no time is no limit" "sleep 0.1; echo said" { defaults | runDuration = Milliseconds 0 }
+    , sh "at the limit" "printf 12345678" { defaults | maximumBytesWrittenToStreams = 8 }
+    , sh "past the limit" "printf 123456789; exec sleep 20" { defaults | maximumBytesWrittenToStreams = 8 }
+    , sh "errors past the limit" "printf 123456789 >&2; exec sleep 20" { defaults | maximumBytesWrittenToStreams = 8 }
+    , sh "a lot" "head -c 900000 /dev/zero | tr '\\0' x; head -c 900000 /dev/zero | tr '\\0' y >&2" defaults
+    , sh "another directory" "pwd; echo $PWD" { defaults | workingDirectory = SetWorkingDirectory "/usr" }
+    , sh "a relative directory" "basename \"$(pwd)\"" { defaults | workingDirectory = SetWorkingDirectory "links" }
+    , sh "no such directory" "pwd" { defaults | workingDirectory = SetWorkingDirectory "nowhere" }
+    , sh "a directory that is a file" "pwd" { defaults | workingDirectory = SetWorkingDirectory "script" }
+    , sh "a variable added" "echo \"$GENG_A|${HOME:+home}\"" { defaults | environmentVariables = MergeWithEnvironmentVariables (Dict.singleton "GENG_A" "a = b 한글") }
+    , sh "a variable replaced" "echo \"$HOME\"" { defaults | environmentVariables = MergeWithEnvironmentVariables (Dict.singleton "HOME" "elsewhere") }
+    , { name = "only these variables", program = "/usr/bin/env", arguments = [], options = { defaults | environmentVariables = ReplaceEnvironmentVariables (Dict.singleton "GENG_A" "a") } }
+    , { name = "no such program", program = "geng-no-such-program", arguments = [ "a", "b" ], options = defaults }
+    , { name = "no such path", program = "./nowhere", arguments = [], options = defaults }
+    , { name = "a path", program = "./script", arguments = [], options = defaults }
+    , { name = "not executable", program = "./plain", arguments = [], options = defaults }
+    , { name = "a directory", program = "./links", arguments = [], options = defaults }
+    , { name = "a link to nothing", program = "./links/broken", arguments = [], options = defaults }
+    , { name = "a loop of links", program = "./links/loop", arguments = [], options = defaults }
+    , { name = "its interpreter missing", program = "./badinterpreter", arguments = [], options = defaults }
+    , { name = "too many arguments", program = "true", arguments = [ String.repeat 200000 "x" ], options = defaults }
+    ]
+
+
+said : Bytes -> String
+said bytes =
+    if Bytes.length bytes > 100 then
+        String.fromInt (Bytes.length bytes) ++ " bytes"
+
+    else
+        Bytes.toHexString { padding = True } bytes ++ " " ++ Bytes.toStringLossy bytes
+
+
+ran : Task FailedRun ChildProcess.SuccessfulRun -> Task x String
+ran task =
+    task
+        |> Task.map (\done -> "done\n  out " ++ said done.stdout ++ "\n  err " ++ said done.stderr)
+        |> Task.onError
+            (\error ->
+                Task.succeed <|
+                    when error is
+                        InitError why ->
+                            "not started: " ++ notStarted why
+
+                        ProgramError failed ->
+                            ChildProcess.describeEnding failed.ending ++ "\n  out " ++ said failed.stdout ++ "\n  err " ++ said failed.stderr
+            )
+
+
+notStarted : ChildProcess.SpawnError -> String
+notStarted why =
+    why.errorCode ++ " " ++ why.program ++ " " ++ String.join "," (Array.map (String.takeFirst 20) why.arguments)
+
+
+ended : ChildProcess.Permission -> Connection -> Case -> Task x String
+ended permission connection one =
+    let
+        base =
+            ChildProcess.defaultSpawnOptions connection
+    in
+    ChildProcess.spawn permission
+        one.program
+        one.arguments
+        { base
+            | workingDirectory = one.options.workingDirectory
+            , environmentVariables = one.options.environmentVariables
+            , runDuration = one.options.runDuration
+        }
+        |> Task.andThen
+            (\child ->
+                -- waited for twice, which answers the same
+                Task.map2 (\first second -> ChildProcess.describeEnding first ++ ", " ++ ChildProcess.describeEnding second)
+                    (ChildProcess.waitForExit child)
+                    (ChildProcess.waitForExit child)
+            )
+        |> Task.onError (\why -> Task.succeed ("not started: " ++ notStarted why))
+
+
+line : String -> Task x {}
+line text =
+    Console.write (text ++ "\n")
+
+
+inOrder : Array (Task x {}) -> Task x {}
+inOrder =
+    Array.foldl (\task before -> before |> Task.andThen (\_ -> task)) (Task.succeed {})
+
+
+main : Task Never {}
+main =
+    Task.await ChildProcess.initialize <| \permission ->
+        [ Array.map (\one -> ran (ChildProcess.run permission one.program one.arguments one.options) |> Task.andThen (\text -> line ("run " ++ one.name ++ ": " ++ text))) cases
+        , Array.keepIf (\one -> one.options.maximumBytesWrittenToStreams > 8) cases
+            |> Array.map (\one -> ended permission Ignored one |> Task.andThen (\text -> line ("spawn " ++ one.name ++ ": " ++ text)))
+        , [ sh "its output is ours" "echo from the child; echo and its errors >&2" defaults
+          , sh "a lot of it" "head -c 900000 /dev/zero | tr '\\0' z; echo" defaults
+          , sh "our input is its" "cat" defaults
+          , sh "a status" "exit 3" defaults
+          ]
+            |> Array.map (\one -> ended permission Integrated one |> Task.andThen (\text -> line ("integrated " ++ one.name ++ ": " ++ text)))
+        ]
+            |> Array.flatten
+            |> inOrder

@@ -28,6 +28,9 @@
 
 #include "geng.h"
 #include "geng_sys.h"
+
+uint64_t geng_owners;
+
 #ifdef GENG_LIBRARY
 #include "geng_embed.h"
 #ifdef GENG_NO_NURSERY
@@ -270,9 +273,9 @@ static void nursery_thread(char *stack_high) { (void) stack_high; }
  *
  * A reservation of RESERVE bytes cut into chunks of CHUNK bytes. A cycle
  * allocates by bumping a pointer through free chunks, one at a time, until it
- * has taken its budget of them (GENG_NURSERY bytes, 4 MiB unless the
- * environment says), or until as many bytes have been allocated old (D592),
- * and then a minor collection runs:
+ * has taken its budget of them (BUDGET bytes, 4 MiB unless the application
+ * or GENG_NURSERY says otherwise), or until as many bytes have been allocated
+ * old (D592), and then a minor collection runs:
  *
  *   1. Every word of the program thread's stack and registers, of the
  *      program's own static data, and of every live `ANY` object (a row's
@@ -292,7 +295,7 @@ static void nursery_thread(char *stack_high) { (void) stack_high; }
  *      and read again only by a collection that does not pin one of them:
  *      until then a pinned object has not moved, and reading it would
  *      change nothing, where a deep walk keeps hundreds of thousands of them
- *      pointing at a few pinned objects (Dnene197, m3-remset.md §RS21).
+ *      pointing at a few pinned objects (Dnene197, m4-self-host.md §SH30).
  *      A chunk holding a pinned object is kept, everything
  *      else in it made a filler; every other chunk is free.
  *
@@ -331,7 +334,14 @@ static void nursery_thread(char *stack_high) { (void) stack_high; }
 #endif
 #define RESERVE ((size_t) (GENG_RESERVE))
 #define CHUNKS (RESERVE / CHUNK)
+/* The budget a program starts with unless GENG_NURSERY says otherwise: an
+ * application's `nursery-mib`, which its build passes as GENG_NURSERY_DEFAULT
+ * in bytes, or 4 MiB (Dnene198, m4-self-host.md §SH34). */
+#ifdef GENG_NURSERY_DEFAULT
+#define BUDGET ((size_t) (GENG_NURSERY_DEFAULT))
+#else
 #define BUDGET ((size_t) 4 << 20)
+#endif
 /* The longest string promoted with its bytes in itself (D612). 64 measured
  * no better than 32 on the sweep's probes (m3-sweep.md §SW21), and a buffer
  * shared by several strings is copied once for each, which this bounds. */
@@ -391,8 +401,8 @@ typedef struct {
  * (D766): `link` is a disappearing link to it, cleared as a cell is. It is
  * listed under each pinned object it points at, its targets, and read again
  * only by a collection that does not pin one of them, which moves it; while
- * they stay pinned, reading it would change nothing (Dnene197, m3-remset.md
- * §RS21). `read` is the collection that last read it, or WEAK_FREE. */
+ * they stay pinned, reading it would change nothing (Dnene197, m4-self-host.md
+ * §SH30). `read` is the collection that last read it, or WEAK_FREE. */
 typedef struct {
     void *link;
     geng_header header;
@@ -1254,6 +1264,12 @@ static int scan(char *object, geng_header h, int old) {
     case GENG_KIND_BYTES: {
         /* `data` is in this struct, in `buffer`, in `block`, or in none of
          * the nursery (geng.h), and moves with the one it is in. */
+#ifdef GENG_GC_STRESS
+        /* Text a row allocated with a `geng_bytes`'s header, which is RAW's:
+         * its characters would be read as the struct's pointers (geng-lang
+         * m4-self-host.md §SH93). */
+        if (h >> 3 < sizeof(geng_bytes)) geng_crash("geng-c-gc: a BYTES object too small for a geng_bytes; raw text is GENG_HEADER_RAW");
+#endif
         geng_bytes *b = (geng_bytes *) object;
         uintptr_t data = (uintptr_t) b->data;
         uintptr_t inside = data - ((uintptr_t) object + sizeof(geng_bytes));
@@ -1387,8 +1403,10 @@ static void weak_read(uint32_t i) {
 
 #ifdef GENG_GC_STRESS
 /* That an entry left unread, every target of it pinned, would be read to the
- * same bytes: what Dnene197 skips is nothing. A store into it since the last
- * collection went through the barrier, whose lists this one has read. */
+ * same pointers: what Dnene197 skips is nothing. A store into it since the
+ * last collection went through the barrier, whose lists this one has read.
+ * Only a word that was a young pointer is compared, which is all a read
+ * changes: a post's counts are another thread's to change meanwhile (D897). */
 static void weak_check(void) {
     static char *copy;
     static size_t room;
@@ -1409,7 +1427,12 @@ static void weak_check(void) {
         scan(object, e->header, 1);
         reading = NULL;
         N.found.count = 0;
-        if (memcmp(copy, object, body) != 0) geng_crash("the nursery: a weak object left unread had something moved under it");
+        for (size_t at = 0; at + sizeof(void *) <= body; at += sizeof(void *)) {
+            void *was, *is;
+            memcpy(&was, copy + at, sizeof was);
+            memcpy(&is, object + at, sizeof is);
+            if (was != is && geng_young(was)) geng_crash("the nursery: a weak object left unread had something moved under it");
+        }
     }
 }
 #endif
@@ -1859,6 +1882,7 @@ static void write_stats(void) {
             N.pinned_total, N.active, (unsigned long) GC_get_gc_no(), (unsigned long) GC_get_heap_size(), N.large, N.any_bytes);
     fprintf(out, "weak_dropped %llu\ncells_most %llu\nweak_most %llu\nweak_read %llu\n", N.weak_dropped, N.cells_most, N.weak_most, N.weak_read);
     fprintf(out, "fulls_after_minor %llu\nearly_minors %llu\n", fulls_after_minor, early_minors);
+    fprintf(out, "nursery_least_bytes %zu\n", N.least * CHUNK);
     fprintf(out, "dropped_buffers %llu\ndropped_bytes %llu\n", dropped_buffers, dropped_bytes);
     fprintf(out, "dropped_owned %llu\ndropped_owned_bytes %llu\n", dropped_owned, dropped_owned_bytes);
     fprintf(out, "outgrown_buffers %llu\noutgrown_bytes %llu\n", outgrown_buffers, outgrown_bytes);

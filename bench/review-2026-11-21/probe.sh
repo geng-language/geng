@@ -15,7 +15,7 @@ REPO=/home/gram/prj/geng-lang
 FORK=$REPO/compiler
 case=$(realpath "$1"); name=${2:-default}
 export PATH=$REPO/.devbox/nix/profile/default/bin:$PATH
-export GENG_BIN=$FORK/geng GENG_HOME=$(dirname "$(realpath "$0")")/homes/$name GENG_DEP_ERRORS=1 NO_COLOR=1
+export GENG_HOME=$(dirname "$(realpath "$0")")/homes/$name GENG_DEP_ERRORS=1 NO_COLOR=1
 export GENG_REFINE_REPORT=$case/report.txt GENG_REFINE_ERRORS=$case/errors.txt GENG_REFINE_QUERIES=$case/queries.txt
 [ "${STRICT:-}" = 1 ] || export GENG_UNCHECKED_REFINEMENTS=1
 mkdir -p "$GENG_HOME"
@@ -28,5 +28,5 @@ source-directories = ["src"]
 [dependencies]
 T
 cd "$case" && rm -f report.txt errors.txt queries.txt out.js
-systemd-run --user --scope -q -p MemoryMax=6G -p MemorySwapMax=0 -- timeout 600 node $FORK/app make Main --output=out.js
+systemd-run --user --scope -q -p MemoryMax=6G -p MemorySwapMax=0 -- timeout 600 $FORK/app make Main --output=out.js
 echo "exit=$?"

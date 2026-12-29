@@ -64,11 +64,11 @@ import Set
 import Task exposing (Task)
 import Terminal.Environment
 import Terminal.Help as Help
+import Terminal.Input as Input exposing (Input)
+import Terminal.Output as Output exposing (Output)
 import Terminal.StandardLibrary as StandardLibrary
 import Terminal.Workspace as Workspace exposing (Workspace)
 import Terminal.WriteWhole as WriteWhole
-import WebStream
-import WebStream.Log
 
 
 type alias Config =
@@ -78,8 +78,8 @@ type alias Config =
     , corePath : Path
     , interactive : Bool
     , useColor : Bool
-    , stdout : WebStream.Writable Bytes
-    , stdin : WebStream.Readable Bytes
+    , stdout : Output
+    , stdin : Input
     }
 
 
@@ -2077,7 +2077,7 @@ newerVersions config ({ outline } as options) =
 
 
 type AddPackageError
-    = AddPackagePromptError WebStream.Error
+    = AddPackagePromptError String
     | AddPackageUserCancelled
     | AddPackageWriteOutlineError FileSystem.Error
     | AddPackageEditOutlineError String
@@ -2331,7 +2331,7 @@ addedReport packageNameStr range =
 say : Config -> PP.Document -> Task AddPackageError {}
 say config document =
     Report.prettyPrint { useColor = config.useColor } document
-        |> WebStream.Log.line config.stdout
+        |> Output.line config.stdout
         |> Task.map (\_ -> {})
 
 
@@ -2494,7 +2494,7 @@ prettifyAddPackageError error =
                     , PP.empty
                     , PP.words "The error is:"
                     , PP.empty
-                    , PP.words (WebStream.errorToString streamErr)
+                    , PP.words streamErr
                         |> PP.indent
                     , PP.empty
                     , PP.words "This is most definetly a bug. Please report it."

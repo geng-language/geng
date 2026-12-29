@@ -11,7 +11,6 @@ are inherited from a container rather than written down. So this pins the bytes.
     ./harness/core-golden.py --update        # rewrite them
     ./harness/core-golden.py -f record       # only matching items
     ./harness/core-golden.py -f new --update # record one new case, and its slice of the deps manifests
-    ./harness/core-golden.py --geng-bin PATH # a different backend build
     ./harness/core-golden.py -j 8            # eight workers (default: half the CPUs)
 
 What it holds, under `harness/core-golden/`:
@@ -31,6 +30,8 @@ What it holds, under `harness/core-golden/`:
     mono/<case>/<Module>.core     the same after native's passes, monomorphization
                                   among them (D491)
     mono/deps.sha256              their dependency modules, per case
+    js/deps.sha256                a digest per module, the case's own too, after
+                                  the passes a JavaScript build runs
 
 The corpus cases come along because they are the programs the project already
 believes in; the probes exist because the interesting orders — a record's
@@ -55,6 +56,11 @@ passes, so a third compile of each accept case names `run.py`'s
 case that says `"core-types"` shows their types too. The copies of `core`'s
 definitions live in `core`'s modules, so `mono/deps.sha256` is per case, as
 `passed/deps.sha256` is.
+
+**`js/` is what JavaScript's passes make** (`docs/m4-self-host.md` §SH91).
+Its list has `inlinematch`, which no other does. It is digests alone, since the
+modules would be another 127 MB. A build with `GENG_DUMP_PASSED=DIR` writes
+the text of what a digest stands for.
 
 **A case can ask for its types.** The dump leaves every node's type out, and
 JavaScript and the BEAM erase them, so a type Core records wrongly is seen by
@@ -211,15 +217,13 @@ def collect(harness, corpus: Path = None, probe_src: Path = None) -> list[Item]:
 class Runner:
     """One warm project shell, and a fresh dump directory per compile."""
 
-    def __init__(self, harness, geng_bin: str | None, work: Path, index: int, home: Path) -> None:
+    def __init__(self, harness, work: Path, index: int, home: Path) -> None:
         self.harness = harness
         self.target = harness.TARGETS["geng-hs"]
         self.env = dict(self.target.env())
         self.env["GENG_CORE_PASSES"] = harness.ALL_PASSES
         self.home = home
         self.env["GENG_HOME"] = str(harness.geng_home(home))
-        if geng_bin:
-            self.env["GENG_BIN"] = geng_bin
         self.dir = work / f"w{index}"
         self.dir.mkdir(parents=True, exist_ok=True)
         self.target.write_manifest(self.dir)
@@ -271,6 +275,12 @@ class Runner:
         root = self.stage_runner(item)
         extra = {"GENG_CORE_PASSES": self.harness.NATIVE_PASSES, "GENG_MONO_STRICT": "1"}
         self.run(root, None, output="app", passed=passed, extra=extra)
+
+    def compile_js(self, item: Item, passed: Path) -> None:
+        """The same program through JavaScript's passes, for `js/`."""
+        self.stage(item)
+        extra = {"GENG_CORE_PASSES": ",".join(self.harness.JS_PASSES)}
+        self.run(self.stage_runner(item), None, output="app", passed=passed, extra=extra)
 
     def stage_runner(self, item: Item) -> str:
         """The module to build: the harness's runner around the case, or the
@@ -424,6 +434,7 @@ def check_modules(golden_dir: Path, modules: dict[str, bytes], update: bool) -> 
 
 PASSED_DEPS = GOLDEN / "passed" / "deps.sha256"
 MONO_DEPS = GOLDEN / "mono" / "deps.sha256"
+JS_DEPS = GOLDEN / "js" / "deps.sha256"
 EVERY_OTHER = "*"
 
 
@@ -569,6 +580,7 @@ class Compiled:
     passed_deps: dict[str, bytes] = field(default_factory=dict)
     mono_own: dict[str, bytes] = field(default_factory=dict)
     mono_deps: dict[str, bytes] = field(default_factory=dict)
+    js: dict[str, bytes] = field(default_factory=dict)
 
 
 @dataclass
@@ -587,10 +599,10 @@ class Worker:
     @staticmethod
     def make(harness, args, k: int) -> "Worker":
         home = args.work / f"home{k}"
-        first = Runner(harness, args.geng_bin, args.work, 2 * k, home)
+        first = Runner(harness, args.work, 2 * k, home)
         second = None
         if not args.no_determinism:
-            second = Runner(harness, args.geng_bin, args.work, 2 * k + 1, home)
+            second = Runner(harness, args.work, 2 * k + 1, home)
         return Worker(first, second)
 
     def compile(self, item: Item, tmp: Path, n: int, args) -> Compiled:
@@ -606,6 +618,7 @@ class Worker:
         p_deps: dict[str, bytes] = {}
         m_own: dict[str, bytes] = {}
         m_deps: dict[str, bytes] = {}
+        js: dict[str, bytes] = {}
         if item.kind == "accept" and not args.no_program:
             detail, link, p_own, p_deps = check_program(self.first, item, tmp, n)
             if detail:
@@ -618,6 +631,15 @@ class Worker:
             m_own, m_deps = split(mono_dir) if mono_dir.is_dir() else ({}, {})
             if not m_own:
                 return Compiled(own, deps, link, f"[ FAIL ] {item.id}  (no monomorphized Core was written)")
+            js_dir = tmp / f"z{n}"
+            try:
+                self.first.compile_js(item, js_dir)
+            except RuntimeError as err:
+                return Compiled(own, deps, link, f"[ FAIL ] {item.id}  (JavaScript's passes)\n{indent(str(err))}")
+            js_own, js_deps = split(js_dir) if js_dir.is_dir() else ({}, {})
+            if not js_own:
+                return Compiled(own, deps, link, f"[ FAIL ] {item.id}  (no Core was written after JavaScript's passes)")
+            js = {**js_own, **js_deps}
 
         if self.second is not None:
             twice = tmp / f"b{n}"
@@ -639,17 +661,13 @@ class Worker:
                     own, deps, link,
                     f"[ FAIL ] {item.id}  (not deterministic: {', '.join(unstable[:5])})",
                 )
-        return Compiled(own, deps, link, passed_own=p_own, passed_deps=p_deps, mono_own=m_own, mono_deps=m_deps)
+        return Compiled(own, deps, link, passed_own=p_own, passed_deps=p_deps, mono_own=m_own, mono_deps=m_deps, js=js)
 
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("-f", "--filter", action="append", help="only items whose id contains this; given more than once, any of them")
     ap.add_argument("--update", action="store_true", help="rewrite the goldens")
-    ap.add_argument(
-        "--geng-bin",
-        help="backend binary to use instead of compiler/geng",
-    )
     ap.add_argument(
         "--no-determinism",
         action="store_true",
@@ -695,7 +713,7 @@ def main() -> int:
 
     harness = load_harness()
     why = harness.TARGETS["geng-hs"].available()
-    if why and not args.geng_bin:
+    if why:
         print(f"geng-hs is unavailable: {why}", file=sys.stderr)
         return 2
 
@@ -718,6 +736,7 @@ def main() -> int:
     deps_owner: dict[str, str] = {}
     passed_seen: dict[str, dict[str, str]] = {}
     mono_seen: dict[str, dict[str, str]] = {}
+    js_seen: dict[str, dict[str, str]] = {}
     failures: list[str] = []
 
     with tempfile.TemporaryDirectory() as tmp:
@@ -783,6 +802,8 @@ def main() -> int:
                         for b in check_modules(GOLDEN / "mono" / item.name, done.mono_own, args.update)
                     ]
                     mono_seen[item.name] = {k: digest(v) for k, v in done.mono_deps.items()}
+                if done.js:
+                    js_seen[item.name] = {k: digest(v) for k, v in done.js.items()}
 
                 if bad:
                     failures.append(item.id)
@@ -811,7 +832,7 @@ def main() -> int:
         else:
             print(f"[  ok  ] deps.sha256  ({len(deps_seen)} modules)")
 
-    for manifest, seen in [(PASSED_DEPS, passed_seen), (MONO_DEPS, mono_seen)]:
+    for manifest, seen in [(PASSED_DEPS, passed_seen), (MONO_DEPS, mono_seen), (JS_DEPS, js_seen)]:
         if seen:
             failures += check_case_deps(harness, manifest, seen, args.update, bool(args.filter))
 

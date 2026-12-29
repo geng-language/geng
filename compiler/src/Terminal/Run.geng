@@ -36,9 +36,10 @@ import Task exposing (Task)
 import Terminal.Beam
 import Terminal.Ending as Ending
 import Terminal.Help as Help
+import Terminal.Input as Input
 import Terminal.Native
+import Terminal.Output as Output
 import Terminal.PackageInstall as PackageInstall exposing (PackageResolution)
-import WebStream
 
 
 type Error
@@ -65,8 +66,7 @@ type alias MakeConfig =
 and what `Main` needs to finish a build this process cannot.
 
 **A `beam` or `native` build is not over when the backend exits**: the
-backend for those targets is not in the compiler binary, so that process stops
-at the passed Core and `Terminal.Beam` or `Terminal.Native` makes the program
+front end stops at the Core before the passes for those targets, and `Terminal.Beam` or `Terminal.Native` makes the program
 out of it (D382, `m2-beam.md` §BM23; geng-lang `m3-native.md` §NA25). That is
 why this answers the resolution rather than swallowing it — the `src/Ext/*.erl`
 `erlc` compiles and the `src/Ext/*.c` the C compiler does belong to the
@@ -177,8 +177,8 @@ makeProjectWith config build projectOutline =
                         |> config.pathToString
                         |> outputType
 
-                installPackages : WebStream.Transformation Bytes Bytes -> Task Error PackageResolution
-                installPackages nullStream =
+                installPackages : Task Error PackageResolution
+                installPackages =
                     PackageInstall.run
                         { fsPermission = config.fsPermission
                         , cpPermission = config.cpPermission
@@ -186,8 +186,8 @@ makeProjectWith config build projectOutline =
                         , corePath = config.corePath
                         , useColor = config.useColor
                         , interactive = False
-                        , stdout = nullStream |> WebStream.writable
-                        , stdin = nullStream |> WebStream.readable
+                        , stdout = Output.Nowhere
+                        , stdin = Input.none
                         }
                         projectOutline
                         |> Task.mapError PackageInstallError
@@ -222,8 +222,7 @@ makeProjectWith config build projectOutline =
                     , native = Terminal.Native.isTarget projectOutline.outline
                     }
             in
-            Help.getNullStream
-                |> Task.andThen installPackages
+            installPackages
                 |> Task.andThen build.prepare
                 |> Task.andThen (inProject build.entryPoints)
                 |> Task.map compiling

@@ -1,0 +1,36 @@
+-- TYPE MISMATCH ------------------------------------------------- src/Main.geng
+
+The (++) operator cannot append these two values:
+
+24|>        ++ " x-geng="
+25|>        ++ (Dict.get "x-geng" request.headers <= Maybe.withDefault "<none>")
+
+I already figured out that the left side of (++) is:
+
+    String
+
+But this clashes with the right side, which is:
+
+    Bool
+
+Hint: Geng does not have “truthiness” such that ints and strings and arrays are
+automatically converted to booleans. Do that conversion explicitly!
+
+-- TYPE MISMATCH ------------------------------------------------- src/Main.geng
+
+I need both sides of (<=) to be the same type:
+
+25|         ++ (Dict.get "x-geng" request.headers <= Maybe.withDefault "<none>")
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+The left side of (<=) is:
+
+    Maybe String
+
+But the right side is:
+
+    Maybe String -> String
+
+I cannot compare different types though! Which side of (<=) is the problem?
+
+
+Detected problems in 1 module.

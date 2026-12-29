@@ -1,0 +1,158 @@
+module Geng.Front.Canonicalize.Implicit exposing (add)
+
+{-| `Canonicalize/Implicit.hs`: the structural instances, `Eq`, `Ord` and
+`Inspect`, a module's transparent unions get without asking (geng-lang
+`m4-self-host.md` §SH40). A union gets one when every component's type
+has one, its own module's unions assumed to until a round removes one.
+
+@docs add
+
+-}
+
+import Dict exposing (Dict)
+import Geng.Front.Canonical as Can
+import Geng.Front.Canonical.Dealias as Dealias
+import Geng.Front.Canonicalize.Derive as Derive
+import Geng.Front.Canonicalize.Error exposing (Error)
+import Geng.Front.Canonicalize.Instance as Instance exposing (Instances)
+import Geng.Front.Result as R
+
+
+{-| -}
+add :
+    Can.ModuleName
+    -> Array { class : Can.Class, decl : Can.ClassDecl }
+    -> Can.Union
+    -> Can.Union
+    -> Can.Exports
+    -> Dict String Can.Union
+    -> Dict String Can.Region
+    -> Dict String {}
+    -> Instances
+    -> R.Result w Error Instances
+add home classes boolDecl orderDecl exports unions regions imported sofar =
+    R.foldM
+        (\acc c ->
+            let
+                candidates =
+                    Dict.keepIf (\name _ -> not (isAbstract exports name)) unions
+
+                known named =
+                    let
+                        k =
+                            Instance.keyString { class = c.class, home = named.home, name = named.name }
+                    in
+                    Dict.member k acc.instances || Dict.member k imported
+
+                deriving_ =
+                    settle home known candidates
+                        |> Array.keepIf (\name -> not (known { home = home, name = name }))
+            in
+            R.foldM (generate home c.class c.decl boolDecl orderDecl unions regions) acc deriving_
+        )
+        { instances = sofar, taken = Instance.witnessesOf sofar }
+        classes
+        |> R.map .instances
+
+
+isAbstract : Can.Exports -> String -> Bool
+isAbstract exports name =
+    when exports is
+        Can.ExportEverything _ ->
+            False
+
+        Can.Export entries ->
+            when Array.findFirst (\e -> e.key == name) entries is
+                Just found ->
+                    found.value.value.value == Can.ExportUnionClosed
+
+                Nothing ->
+                    False
+
+
+{-| The candidates whose every component derives, sorted. -}
+settle : Can.ModuleName -> ({ home : Can.ModuleName, name : String } -> Bool) -> Dict String Can.Union -> Array String
+settle home known candidates =
+    let
+        go assumed =
+            let
+                survives name =
+                    when Dict.get name candidates is
+                        Nothing ->
+                            False
+
+                        Just union ->
+                            Array.all (componentDerives home known assumed) (Array.mapAndFlatten .args union.alts)
+
+                kept =
+                    Array.keepIf survives assumed
+            in
+            if Array.length kept == Array.length assumed then
+                assumed
+
+            else
+                go kept
+    in
+    go (Dict.keys candidates)
+
+
+componentDerives : Can.ModuleName -> ({ home : Can.ModuleName, name : String } -> Bool) -> Array String -> Can.Type -> Bool
+componentDerives home known assumed tipe =
+    when Dealias.iteratedDealias tipe is
+        Can.TLambda _ ->
+            False
+
+        Can.TVar _ ->
+            True
+
+        Can.TRecord r ->
+            when r.extension is
+                Nothing ->
+                    Array.all (\f -> componentDerives home known assumed f.value.type_) r.fields
+
+                Just _ ->
+                    False
+
+        Can.TType t ->
+            let
+                here =
+                    t.home == home && Array.member t.name assumed
+            in
+            (here || known { home = t.home, name = t.name })
+                && Array.all (componentDerives home known assumed) t.args
+
+        Can.TAlias _ ->
+            False
+
+
+generate :
+    Can.ModuleName
+    -> Can.Class
+    -> Can.ClassDecl
+    -> Can.Union
+    -> Can.Union
+    -> Dict String Can.Union
+    -> Dict String Can.Region
+    -> { instances : Instances, taken : Dict String {} }
+    -> String
+    -> R.Result w Error { instances : Instances, taken : Dict String {} }
+generate home cls decl boolDecl orderDecl unions regions acc typeName =
+    when Dict.get typeName unions is
+        Nothing ->
+            R.ok acc
+
+        Just union ->
+            let
+                witness =
+                    Instance.witnessNameOf acc.taken cls.name typeName
+
+                region =
+                    Dict.get typeName regions |> Maybe.withDefault { start = { row = 0, col = 0 }, end = { row = 0, col = 0 } }
+            in
+            Derive.derive home boolDecl orderDecl region typeName union cls decl witness
+                |> R.map
+                    (\inst ->
+                        { instances = Instance.insert { class = cls, home = home, name = typeName } inst acc.instances
+                        , taken = Dict.set witness {} acc.taken
+                        }
+                    )

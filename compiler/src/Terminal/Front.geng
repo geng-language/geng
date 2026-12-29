@@ -1,0 +1,756 @@
+module Terminal.Front exposing (Config, Request, build, captured, packageCommand, serve)
+
+{-| A build made in this program, front to back (geng-lang `m4-self-host.md`
+§SH73, Dnene202): the dependencies and the project compiled by
+`Geng.Front`, both checkers, the passes and, for JavaScript, the backend.
+A build is one request to a worker (`Terminal.BackendWorker`, Dnene203), and
+the program's Core stays in memory from the first to the last.
+
+The worker says what the build prints as it goes, and what the checkers
+found, which the main thread writes where the `GENG_REFINE_*` and `GENG_OWN_*`
+variables ask and refuses the build with (`Terminal.Refine.judged`); the
+worker goes on only past checks that found nothing to refuse. A BEAM or
+native build stops at the stage `GENG_STAGE_WRITE` names, and its own backend takes it from there.
+
+[build](#build) is the main thread's part and [serve](#serve) the worker's.
+The commands about packages are asked and answered the same way
+([packageCommand](#packageCommand), [captured](#captured)), by
+`Terminal.FrontPackage`; what both share is `Terminal.FrontWork`.
+-}
+
+import Bytes exposing (Bytes)
+import Cli.PrettyPrinter as PP
+import Cli.Report as Report exposing (Report)
+import Dict exposing (Dict)
+import FileSystem
+import FileSystem.Path as Path exposing (Path)
+import Geng.Core as Core
+import Geng.Core.Wire as Wire
+import Geng.Front.Build as Build
+import Geng.Front.Command as Command exposing (Command)
+import Geng.Front.Dependencies as Dependencies
+import Geng.Front.Fingerprint as FP
+import Geng.Front.Make as Make
+import Geng.Front.Progress as Progress
+import Geng.Front.Report.Exit as Exit
+import Json.Decode as Decode
+import Json.Encode as Encode
+import Node
+import Set
+import Task exposing (Task)
+import Terminal.BackendWorker as BackendWorker
+import Terminal.Environment as Environment
+import Terminal.FrontCache as FrontCache
+import Terminal.FrontPackage as FrontPackage
+import Terminal.FrontWork exposing (Answer(..), Module, Trouble, Work, cannot, checks, compiledIn, dependencyModules, dumpCompiled, dumpDependencyErrors, dumpErrors, dumpProgram, files, freshDependencies, freshModules, moduleKey, ownModules, progress, refuse, refuseIf, say, stageName)
+import Terminal.Js as Js
+import Terminal.Output as Output exposing (Output)
+import Terminal.Passes as Passes
+import Terminal.Refine as Refine
+
+
+-- THE MAIN THREAD
+
+
+type alias Config =
+    { stdout : Output
+    , stderr : Output
+    , useColor : Bool
+    -- whether what the build prints is shown: `geng run`'s and `geng test`'s
+    -- is not
+    , shown : Bool
+    }
+
+
+{-| What is built, besides the command itself: the home of the caches, this
+program's own file, the variables set for this build over the process's own,
+what the checkers are asked, and whether the build ends with them. -}
+type alias Request =
+    { home : String
+    , script : String
+    , env : Dict String String
+    , ask : Refine.Ask
+    , stopAtChecks : Bool
+    }
+
+
+{-| The build of the command, JSON as `Compiler.Backend.encodeCommand` writes
+it, and the status it ends with. `judge` is given what the checkers found, and
+a report it fails with is this task's failure. -}
+build : Config -> Request -> Bytes -> Judge -> Task Report Int
+build config request encoded judge =
+    send config request { captured = False } encoded judge
+        |> Task.andThen (ended (\_ -> Task.fail unasked))
+
+
+type alias Judge =
+    { lines : Array String, goals : Refine.Checked } -> Task Report {}
+
+
+{-| A command about a package (`Terminal.FrontPackage`), as `build` runs one
+that makes a program; `ask` is given `geng package bump`'s question, and
+answers the status. -}
+packageCommand : Config -> Request -> Bytes -> { judge : Judge, ask : { question : String, next : String } -> Task Report Int } -> Task Report Int
+packageCommand config request encoded { judge, ask } =
+    send config request { captured = False } encoded judge
+        |> Task.andThen (ended ask)
+
+
+{-| A command whose report is the caller's to read, and which prints nothing:
+its status and its report. -}
+captured : Config -> Request -> Bytes -> Task Report { status : Int, errors : String }
+captured config request encoded =
+    send { config | shown = False } request { captured = True } encoded (\_ -> Task.succeed {})
+        |> Task.andThen
+            (\answer ->
+                when answer is
+                    Refused text ->
+                        Task.succeed { status = 1, errors = text }
+
+                    _ ->
+                        ended (\_ -> Task.fail unasked) answer
+                            |> Task.map (\status -> { status = status, errors = "" })
+            )
+
+
+unasked : Report
+unasked =
+    stopped { what = "The compiler asked a question nobody asks here", why = "only geng package bump has one" }
+
+
+ended : ({ question : String, next : String } -> Task Report Int) -> Answer -> Task Report Int
+ended ask answer =
+    when answer is
+        Ended code ->
+            Task.succeed code
+
+        Refused _ ->
+            Task.succeed 1
+
+        Asks asked ->
+            ask asked
+
+        Unlinked refusal ->
+            Task.fail (Js.refusedReport refusal)
+
+        BadBackend trouble ->
+            Task.fail (Js.failureText trouble.what trouble.why)
+
+        Broke trouble ->
+            Task.fail (stopped trouble)
+
+
+send : Config -> Request -> { captured : Bool } -> Bytes -> Judge -> Task Report Answer
+send config request kept encoded judge =
+    let
+        options =
+            Encode.encode 0 <|
+                Encode.object
+                    [ { key = "home", value = Encode.string request.home }
+                    , { key = "script", value = Encode.string request.script }
+                    , { key = "env", value = Encode.dict identity Encode.string request.env }
+                    , { key = "color", value = Encode.bool config.useColor }
+                    , { key = "ask", value = Refine.askJson request.ask }
+                    , { key = "stopAtChecks", value = Encode.bool request.stopAtChecks }
+                    , { key = "captured", value = Encode.bool kept.captured }
+                    ]
+
+        -- the command is JSON already, and holds every source
+        text =
+            "{\"target\":\"front\",\"options\":" ++ options ++ ",\"command\":" ++ (Bytes.toString encoded |> Maybe.withDefault "null") ++ "}"
+    in
+    BackendWorker.callTelling "compiler" (heard config judge) text answerDecoder
+
+
+heard : Config -> Judge -> String -> Task Report {}
+heard config judge text =
+    let
+        written stream line =
+            Output.string stream line
+                |> Task.onError (\_ -> Task.succeed {})
+    in
+    when Decode.decodeString saidDecoder text is
+        Ok (Out line) ->
+            if config.shown then
+                written config.stdout line
+
+            else
+                Task.succeed {}
+
+        Ok (Err_ line) ->
+            written config.stderr line
+
+        Ok (Found found) ->
+            Refine.goalsOf found.goals
+                |> Task.andThen (\goals -> judge { lines = found.lines, goals = goals })
+
+        Err e ->
+            Task.fail (stopped { what = "The compiler said something I do not read", why = Decode.errorToString e })
+
+
+type Said
+    = Out String
+    | Err_ String
+    | Found { lines : Array String, goals : { modules : Int, goals : String, queries : Maybe String, profile : Maybe String } }
+
+
+saidDecoder : Decode.Decoder Said
+saidDecoder =
+    Decode.oneOf
+        [ Decode.field "out" Decode.string |> Decode.map Out
+        , Decode.field "err" Decode.string |> Decode.map Err_
+        , Decode.map2 (\lines goals -> Found { lines = lines, goals = goals })
+            (Decode.field "lines" (Decode.array Decode.string))
+            (Decode.field "goals" Refine.checkedDecoder)
+        ]
+
+
+answerDecoder : Decode.Decoder Answer
+answerDecoder =
+    let
+        trouble =
+            Decode.map2 (\what why -> { what = what, why = why })
+                (Decode.field "what" Decode.string)
+                (Decode.field "why" Decode.string)
+    in
+    Decode.oneOf
+        [ Decode.field "ended" Decode.int |> Decode.map Ended
+        , Decode.field "refused" Decode.string |> Decode.map Refused
+        , Decode.map2 (\question next -> Asks { question = question, next = next })
+            (Decode.field "question" Decode.string)
+            (Decode.field "next" Decode.string)
+        , Decode.field "unlinked" Js.refusalDecoder |> Decode.map Unlinked
+        , Decode.field "backend" trouble |> Decode.map BadBackend
+        , Decode.field "broke" trouble |> Decode.map Broke
+        ]
+
+
+answerJson : Answer -> Encode.Value
+answerJson answer =
+    let
+        trouble t =
+            Encode.object
+                [ { key = "what", value = Encode.string t.what }
+                , { key = "why", value = Encode.string t.why }
+                ]
+
+        one key value =
+            Encode.object [ { key = key, value = value } ]
+    in
+    when answer is
+        Ended code ->
+            one "ended" (Encode.int code)
+
+        Refused text ->
+            one "refused" (Encode.string text)
+
+        Asks { question, next } ->
+            Encode.object
+                [ { key = "question", value = Encode.string question }
+                , { key = "next", value = Encode.string next }
+                ]
+
+        Unlinked refusal ->
+            one "unlinked" (Js.refusalJson refusal)
+
+        BadBackend t ->
+            one "backend" (trouble t)
+
+        Broke t ->
+            one "broke" (trouble t)
+
+
+stopped : Trouble -> Report
+stopped trouble =
+    Report.create
+        "THE BUILD STOPPED"
+        Nothing
+        (PP.verticalBlock
+            [ PP.words (trouble.what ++ ":")
+            , PP.empty
+            , PP.indent (PP.words trouble.why)
+            , PP.empty
+            , PP.words "This is not about your program. It is a file the compiler cannot read or write, or a defect in the compiler."
+            ]
+        )
+
+
+-- THE WORKER
+
+
+{-| The worker's part: the build of the request, answered as `build` reads
+it. -}
+serve : FileSystem.Permission -> (Path -> String) -> (String -> Path) -> (String -> Task Never {}) -> Decode.Value -> Task Never String
+serve fs toString fromString tell value =
+    let
+        decoder =
+            Decode.map2 (\options asked -> { options = options, asked = asked })
+                (Decode.field "options"
+                    (Decode.map7 (\home script env color ask stopAtChecks kept -> { home = home, script = script, env = env, color = color, ask = ask, stopAtChecks = stopAtChecks, captured = kept })
+                        (Decode.field "home" Decode.string)
+                        (Decode.field "script" Decode.string)
+                        (Decode.field "env" (Decode.dict Decode.string))
+                        (Decode.field "color" Decode.bool)
+                        (Decode.field "ask" Refine.askDecoder)
+                        (Decode.field "stopAtChecks" Decode.bool)
+                        (Decode.field "captured" Decode.bool)
+                    )
+                )
+                (Decode.field "command"
+                    (Decode.field "command" Decode.string
+                        |> Decode.andThen
+                            (\kind ->
+                                when FrontPackage.decoder kind is
+                                    Just package ->
+                                        Decode.map (\{ command, asked } -> { command = command, run = \work -> FrontPackage.run (unswitched work) asked }) package
+
+                                    Nothing ->
+                                        Decode.map (\command -> { command = command, run = make }) Command.command
+                            )
+                    )
+                )
+
+        -- these commands speak for a version to be published, and no switch
+        -- lets one with a goal not proved through (review-2026-11-21 R15)
+        unswitched work =
+            { work | env = Dict.remove "GENG_UNCHECKED_REFINEMENTS" work.env }
+    in
+    (when Decode.decodeValue decoder value is
+        Err e ->
+            Task.succeed (Broke { what = "The compiler's request was not one it reads", why = Decode.errorToString e })
+
+        Ok { options, asked } ->
+            let
+                command =
+                    asked.command
+
+                given =
+                    Dict.keepIf (\_ v -> v /= "") options.env
+
+                projectCache =
+                    Dict.get "GENG_PROJECT_CACHE" given
+                        |> Maybe.withDefault (command.projectPath ++ "/.geng")
+            in
+            Task.await Environment.read <| \inherited ->
+            Task.await Node.getPlatform <| \platform ->
+            Task.await (FrontCache.open fs { home = options.home, project = projectCache, script = options.script, env = inherited } fromString) <| \cache ->
+                asked.run
+                    { fs = fs
+                    , fromString = fromString
+                    , toString = toString
+                    , tell = tell
+                    , env = Dict.union given inherited
+                    , home = options.home
+                    , script = options.script
+                    -- the packages of the project's own workspace are this
+                    -- build's to name, and never what was inherited
+                    , own = ownPackages (Dict.get "GENG_OWN_PACKAGES" given |> Maybe.withDefault "")
+                    , cache = cache
+                    , command = command
+                    , color = options.color
+                    , windows = platform == Node.Win32
+                    , silent = command.json || command.output == Make.Stdout
+                    , captured = options.captured
+                    , ask = options.ask
+                    , stopAtChecks = options.stopAtChecks
+                    }
+                    |> Task.onError Task.succeed
+    )
+        |> Task.map (answerJson >> Encode.encode 0)
+
+
+{-| `GENG_OWN_PACKAGES`: a line for each package, its name, a tab and its
+directory. -}
+ownPackages : String -> Dict String String
+ownPackages text =
+    String.split "\n" text
+        |> Array.foldl
+            (\line acc ->
+                when String.split "\t" line is
+                    [ name, directory ] ->
+                        Dict.set name directory acc
+
+                    _ ->
+                        acc
+            )
+            Dict.empty
+
+
+{-| `terminal/Make.hs`'s `runHelp`: each refusal in the order it asks. -}
+make : Work -> Task Answer Answer
+make work =
+    let
+        c =
+            work.command
+
+        packages =
+            Command.packages c
+
+        prints =
+            FP.packageFingerprints (Dict.map (\_ d -> d.package) c.dependencies)
+
+        named =
+            not (Array.isEmpty c.entryPoints)
+
+        io =
+            FrontCache.io work.fs work.fromString (\n -> progress work (Progress.compiled n))
+    in
+    Task.await (Dependencies.build io work.cache.artifacts packages prints |> files) <| \built ->
+    Task.await (dumpDependencyErrors work built) <| \_ ->
+    Task.await (dumpCompiled work (freshDependencies built)) <| \_ ->
+    Task.await (refuseIf work (Make.dependencies { cache = work.home, directories = work.own } packages built |> Maybe.map (Exit.MakeBadDetails >> Exit.makeToReport))) <| \_ ->
+    Task.await
+        (refuseIf work
+            (if named then
+                Nothing
+
+             else
+                Make.roots { application = c.outline.application, exposed = c.outline.exposed } |> Maybe.map Exit.makeToReport
+            )
+        ) <|
+        \_ ->
+            let
+                project =
+                    Command.project { cache = work.cache.project } c (Dependencies.exposedInterfaces c.outline.direct built)
+            in
+            Task.await (progress work Progress.start) <| \_ ->
+            Task.await (Build.build io project |> files) <| \outcome ->
+            Task.await (dumpErrors work project.package outcome.errors) <| \_ ->
+            Task.await (dumpCompiled work [ { package = project.package, modules = freshModules outcome } ]) <| \_ ->
+            Task.await (ownModules io project outcome) <| \own ->
+                let
+                    count =
+                        compiledIn outcome
+
+                    problem =
+                        Make.project c.projectPath
+                            project
+                            (if project.exposed then
+                                Just { rule = c.outline.targets, cores = Array.map .core own }
+
+                             else
+                                Nothing
+                            )
+                            outcome
+
+                    finish =
+                        Progress.finish { held = True } count
+                in
+                when problem is
+                    Just p ->
+                        progress work
+                            (finish
+                                (when p is
+                                    Exit.BuildBadModules { rest } ->
+                                        Progress.BadModules (1 + Array.length rest)
+
+                                    Exit.BuildProjectProblem _ ->
+                                        Progress.BadProject
+                                )
+                            )
+                            |> Task.andThen (\_ -> refuse work (Exit.makeToReport (Exit.MakeCannotBuild p)))
+
+                    Nothing ->
+                        Task.await (progress work (finish Progress.Succeeded)) <| \_ ->
+                        Task.await (dependencyModules io built) <| \others ->
+                            compiled work prints project count own (Array.sortBy .file (own ++ others))
+
+
+{-| The build from here on, its modules compiled: the checks, and then what
+is made of it. -}
+compiled : Work -> Dict String FP.Fingerprint -> Build.Project -> Int -> Array Module -> Array Module -> Task Answer Answer
+compiled work prints project count own modules =
+    let
+        c =
+            work.command
+
+        program =
+            { package = project.package
+            , roots = project.roots
+            , target = c.outline.target
+            , platform = project.platform
+            , simulate = c.simulate
+            , cores = Array.sortBy (\m -> moduleKey m.name) modules |> Array.map .core
+            }
+    in
+    Task.await
+        -- a build resumed at a stage did not make the program's Core
+        (if work.stopAtChecks || project.exposed || Dict.member "GENG_STAGE_READ" work.env then
+            Task.succeed {}
+
+         else
+            dumpProgram work modules
+        ) <|
+        \_ ->
+            Task.await (checks work prints own modules) <| \goesOn ->
+                if not goesOn then
+                    Task.succeed (Ended 1)
+
+                else if work.stopAtChecks then
+                    Task.succeed (Ended 0)
+
+                else if project.exposed then
+                    progress work (Progress.released count) |> Task.map (\_ -> Ended 0)
+
+                else
+                    Task.await
+                        (refuseIf work
+                            (if c.optimize then
+                                Make.optimize program |> Maybe.map Exit.makeToReport
+
+                             else
+                                Nothing
+                            )
+                        ) <|
+                        \_ ->
+                            Task.await (progress work (Progress.released count)) <| \_ ->
+                            Task.await (refuseIf work (Make.output c.output program |> Maybe.map Exit.makeToReport)) <| \_ ->
+                                if Make.generated c.output program then
+                                    generate work program modules
+
+                                else
+                                    Task.succeed (Ended 0)
+
+
+-- WHAT IS MADE
+
+
+{-| The program made: the stage `GENG_STAGE_WRITE` names, or the JavaScript.
+`GENG_STAGE_READ` names a stage to take the Core from in place of this
+build's: what each stage answers is then what crossed the files. -}
+generate : Work -> Make.Program -> Array Module -> Task Answer Answer
+generate work program modules =
+    let
+        c =
+            work.command
+
+        whole =
+            Make.whole { optimize = c.optimize } program
+
+        own =
+            { program = whole, modules = Array.map (\m -> { file = m.file, core = m.core }) modules }
+
+        asked variable =
+            when Dict.get variable work.env |> Maybe.map (stageOf variable) is
+                Just (Ok stage) ->
+                    Task.succeed (Just stage)
+
+                Just (Err why) ->
+                    Task.fail (Broke { what = "I cannot cut the build at a stage", why = why })
+
+                Nothing ->
+                    Task.succeed Nothing
+
+        passedFrom decoded =
+            Passes.passedCore work.fs work.env decoded |> Task.mapError BadBackend
+
+        finish passed write =
+            when write is
+                Just { stage = Passed, directory } ->
+                    writeStage work directory whole (Array.map (\core -> { file = stageName core.name.package core.name.module_, bytes = Wire.write core }) passed.modules)
+
+                _ ->
+                    if program.target == Core.TargetJs then
+                        javaScript work program passed
+
+                    else
+                        refuse work (Exit.makeToReport (Exit.MakeBadGenerate (Exit.GenerateNoBackend program.target)))
+    in
+    Task.await (asked "GENG_STAGE_READ") <| \read ->
+    Task.await (asked "GENG_STAGE_WRITE") <| \write ->
+        when read is
+            Nothing ->
+                when write is
+                    Just { stage = Front, directory } ->
+                        writeStage work directory whole (Array.map (\m -> { file = m.file, bytes = Ok m.bytes }) modules)
+
+                    _ ->
+                        Task.await (passedFrom own) <| \passed -> finish passed write
+
+            Just from ->
+                if Maybe.map (\to -> to.stage == Front || from.stage == Passed) write |> Maybe.withDefault False then
+                    Task.fail
+                        (Broke
+                            { what = "I cannot cut the build at a stage"
+                            , why = "GENG_STAGE_READ and GENG_STAGE_WRITE: a build cannot stop at a stage it started at or before"
+                            }
+                        )
+
+                else
+                    Task.await (readStage work from.directory whole) <| \decoded ->
+                        when from.stage is
+                            Front ->
+                                Task.await (passedFrom decoded) <| \passed -> finish passed write
+
+                            Passed ->
+                                let
+                                    cores =
+                                        Array.map .core decoded.modules
+                                in
+                                finish { program = decoded.program, modules = cores, front = cores, env = work.env } write
+
+
+{-| A stage read back, held to be this build's: its program is checked and
+not obeyed, since the directory may be another build's (`Generate.resumed`).
+-}
+readStage : Work -> String -> Core.Program -> Task Answer Passes.Decoded
+readStage work directory whole =
+    let
+        broke why =
+            Broke { what = "I cannot read the stage GENG_STAGE_READ names", why = directory ++ ": " ++ why }
+
+        problem =
+            Task.mapError (FileSystem.errorToString >> broke)
+
+        at name =
+            work.fromString (directory ++ "/" ++ name)
+
+        names decoded =
+            Array.map (\m -> moduleKey m.core.name) decoded.modules
+    in
+    Task.await (FileSystem.listDirectory work.fs (work.fromString directory) |> problem) <| \entries ->
+    Task.await
+        (entries
+            |> Array.map (\entry -> Path.filenameWithExtension entry.path)
+            |> Array.keepIf (String.endsWith ".corepb")
+            |> Array.map (\name -> FileSystem.readFile work.fs (at name) |> problem |> Task.map (\data -> { name = name, data = data }))
+            |> Task.sequence
+        ) <|
+        \files_ ->
+            when Passes.decode files_ is
+                Err why ->
+                    Task.fail (broke why)
+
+                Ok decoded ->
+                    if decoded.program /= whole then
+                        Task.fail (broke "it holds a program this build is not: the roots, the target, the mode or the runtime differ")
+
+                    else if Set.count (Set.fromArray (names decoded)) /= Array.length decoded.modules then
+                        Task.fail (broke "it holds two files for one module")
+
+                    else
+                        Task.succeed decoded
+
+
+type Stage
+    = Front
+    | Passed
+
+
+stageOf : String -> String -> Result String { stage : Stage, directory : String }
+stageOf variable text =
+    let
+        after prefix stage =
+            { stage = stage, directory = String.dropFirst (String.count prefix) text }
+    in
+    if String.startsWith "front:" text && text /= "front:" then
+        Ok (after "front:" Front)
+
+    else if String.startsWith "passed:" text && text /= "passed:" then
+        Ok (after "passed:" Passed)
+
+    else
+        Err (variable ++ "=" ++ text ++ ": expected <stage>:<directory>, where <stage> is front or passed")
+
+
+{-| `Core.Stage.write`: the directory's old Core removed, then the program and
+every module. -}
+writeStage : Work -> String -> Core.Program -> Array { file : String, bytes : Result String Bytes } -> Task Answer Answer
+writeStage work directory whole modules =
+    let
+        at name =
+            work.fromString (directory ++ "/" ++ name)
+
+        problem =
+            Task.mapError (cannot "I cannot write the stage")
+
+        put m =
+            when m.bytes is
+                Ok bytes ->
+                    FileSystem.writeFile work.fs bytes (at m.file) |> problem
+
+                Err why ->
+                    Task.fail (Broke { what = "I cannot write the stage", why = m.file ++ ": " ++ why })
+    in
+    Task.await (FileSystem.makeDirectory work.fs { recursive = True } (work.fromString directory) |> problem) <| \_ ->
+    Task.await (FileSystem.listDirectory work.fs (work.fromString directory) |> problem) <| \entries ->
+    Task.await
+        (entries
+            |> Array.map (\entry -> Path.filenameWithExtension entry.path)
+            |> Array.keepIf (String.endsWith ".corepb")
+            |> Array.map (\name -> FileSystem.remove work.fs { recursive = False } (at name) |> problem)
+            |> Task.sequence
+        ) <|
+        \_ ->
+            Array.pushFirst { file = "program.corepb", bytes = Ok (Wire.writeProgram whole) } modules
+                |> Array.map put
+                |> Task.sequence
+                |> Task.map (\_ -> Ended 0)
+
+
+javaScript : Work -> Make.Program -> Passes.Passed -> Task Answer Answer
+javaScript work program p =
+    let
+        c =
+            work.command
+
+        file =
+            Make.file c.output c.path program
+
+        own =
+            Dict.map (\_ m -> m.source) c.sources
+
+        -- every module of every package, by package and name with a tab
+        -- between them
+        gathered keep =
+            Command.packages c
+                |> Dict.map (\_ package -> package.sources)
+                |> Dict.set program.package own
+                |> Dict.foldl
+                    (\package sources acc ->
+                        Dict.foldl
+                            (\name text inner ->
+                                if keep name then
+                                    Dict.set (package ++ "\t" ++ name) text inner
+
+                                else
+                                    inner
+                            )
+                            acc
+                            sources
+                    )
+                    Dict.empty
+
+        request =
+            { request =
+                [ file.shape
+                , file.root
+                , if c.simulate then
+                    "simulate"
+
+                  else
+                    "real"
+                ]
+            , bodies = Dict.get "GENG_EXTERN_BODIES" work.env == Just "1"
+            , externs = gathered (String.startsWith "Ext.")
+            , sources =
+                if c.sourceMaps then
+                    Just (gathered (\_ -> True))
+
+                else
+                    Nothing
+            }
+    in
+    Task.await (Js.emitCore work.fs request p |> Task.mapError BadBackend) <| \emitted ->
+        when { emitted = emitted, path = file.path } is
+            { emitted = Err refusal } ->
+                Task.succeed (Unlinked refusal)
+
+            { emitted = Ok text, path = Nothing } ->
+                say work "out" text |> Task.map (\_ -> Ended 0)
+
+            { emitted = Ok text, path = Just path } ->
+                Task.await (Js.writeProgram work.fs { path = work.fromString path, executable = file.executable, toString = work.toString } text |> Task.mapError BadBackend) <| \_ ->
+                Task.await (progress work (Progress.generated { windows = work.windows } file.names path)) <| \_ ->
+                    progress work (Maybe.map (\note -> note ++ "\n") file.note |> Maybe.withDefault "")
+                        |> Task.map (\_ -> Ended 0)

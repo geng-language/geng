@@ -1,0 +1,20 @@
+module Main exposing (main)
+
+{-| Four million bytes on standard output, and then a line on standard error. -}
+
+import Console
+import Task exposing (Task)
+
+
+main : Task Never {}
+main =
+    go 200 |> Task.andThen (\_ -> Console.writeErr "finished\n")
+
+
+go : Int -> Task Never {}
+go n =
+    if n <= 0 then
+        Task.succeed {}
+
+    else
+        Console.write (String.repeat 20000 "x" ++ "\n") |> Task.andThen (\_ -> go (n - 1))

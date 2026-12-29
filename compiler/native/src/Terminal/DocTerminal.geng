@@ -1,0 +1,25 @@
+module Terminal.DocTerminal exposing (run)
+
+{-| `geng doc --browse` in the native terminal: `compiler/browse`'s module of
+this name, for the native host (geng-lang `docs/m4-self-host.md` §SH86).
+-}
+
+import Task exposing (Task)
+import TermUi.Os
+import Terminal
+import Terminal.Doc as Doc
+import Terminal.DocBrowse as DocBrowse
+import Terminal.Input as Input exposing (Input)
+
+
+{-| The packages' documentation, from its index or from the name given, until
+the reader leaves; answers the exit status. -}
+run : { terminal : Terminal.Configuration, stdin : Input } -> Array Doc.Package -> Maybe String -> Task Never Int
+run given packages name =
+    when Input.handle given.stdin is
+        Just input ->
+            TermUi.Os.element { terminal = given.terminal.permission, input = input } (DocBrowse.program packages name)
+                |> Task.map (\_ -> 0)
+
+        Nothing ->
+            Task.succeed 1

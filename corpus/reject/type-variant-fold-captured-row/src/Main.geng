@@ -1,0 +1,254 @@
+module Main exposing (gatherWith)
+
+{-| `accept/fold-captured-row`, shortened, with one token changed so that it is
+refused with TYPE MISMATCH: “Something is off with the body of the
+`gatherWith` definition”. Its report runs code of the binary's reports that
+no other case runs (`m4-self-host.md` §SH56, Dnene214).
+-}
+
+import Dict exposing (Dict)
+
+
+type Formula
+    = Comp (Array String)
+    | All (Array Formula)
+
+
+type alias Part =
+    { formula : Formula, atoms : Dict String {} }
+
+
+type alias Fact =
+    { formula : Formula
+    }
+
+
+type alias Sum =
+    { index : Int, exact : Maybe (Array String), kind : String }
+
+
+atomsOf : Formula -> Array String
+atomsOf f =
+    when f is
+        Comp names ->
+            names
+
+        All fs ->
+            Array.mapAndFlatten atomsOf fs
+
+
+atomSet : Formula -> Dict String {}
+atomSet f =
+    Array.foldl (\a acc -> Dict.set a {} acc) Dict.empty (atomsOf f)
+
+
+factOf : Formula -> String -> Fact
+factOf f origin =
+    let
+        conjuncts =
+            when f is
+                All fs ->
+                    fs
+
+                _ ->
+                    [ f ]
+    in
+    { formula = f, origin = origin, parts = Array.map (\c -> { formula = c, atoms = atomSet c }) conjuncts }
+
+
+isSum : String -> Bool
+isSum a =
+    String.startsWith "sum " a
+
+
+isProduct : String -> Bool
+isProduct a =
+    String.startsWith "product " a
+
+
+isRemainder : String -> Bool
+isRemainder a =
+    String.startsWith "rem " a
+
+
+isTag : String -> Bool
+isTag a =
+    String.startsWith "tag " a
+
+
+factorSet : String -> Dict String {}
+factorSet a =
+    if isProduct a then
+        String.split " " a |> Array.dropFirst 1 |> Array.foldl (\n acc -> Dict.set n {} acc) Dict.empty
+
+    else
+        Dict.empty
+
+
+gatherWith : Bool -> Array Fact -> { s | sums : Dict String Sum, defined : Dict String Fact } -> Formula -> { hypotheses : Array Formula, facts : Array Fact, atoms : Array String, sums : Array String }
+gatherWith followBack facts { sums, defined } goal =
+    let
+        -- each conjunct of a fact on its own, so that a goal about `t.x`
+        -- takes the invariant's comparisons that reach `t.x` and not the
+        -- other twenty (`m4-refine-t1.md` TO19.2); and a fact about a product
+        -- is about its factors too: `Array.length a == rows * cols` bears on
+        -- a read at `y * cols`
+        each =
+            facts
+                |> Array.indexedMap
+                    (\i fact ->
+                        fact.parts
+                            |> Array.indexedMap
+                                (\j c ->
+                                    { index = i
+                                    }
+                                )
+                    )
+                |> Array.flatten
+
+        -- A sum's exact value, or what a merged `if` or a `min` is (D850):
+        -- a definition, followed from the atom it defines and never back.
+        definitionOf key =
+            when Dict.get key defined is
+                Just fact ->
+                    Just fact.formula
+
+                Nothing ->
+                    Dict.get key sums
+                        |> Maybe.andThen .exact
+                        |> Maybe.map (\l -> Comp (Array.pushFirst key l))
+
+        -- A sum or a merged value some fact tests, `rest > 15` beside `rest =
+        -- Bytes.length b - at`: followed back from the atoms its definition
+        -- reads once one of them is reached, so a goal on `at + 15` takes the
+        -- test in (`m4-refine-t1.md` TO29, Dnene60). One no fact tests, a
+        -- hash `h = i * 31 + 7`, is still never reached from `i` (D830).
+        tested =
+            (if followBack then
+                each
+
+             else
+                []
+            )
+                |> Array.foldl (\h acc -> Dict.union h.atoms acc) Dict.empty
+                |> Dict.keys
+                |> Array.keepIf (\a -> isSum a || Dict.member a defined)
+                |> Array.mapAndKeepJust (\a -> definitionOf a |> Maybe.map (\d -> { atom = a, reads = atomSet d }))
+
+        -- each part by the atoms it reads, and each tested definition by
+        -- the atoms it reads, so that growing the cone visits only what an
+        -- atom newly reached brings in, not every part in scope again on
+        -- each round (§WR49)
+        byAtom =
+            Array.foldl
+                (\h acc -> Dict.foldl (\a _ inner -> Dict.update a (\had -> Just (Array.pushLast h (Maybe.withDefault [] had))) inner) acc h.atoms)
+                Dict.empty
+                each
+
+        testedBy =
+            Array.foldl
+                (\t acc -> Dict.foldl (\a _ inner -> Dict.update a (\had -> Just (Array.pushLast t.atom (Maybe.withDefault [] had))) inner) acc t.reads)
+                Dict.empty
+                tested
+
+        opens a =
+            isSum a || isProduct a || isRemainder a || String.startsWith "call " a || Dict.member a defined
+
+        -- reach each atom not yet reached, queueing it
+        reachAll names acc =
+            Array.foldl
+                (\a inner ->
+                    if Dict.member a inner.reached then
+                        inner
+
+                    else
+                        { inner | reached = Dict.set a {} inner.reached, queue = Array.pushLast a inner.queue }
+                )
+                acc
+                names
+
+        choosePart h acc =
+            if Dict.member h.key acc.chosen then
+                acc
+
+            else
+                reachAll (Dict.keys h.atoms) { acc | chosen = Dict.set h.key h acc.chosen }
+
+        grow acc =
+            when Array.popLast acc.queue is
+                Nothing ->
+                    acc
+
+                Just { last, initial } ->
+                    let
+                        a =
+                            last
+
+                        withParts =
+                            Array.foldl choosePart { acc | queue = initial } (Dict.get a byAtom |> Maybe.withDefault [])
+
+                        withBack =
+                            reachAll (Dict.get a testedBy |> Maybe.withDefault []) withParts
+
+                        withOpened =
+                            if opens a then
+                                reachAll (Dict.keys (definitionOf a |> Maybe.map atomSet >= Maybe.withDefault (factorSet a))) withBack
+
+                            else
+                                withBack
+                    in
+                    grow withOpened
+
+        -- a part all of whose atoms are tags, or that has none, is chosen
+        -- whatever the goal reaches
+        grown =
+            Array.foldl
+                (\h acc ->
+                    if Dict.all (\name _ -> isTag name) h.atoms then
+                        choosePart h acc
+
+                    else
+                        acc
+                )
+                (reachAll (Dict.keys (atomSet goal)) { reached = Dict.empty, chosen = Dict.empty, queue = [] })
+                each
+                |> grow
+
+        atoms =
+            Dict.keys grown.reached
+
+        -- a sum, or a power code wrote (§WR45), kept with the sums
+        reachedSums =
+            Array.keepIf (\a -> isSum a || Dict.member a sums) atoms
+
+        reachedDefined =
+            Array.keepIf (\a -> Dict.member a defined) atoms
+    in
+    { hypotheses =
+        (Dict.values grown.chosen |> Array.sortBy .order |> Array.map .formula)
+            ++ Array.mapAndKeepJust definitionOf reachedSums
+            ++ Array.mapAndKeepJust definitionOf reachedDefined
+        -- each fact any of whose conjuncts was chosen, as its chosen
+        -- conjuncts: a record's invariant over N fields shows the one a
+        -- goal reached, not all N (§WR19); a fact all of whose conjuncts
+        -- were chosen is shown as written
+        (Dict.values grown.chosen
+            |> Array.sortBy .order
+            |> Array.foldl (\h acc -> Dict.update h.index (\had -> Just (Array.pushLast h.formula (Maybe.withDefault [] had))) acc) Dict.empty
+            |> Dict.foldl
+                (\i parts acc ->
+                    when Array.get i facts is
+                        Just fact ->
+                            if Array.length parts == Array.length fact.parts then
+                                Array.pushLast fact acc
+
+                            else
+                                Array.pushLast (factOf (All parts) fact.origin) acc
+
+                        Nothing ->
+                            acc
+                )
+                []
+        )
+            ++ Array.mapAndKeepJust (\a -> Dict.get a defined) reachedDefined
+    }

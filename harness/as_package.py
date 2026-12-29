@@ -9,9 +9,14 @@ reads:
 
 - `main` is a `Task`, which a package may not expose, so it is renamed
   `program`, on the lines it was on;
-- the module comment gains an `@docs` line naming what `Main` exposes, or
-  `Main` gains a comment holding one;
-- an exposed value with no comment of its own is given one.
+- the module comment gains an `@docs` line naming what `Main` exposes, a
+  type without its `(..)`, or `Main` gains a comment holding one;
+- an exposed value or type with no comment of its own is given one, above
+  the attributes it has (`@measure`, `@lemma`), which nothing may separate
+  from its definition.
+
+A case with a standard library of its own (`refine.py`'s
+`standard_library`, `trusted`) is built with it, as the gate builds it.
 
 The package also gets a README, a LICENSE and a git repository with its 1.0.0
 tagged and published, as `refine.py`'s package cases have. Then:
@@ -65,7 +70,8 @@ def as_package_main(text: str) -> str:
     """`Main`'s source as a package's: `main` renamed, and documented."""
     text = re.sub(r"\bmain\b(?!\.)", "program", text)
     header, rest = text.split("\n", 1)
-    names = re.match(r"module Main exposing \((.*)\)$", header).group(1)
+    # `@docs` names a type without its constructors, `Rose` for `Rose(..)`
+    names = re.match(r"module Main exposing \((.*)\)$", header).group(1).replace("(..)", "")
     if rest.lstrip("\n").startswith("{-|"):
         end = rest.index("-}")
         text = header + "\n" + rest[:end].rstrip() + "\n\n@docs " + names + "\n" + rest[end:]
@@ -74,8 +80,16 @@ def as_package_main(text: str) -> str:
     lines = text.split("\n")
     for name in (n.strip() for n in names.split(",")):
         for i, line in enumerate(lines):
-            # its annotation, or its definition when it has none
-            if re.match(r"^" + re.escape(name) + r"(\s*:|(\s+[a-z_][A-Za-z0-9_]*)*\s*=)", line):
+            # its annotation, or its definition when it has none, or the
+            # type or alias it names
+            if re.match(r"^" + re.escape(name) + r"(\s*:|(\s+[a-z_][A-Za-z0-9_]*)*\s*=)", line) or re.match(
+                r"^type (alias )?" + re.escape(name) + r"\b", line
+            ):
+                # above its attributes, `@measure`, `@lemma`, `@trusted`,
+                # `@proofBudget(4096)`, which nothing may come between and
+                # the definition
+                while i > 0 and re.match(r"^@[a-zA-Z]+(\(.*\))?\s*$", lines[i - 1]):
+                    i -= 1
                 before = next((lines[j] for j in range(i - 1, -1, -1) if lines[j].strip()), "")
                 if not before.rstrip().endswith("-}"):
                     lines.insert(i, "{-| A value of the case. -}")
@@ -119,7 +133,7 @@ def agrees(case: Path, work: Path, fork: Path, environment: dict[str, str]) -> t
 
         def geng(*command: str) -> tuple[int, str]:
             proc = subprocess.run(
-                ["node", str(fork / "app"), *command], cwd=repo, env=e, stdin=subprocess.DEVNULL, capture_output=True, timeout=900
+                [str(fork / "app"), *command], cwd=repo, env=e, stdin=subprocess.DEVNULL, capture_output=True, timeout=900
             )
             text = (proc.stdout + proc.stderr).decode("utf-8", "replace")
             return proc.returncode, "\n".join(line.split("\r")[-1].rstrip() for line in text.split("\n"))

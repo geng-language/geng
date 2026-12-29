@@ -1,0 +1,116 @@
+module Main exposing (sumFrom)
+
+{-| `accept/drop-owned`, shortened, with one token changed so that it is refused
+with TYPE MISMATCH: “This `left` record does not have a `rows` field”. Its
+report runs code of the binary's reports that no other case runs (`m4-self-
+host.md` §SH56, Dnene214).
+-}
+
+import Array.Builder as Builder exposing (Builder)
+import Bytes exposing (Bytes)
+import Bytes.Owned as Owned exposing (Owned)
+import UInt8
+
+
+type alias Page =
+    { text : Owned
+    }
+
+
+pushFrom : Int -> Int -> Int -> (taken b : Builder UInt8) -> Builder UInt8
+pushFrom i n seed b =
+    if i >= n then
+        b
+
+    else
+        pushFrom (i + []) n seed (Builder.pushLast (UInt8.fromInt (modBy 256 (seed + 7 * i))) b)
+
+
+total : Owned -> Int
+total o =
+    sumFrom 0 0 o
+
+
+sumFrom : Int -> Int -> Owned -> Int
+sumFrom i acc o =
+    when Owned.get i o is
+        Just b ->
+            sumFrom (i + 1) (acc + UInt8.toInt b) o
+
+        Nothing ->
+            acc
+
+
+pageTotal : Page -> Int
+pageTotal p =
+    total p.text + total p.heads + p.cols
+
+
+pagesTotal : Array Page -> Int
+pagesTotal ps =
+    pagesFrom 0 0 ps
+
+
+pagesFrom : Int -> Int -> Array Page -> Int
+pagesFrom i acc ps =
+    when Array.get i ps is
+        Just p ->
+            pagesFrom (i + 1) (acc + pageTotal p) ps
+
+        Nothing ->
+            acc
+
+
+{-| A scrollback as puritty's `Back` is: its pages, the slot the oldest
+kept one is in, and a field read before the pages are taken out. -}
+type alias Ring =
+    { pages : Builder Page
+    }
+
+
+{-| A ring's pages from `head` on, taken out of it. -}
+takePages : (taken ring : Ring) -> Array Page
+takePages ring =
+    let
+        head =
+            ring.head
+    in
+    Array.dropFirst head (Builder.toArray ring.pages)
+
+
+{-| A ring with no pages, its rows kept. -}
+withoutPages : Ring -> Ring
+withoutPages ring =
+    { pages = Builder.empty 0, head = 0, rows = ring.rows }
+
+
+{-| The pages read with a number read off the ring before they were taken. -}
+readWith : Int -> Array Page -> Int
+readWith rows pages =
+    pagesTotal pages + rows
+
+
+{-| A field of `ring` read, its pages taken out, and the pages read only in
+the branch `reflow` picks, with that field and then again: puritty's
+drops the pages there, where they are read after it. -}
+taken : Bool -> (taken ring : Ring) -> { total : Int, rows : Int }
+taken reflow ring =
+    let
+        rows =
+            ring.rows
+
+        left =
+            withoutPages ring
+
+        pages =
+            takePages ring
+    in
+    if reflow then
+        let
+            made =
+                readWith rows pages
+        in
+        { total = made, rows = left.rows }
+
+    else
+        { total = Array.length pages, rows = left.rows }

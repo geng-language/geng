@@ -1,0 +1,149 @@
+module Geng.Js.Build exposing
+    ( File
+    , emit
+    , index
+    , isCore
+    , link
+    , programFile
+    )
+
+{-| A JavaScript build from a `passed` stage and the request that goes with
+it (`docs/m4-self-host.md` §SH14, §SH17): every module read
+with `Geng.Core.Wire`, the externs resolved for `js`, the roots the program
+file names linked, and the file the request asks for. The front end's worker
+(`Terminal.Js`) builds with it; reading the files is its part.
+-}
+
+import Bytes exposing (Bytes)
+import Dict exposing (Dict)
+import Geng.Core as Core
+import Geng.Core.Link as Link
+import Geng.Core.Wire as Wire
+import Geng.Js.Expression as Expression
+import Geng.Js.Program as Program
+
+
+type alias File =
+    { name : String
+    , data : Bytes
+    }
+
+
+{-| What `Core.Stage` calls the file holding D378's `Whole.Program`. -}
+programFile : String
+programFile =
+    "program.corepb"
+
+
+isCore : String -> Bool
+isCore name =
+    String.endsWith ".corepb" name
+
+
+{-| `bodies` is `request.txt`'s fourth line, `bodies`: every extern with a
+Geng body linked as its body, as `GENG_EXTERN_BODIES` asks of the binary.
+-}
+link : { bodies : Bool } -> Array File -> Result String { program : Link.Program, mode : Core.Mode }
+link asked files =
+    let
+        modules =
+            files
+                |> Array.keepIf (\f -> f.name /= programFile)
+                |> Array.map (\f -> Result.mapError (\e -> f.name ++ ": " ++ Wire.errorToString e) (Wire.read f.data))
+                |> collect []
+
+        program =
+            when Array.findFirst (\f -> f.name == programFile) files is
+                Just found ->
+                    Wire.readProgram found.value.data
+                        |> Result.mapError (\e -> programFile ++ ": " ++ Wire.errorToString e)
+
+                Nothing ->
+                    Err (programFile ++ ": a stage directory has one and this has none")
+    in
+    Result.map2
+        (\ms p ->
+            Link.link (Link.chooseExterns Core.ExternJs asked.bodies ms) (Array.map (\r -> { home = { package = r.package, module_ = r.module_ }, name = r.name }) p.roots)
+                |> Link.complete
+                |> Result.map (\linked -> { program = linked, mode = p.mode })
+        )
+        modules
+        program
+        |> Result.andThen identity
+
+
+{-| The file a request asks for : `request` is its lines, `externs` each extern
+file and `sources` each module's text, each by package and module with a tab
+between them.
+-}
+emit : { program : Link.Program, mode : Core.Mode } -> { request : Array String, externs : Dict String String, sources : Maybe (Dict String String) } -> Result String String
+emit linked asked =
+    let
+        mode =
+            when linked.mode is
+                Core.ModeDev ->
+                    Expression.Dev
+
+                Core.ModeProd ->
+                    Expression.Prod (Program.shortenFieldNames (Program.fieldNames linked.program))
+
+        shape =
+            when asked.request is
+                [ "bare", _, _ ] ->
+                    Ok Program.Bare
+
+                [ "node", name, _ ] ->
+                    Ok (Program.NodeScript name)
+
+                [ "browser", name, _ ] ->
+                    Ok (Program.BrowserScript name)
+
+                [ "html", name, _ ] ->
+                    Ok (Program.HtmlPage name)
+
+                _ ->
+                    Err "request.txt: not a shape, a module and simulate or real"
+    in
+    shape
+        |> Result.map
+            (\s ->
+                Program.emit
+                    { mode = mode, shape = s, sources = asked.sources, simulate = Array.get 2 asked.request == Just "simulate" }
+                    linked.program
+                    asked.externs
+            )
+
+
+{-| An `index.tsv`'s rows: each file's key, its package and module with a
+tab between them, and its name in the directory.
+-}
+index : String -> Result String (Array { key : String, file : String })
+index text =
+    text
+        |> String.split "\n"
+        |> Array.keepIf (\row -> row /= "")
+        |> Array.map
+            (\row ->
+                when String.split "\t" row is
+                    [ package, modul, file ] ->
+                        Ok { key = package ++ "\t" ++ modul, file = file }
+
+                    _ ->
+                        Err ("index.tsv: a row is not three columns: " ++ row)
+            )
+        |> collect []
+
+
+collect : Array a -> Array (Result String a) -> Result String (Array a)
+collect done results =
+    when Array.popFirst results is
+        Nothing ->
+            Ok done
+
+        Just popped ->
+            when popped.first is
+                Ok a ->
+                    collect (Array.pushLast a done) popped.rest
+
+                Err e ->
+                    Err e

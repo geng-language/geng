@@ -1,5 +1,6 @@
 module Geng.Refine.Check exposing
     ( answersParam
+    , atomBounds
     , check
     , checkWith
     , constructorCall
@@ -74,7 +75,7 @@ proved. A loop used as a value has nothing inferred.
 @docs checkWith, renderQueries, renderProfile, renderSummary
 @docs memberParts, productLemmas, elementTableMisused, requirementAskedAt
 @docs foldNames, namedLikeTheCheckers, nearer
-@docs productBounds, productsHold, answersParam, piped, constructorCall, substituteInts
+@docs productBounds, productsHold, answersParam, piped, constructorCall, substituteInts, atomBounds
 
 -}
 
@@ -84,20 +85,24 @@ import Geng.Refine.Atom
 import Geng.Refine.Check.Arith
 import Geng.Refine.Check.Calls exposing (stripLambda)
 import Geng.Refine.Check.Elements exposing (Asked(..), askedAt, hasPredicate)
-import Geng.Refine.Check.Facts exposing (binderKey, newGoal, qualKey, spanText)
+import Geng.Refine.Check.Facts exposing (binderKey, headOf, isCore, newGoal, qualKey, spanText, stripTypes)
 import Geng.Refine.Check.Goals exposing (spanKey)
 import Geng.Refine.Check.Invariants exposing (aliasKey, aliasesIn, fieldTypeOf, fieldsRead, resultOf)
+import Geng.Refine.Check.Lemmas exposing (misused)
 import Geng.Refine.Check.Loops exposing (infer, refs)
-import Geng.Refine.Check.Ops exposing (primOperation, primWrapper)
-import Geng.Refine.Check.Results exposing (asksOf, buildsInvariant, buildsRefined, callsRefined, constantOf, isCandidate, isFallback, isInvariantLost, isTopLevel, isUnusedReason, mergeRepeats, outcomeText, owingDefs, queryText, unusedReasons)
+import Geng.Refine.Check.Ops exposing (numMethod, operation, primOperation, primWrapper)
+import Geng.Refine.Check.Predicate
+import Geng.Refine.Check.Recursion exposing (follow, promisesResult, report)
+import Geng.Refine.Check.Results exposing (asksOf, buildsInvariant, buildsRefined, callsRefined, constantOf, isCandidate, isFallback, isInvariantLost, isMeasureLooksAt, isTopLevel, isTrusted, isUnusedReason, mergeRepeats, outcomeText, owingDefs, queryText, unusedReasons)
 import Geng.Refine.Check.Table
-import Geng.Refine.Check.Types exposing (Constant, CtorContract, MeasureDef, Operation(..), PrimWrapper, Walker(..))
-import Geng.Refine.Check.Values exposing (measureNames)
+import Geng.Refine.Check.Types exposing (Constant, CtorContract, FoldMeasure, MeasureDef, Operation(..), PrimWrapper, Walker(..))
+import Geng.Refine.Check.Values exposing (measureNames, widthOf)
 import Geng.Refine.Check.Walk exposing (definition, emptyEnv, emptyState, eval)
 import Geng.Refine.Formula as F
 import Geng.Refine.Goal exposing (About(..), Goal, Outcome(..), Query, TypeInvariant, aboutText)
 import Geng.Refine.Lin as Lin
 import Geng.Refine.Omega as Omega
+import Geng.Refine.Width as Width
 import UInt32
 
 
@@ -208,7 +213,7 @@ renderProfile goals queries =
     in
     String.join "\n"
         ([ "The refinement checker's work, by definition (geng-lang m4-investigate.md I1)."
-         , "A test is one run of the Omega test; a question's budget is " ++ String.fromInt F.branchBudget ++ "."
+         , "A test is one run of the Omega test; a question's budget is " ++ String.fromInt F.branchBudget ++ ", or its definition's @proofBudget."
          , "Clauses and conflicts are the bit-blaster's and its SAT solver's, for a question with a bit operation between values the Omega test did not prove."
          , ""
          , "    tests   clauses conflicts questions  proved  refuted  undecided  definition"
@@ -405,9 +410,43 @@ checkWith options own modules =
                 Dict.empty
                 modules
 
+        -- Every module's `@lemma`s, by `qualKey` (`m4-lemmas.md` §LM20): a
+        -- call of one is a fact, `_ = lemma args`, and nothing else.
+        lemmas =
+            Array.foldl (\m acc -> Array.foldl (\q inner -> Dict.set (qualKey q) {} inner) acc m.lemmas) Dict.empty modules
+
         -- Each `@measure`'s parameter and body (`m4-refine-t1.md` TO14),
-        -- which a call of it unfolds.
+        -- which a call of it unfolds, and what its body says of code's call
+        -- and of its answers (`m4-lemmas.md` §LM51).
         measureDefs =
+            sharing firstDefs looksFailed
+
+        -- what the bodies say, before a recursive measure's own walk has
+        -- said whether code's call of it is its value (§LM52)
+        firstDefs =
+            nonNegatives (wrapping declaredMeasures)
+
+        -- each recursive measure that does arithmetic, its body walked
+        -- first, alone, and those a value they look at may wrap in
+        -- (`m4-lemmas.md` §LM52, Dbee38)
+        looksFailed =
+            Array.mapAndFlatten
+                (\m ->
+                    let
+                        looked =
+                            Array.keepIf (\bind -> Dict.get (qualKey { home = m.name, name = bind.binder.name }) firstDefs |> Maybe.map (\d -> d.atomic && d.wraps) |> Maybe.withDefault False) m.defs
+                    in
+                    if Array.isEmpty looked then
+                        []
+
+                    else
+                        (checkModule { options | recording = False, fallbacks = False } { ctorDocs = ctorDocs, globals = globals, constants = constants, prims = prims, ctorTags = ctorTags, ctorContracts = ctorContracts, measureDefs = firstDefs, invariants = invariants, rowResults = rowResults, lemmas = lemmas } { m | defs = looked }).goals
+                            |> Array.keepIf (\g -> isMeasureLooksAt g.about && g.outcome /= Proved)
+                            |> Array.map (\g -> qualKey { home = m.name, name = g.definition })
+                )
+                modules
+
+        declaredMeasures =
             Array.foldl
                 (\m acc ->
                     Array.foldl
@@ -419,12 +458,15 @@ checkWith options own modules =
                                 lam =
                                     stripLambda bind.value
                             in
-                            when { marked = Array.member q m.measures, binders = lam.binders } is
-                                { marked = True, binders = [ param ] } ->
-                                    Dict.set (qualKey q) { param = param.name, body = lam.body } inner
+                            if Array.member q m.measures && Basics.not (Array.isEmpty lam.binders) then
+                                let
+                                    recursive =
+                                        Dict.member ("g:" ++ qualKey q) (refs lam.body Dict.empty)
+                                in
+                                Dict.set (qualKey q) { params = Array.map .name lam.binders, body = lam.body, recursive = recursive, atomic = recursive || Array.length lam.binders > 1, fold = foldMeasureOf prims q lam, wraps = False, nonNegative = False, shared = True } inner
 
-                                _ ->
-                                    inner
+                            else
+                                inner
                         )
                         acc
                         m.defs
@@ -556,7 +598,7 @@ checkWith options own modules =
             (\m acc ->
                 let
                     checked =
-                        checkModule options { ctorDocs = ctorDocs, globals = globals, constants = constants, prims = prims, ctorTags = ctorTags, ctorContracts = ctorContracts, measureDefs = measureDefs, invariants = invariants, rowResults = rowResults } m
+                        checkModule options { ctorDocs = ctorDocs, globals = globals, constants = constants, prims = prims, ctorTags = ctorTags, ctorContracts = ctorContracts, measureDefs = measureDefs, invariants = invariants, rowResults = rowResults, lemmas = lemmas } m
                 in
                 { goals = acc.goals ++ checked.goals, queries = acc.queries ++ checked.queries }
             )
@@ -588,10 +630,22 @@ refused goals =
                 -- nothing it says is relied on, and nothing in it runs
                 False
 
+            else if isTrusted g.about then
+                -- a `@trusted` promise is assumed and not asked (geng-lang
+                -- m4-lemmas.md §LM13): its line says so, and refuses nothing
+                False
+
             else if isInvariantLost g.about then
                 -- a sum that cost a loop an inferred invariant (geng-lang
                 -- m4-refine-wrap.md §WR99): nothing written asked for it,
                 -- so the checks report says it and the build does not
+                False
+
+            else if isMeasureLooksAt g.about then
+                -- a value a recursive measure's body looks at (geng-lang
+                -- m4-lemmas.md §LM52, Dbee38): one that may wrap makes code's
+                -- call of the measure a value of its own, which the goals
+                -- that reach it say; the measure is not refused
                 False
 
             else if isFallback g.about || isUnusedReason g.about then
@@ -615,13 +669,278 @@ refused goals =
         goals
 
 
+{-| Each measure's `wraps` (`m4-lemmas.md` §LM51, Dbee37): whether its body
+does a fixed width's arithmetic, `+`, `-`, `*` or a negation at `Int` and not
+`BigInt`, or calls another measure that wraps, so that code's call of it may
+answer other than the measure's exact value. A measure of no arithmetic,
+`last xs`, answers a value the program has, which code's call does too.
+-}
+wrapping : Dict String MeasureDef -> Dict String MeasureDef
+wrapping defs =
+    let
+        -- `Num`'s method at a fixed width, `$i$Num$Int$add`, or its
+        -- instance, which the class's method is applied to
+        arithmetic key =
+            when String.split "." key |> Array.last |> Maybe.map (String.split "$") is
+                Just [ "", "i", "Num", type_ ] ->
+                    fixed type_
+
+                Just [ "", "i", "Num", type_, _ ] ->
+                    fixed type_
+
+                _ ->
+                    False
+
+        fixed type_ =
+            Width.named type_ |> Maybe.map (\w -> w.fixed /= Nothing) |> Maybe.withDefault False
+
+        step current =
+            Dict.map
+                (\key def ->
+                    { def
+                        | wraps =
+                            def.wraps
+                                || Array.any
+                                    (\g -> arithmetic g || (g /= key && (Dict.get g current |> Maybe.map .wraps |> Maybe.withDefault False)))
+                                    (globalsOf def)
+                    }
+                )
+                current
+
+        -- a measure wraps once one it calls does: as many rounds as there
+        -- are measures settles it
+        settle n current =
+            if n <= 0 then
+                current
+
+            else
+                settle (n - 1) (step current)
+    in
+    settle (Dict.count defs) defs
+
+
+{-| The keys of the globals a measure's body names. -}
+globalsOf : MeasureDef -> Array String
+globalsOf def =
+    refs def.body Dict.empty
+        |> Dict.keys
+        |> Array.mapAndKeepJust
+            (\k ->
+                if String.startsWith "g:" k then
+                    Just (String.dropFirst 2 k)
+
+                else
+                    Nothing
+            )
+
+
+{-| Each measure's `shared` (`m4-lemmas.md` §LM52, Dbee38): false for one a
+value its body looks at may wrap in, `failed`, as its own walk asked
+(`Walk.measureLooks`), and for one that calls such a measure, until no more
+do. Code's call of one that is not answers a value of its own
+(`Calls.measureAnswer`).
+-}
+sharing : Dict String MeasureDef -> Array String -> Dict String MeasureDef
+sharing defs failed =
+    let
+        step current =
+            Dict.map
+                (\key def ->
+                    { def
+                        | shared =
+                            def.shared
+                                && Array.all (\g -> g == key || (Dict.get g current |> Maybe.map .shared |> Maybe.withDefault True)) (globalsOf def)
+                    }
+                )
+                current
+
+        settle n current =
+            if n <= 0 then
+                current
+
+            else
+                settle (n - 1) (step current)
+    in
+    settle (Dict.count defs) (Dict.map (\key def -> { def | shared = Basics.not (Array.member key failed) }) defs)
+
+
+{-| Each measure's `nonNegative` (`m4-lemmas.md` §LM51, Dbee37): whether
+every arm of its body answers a constant at least 0, a call of itself or of
+another measure that is non-negative, or a sum or product of those, so that
+each answer it gives is at least 0. A call of itself is at least 0 by
+induction on the argument, which goes down at each call: the recursion's
+own goal says so (§LM19). `length xs` and `size t` are; `last xs`, whose
+answer is an element, and `total xs`, a sum of elements, are not.
+-}
+nonNegatives : Dict String MeasureDef -> Dict String MeasureDef
+nonNegatives defs =
+    let
+        answers self current e =
+            when (stripTypes e).node is
+                ELit (Core.LInt n) ->
+                    n >= 0
+
+                ECase c ->
+                    Array.all (\alt -> answers self current alt.body) c.alts
+                        && (c.fallback |> Maybe.map (answers self current) |> Maybe.withDefault True)
+
+                ELet l ->
+                    answers self current l.body
+
+                EApp app ->
+                    when numMethod (headOf app.fn) is
+                        Just m ->
+                            (m.method == "add" || m.method == "mul") && Array.all (answers self current) app.args
+
+                        Nothing ->
+                            when (stripTypes app.fn).node is
+                                EGlobal q ->
+                                    qualKey q == self || (Dict.get (qualKey q) current |> Maybe.map .nonNegative |> Maybe.withDefault False)
+
+                                _ ->
+                                    False
+
+                _ ->
+                    False
+
+        step current =
+            Dict.map (\key def -> { def | nonNegative = def.nonNegative || answers key current def.body }) current
+
+        settle n current =
+            if n <= 0 then
+                current
+
+            else
+                settle (n - 1) (step current)
+    in
+    settle (Dict.count defs) defs
+
+
+{-| A measure's body that is `core`'s `Array.foldl` or `Array.foldr`, of a
+lambda of two names, over its one argument (`m4-lemmas.md` §LM43), as the
+canonicalizer allows it: what the checker keeps of it wherever an array is
+built.
+-}
+foldMeasureOf : Dict String PrimWrapper -> Core.QualName -> { binders : Array Core.Binder, body : Core.Expr } -> Maybe FoldMeasure
+foldMeasureOf prims q lam =
+    when { binders = lam.binders, body = lam.body.node } is
+        { binders = [ param ], body = EApp { fn, args = [ step, start, over ] } } ->
+            let
+                head =
+                    headOf fn
+
+                stepLam =
+                    stripLambda step
+            in
+            when { fn = head.fn.node, over = (stripTypes over).node, binders = stepLam.binders, type_ = param.type_ } is
+                { fn = EGlobal f, over = EVar o, binders = [ element, made ], type_ = Core.TCon { args = [ elementType ] } } ->
+                    if f.home.package == "core" && f.home.module_ == "Array" && (f.name == "foldl" || f.name == "foldr") && o == param.name then
+                        Just
+                            { measure = q
+                            , element = element.name
+                            , made = made.name
+                            , step = stepLam.body
+                            , start =
+                                -- a sequence's from empty, its length 0 (§LM44)
+                                if Maybe.isJust (sequenceOf lam.body.type_) then
+                                    Just (Lin.fromInt 0)
+
+                                else
+                                    Geng.Refine.Check.Predicate.term Dict.empty start
+                            , left = f.name == "foldl"
+                            , elementType = elementType
+                            , resultType = lam.body.type_
+                            , additive = additiveStep prims made.name stepLam.body
+                            , sequence = sequenceOf lam.body.type_
+                            }
+
+                    else
+                        Nothing
+
+                _ ->
+                    Nothing
+
+        _ ->
+            Nothing
+
+
+{-| Whether a fold measure's answer is a sequence (`m4-lemmas.md` §LM44): a
+`Bytes`, `Just True`, or an `Array` of an integer type, `Just False`.
+-}
+sequenceOf : Core.Type -> Maybe Bool
+sequenceOf type_ =
+    when type_ is
+        Core.TCon { name, args = [] } ->
+            if isCore "Bytes" "Bytes" name then
+                Just True
+
+            else
+                Nothing
+
+        Core.TCon { name, args = [ element ] } ->
+            if isCore "Array" "Array" name && Maybe.isJust (widthOf element) then
+                Just False
+
+            else
+                Nothing
+
+        _ ->
+            Nothing
+
+
+{-| Whether a fold's step adds to what it has made a term of the element
+alone, under conditions of the element alone: `n + Bytes.length r.bytes`,
+`n` itself, which adds nothing, or an `if` of such (`m4-lemmas.md` §LM43,
+§LM49). Such a fold is its start and the sum
+of its terms, whichever end an element is put at.
+-}
+additiveStep : Dict String PrimWrapper -> String -> Core.Expr -> Bool
+additiveStep prims made body =
+    let
+        reads e =
+            Dict.member ("v:" ++ made) (refs e Dict.empty)
+
+        isMade e =
+            when (stripTypes e).node is
+                EVar n ->
+                    n == made
+
+                _ ->
+                    False
+    in
+    when body.node is
+        ECase { scrutinee, alts, fallback } ->
+            Basics.not (reads scrutinee)
+                && Array.all (\alt -> additiveStep prims made alt.body) alts
+                && (when fallback is
+                        Just other ->
+                            additiveStep prims made other
+
+                        Nothing ->
+                            True
+                   )
+
+        EApp { fn, args } ->
+            when { op = operation prims (headOf fn) args, args = args } is
+                { op = Just OAdd, args = [ a, b ] } ->
+                    (isMade a && Basics.not (reads b)) || (isMade b && Basics.not (reads a))
+
+                _ ->
+                    False
+
+        -- what it has made unchanged, which adds nothing: an `if`'s other
+        -- branch, `controls`'s `n` (`m4-lemmas.md` §LM49)
+        _ ->
+            isMade body
+
+
 {-| A module's goals. When it has top-level loops, every definition is first
 walked to infer their invariants, with goals off, and then walked again
 knowing them; the second walk's atoms start where the first's stopped, so the
 loops' parameters keep the atoms their invariants are about.
 -}
-checkModule : { recording : Bool, everyModule : Bool, explain : Bool, fallbacks : Bool } -> { ctorDocs : Dict String String, globals : Dict String Core.Signature, constants : Dict String Constant, prims : Dict String PrimWrapper, ctorTags : Dict String { lo : Int, hi : Int }, ctorContracts : Dict String CtorContract, measureDefs : Dict String MeasureDef, invariants : Dict String TypeInvariant, rowResults : Dict String {} } -> Core.Module -> { goals : Array Goal, queries : Array Query }
-checkModule { recording, everyModule, explain, fallbacks } { ctorDocs, globals, constants, prims, ctorTags, ctorContracts, measureDefs, invariants, rowResults } m =
+checkModule : { recording : Bool, everyModule : Bool, explain : Bool, fallbacks : Bool } -> { ctorDocs : Dict String String, globals : Dict String Core.Signature, constants : Dict String Constant, prims : Dict String PrimWrapper, ctorTags : Dict String { lo : Int, hi : Int }, ctorContracts : Dict String CtorContract, measureDefs : Dict String MeasureDef, invariants : Dict String TypeInvariant, rowResults : Dict String {}, lemmas : Dict String {} } -> Core.Module -> { goals : Array Goal, queries : Array Query }
+checkModule { recording, everyModule, explain, fallbacks } { ctorDocs, globals, constants, prims, ctorTags, ctorContracts, measureDefs, invariants, rowResults, lemmas } m =
     let
         exported =
             Array.foldl (\q acc -> Dict.set (qualKey q) {} acc) Dict.empty m.exports
@@ -645,12 +964,66 @@ checkModule { recording, everyModule, explain, fallbacks } { ctorDocs, globals, 
         local =
             Array.foldl (\sig acc -> Dict.set (binderKey sig.binder) sig acc) Dict.empty m.signatures
 
-        defs =
+        baseDefs =
             if everyModule then
                 m.defs
 
             else
                 owingDefs globals ctorContracts { invariants = invariants, rowResults = rowResults } local allTops m
+
+        -- The module's `@trusted` functions (`m4-lemmas.md` §LM13, Dbee13):
+        -- a recursion through one relies on nothing the checker shows, so
+        -- the termination report does not follow it.
+        trustedHere =
+            Array.foldl
+                (\q acc ->
+                    if q.home == m.name then
+                        Dict.set q.name {} acc
+
+                    else
+                        acc
+                )
+                Dict.empty
+                m.trusted
+
+        -- The termination report (`m4-lemmas.md` §LM8, §LM12): the module's
+        -- recursive groups, top-level and each `let`'s, in which some
+        -- function promises something of its result, since only a call of one
+        -- assumes a result refinement of its own group (Dbee5). Every
+        -- top-level function of such a group, or with such a `let` group in
+        -- it, is walked, so that every call around it is seen.
+        followedHere =
+            follow
+                { home = m.name
+                , promises =
+                    \k ->
+                        (Basics.not (Array.any (\q -> qualKey q == k) m.trusted) && (Dict.get k globals |> Maybe.map (\sig -> Array.any promisesResult sig.named) |> Maybe.withDefault False))
+                            -- a recursive measure's definition is assumed at
+                            -- each call of it, so its recursion must end
+                            -- (`m4-lemmas.md` §LM19, Dbee16)
+                            || (Dict.get k measureDefs |> Maybe.map .recursive |> Maybe.withDefault False)
+                , promisesLocal = \b -> Dict.get (binderKey b) local |> Maybe.map (\sig -> Array.any promisesResult sig.named) |> Maybe.withDefault False
+                }
+                m.defs
+
+        followed =
+            followedHere.recursion
+
+        defs =
+            if Dict.isEmpty followedHere.walk then
+                baseDefs
+
+            else
+                let
+                    walked =
+                        Array.foldl (\bind acc -> Dict.set bind.binder.name {} acc) Dict.empty baseDefs
+                in
+                Array.keepIf (\bind -> Dict.member bind.binder.name walked || Dict.member bind.binder.name followedHere.walk) m.defs
+
+        -- each place a followed function is used as a value inside its own
+        -- group, whose calls the walk does not see
+        valueCalls =
+            followedHere.unseen
 
         tops =
             Array.foldl
@@ -740,10 +1113,17 @@ checkModule { recording, everyModule, explain, fallbacks } { ctorDocs, globals, 
             , helpers = helpers
             , rowResults = rowResults
             , walker = Walker { eval = eval, definition = definition }
+            , recursion = followed
+            , indirect = followedHere.indirect
+            , trusted = trustedHere
             }
 
         initial =
-            measureNames m.name.package { blank | measureDefs = measureDefs, invariants = invariants, fallbacks = fallbacks, meantAt = meantAt, reasonWords = reasonWords }
+            measureNames m.name.package { blank | measureDefs = measureDefs, invariants = invariants, fallbacks = fallbacks, meantAt = meantAt, reasonWords = reasonWords, budgets = budgets }
+
+        -- each definition's `@proofBudget`, by name (`m4-lemmas.md` §LM47)
+        budgets =
+            Array.foldl (\b acc -> Dict.set b.name.name b.tests acc) Dict.empty m.proofBudgets
 
         meantAt =
             Array.foldl (\x acc -> Dict.set (spanKey x.span) (x.reason.home.module_ ++ "." ++ x.reason.name) acc) Dict.empty m.marks
@@ -774,10 +1154,18 @@ checkModule { recording, everyModule, explain, fallbacks } { ctorDocs, globals, 
         blank =
             emptyState recording explain
 
+        -- each definition walked with its own budget (§LM47)
         walkAll c start first =
             Array.foldl
                 (\bind state ->
-                    definition c emptyEnv bind (start state)
+                    let
+                        started =
+                            start state
+
+                        walked =
+                            definition c emptyEnv bind { started | budget = Dict.get bind.binder.name budgets |> Maybe.withDefault F.branchBudget }
+                    in
+                    { walked | budget = F.branchBudget }
                 )
                 (start first)
                 defs
@@ -789,13 +1177,37 @@ checkModule { recording, everyModule, explain, fallbacks } { ctorDocs, globals, 
                 |> Array.keepIf (\x -> Basics.not (Dict.member (spanKey x.span) state.meantUsed))
                 |> Array.map (\x -> newGoal "" x.span (NotAFallback (x.reason.home.module_ ++ "." ++ x.reason.name)) "" (Refuted []))
 
+        -- each use of a lemma that is not a fact refuses the program
+        -- (`m4-lemmas.md` §LM20, Dbee17)
+        lemmaMisused =
+            m.defs
+                |> Array.mapAndFlatten
+                    (\bind ->
+                        misused lemmas bind.value
+                            |> Array.map (\use -> newGoal bind.binder.name use.span (LemmaAnswerRead use.lemma) "" (Refuted []))
+                    )
+
+        -- a lemma's result refinement is what it proves, which the report
+        -- names so (§LM20)
+        asLemma g =
+            when g.about is
+                Result d ->
+                    if d == g.definition && Dict.member (qualKey { home = m.name, name = d }) lemmas then
+                        { g | about = Lemma d }
+
+                    else
+                        g
+
+                _ ->
+                    g
+
         named state =
-            { goals = Array.map (\g -> { g | module_ = m.name.module_, package = m.name.package, candidate = isCandidate m g.definition }) (mergeRepeats state.goals ++ misplaced state ++ wordless)
+            { goals = Array.map (\g -> asLemma { g | module_ = m.name.module_, package = m.name.package, candidate = isCandidate m g.definition }) (mergeRepeats state.goals ++ misplaced state ++ wordless ++ lemmaMisused ++ report followed (state.recursiveCalls ++ valueCalls))
             , queries = Array.map (\q -> { q | module_ = m.name.module_ }) state.queries
             }
 
         carry prev =
-            { initial | goals = prev.goals, queries = prev.queries, meantUsed = prev.meantUsed }
+            { initial | goals = prev.goals, queries = prev.queries, meantUsed = prev.meantUsed, recursiveCalls = prev.recursiveCalls }
     in
     if Dict.isEmpty tops then
         walkAll ctx carry initial
@@ -899,6 +1311,7 @@ foldNames =
     [ Geng.Refine.Check.Table.theFoldedValue
     , Geng.Refine.Check.Table.theAccumulator
     , Geng.Refine.Check.Table.theIndex
+    , Geng.Refine.Check.Table.theTurns
     , Geng.Refine.Check.Table.anIndex
     , Geng.Refine.Check.Table.whetherItGoesOn
     , Geng.Refine.Check.Table.anElement
@@ -953,6 +1366,14 @@ constructorCall =
 productsHold : Lin.Model -> Array String -> Bool
 productsHold =
     Geng.Refine.Check.Goals.productsHold
+
+
+{-| What every problem knows of its atoms (`Check.Predicate.atomBounds`),
+`exact` saying which calls' functions are recursive measures (`m4-lemmas.md`
+§LM50), for a test. -}
+atomBounds : (String -> Maybe { nonNegative : Bool }) -> Array String -> Array F.Formula
+atomBounds =
+    Geng.Refine.Check.Predicate.atomBounds
 
 
 {-| A loop's fact about its integer parameters, about one call's arguments

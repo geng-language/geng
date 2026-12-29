@@ -9,7 +9,7 @@ examples (`k<key>/m<mods>`, the key as `Vt.KeyTables` numbers it). It reaches
 puritty's `vt` by a path, `~/prj/puritty/vt`. Build it from `keys/` with this
 tree's front end and node:
 
-    node ../../../compiler/app make Main --output=out && node out
+    ../../../compiler/app make Main --output=out && node out
 
 (with `GENG_BIN` and `GENG_STD` set as `harness/run.py`'s `geng-hs` sets
 them).

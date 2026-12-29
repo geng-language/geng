@@ -1,0 +1,22 @@
+=== color output, exit 1
+Compiling ...
+Detected problems in 1 module.
+
+=== color error
+\e[0;36m-- EXTERN MODULE NAME -------------------------------------------- src/Main.geng\e[0m
+
+An `erlang` extern's module names its implementation file, and `GengTime`
+cannot:
+
+14| @extern(erlang, "GengTime", "now")
+                    \e[0;91m^^^^^^^^^^\e[0m
+The file is `src/Ext/<module>.erl`, and its name is the Erlang module's own
+atom, so the module is written as a bare atom: a lowercase letter, then letters,
+digits and `_`, and not one of Erlang's reserved words, as in `@extern(erlang,
+"geng_time", "now")`.
+
+
+=== json output, exit 1
+
+=== json error
+{"type":"compile-errors","errors":[{"path":"<case>/project/src/Main.geng","name":"Main","problems":[{"title":"EXTERN MODULE NAME","region":{"start":{"line":14,"column":17},"end":{"line":14,"column":27}},"message":["An `erlang` extern's module names its implementation file, and `GengTime`\ncannot:\n\n14| @extern(erlang, \"GengTime\", \"now\")\n                    ^^^^^^^^^^\nThe file is `src/Ext/<module>.erl`, and its name is the Erlang module's own\natom, so the module is written as a bare atom: a lowercase letter, then letters,\ndigits and `_`, and not one of Erlang's reserved words, as in `@extern(erlang,\n\"geng_time\", \"now\")`."]}]}]}

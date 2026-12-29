@@ -1,0 +1,31 @@
+module Main exposing (main)
+
+{-| `accept/log-lines`, shortened, with one token changed so that it is refused
+with TYPE MISMATCH: “Subtraction does not work with this value”. Its report
+runs code of the binary's reports that no other case runs (`m4-self-host.md`
+§SH56, Dnene214).
+-}
+
+import Console
+import Log
+import Task exposing (Task)
+
+
+main : Task Never {}
+main =
+    Task.sequence
+        [ Log.emergency "one"
+        , Log.withFields [ Log.string "request" "r1", Log.int "attempt" 2 ]
+            (Task.concurrent
+                [ Task.sequence
+                    [ Log.warning "inside a request"
+                    ]
+                    - Task.map (\_ -> {})
+                ]
+                |> Task.map (\_ -> {})
+            )
+        -- a message cannot start a line of its own, and a field cannot close
+        -- its quotes early: a backslash, a quote and the control characters
+        -- are escaped (security-review-2026-11-30.md L8)
+        ]
+        |> Task.andThen (\_ -> Console.write "done\n")

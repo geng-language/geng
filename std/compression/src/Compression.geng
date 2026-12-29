@@ -1,0 +1,456 @@
+module Compression exposing
+    ( Error(..)
+    , deflate
+    , errorToString
+    , gunzip
+    , gzip
+    , inflate
+    , unzlib
+    , zlib
+    )
+
+{-| Bytes made smaller, and made whole again, in the three forms the web and
+most file formats use.
+
+    import Compression
+
+    small : Bytes
+    small =
+        Compression.gzip (Bytes.fromString "to be, or not to be, that is to be asked")
+
+    Compression.gunzip { limit = 1000000 } small
+    --> Ok (the same bytes)
+
+All three hold the same compressed data, called deflate (RFC 1951), and differ
+in what is around it:
+
+| form | around the data | where it is met |
+|---|---|---|
+| gzip (RFC 1952) | a header, a checksum and the length | `.gz` files, HTTP's `gzip` |
+| zlib (RFC 1950) | two bytes and a checksum | PNG, git, HTTP's `deflate` |
+| deflate | nothing | inside ZIP, and formats with their own checksum |
+
+Choose gzip unless a format asks for another: the checksum is what tells
+damaged data from whole.
+
+The bytes packing gives are the same on every target, so they can be compared
+or signed. They may differ in a later version of this package; what they unpack
+to does not.
+
+
+## Packing
+
+@docs gzip, zlib, deflate
+
+
+## Unpacking
+
+A few bytes can unpack to a thousand times as many, so each of these takes the
+most bytes it may make, and stops with [`TooLarge`](#Error) before it makes
+more. Give what the program is ready to hold.
+
+@docs gunzip, unzlib, inflate
+
+
+## Errors
+
+@docs Error, errorToString
+
+
+## Costs
+
+Each works on all of the bytes at once and answers when it is done, in time
+proportional to the bytes that are not packed. Packing also takes two arrays of
+32,768 `Int`s, however short the bytes. For more than a program can hold, or to
+let others run meanwhile, a stream is what is needed: on JavaScript that is
+`web-streams`.
+
+-}
+
+import Array.Builder as Builder exposing (Builder)
+import Bitwise
+import Bytes exposing (Bytes)
+import Bytes.Owned as Owned
+import Compression.Checksum as Checksum
+import Compression.Deflate as Deflate
+import Compression.Inflate as Inflate
+import UInt8
+
+
+{-| Why bytes could not be unpacked.
+
+- `WrongFormat`: they do not begin as this form does, so they are something
+  else, perhaps another of the three.
+- `CutShort`: they end before the data does.
+- `Damaged`: they say something that means nothing, near the byte `at`.
+- `WrongChecksum`: they unpacked, to other bytes than were packed.
+- `TooLarge`: they hold more than the limit.
+-}
+type Error
+    = WrongFormat
+    | CutShort
+    | Damaged { at : Int, why : String }
+    | WrongChecksum
+    | TooLarge
+
+
+{-| An error in words, for a person.
+
+    Compression.errorToString CutShort
+    --> "the data is cut short"
+-}
+errorToString : Error -> String
+errorToString error =
+    when error is
+        WrongFormat ->
+            "the data is in another format"
+
+        CutShort ->
+            "the data is cut short"
+
+        Damaged { at, why } ->
+            "the data is damaged near byte " ++ String.fromInt at ++ ": " ++ why
+
+        WrongChecksum ->
+            "the data is damaged: its checksum is another's"
+
+        TooLarge ->
+            "the data unpacks to more than the limit"
+
+
+-- PACKING
+
+
+{-| Bytes packed as gzip, as the `gzip` program does at its usual level. The
+header has no file name and no time, so the same bytes always pack the same.
+-}
+gzip : Bytes -> Bytes
+gzip bytes =
+    room bytes
+        |> pushAll [ 31, 139, 8, 0, 0, 0, 0, 0, 0, 255 ]
+        |> Deflate.onto bytes
+        |> pushWord (Checksum.crc32 bytes)
+        |> pushWord (Bytes.length bytes)
+        |> finish
+
+
+{-| Bytes packed as zlib. -}
+zlib : Bytes -> Bytes
+zlib bytes =
+    let
+        sum =
+            Checksum.adler32 bytes
+    in
+    room bytes
+        |> pushAll [ 0x78, 0x9C ]
+        |> Deflate.onto bytes
+        |> pushAll
+            [ Bitwise.shiftRightZfBy 24 sum
+            , Bitwise.shiftRightZfBy 16 sum
+            , Bitwise.shiftRightZfBy 8 sum
+            , sum
+            ]
+        |> finish
+
+
+{-| Bytes packed as deflate alone. Nothing in it tells damaged data from
+whole, so it needs a checksum of the format it goes into.
+-}
+deflate : Bytes -> Bytes
+deflate bytes =
+    room bytes |> Deflate.onto bytes |> finish
+
+
+room : Bytes -> Builder UInt8
+room bytes =
+    Builder.empty (Bytes.length bytes // 3)
+
+
+finish : (taken out : Builder UInt8) -> Bytes
+finish out =
+    Owned.toBytes (Owned.fromBuilder out)
+
+
+pushAll : Array Int -> (taken out : Builder UInt8) -> Builder UInt8
+pushAll bytes out =
+    Array.foldl (\byte made -> Builder.pushLast (UInt8.fromIntWrap byte) made) out bytes
+
+
+{-| Four bytes, the lowest first. -}
+pushWord : Int -> (taken out : Builder UInt8) -> Builder UInt8
+pushWord word out =
+    pushAll
+        [ word
+        , Bitwise.shiftRightZfBy 8 word
+        , Bitwise.shiftRightZfBy 16 word
+        , Bitwise.shiftRightZfBy 24 word
+        ]
+        out
+
+
+-- UNPACKING
+
+
+{-| What gzip packed, at most `limit` bytes.
+
+Several gzip files one after another are one, as the `gzip` program has it, and
+zeros after the last are padding. Anything else after it is `Damaged`.
+-}
+gunzip : { limit : Int } -> Bytes -> Result Error Bytes
+gunzip { limit } bytes =
+    members (max 0 limit) bytes 0 (roomFor limit bytes)
+
+
+{-| What zlib packed, at most `limit` bytes. Data that was packed with a
+dictionary of its own is `Damaged`, since the dictionary is not in it.
+-}
+unzlib : { limit : Int } -> Bytes -> Result Error Bytes
+unzlib { limit } bytes =
+    let
+        method =
+            Inflate.byteAt 0 bytes
+
+        flags =
+            Inflate.byteAt 1 bytes
+    in
+    if Bytes.length bytes == 0 then
+        Err CutShort
+
+    else if Bitwise.and method 15 /= 8 || method > 0x7F then
+        Err WrongFormat
+
+    else if Bytes.length bytes < 2 then
+        Err CutShort
+
+    else if modBy 31 (256 * method + flags) /= 0 then
+        Err WrongFormat
+
+    else if Bitwise.and flags 32 /= 0 then
+        Err (Damaged { at = 1, why = "it needs a dictionary" })
+
+    else
+        let
+            read =
+                Inflate.onto (max 0 limit) bytes 2 (roomFor limit bytes)
+
+            problem =
+                read.problem
+
+            end =
+                read.at
+
+            made =
+                finish read.out
+        in
+        if problem /= Inflate.None then
+            Err (toError problem end)
+
+        else if end > Bytes.length bytes - 4 then
+            Err CutShort
+
+        else if Inflate.wordBackwardAt end bytes /= Checksum.adler32 made then
+            Err WrongChecksum
+
+        else if end < Bytes.length bytes - 4 then
+            Err (after end)
+
+        else
+            Ok made
+
+
+{-| What is packed as deflate alone, at most `limit` bytes. -}
+inflate : { limit : Int } -> Bytes -> Result Error Bytes
+inflate { limit } bytes =
+    let
+        read =
+            Inflate.onto (max 0 limit) bytes 0 (roomFor limit bytes)
+
+        problem =
+            read.problem
+
+        end =
+            read.at
+
+        made =
+            finish read.out
+    in
+    if problem /= Inflate.None then
+        Err (toError problem end)
+
+    else if end < Bytes.length bytes then
+        Err (after end)
+
+    else
+        Ok made
+
+
+after : Int -> Error
+after at =
+    Damaged { at = at, why = "there is more after the end" }
+
+
+toError : Inflate.Problem -> Int -> Error
+toError problem at =
+    when problem is
+        Inflate.Short ->
+            CutShort
+
+        Inflate.Large ->
+            TooLarge
+
+        Inflate.Bad why ->
+            Damaged { at = at, why = why }
+
+        Inflate.None ->
+            Damaged { at = at, why = "" }
+
+
+{-| Room for four times the bytes, a common ratio, and no more than may be
+made. It grows where that is too little. -}
+roomFor : Int -> Bytes -> Builder UInt8
+roomFor limit bytes =
+    Builder.empty (min (max 0 limit) (4 * min 0x10000000 (Bytes.length bytes)))
+
+
+members : Int -> Bytes -> Int -> (taken out : Builder UInt8) -> Result Error Bytes
+members limit bytes start out =
+    let
+        header =
+            headerEnd bytes start
+    in
+    when header is
+        Err e ->
+            Err e
+
+        Ok from ->
+            let
+                before =
+                    Builder.length out
+
+                read =
+                    Inflate.onto limit bytes from out
+
+                problem =
+                    read.problem
+
+                end =
+                    read.at
+
+                made =
+                    read.out
+            in
+            if problem /= Inflate.None then
+                Err (toError problem end)
+
+            else if end > Bytes.length bytes - 4 then
+                Err CutShort
+
+            else if Inflate.wordAt end bytes /= Checksum.crc32From before made then
+                Err WrongChecksum
+
+            else if end > Bytes.length bytes - 8 then
+                Err CutShort
+
+            else if Inflate.wordAt (end + 4) bytes /= Builder.length made - before then
+                Err WrongChecksum
+
+            else if onlyZeros bytes (end + 8) then
+                Ok (finish made)
+
+            else if Inflate.byteAt (end + 8) bytes == 31 then
+                members limit bytes (end + 8) made
+
+            else
+                Err (after (end + 8))
+
+
+onlyZeros : Bytes -> Int -> Bool
+onlyZeros bytes at =
+    if at < 0 || at >= Bytes.length bytes then
+        True
+
+    else if Inflate.byteAt at bytes /= 0 then
+        False
+
+    else
+        onlyZeros bytes (at + 1)
+
+
+{-| Where the deflate data after a gzip header begins. -}
+headerEnd : Bytes -> Int -> Result Error Int
+headerEnd bytes start =
+    let
+        left =
+            Bytes.length bytes - max 0 start
+
+        flags =
+            Inflate.byteAt (max 0 start + 3) bytes
+
+        wrong i byte =
+            left > i && Inflate.byteAt (max 0 start + i) bytes /= byte
+    in
+    if start < 0 || start > 0x7FFFFF00 then
+        Err CutShort
+
+    else if wrong 0 31 || wrong 1 139 || wrong 2 8 then
+        Err WrongFormat
+
+    else if left < 10 then
+        Err CutShort
+
+    else if Bitwise.and flags 0xE0 /= 0 then
+        Err (Damaged { at = start + 3, why = "the header has a part with no meaning" })
+
+    else
+        let
+            extra =
+                if Bitwise.and flags 4 /= 0 then
+                    start + 12 + Inflate.byteAt (start + 10) bytes + 256 * Inflate.byteAt (start + 11) bytes
+
+                else
+                    start + 10
+
+            name =
+                if Bitwise.and flags 8 /= 0 then
+                    pastZero bytes extra
+
+                else
+                    extra
+
+            comment =
+                if Bitwise.and flags 16 /= 0 then
+                    pastZero bytes name
+
+                else
+                    name
+
+            length =
+                Bytes.length bytes
+        in
+        if comment > length then
+            Err CutShort
+
+        else if Bitwise.and flags 2 == 0 then
+            Ok comment
+
+        else if comment > length - 2 then
+            Err CutShort
+
+        else if Bitwise.and 0xFFFF (Checksum.crc32 (Bytes.slice start comment bytes)) /= Inflate.byteAt comment bytes + 256 * Inflate.byteAt (comment + 1) bytes then
+            Err WrongChecksum
+
+        else
+            Ok (comment + 2)
+
+
+{-| After the next zero byte, or one past the length where there is none. -}
+pastZero : Bytes -> Int -> Int
+pastZero bytes at =
+    if at < 0 || at >= Bytes.length bytes then
+        Bitwise.and 0x7FFFFFFF (Bytes.length bytes + 1)
+
+    else if Inflate.byteAt at bytes == 0 then
+        at + 1
+
+    else
+        pastZero bytes (at + 1)

@@ -72,7 +72,6 @@ SCRIPT_PAGE = """<!DOCTYPE html>
 def env() -> dict[str, str]:
     e = dict(os.environ)
     e["PATH"] = f"{DEVBOX_BIN}{os.pathsep}{e.get('PATH', '')}"
-    e["GENG_BIN"] = str(FORK / "geng")
     e["GENG_STD"] = str(FORK_STD)
     e["GENG_HOME"] = str(WORK / "home")
     e["NO_COLOR"] = "1"
@@ -100,7 +99,7 @@ def build(case: Path) -> tuple[dict[str, Path], str]:
     root = "Main"
     for where, args in ((work, []), (work, ["--output=main.js"]), (optimized, ["--optimize"])):
         proc = subprocess.run(
-            ["node", str(FORK / "app"), "make", root, *args],
+            [str(FORK / "app"), "make", root, *args],
             cwd=where,
             env=env(),
             capture_output=True,

@@ -1,0 +1,290 @@
+module Geng.Solve.UnionFind exposing
+    ( Descriptor
+    , Store
+    , empty
+    , equivalent
+    , fresh
+    , freshShared
+    , get
+    , isShared
+    , pointId
+    , redundant
+    , set
+    , setContent
+    , setMark
+    , setRank
+    , size
+    , union
+    )
+
+{-| The union-find the solver's variables live in: a port of the Haskell
+compiler's `Type.UnionFind`, on `core`'s transient as geng-lang `ffi.md` §F6
+proposed (`m4-self-host.md` §SH12).
+
+A variable is the index of its slot. Each slot has five `Int`s in `ints`: the
+slot it links to (-1 for a representative), its weight, doubled, with 1 added
+when it is shared, and the rank, the mark and the copy (-1 for none) of its
+descriptor; and its content in `contents`. Only a representative's descriptor
+is read.
+
+Reading is pure: `get` follows the links without shortening them, so a read
+answers no store, and union by weight keeps every path O(log n) long. `union`
+points every slot on both paths at the new representative, which is the
+compression the Haskell's reads do, and since the Haskell's compression
+changes nothing a reader can see, nor does doing it elsewhere. Which slot
+becomes the representative is the Haskell's choice exactly, since a point's
+id (`pointId`) is its representative's.
+
+-}
+
+import Array.Builder as Builder exposing (Builder)
+import Geng.Solve.Type exposing (Content(..), Var)
+
+
+type alias Store =
+    { ints : Builder Int
+    , contents : Builder Content
+    }
+
+
+type alias Descriptor =
+    { content : Content
+    , rank : Int
+    , mark : Int
+    , copy : Int
+    }
+
+
+slots : Int
+slots =
+    5
+
+
+empty : Int -> Store
+empty capacity =
+    { ints = Builder.empty (capacity * slots)
+    , contents = Builder.empty capacity
+    }
+
+
+size : Store -> Int
+size store =
+    Builder.length store.contents
+
+
+at : Int -> Builder Int -> Int
+at i b =
+    Builder.get i b |> Maybe.withDefault 0
+
+
+-- MAKING
+
+
+fresh : Descriptor -> (taken store : Store) -> { store : Store, var : Var }
+fresh desc store =
+    make 2 desc store
+
+
+freshShared : Descriptor -> (taken store : Store) -> { store : Store, var : Var }
+freshShared desc store =
+    make 3 desc store
+
+
+make : Int -> Descriptor -> (taken store : Store) -> { store : Store, var : Var }
+make weight desc store =
+    let
+        var =
+            Builder.length store.contents
+    in
+    { store =
+        { ints =
+            store.ints
+                |> Builder.pushLast -1
+                |> Builder.pushLast weight
+                |> Builder.pushLast desc.rank
+                |> Builder.pushLast desc.mark
+                |> Builder.pushLast desc.copy
+        , contents = Builder.pushLast desc.content store.contents
+        }
+    , var = var
+    }
+
+
+-- READING
+
+
+find : Var -> Store -> Var
+find var store =
+    let
+        link =
+            at (var * slots) store.ints
+    in
+    if link < 0 then
+        var
+
+    else
+        find link store
+
+
+get : Var -> Store -> Descriptor
+get var store =
+    let
+        root =
+            find var store
+
+        base =
+            root * slots
+    in
+    { content = Builder.get root store.contents |> Maybe.withDefault Error
+    , rank = at (base + 2) store.ints
+    , mark = at (base + 3) store.ints
+    , copy = at (base + 4) store.ints
+    }
+
+
+equivalent : Var -> Var -> Store -> Bool
+equivalent a b store =
+    find a store == find b store
+
+
+{-| Whether the variable's slot links elsewhere: `UF.redundant` asks of the
+point itself, not of its representative. -}
+redundant : Var -> Store -> Bool
+redundant var store =
+    at (var * slots) store.ints >= 0
+
+
+isShared : Var -> Store -> Bool
+isShared var store =
+    modBy 2 (at (find var store * slots + 1) store.ints) == 1
+
+
+pointId : Var -> Store -> Int
+pointId var store =
+    find var store
+
+
+-- WRITING
+
+
+set : Var -> Descriptor -> (taken store : Store) -> Store
+set var desc store =
+    let
+        root =
+            find var store
+
+        base =
+            root * slots
+    in
+    { ints =
+        store.ints
+            |> Builder.set (base + 2) desc.rank
+            |> Builder.set (base + 3) desc.mark
+            |> Builder.set (base + 4) desc.copy
+    , contents = Builder.set root desc.content store.contents
+    }
+
+
+setContent : Var -> Content -> (taken store : Store) -> Store
+setContent var content store =
+    let
+        root =
+            find var store
+    in
+    { store | contents = Builder.set root content store.contents }
+
+
+setMark : Var -> Int -> (taken store : Store) -> Store
+setMark var mark store =
+    let
+        root =
+            find var store
+    in
+    { store | ints = Builder.set (root * slots + 3) mark store.ints }
+
+
+setRank : Var -> Int -> (taken store : Store) -> Store
+setRank var rank store =
+    let
+        root =
+            find var store
+    in
+    { store | ints = Builder.set (root * slots + 2) rank store.ints }
+
+
+{-| `UF.union`: the heavier representative stays one, the first on a tie,
+and it takes the descriptor given. -}
+union : Var -> Var -> Descriptor -> (taken store : Store) -> Store
+union p1 p2 desc store =
+    let
+        r1 =
+            find p1 store
+
+        r2 =
+            find p2 store
+    in
+    if r1 == r2 then
+        set r1 desc store
+
+    else
+        let
+            bits1 =
+                at (r1 * slots + 1) store.ints
+
+            bits2 =
+                at (r2 * slots + 1) store.ints
+
+            weight1 =
+                bits1 // 2
+
+            weight2 =
+                bits2 // 2
+
+            shared =
+                if modBy 2 bits1 == 1 || modBy 2 bits2 == 1 then
+                    1
+
+                else
+                    0
+
+            newBits =
+                (weight1 + weight2) * 2 + shared
+
+            root =
+                if weight1 >= weight2 then
+                    r1
+
+                else
+                    r2
+
+            other =
+                if weight1 >= weight2 then
+                    r2
+
+                else
+                    r1
+
+            linked =
+                { store | ints = store.ints |> Builder.set (other * slots) root |> Builder.set (root * slots + 1) newBits }
+        in
+        linked
+            |> compress p1 root
+            |> compress p2 root
+            |> set root desc
+
+
+compress : Var -> Var -> (taken store : Store) -> Store
+compress var root store =
+    if var == root then
+        store
+
+    else
+        let
+            link =
+                at (var * slots) store.ints
+        in
+        if link < 0 then
+            store
+
+        else
+            compress link root { store | ints = Builder.set (var * slots) root store.ints }

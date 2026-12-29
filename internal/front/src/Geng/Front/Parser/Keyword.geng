@@ -1,0 +1,210 @@
+module Geng.Front.Parser.Keyword exposing
+    ( alias_
+    , as_
+    , class_
+    , else_
+    , exposing_
+    , if_
+    , import_
+    , in_
+    , infix_
+    , instance_
+    , is_
+    , keyword
+    , left_
+    , let_
+    , meant_
+    , module_
+    , non_
+    , retiredMoved_
+    , right_
+    , taken_
+    , then_
+    , type_
+    , when_
+    , where_
+    )
+
+{-| `Parse/Keyword.hs` (geng-lang `m4-self-host.md` §SH54): a keyword is
+its letters with no letter, digit or `_` after them. `class`, `instance`,
+`alias` and `taken` are read as keywords only where the parser asks for
+them (D117, D920).
+
+@docs keyword, type_, alias_, class_, instance_, if_, then_, else_, meant_, when_, is_, let_, in_, infix_, left_, right_, non_, module_, import_, exposing_, as_, where_, taken_, retiredMoved_
+
+-}
+
+import Bytes exposing (Bytes)
+import Geng.Front.Parser.Primitives as P
+import Geng.Front.Parser.Variable as Var
+
+
+{-| The ASCII word, or `toError` having consumed nothing. -}
+keyword : Bytes -> (Int -> Int -> x) -> P.Parser x {}
+keyword word toError =
+    P.Parser
+        (\state ->
+            let
+                width =
+                    Bytes.length word
+
+                newPos =
+                    state.pos + width
+            in
+            if newPos <= state.end && matches word state.src state.pos 0 width && Var.getInnerWidth state.src newPos state.end == 0 then
+                P.Cok { value = {}, state = { state | pos = newPos, col = state.col + width } }
+
+            else
+                P.Eerr { row = state.row, col = state.col, toError = toError }
+        )
+
+
+matches : Bytes -> Bytes -> Int -> Int -> Int -> Bool
+matches word src pos index width =
+    if index >= width then
+        True
+
+    else if P.byteAt src (pos + index) == P.byteAt word index then
+        matches word src pos (index + 1) width
+
+    else
+        False
+
+
+{-| -}
+type_ : (Int -> Int -> x) -> P.Parser x {}
+type_ =
+    keyword (Bytes.fromString "type")
+
+
+{-| -}
+alias_ : (Int -> Int -> x) -> P.Parser x {}
+alias_ =
+    keyword (Bytes.fromString "alias")
+
+
+{-| -}
+class_ : (Int -> Int -> x) -> P.Parser x {}
+class_ =
+    keyword (Bytes.fromString "class")
+
+
+{-| -}
+instance_ : (Int -> Int -> x) -> P.Parser x {}
+instance_ =
+    keyword (Bytes.fromString "instance")
+
+
+{-| -}
+if_ : (Int -> Int -> x) -> P.Parser x {}
+if_ =
+    keyword (Bytes.fromString "if")
+
+
+{-| -}
+then_ : (Int -> Int -> x) -> P.Parser x {}
+then_ =
+    keyword (Bytes.fromString "then")
+
+
+{-| -}
+else_ : (Int -> Int -> x) -> P.Parser x {}
+else_ =
+    keyword (Bytes.fromString "else")
+
+
+{-| -}
+meant_ : (Int -> Int -> x) -> P.Parser x {}
+meant_ =
+    keyword (Bytes.fromString "meant")
+
+
+{-| -}
+when_ : (Int -> Int -> x) -> P.Parser x {}
+when_ =
+    keyword (Bytes.fromString "when")
+
+
+{-| -}
+is_ : (Int -> Int -> x) -> P.Parser x {}
+is_ =
+    keyword (Bytes.fromString "is")
+
+
+{-| -}
+let_ : (Int -> Int -> x) -> P.Parser x {}
+let_ =
+    keyword (Bytes.fromString "let")
+
+
+{-| -}
+in_ : (Int -> Int -> x) -> P.Parser x {}
+in_ =
+    keyword (Bytes.fromString "in")
+
+
+{-| -}
+infix_ : (Int -> Int -> x) -> P.Parser x {}
+infix_ =
+    keyword (Bytes.fromString "infix")
+
+
+{-| -}
+left_ : (Int -> Int -> x) -> P.Parser x {}
+left_ =
+    keyword (Bytes.fromString "left")
+
+
+{-| -}
+right_ : (Int -> Int -> x) -> P.Parser x {}
+right_ =
+    keyword (Bytes.fromString "right")
+
+
+{-| -}
+non_ : (Int -> Int -> x) -> P.Parser x {}
+non_ =
+    keyword (Bytes.fromString "non")
+
+
+{-| -}
+module_ : (Int -> Int -> x) -> P.Parser x {}
+module_ =
+    keyword (Bytes.fromString "module")
+
+
+{-| -}
+import_ : (Int -> Int -> x) -> P.Parser x {}
+import_ =
+    keyword (Bytes.fromString "import")
+
+
+{-| -}
+exposing_ : (Int -> Int -> x) -> P.Parser x {}
+exposing_ =
+    keyword (Bytes.fromString "exposing")
+
+
+{-| -}
+as_ : (Int -> Int -> x) -> P.Parser x {}
+as_ =
+    keyword (Bytes.fromString "as")
+
+
+{-| -}
+where_ : (Int -> Int -> x) -> P.Parser x {}
+where_ =
+    keyword (Bytes.fromString "where")
+
+
+{-| `taken`, before a name in a signature (D920). -}
+taken_ : (Int -> Int -> x) -> P.Parser x {}
+taken_ =
+    keyword (Bytes.fromString "taken")
+
+
+{-| `moved`, `taken`'s word until Dnene18, read only to say what to write
+instead. -}
+retiredMoved_ : (Int -> Int -> x) -> P.Parser x {}
+retiredMoved_ =
+    keyword (Bytes.fromString "moved")

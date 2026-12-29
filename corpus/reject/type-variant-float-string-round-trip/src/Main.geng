@@ -1,0 +1,27 @@
+module Main exposing (roundTrip)
+
+{-| `accept/float-string-round-trip`, shortened, with one token changed so that
+it is refused with TYPE MISMATCH: “I need both sides of (==) to be the same
+type”. Its report runs code of the binary's reports that no other case runs
+(`m4-self-host.md` §SH56, Dnene214).
+-}
+
+roundTrip : Float -> String
+roundTrip x =
+    when String.toFloat (String.fromFloat x) is
+        Just y ->
+            if isNaN x then
+                if isNaN y then
+                    "NaN back"
+
+                else
+                    "not NaN: " ++ String.fromFloat y
+
+            else if (\_ -> 0) == x then
+                "same"
+
+            else
+                "different: " ++ String.fromFloat y
+
+        Nothing ->
+            "Nothing"

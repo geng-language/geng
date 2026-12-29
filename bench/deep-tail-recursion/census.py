@@ -71,7 +71,6 @@ wire = load("wire", HARNESS / "wire.py")
 def dump_env(out: Path) -> dict[str, str]:
     env = dict(os.environ)
     env["PATH"] = f"{DEVBOX_BIN}{os.pathsep}{env.get('PATH', '')}"
-    env["GENG_BIN"] = str(FORK / "geng")
     env["GENG_DEP_ERRORS"] = "1"
     env["GENG_DUMP_WIRE"] = str(out)
     env["GENG_DUMP_PROGRAM_IR"] = str(out)
@@ -82,7 +81,7 @@ def dump_env(out: Path) -> dict[str, str]:
 def make(project: Path, module: str, out: Path) -> str | None:
     out.mkdir(parents=True, exist_ok=True)
     proc = subprocess.run(
-        [str(DEVBOX_BIN / "node"), str(FORK / "app"), "make", module, f"--output={out / 'program'}"],
+        [str(FORK / "app"), "make", module, f"--output={out / 'program'}"],
         cwd=project,
         env=dump_env(out),
         capture_output=True,
@@ -552,13 +551,13 @@ def population(source: str, package: str) -> str:
     return package
 
 
-def report(verbose: bool, passed: bool) -> int:
+def report(verbose: bool, passed: bool, only: str = "") -> int:
     schema = wire.parse_schema(wire.SCHEMA)
     seen: dict[str, str] = {}
     groups: list[Group] = []
     instances: list[Group] = []
     modules = Counter()
-    for source in ("corpus", "suites", "compiler"):
+    for source in ("corpus", "suites", "compiler") if not only else (only,):
         root = WORK / source
         if not root.exists():
             print(f"{root} is missing: run ./census.py dump")
@@ -646,7 +645,7 @@ def main() -> int:
     args = parser.parse_args()
     if args.command == "dump":
         return dump(args.only)
-    return report(args.verbose, args.passed)
+    return report(args.verbose, args.passed, args.only)
 
 
 if __name__ == "__main__":

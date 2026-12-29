@@ -655,12 +655,12 @@ dataOf t type_ =
 
 intType : Core.Type
 intType =
-    Core.TCon { name = { home = { package = "core", module_ = "Basics" }, name = "Int" }, args = [] }
+    Core.tCon { name = { home = { package = "core", module_ = "Basics" }, name = "Int" }, args = [] }
 
 
 unitType : Core.Type
 unitType =
-    Core.TRecord { fields = [], row = Nothing, alias = Nothing }
+    Core.tRecord { fields = [], row = Nothing, alias = Nothing }
 
 
 isUnit : Core.Type -> Bool
@@ -729,7 +729,7 @@ lookInside t namer cross synth span type_ =
                 result
 
             else
-                Core.TFun { args = args, result = result }
+                Core.tFun { args = args, result = result }
 
         -- A binding `name = \params -> body`, or `name = body` with none.
         bindingOf name params body =
@@ -908,7 +908,7 @@ lookInside t namer cross synth span type_ =
                                 args =
                                     if k.flat then
                                         [ expr (Core.ERecord { fields = Array.map (\p -> { field = p.name, value = valueOf p }) fields })
-                                            (Core.TRecord { fields = Array.map (\p -> { field = p.name, type_ = p.type_ }) fields, row = Nothing, alias = Nothing })
+                                            (Core.tRecord { fields = Array.map (\p -> { field = p.name, type_ = p.type_ }) fields, row = Nothing, alias = Nothing })
                                         ]
 
                                     else
@@ -1270,7 +1270,7 @@ matchType pattern type_ bound =
                 Array.foldl (\pair m -> Maybe.andThen (matchType pair.p pair.t) m) (Just acc) (Array.map2 (\p t -> { p = p, t = t }) patterns types)
     in
     when unforall pattern is
-        Core.TVar v ->
+        Core.TVar { name = v } ->
             when Dict.get v bound is
                 Just was ->
                     if typeKey was == typeKey type_ then
@@ -1366,7 +1366,7 @@ spellBy name alias type_ =
                     Nothing ->
                         String.join "_" (Array.pushFirst ("rec" ++ String.fromInt (Array.length r.fields)) (Array.flatten (Array.map (\f -> [ f.field, spellBy name alias f.type_ ]) r.fields)))
 
-        Core.TVar v ->
+        Core.TVar { name = v } ->
             v
 
         Core.TForall f ->
@@ -1411,7 +1411,7 @@ showType namer nested type_ =
                     Nothing ->
                         "{ " ++ String.join ", " (Array.map (\f -> f.field ++ " : " ++ showType namer 0 f.type_) r.fields) ++ " }"
 
-        Core.TVar v ->
+        Core.TVar { name = v } ->
             v
 
         Core.TForall f ->
@@ -1625,7 +1625,7 @@ taskExtras : Tables -> String -> Array Core.Type -> Core.Type -> { suffix : Stri
 taskExtras t name args result =
     let
         arg i =
-            Maybe.withDefault (Core.TRecord { fields = [], row = Nothing, alias = Nothing }) (Array.get i args)
+            Maybe.withDefault (Core.tRecord { fields = [], row = Nothing, alias = Nothing }) (Array.get i args)
 
         valueOf type_ =
             taskPart 1 type_ |> shapeOf t

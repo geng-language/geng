@@ -427,7 +427,7 @@ once from its array.
 It costs O(n), one copy.
 
 -}
-fromUInt8s : Array UInt8 -> Bytes
+fromUInt8s : (bytes : Array UInt8) -> (r : Bytes where Bytes.length r == Array.length bytes)
 fromUInt8s bytes =
     primFromArray bytes
 
@@ -802,7 +802,7 @@ lossyFrom bytes count start index found =
                     sequenceLength lead
             in
             if needed == 0 then
-                replaced bytes count start index 1 found
+                lossyFrom bytes count (index + 1) (index + 1) (replaced bytes start index found)
 
             else
                 let
@@ -813,22 +813,19 @@ lossyFrom bytes count start index found =
                     lossyFrom bytes count start (index + needed) found
 
                 else
-                    replaced bytes count start index taken found
+                    lossyFrom bytes count (index + taken) (index + taken) (replaced bytes start index found)
 
 
-{-| The run from `start` to `index` kept, and the `taken` bytes at `index`, a
-maximal subpart, replaced by one U+FFFD.
+{-| The run from `start` to `index` kept, and one U+FFFD after it. It answers
+the pieces and `lossyFrom` goes on, so that only that one recurs, and so a loop: a
+call back from here was a frame for each replacement, and ten thousand of them
+ended the stack on node.
 -}
-replaced : (bytes : Bytes) -> (count : Int where count == Bytes.length bytes) -> (start : Int where 0 <= start && start <= index) -> (index : Int where index <= count) -> (taken : Int where 0 <= taken && index + taken <= count) -> (taken found : Array.Builder.Builder Bytes) -> Array Bytes
-replaced bytes count start index taken found =
-    lossyFrom bytes
-        count
-        (index + taken)
-        (index + taken)
-        (found
-            |> Array.Builder.pushLast (primSlice bytes start index)
-            |> Array.Builder.pushLast replacementBytes
-        )
+replaced : (bytes : Bytes) -> (start : Int where 0 <= start && start <= index) -> (index : Int where index <= Bytes.length bytes) -> (taken found : Array.Builder.Builder Bytes) -> Array.Builder.Builder Bytes
+replaced bytes start index found =
+    found
+        |> Array.Builder.pushLast (primSlice bytes start index)
+        |> Array.Builder.pushLast replacementBytes
 
 
 {-| How many of the `needed` bytes of the character at `start` are there and
@@ -1069,7 +1066,7 @@ primCodePointAt : (arr : Array Int) -> (i : Int where 0 <= i && i < Array.length
 
 
 @prim("bytes_from_array")
-primFromArray : Array UInt8 -> Bytes
+primFromArray : (arr : Array UInt8) -> (r : Bytes where Bytes.length r == Array.length arr)
 
 
 @prim("bytes_slice")

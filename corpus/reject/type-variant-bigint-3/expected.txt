@@ -1,0 +1,43 @@
+-- TYPE MISMATCH ------------------------------------------------- src/Main.geng
+
+The (//) operator is specifically for integer division:
+
+65|     , { name = "-7 // 2, remainderBy 2, modBy 2", value = strs [ -7 // [], remainderBy 2 -7, modBy 2 -7 ] }
+                                                                           ^^
+The right side of (//) must be an Int, but instead I am seeing:
+
+    Array a
+
+Hint: `Array` is not a type in `Num` and `Integral`.
+
+-- TYPE MISMATCH ------------------------------------------------- src/Main.geng
+
+The 2nd branch of this `when` does not match all the previous branches:
+
+56|             when { x = BigDecimal.fromString a, y = BigDecimal.fromString b } is
+57|                 { x = Just x, y = Just y } ->
+58|                     { sum = BigDecimal.toString (BigDecimal.add x y)
+59|                     }
+60|
+61|                 _ ->
+62|                     { sum = "?", quotient = "?" }
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+The 2nd branch is a record of type:
+
+    { quotient : String, sum : String }
+
+But all the previous branches result in:
+
+    { sum : String }
+
+Hint: All branches in a `when` must produce the same type of values. This way,
+no matter which branch we take, the result is always a consistent shape. Read
+`geng help hint custom-types` to learn how to “mix” types.
+
+Hint: Seems like a record field typo. Maybe quotient should be sum?
+
+Hint: Can more type annotations be added? Type annotations always help me give
+more specific messages, and I think they could help a lot in this case!
+
+
+Detected problems in 1 module.

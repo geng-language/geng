@@ -46,9 +46,6 @@ A step is one of:
     {"geng": [...], "input": "yes"}                  with 2 MB of `y` lines on its
                                                     standard input, more than a pipe
                                                     holds, as `yes |` gives (Dnene174)
-    {"geng": [...], "backend": "crash.sh"}           with GENG_BIN set to this file of
-                                                    the case, a stand-in for the
-                                                    backend (m4-test-gaps.md §TG3 P7)
     {"lock": "lock-1.txt"}                          geng.lock is exactly this file
     {"file": "geng.toml", "expect": "toml-1.txt"}    a file of the project is exactly this
     {"git": "git-1.txt"}                             the repositories git was asked
@@ -73,9 +70,6 @@ server was measured to say.
 
 Each case gets its own package cache and configuration directory, so nothing on
 the machine and no other case can answer for it.
-
-After the cases, an unfiltered run holds `compiler/bootstrap.js`'s command to
-the front end's (`harness/bootstrap.py`, `docs/releasing.md` §RL22.26).
 """
 
 from __future__ import annotations
@@ -340,7 +334,7 @@ def run_case(harness, case_dir: Path, verbose: bool, record: bool) -> list[str]:
                 proc = subprocess.run(
                     target.gren() + step["geng"],
                     cwd=app / step.get("in", "."),
-                    env={**env, "GENG_BIN": str(case_dir / step["backend"])} if "backend" in step else env,
+                    env=env,
                     capture_output=True,
                     timeout=600,
                     # a pipe that keeps writing; the write that finds it
@@ -444,19 +438,8 @@ def main() -> int:
         else:
             print(f"[  ok  ] {case_dir.name}")
 
-    # `compiler/bootstrap.js` is a second reader of the manifests and the
-    # standard library, so it is held here to the front end's own command
-    # (`docs/releasing.md` §RL22.26, Dgmk100); a filtered run leaves it out.
-    bootstrap, bootstrap_failed = "", False
-    if not args.filter:
-        spec = importlib.util.spec_from_file_location("bootstrap", HERE / "bootstrap.py")
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
-        bootstrap_failed = module.main() != 0
-        bootstrap = "; bootstrap.js FAIL" if bootstrap_failed else "; bootstrap.js's command is the front end's"
-
-    print(f"\n{checked} cases: {checked - failures} pass" + (f", {failures} FAIL" if failures else "") + bootstrap)
-    return 1 if failures or bootstrap_failed else 0
+    print(f"\n{checked} cases: {checked - failures} pass" + (f", {failures} FAIL" if failures else ""))
+    return 1 if failures else 0
 
 
 if __name__ == "__main__":

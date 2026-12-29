@@ -1,0 +1,708 @@
+module Geng.Front.Canonicalize.Derive exposing (derive)
+
+{-| `Canonicalize/Derive.hs`: the `Eq`, `Ord` and `Inspect` instance a
+union derives, its methods written as canonical code (geng-lang
+`m4-self-host.md` §SH40).
+
+@docs derive
+
+-}
+
+import Geng.Front.Canonical as Can
+import Geng.Front.Canonical.Dealias as Dealias
+import Geng.Front.Canonicalize.Error as Error exposing (Error)
+import Geng.Front.Canonicalize.Instance as Instance
+import Geng.Front.Result as R
+
+
+type alias Res w a =
+    R.Result w Error a
+
+
+type alias Ctx =
+    { home : Can.ModuleName
+    , bool : Can.Union
+    , order : Can.Union
+    , region : Can.Region
+    , typeName : String
+    , class : Can.Class
+    , param : String
+    }
+
+
+type Ordering
+    = LT
+    | EQ
+    | GT
+
+
+{-| -}
+derive : Can.ModuleName -> Can.Union -> Can.Union -> Can.Region -> String -> Can.Union -> Can.Class -> Can.ClassDecl -> String -> Res w Can.Instance
+derive home boolDecl orderDecl region typeName union cls decl witness =
+    let
+        ctx =
+            { home = home, bool = boolDecl, order = orderDecl, region = region, typeName = typeName, class = cls, param = decl.param }
+
+        head_ =
+            instanceHead ctx decl union witness
+    in
+    when verbOf cls is
+        Nothing ->
+            R.throw (Error.DeriveNotStructural { region = region, name = typeName, name2 = cls.name })
+
+        Just (Relation verb) ->
+            methodDef ctx head_ decl.methods verb.method (body ctx verb union)
+                |> R.map (\m -> { head = head_, origin = Can.Derived, methods = [ { key = verb.method, value = m } ], region = region })
+
+        Just Rendering ->
+            methodDef ctx head_ decl.methods "inspect" (inspectBody ctx union)
+                |> R.andThen
+                    (\inspect_ ->
+                        methodDef ctx head_ decl.methods "inspectAnnotation" (annotationBody ctx)
+                            |> R.map
+                                (\annotation_ ->
+                                    { head = head_
+                                    , origin = Can.Derived
+                                    , methods = [ { key = "inspect", value = inspect_ }, { key = "inspectAnnotation", value = annotation_ } ]
+                                    , region = region
+                                    }
+                                )
+                    )
+
+
+type alias Verb =
+    { method : String
+    , result : Can.Type
+    , combine : Ctx -> Array Can.Expr -> Can.Expr
+    , mismatch : Ctx -> Ordering -> Can.Expr
+    }
+
+
+type Kind
+    = Relation Verb
+    | Rendering
+
+
+basics : Can.ModuleName
+basics =
+    { package = "core", module_ = "Basics" }
+
+
+core : String -> Can.ModuleName
+core name =
+    { package = "core", module_ = name }
+
+
+verbOf : Can.Class -> Maybe Kind
+verbOf cls =
+    if cls.home == basics && cls.name == "Eq" then
+        Just (Relation eqVerb)
+
+    else if cls.home == basics && cls.name == "Ord" then
+        Just (Relation ordVerb)
+
+    else if cls.home == core "Inspect" && cls.name == "Inspect" then
+        Just Rendering
+
+    else
+        Nothing
+
+
+eqVerb : Verb
+eqVerb =
+    { method = "eq"
+    , result = Can.TType { home = basics, name = "Bool", args = [] }
+    , combine = conjunction
+    , mismatch = \ctx _ -> bool ctx False
+    }
+
+
+ordVerb : Verb
+ordVerb =
+    { method = "compare"
+    , result = Can.TType { home = basics, name = "Order", args = [] }
+    , combine = firstUnequal
+    , mismatch =
+        \ctx ordering ->
+            order ctx
+                (when ordering is
+                    LT ->
+                        "GT"
+
+                    EQ ->
+                        "EQ"
+
+                    GT ->
+                        "LT"
+                )
+    }
+
+
+instanceHead : Ctx -> Can.ClassDecl -> Can.Union -> String -> Can.InstanceHead
+instanceHead ctx decl union witness =
+    let
+        withoutMethods =
+            { home = ctx.home
+            , class = ctx.class
+            , con = ctx.home
+            , conName = ctx.typeName
+            , args = Array.map Can.TVar union.vars
+            , witness = witness
+            , context = union.vars |> Array.sort |> Array.map (\v -> { key = v, value = [ ctx.class ] })
+            , methods = []
+            }
+    in
+    { withoutMethods | methods = Array.map (\m -> { key = m.key, value = (Instance.specialize withoutMethods decl.param m.value).type_ }) decl.methods }
+
+
+methodDef : Ctx -> Can.InstanceHead -> Array { key : String, value : Can.Annotation } -> String -> (Array String -> Res w Can.Expr) -> Res w Can.Def
+methodDef ctx head_ published name build =
+    when Array.findFirst (\p -> p.key == name) published is
+        Nothing ->
+            R.throw (Error.DeriveMethodMissing { region = ctx.region, name = ctx.typeName, name2 = name })
+
+        Just found ->
+            let
+                specialized =
+                    Instance.specialize head_ ctx.param found.value.value
+
+                split =
+                    argumentsFrom ctx 0 specialized.type_
+            in
+            build (Array.map (\a -> binderOf a.pattern) split.args)
+                |> R.map
+                    (\built ->
+                        Can.TypedDef
+                            { name = { region = ctx.region, value = name }
+                            , freeVars = specialized.freeVars
+                            , args = split.args
+                            , body = built
+                            , result = split.result
+                            , refinements = []
+                            }
+                    )
+
+
+argumentsFrom : Ctx -> Int -> Can.Type -> { args : Array { pattern : Can.Pattern, type_ : Can.Type }, result : Can.Type }
+argumentsFrom ctx index tipe =
+    when tipe is
+        Can.TLambda l ->
+            let
+                rest =
+                    argumentsFrom ctx (index + 1) l.result
+            in
+            { args = Array.pushFirst { pattern = { region = ctx.region, value = Can.PVar ("$" ++ String.fromInt index) }, type_ = l.argument } rest.args
+            , result = rest.result
+            }
+
+        _ ->
+            { args = [], result = tipe }
+
+
+names : String -> Int -> Array String
+names prefix count =
+    Array.initialize count 0 (\i -> prefix ++ String.fromInt i)
+
+
+body : Ctx -> Verb -> Can.Union -> Array String -> Res w Can.Expr
+body ctx verb union args =
+    when args is
+        [ left, right ] ->
+            R.traverse (branch ctx verb union) union.alts
+                |> R.map
+                    (\branches ->
+                        let
+                            walk =
+                                at ctx (Can.Case { subject = local ctx left, branches = Array.map (\mk -> mk left right) branches })
+                        in
+                        if byIndex verb union then
+                            at ctx (Can.Let { def = indexDef ctx union, body = walk })
+
+                        else
+                            walk
+                    )
+
+        _ ->
+            R.throw (Error.DeriveMethodShape { region = ctx.region, name = ctx.typeName, name2 = verb.method })
+
+
+branch : Ctx -> Verb -> Can.Union -> Can.Ctor -> Res w (String -> String -> Can.CaseBranch)
+branch ctx verb union ctor =
+    R.traverse (field ctx verb []) (Array.indexedMap (\i t -> { index = i, type_ = t }) ctor.args)
+        |> R.map
+            (\comparisons left right ->
+                let
+                    count =
+                        Array.length ctor.args
+
+                    lefts =
+                        names "$l" count
+
+                    rights =
+                        names "$r" count
+
+                    components =
+                        Array.indexedMap
+                            (\i t ->
+                                { type_ = t
+                                , value =
+                                    { compare = Array.get i comparisons |> Maybe.withDefault (\a _ -> a)
+                                    , l = Array.get i lefts |> Maybe.withDefault ""
+                                    , r = Array.get i rights |> Maybe.withDefault ""
+                                    }
+                                }
+                            )
+                            ctor.args
+
+                    matched =
+                        verb.combine ctx
+                            (Array.map (\c -> c.compare (local ctx c.l) (local ctx c.r)) (recursiveLast ctx verb components))
+
+                    indexed =
+                        byIndex verb union
+
+                    earlier =
+                        if distinguishesCtors verb && not indexed then
+                            union.alts
+                                |> Array.keepIf (\other -> other.index < ctor.index)
+                                |> Array.map (\other -> { pattern = anonymousPattern ctx union other, body = verb.mismatch ctx LT })
+
+                        else
+                            []
+
+                    indexOf side =
+                        call ctx (local ctx "$index") [ local ctx side ]
+
+                    wildcard =
+                        if indexed then
+                            [ { pattern = { region = ctx.region, value = Can.PAnything }
+                              , body = call ctx (method ctx verb) [ indexOf left, indexOf right ]
+                              }
+                            ]
+
+                        else if (ctor.index < union.numAlts - 1 || not (distinguishesCtors verb)) && union.numAlts > 1 then
+                            [ { pattern = { region = ctx.region, value = Can.PAnything }, body = verb.mismatch ctx GT } ]
+
+                        else
+                            []
+
+                    inner =
+                        Can.Case
+                            { subject = local ctx right
+                            , branches = Array.pushFirst { pattern = ctorPattern ctx union ctor rights, body = matched } (earlier ++ wildcard)
+                            }
+                in
+                { pattern = ctorPattern ctx union ctor lefts, body = at ctx inner }
+            )
+
+
+byIndex : Verb -> Can.Union -> Bool
+byIndex verb union =
+    distinguishesCtors verb && union.numAlts > 16
+
+
+indexDef : Ctx -> Can.Union -> Can.Def
+indexDef ctx union =
+    Can.TypedDef
+        { name = { region = ctx.region, value = "$index" }
+        , freeVars = union.vars |> Array.sort |> Array.map (\v -> { key = v, value = [] })
+        , args =
+            [ { pattern = { region = ctx.region, value = Can.PVar "$v" }
+              , type_ = Can.TType { home = ctx.home, name = ctx.typeName, args = Array.map Can.TVar union.vars }
+              }
+            ]
+        , body =
+            at ctx
+                (Can.Case
+                    { subject = local ctx "$v"
+                    , branches = Array.map (\ctor -> { pattern = anonymousPattern ctx union ctor, body = at ctx (Can.Int (String.fromInt ctor.index)) }) union.alts
+                    }
+                )
+        , result = Can.TType { home = basics, name = "Int", args = [] }
+        , refinements = []
+        }
+
+
+distinguishesCtors : Verb -> Bool
+distinguishesCtors verb =
+    verb.method /= "eq"
+
+
+fieldTypes : Array { key : String, value : Can.FieldType } -> Array { name : String, type_ : Can.Type }
+fieldTypes fields =
+    Array.map (\f -> { name = f.key, type_ = f.value.type_ }) fields
+
+
+field : Ctx -> Verb -> Array String -> { index : Int, type_ : Can.Type } -> Res w (Can.Expr -> Can.Expr -> Can.Expr)
+field ctx verb path component =
+    when Dealias.iteratedDealias component.type_ is
+        Can.TLambda _ ->
+            R.throw (Error.DeriveComponentIsFunction { region = ctx.region, name = ctx.typeName, int = component.index, names = path })
+
+        Can.TRecord r ->
+            when r.extension is
+                Nothing ->
+                    let
+                        fs =
+                            fieldTypes r.fields
+                    in
+                    R.traverse (\f -> field ctx verb (Array.pushLast f.name path) { index = component.index, type_ = f.type_ }) fs
+                        |> R.map
+                            (\comparisons left right ->
+                                let
+                                    components =
+                                        Array.map2 (\f c -> { type_ = f.type_, value = { compare = c, name = f.name } }) fs comparisons
+                                in
+                                verb.combine ctx
+                                    (Array.map (\c -> c.compare (access ctx left c.name) (access ctx right c.name)) (recursiveLast ctx verb components))
+                            )
+
+                Just _ ->
+                    R.throw (Error.DeriveComponentIsFunction { region = ctx.region, name = ctx.typeName, int = component.index, names = path })
+
+        _ ->
+            R.ok (\left right -> at ctx (Can.Call { function = method ctx verb, args = [ left, right ] }))
+
+
+recursiveLast : Ctx -> Verb -> Array { type_ : Can.Type, value : a } -> Array a
+recursiveLast ctx verb components =
+    if distinguishesCtors verb then
+        Array.map .value components
+
+    else
+        Array.map .value (Array.keepIf (\c -> not (mentionsSelf ctx c.type_)) components)
+            ++ Array.map .value (Array.keepIf (\c -> mentionsSelf ctx c.type_) components)
+
+
+mentionsSelf : Ctx -> Can.Type -> Bool
+mentionsSelf ctx tipe =
+    when tipe is
+        Can.TLambda l ->
+            mentionsSelf ctx l.argument || mentionsSelf ctx l.result
+
+        Can.TVar _ ->
+            False
+
+        Can.TType t ->
+            (t.home == ctx.home && t.name == ctx.typeName) || Array.any (mentionsSelf ctx) t.args
+
+        Can.TRecord r ->
+            Array.any (\f -> mentionsSelf ctx f.value.type_) r.fields
+
+        Can.TAlias a ->
+            Array.any (\arg -> mentionsSelf ctx arg.type_) a.args
+                || (when a.aliasType is
+                        Can.Holey h ->
+                            mentionsSelf ctx h.type_
+
+                        Can.Filled f ->
+                            mentionsSelf ctx f.type_
+                   )
+
+
+inspectBody : Ctx -> Can.Union -> Array String -> Res w Can.Expr
+inspectBody ctx union args =
+    when args is
+        [ subject ] ->
+            R.traverse (inspectBranch ctx union) union.alts
+                |> R.map (\branches -> at ctx (Can.Case { subject = local ctx subject, branches = branches }))
+
+        _ ->
+            R.throw (Error.DeriveMethodShape { region = ctx.region, name = ctx.typeName, name2 = "inspect" })
+
+
+inspectBranch : Ctx -> Can.Union -> Can.Ctor -> Res w Can.CaseBranch
+inspectBranch ctx union ctor =
+    R.traverse (inspectField ctx []) (Array.indexedMap (\i t -> { index = i, type_ = t }) ctor.args)
+        |> R.map
+            (\renderings ->
+                let
+                    binders =
+                        names "$c" (Array.length ctor.args)
+
+                    rendered =
+                        Array.map2 (\render binder -> call ctx (foreign_ ctx "arg" oneString) [ render (local ctx binder) ]) renderings binders
+                in
+                { pattern = ctorPattern ctx union ctor binders
+                , body = call ctx (foreign_ ctx "ctor" ctorType) [ str ctx ctor.name, at ctx (Can.Array rendered) ]
+                }
+            )
+
+
+annotationBody : Ctx -> Array String -> Res w Can.Expr
+annotationBody ctx args =
+    when args is
+        [ _ ] ->
+            R.ok (foreign_ ctx "none" maybeStringType)
+
+        _ ->
+            R.throw (Error.DeriveMethodShape { region = ctx.region, name = ctx.typeName, name2 = "inspectAnnotation" })
+
+
+inspectField : Ctx -> Array String -> { index : Int, type_ : Can.Type } -> Res w (Can.Expr -> Can.Expr)
+inspectField ctx path component =
+    when Dealias.iteratedDealias component.type_ is
+        Can.TLambda _ ->
+            R.throw (Error.DeriveComponentIsFunction { region = ctx.region, name = ctx.typeName, int = component.index, names = path })
+
+        Can.TRecord r ->
+            when r.extension is
+                Nothing ->
+                    let
+                        fs =
+                            fieldTypes r.fields
+                    in
+                    R.traverse (\f -> inspectField ctx (Array.pushLast f.name path) { index = component.index, type_ = f.type_ }) fs
+                        |> R.map
+                            (\renderings subject ->
+                                call ctx
+                                    (foreign_ ctx "record" recordType)
+                                    [ at ctx
+                                        (Can.Array
+                                            (Array.map2
+                                                (\render f ->
+                                                    at ctx
+                                                        (Can.Record
+                                                            [ { key = { region = ctx.region, value = "name" }, value = str ctx f.name }
+                                                            , { key = { region = ctx.region, value = "value" }, value = render (access ctx subject f.name) }
+                                                            ]
+                                                        )
+                                                )
+                                                renderings
+                                                fs
+                                            )
+                                        )
+                                    ]
+                            )
+
+                Just _ ->
+                    R.throw (Error.DeriveComponentIsFunction { region = ctx.region, name = ctx.typeName, int = component.index, names = path })
+
+        _ ->
+            R.ok (\subject -> call ctx (inspectMethod ctx) [ subject ])
+
+
+inspectMethod : Ctx -> Can.Expr
+inspectMethod ctx =
+    at ctx
+        (Can.VarMethod
+            { class = ctx.class
+            , param = ctx.param
+            , name = "inspect"
+            , annotation = { freeVars = [ { key = ctx.param, value = [ ctx.class ] } ], type_ = Can.TLambda { argument = Can.TVar ctx.param, result = stringType } }
+            }
+        )
+
+
+foreign_ : Ctx -> String -> Can.Type -> Can.Expr
+foreign_ ctx name tipe =
+    at ctx (Can.VarForeign { home = core "Inspect", name = name, annotation = { freeVars = [], type_ = tipe } })
+
+
+stringType : Can.Type
+stringType =
+    Can.TType { home = core "String", name = "String", args = [] }
+
+
+arrayOf : Can.Type -> Can.Type
+arrayOf tipe =
+    Can.TType { home = core "Array", name = "Array", args = [ tipe ] }
+
+
+ctorType : Can.Type
+ctorType =
+    Can.TLambda { argument = stringType, result = Can.TLambda { argument = arrayOf stringType, result = stringType } }
+
+
+recordType : Can.Type
+recordType =
+    Can.TLambda
+        { argument =
+            arrayOf
+                (Can.TRecord
+                    { fields =
+                        [ { key = "name", value = { order = 0, type_ = stringType } }
+                        , { key = "value", value = { order = 1, type_ = stringType } }
+                        ]
+                    , extension = Nothing
+                    }
+                )
+        , result = stringType
+        }
+
+
+oneString : Can.Type
+oneString =
+    Can.TLambda { argument = stringType, result = stringType }
+
+
+maybeStringType : Can.Type
+maybeStringType =
+    Can.TType { home = core "Maybe", name = "Maybe", args = [ stringType ] }
+
+
+str : Ctx -> String -> Can.Expr
+str ctx value =
+    at ctx (Can.Str value)
+
+
+call : Ctx -> Can.Expr -> Array Can.Expr -> Can.Expr
+call ctx fn args =
+    at ctx (Can.Call { function = fn, args = args })
+
+
+at : Ctx -> Can.Expr_ -> Can.Expr
+at ctx =
+    Can.at ctx.region
+
+
+local : Ctx -> String -> Can.Expr
+local ctx name =
+    at ctx (Can.VarLocal name)
+
+
+access : Ctx -> Can.Expr -> String -> Can.Expr
+access ctx e name =
+    at ctx (Can.Access { record = e, field = { region = ctx.region, value = name } })
+
+
+method : Ctx -> Verb -> Can.Expr
+method ctx verb =
+    let
+        a =
+            Can.TVar ctx.param
+    in
+    at ctx
+        (Can.VarMethod
+            { class = ctx.class
+            , param = ctx.param
+            , name = verb.method
+            , annotation = { freeVars = [ { key = ctx.param, value = [ ctx.class ] } ], type_ = Can.TLambda { argument = a, result = Can.TLambda { argument = a, result = verb.result } } }
+            }
+        )
+
+
+conjunction : Ctx -> Array Can.Expr -> Can.Expr
+conjunction ctx tests =
+    when Array.popFirst tests is
+        Nothing ->
+            bool ctx True
+
+        Just split ->
+            if Array.isEmpty split.rest then
+                split.first
+
+            else
+                at ctx (Can.If { branches = [ { condition = split.first, branch = conjunction ctx split.rest } ], final = bool ctx False })
+
+
+firstUnequal : Ctx -> Array Can.Expr -> Can.Expr
+firstUnequal ctx tests =
+    when Array.popFirst tests is
+        Nothing ->
+            order ctx "EQ"
+
+        Just split ->
+            if Array.isEmpty split.rest then
+                split.first
+
+            else
+                at ctx
+                    (Can.Case
+                        { subject = split.first
+                        , branches =
+                            [ { pattern = orderPattern ctx "EQ", body = firstUnequal ctx split.rest }
+                            , { pattern = { region = ctx.region, value = Can.PVar "$o" }, body = local ctx "$o" }
+                            ]
+                        }
+                    )
+
+
+bool : Ctx -> Bool -> Can.Expr
+bool ctx value =
+    let
+        name =
+            if value then
+                "True"
+
+            else
+                "False"
+    in
+    at ctx
+        (Can.VarCtor
+            { opts = ctx.bool.opts
+            , home = basics
+            , name = name
+            , index = ctorIndex ctx.bool name
+            , annotation = { freeVars = [], type_ = Can.TType { home = basics, name = "Bool", args = [] } }
+            }
+        )
+
+
+order : Ctx -> String -> Can.Expr
+order ctx name =
+    at ctx
+        (Can.VarCtor
+            { opts = ctx.order.opts
+            , home = basics
+            , name = name
+            , index = ctorIndex ctx.order name
+            , annotation = { freeVars = [], type_ = Can.TType { home = basics, name = "Order", args = [] } }
+            }
+        )
+
+
+orderPattern : Ctx -> String -> Can.Pattern
+orderPattern ctx name =
+    { region = ctx.region
+    , value =
+        Can.PCtor
+            { home = basics
+            , type_ = "Order"
+            , union = ctx.order
+            , name = name
+            , index = ctorIndex ctx.order name
+            , args = []
+            }
+    }
+
+
+anonymousPattern : Ctx -> Can.Union -> Can.Ctor -> Can.Pattern
+anonymousPattern ctx union ctor =
+    ctorPattern ctx union ctor (names "$_" (Array.length ctor.args))
+
+
+ctorPattern : Ctx -> Can.Union -> Can.Ctor -> Array String -> Can.Pattern
+ctorPattern ctx union ctor binders =
+    { region = ctx.region
+    , value =
+        Can.PCtor
+            { home = ctx.home
+            , type_ = ctx.typeName
+            , union = union
+            , name = ctor.name
+            , index = ctor.index
+            , args =
+                Array.map2 (\i binder -> { index = i, type_ = Array.get i ctor.args |> Maybe.withDefault (Can.TVar ""), arg = { region = ctx.region, value = Can.PVar binder } })
+                    (Array.initialize (Array.length binders) 0 identity)
+                    binders
+                    |> Array.takeFirst (Array.length ctor.args)
+            }
+    }
+
+
+ctorIndex : Can.Union -> String -> Int
+ctorIndex union name =
+    Array.findFirst (\c -> c.name == name) union.alts
+        |> Maybe.map (\found -> found.value.index)
+        |> Maybe.withDefault 0
+
+
+binderOf : Can.Pattern -> String
+binderOf p =
+    when p.value is
+        Can.PVar name ->
+            name
+
+        _ ->
+            "$0"

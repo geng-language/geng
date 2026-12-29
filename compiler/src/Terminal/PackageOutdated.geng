@@ -4,7 +4,6 @@ module Terminal.PackageOutdated exposing
     , run
     )
 
-import Bytes exposing (Bytes)
 import ChildProcess
 import Cli.Report as Report exposing (Report)
 import Compiler.Outline as Outline exposing (Outline)
@@ -14,9 +13,9 @@ import FileSystem
 import FileSystem.Path as Path exposing (Path)
 import SemanticVersion exposing (SemanticVersion)
 import Task exposing (Task)
+import Terminal.Input as Input exposing (Input)
+import Terminal.Output as Output exposing (Output)
 import Terminal.PackageInstall as PackageInstall
-import WebStream
-import WebStream.Log
 
 
 type alias Config =
@@ -26,8 +25,8 @@ type alias Config =
     , corePath : Path
     , interactive : Bool
     , useColor : Bool
-    , stdout : WebStream.Writable Bytes
-    , stdin : WebStream.Readable Bytes
+    , stdout : Output
+    , stdin : Input
     }
 
 
@@ -61,7 +60,7 @@ run config options =
         |> Task.andThen
             (\newer ->
                 if newer == [] then
-                    WebStream.Log.line config.stdout "All dependencies are up to date."
+                    Output.line config.stdout "All dependencies are up to date."
 
                 else
                     let
@@ -82,7 +81,7 @@ run config options =
                                         newer
                                    )
                     in
-                    WebStream.Log.line config.stdout (plan ++ "\ngeng package upgrade moves each to its newest release, and\ngeng package upgrade NAME moves one.")
+                    Output.line config.stdout (plan ++ "\ngeng package upgrade moves each to its newest release, and\ngeng package upgrade NAME moves one.")
             )
 
 

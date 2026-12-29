@@ -3,12 +3,12 @@
 simulation build and `geng simulate` that no corpus case can make (seeds,
 lateness, a program's own simulation, the BEAM refused, the search, its
 report and replay, faults, stand-ins, a host's files, and the front end built
-against a recorded backend; `docs/m4-simulation.md` §SM12 to §SM24).
+with `erlc`, `escript` and `clang` recorded; `docs/m4-simulation.md` §SM12 to §SM28).
 
 It joined the gates on 2026-12-15 (`docs/releasing.md` §RL22.12, Dgmk93):
 two regressions got past every gate because nothing ran it. The script puts
 the devbox's tools on `PATH` itself and is run outside the devbox: the
-recorded backend's native build holds an RPATH from the environment it was
+recorded native build holds an RPATH from the environment it was
 made in (§RL22.7).
 
     harness/simulation.py

@@ -25,14 +25,12 @@ module Terminal.Beam exposing
 {-| The BEAM half of `geng make`, for a project whose outline says
 `target = "beam"`.
 
-The backend for that target is not in the compiler binary: it is
-`packages/beam-backend`, a Geng package this front end imports (D382). So a `beam`
-build is this process running the binary with `GENG_STAGE_WRITE=passed:dir`,
-which stops it after the passes with the program's Core in a directory, and
-then everything else here — one command for the person who typed it, and the
+The backend for that target is `internal/beam-backend` (D382). A `beam` build
+is the front end's, stopped before the passes with `GENG_STAGE_WRITE=front:dir`
+and the program's Core in a directory, and then everything else here, the passes among it (`Terminal.Passes`, §SH24) — one command for the person who typed it, and the
 seam `m2-seam.md` §DS5 built underneath (geng-lang `m2-beam.md` §BM23, §BM24).
 
-    geng make Main                  the binary, and then
+    geng make Main                  the front end, and then
       app.otp/src/*.erl             linked and emitted
       app.otp/src/geng_rt.erl, ...  the runtime, which this compiler carries
       app.otp/ebin/*.beam           erlc, over those and each package's Ext
@@ -56,7 +54,7 @@ a release and `erl -pa` all want the directory rather than the one file (D384,
 D388). **The directory is an OTP application** (D433, `m2-otp-app.md` §OA8):
 `ebin/` and `src/` as every BEAM build tool lays one out, and the whole build
 is the one application, named by the manifest's `name` and `version` (D432).
-`<output>.otp/geng-build/` is the build's own scratch — the passed Core and the
+`<output>.otp/geng-build/` is the build's own scratch — the front end's Core and the
 build's Erlang tools — and it goes when the build succeeds.
 
 -}
@@ -79,8 +77,8 @@ import SemanticVersion
 import Task exposing (Task)
 import Terminal.BackendWorker as BackendWorker
 import Terminal.Ending as Ending
-import WebStream
-import WebStream.Log
+import Terminal.Output as Output exposing (Output)
+import Terminal.Passes as Passes
 
 
 {-| Whether this project is built for the `beam` target, which is what sends
@@ -340,7 +338,7 @@ A name with no separator in it is what a spawn resolves on `PATH`, so the
 default needs no lookup of its own. The environment layer is there because a
 toolchain is a property of the machine and not of the project — which is also
 why there is no `geng.toml` key for it, a committed file being the wrong place
-for one machine's paths — and `GENG_BIN` is the precedent.
+for one machine's paths — and `GENG_CC` is the precedent.
 -}
 toolchain : Dict String String -> { erlc : Maybe String, escript : Maybe String, debugInfo : Bool } -> Toolchain
 toolchain envVars flags =
@@ -360,13 +358,14 @@ chosen flag fromEnv fallback =
             Maybe.withDefault fallback fromEnv
 
 
-{-| What the compiler binary is run with, so that it stops after the passes and
+{-| What the front end is asked with, so that it stops before the passes and
 leaves this process the Core.
 
-**A build refuses to start when either switch is already set**, rather than
-overriding it: `GENG_STAGE_WRITE` is a developer's switch as much as this
-build's (`Core.Stage`), and silently taking it over would make a staged run of
-a `beam` project write somewhere the person did not ask for.
+**A build refuses to start when `GENG_STAGE_READ` is already set**, rather
+than overriding it. `Main.beamMake` does not get here when `GENG_STAGE_WRITE`
+is set: a stage asked for stops the build there, as for native (§NA20;
+geng-lang `m4-self-host.md` §SH20), so the refusal of it below is for a caller
+that skips that check.
 -}
 stageEnvironment : (Path -> String) -> Dict String String -> Plan -> Result Report (Dict String String)
 stageEnvironment toString envVars thePlan =
@@ -378,7 +377,7 @@ stageEnvironment toString envVars thePlan =
                     Nothing
                     (PP.verticalBlock
                         [ PP.words
-                            (name ++ " is set in this environment, and a build for the beam target sets GENG_STAGE_WRITE itself: the backend is not in the compiler binary, so the build stops at the passed Core and finishes here.")
+                            (name ++ " is set in this environment, and a build for the beam target sets GENG_STAGE_WRITE itself: it stops at the Core before the passes and finishes from there.")
                         , PP.empty
                         , PP.words "Unset it, or build this project for the js target."
                         ]
@@ -391,7 +390,7 @@ stageEnvironment toString envVars thePlan =
         taken "GENG_STAGE_READ"
 
     else
-        Ok (Dict.singleton "GENG_STAGE_WRITE" ("passed:" ++ toString thePlan.stage))
+        Ok (Dict.singleton "GENG_STAGE_WRITE" ("front:" ++ toString thePlan.stage))
 
 
 {-| The build's scratch directory, made afresh, and nothing else touched.
@@ -523,7 +522,7 @@ implementation is `src/Ext/<module>.erl` in the package that declares it
 type alias Config =
     { fs : FileSystem.Permission
     , cp : ChildProcess.Permission
-    , stderr : WebStream.Writable Bytes
+    , stderr : Output
     , toString : Path -> String
     , tools : Toolchain
     , packages : Array Path
@@ -629,7 +628,7 @@ buildStage config thePlan =
             (\emitted ->
                 when emitted is
                     Refused why ->
-                        WebStream.Log.string config.stderr why
+                        Output.string config.stderr why
                             |> Task.onError (\_ -> Task.succeed {})
                             |> Task.andThen (\_ -> abandon config.fs thePlan)
                             |> Task.map (\_ -> 1)
@@ -729,11 +728,13 @@ serve fs fromString request =
                     paths (fromString asked.escript)
             in
             read trouble fs thePlan.stage
+                |> Task.andThen (\files -> Passes.passed fs Dict.empty files)
+                |> Task.andThen (\p -> Passes.linked fs { language = Core.ExternErlang, bodies = False } p)
                 |> Task.andThen
-                    (\files ->
+                    (\program ->
                         when
-                            Build.link Core.ExternErlang files
-                                |> Result.andThen (\program -> Result.map (\emitted -> { program = program, emitted = emitted }) (Build.emitWith asked.direct program))
+                            Build.emitWith asked.direct program
+                                |> Result.map (\emitted -> { program = program, emitted = emitted })
                         is
                             Err why ->
                                 Task.succeed (answer "refused" (Encode.string why))

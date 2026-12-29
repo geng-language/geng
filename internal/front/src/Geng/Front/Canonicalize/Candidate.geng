@@ -1,0 +1,150 @@
+module Geng.Front.Canonicalize.Candidate exposing (check)
+
+{-| `Canonicalize/Candidate.hs`: a `@candidate` asks something, is not
+exposed, and nothing in the module calls it (geng-lang `m4-self-host.md`
+§SH40).
+
+@docs check
+
+-}
+
+import Geng.Front.Canonical as Can
+import Geng.Front.Canonicalize.Error as Error exposing (Error)
+import Geng.Front.Result as R
+
+
+type alias Res w a =
+    R.Result w Error a
+
+
+{-| The module's candidates, its definitions and its instances' methods. -}
+check : Can.ModuleName -> Can.Exports -> Array (Can.Located String) -> Array Can.Def -> Array Can.Def -> Res w {}
+check home exports candidates defs methods =
+    let
+        named =
+            Array.map .value candidates
+    in
+    R.foldM (\_ d -> asksSomething named d) {} defs
+        |> R.andThen
+            (\_ ->
+                R.foldM
+                    (\_ c ->
+                        if isExposed exports c.value then
+                            R.throw (Error.CandidateExposed { region = c.region, name = c.value })
+
+                        else
+                            R.ok {}
+                    )
+                    {}
+                    candidates
+            )
+        |> R.andThen
+            (\_ ->
+                if Array.isEmpty named then
+                    R.ok {}
+
+                else
+                    R.foldM (\_ e -> unused home named e) {} (Array.mapAndFlatten defExprs (defs ++ methods))
+            )
+
+
+isExposed : Can.Exports -> String -> Bool
+isExposed exports name =
+    when exports is
+        Can.ExportEverything _ ->
+            True
+
+        Can.Export entries ->
+            Array.any (\e -> e.key == name) entries
+
+
+asksSomething : Array String -> Can.Def -> Res w {}
+asksSomething named def =
+    when def is
+        Can.TypedDef d ->
+            if Array.member d.name.value named && not (Array.any (\r -> r.predicate /= Nothing) d.refinements) then
+                R.throw (Error.CandidateAsksNothing { region = d.name.region, name = d.name.value })
+
+            else
+                R.ok {}
+
+        _ ->
+            R.ok {}
+
+
+unused : Can.ModuleName -> Array String -> Can.Expr -> Res w {}
+unused home named e =
+    when e.value is
+        Can.VarTopLevel v ->
+            if v.home == home && Array.member v.name named then
+                R.throw (Error.CandidateUsed { region = e.region, name = v.name })
+
+            else
+                R.ok {}
+
+        _ ->
+            R.ok {}
+
+
+{-| `NodeId.defExprs`: every expression of a definition, each before the
+ones inside it.
+-}
+defExprs : Can.Def -> Array Can.Expr
+defExprs def =
+    when def is
+        Can.Def d ->
+            exprs d.body
+
+        Can.TypedDef d ->
+            exprs d.body
+
+
+exprs : Can.Expr -> Array Can.Expr
+exprs e =
+    Array.pushFirst e
+        (when e.value is
+            Can.Array items ->
+                Array.mapAndFlatten exprs items
+
+            Can.Negate inner ->
+                exprs inner
+
+            Can.Annotated a ->
+                exprs a.expr
+
+            Can.Binop b ->
+                exprs b.left ++ exprs b.right
+
+            Can.Lambda l ->
+                exprs l.body
+
+            Can.Call c ->
+                Array.mapAndFlatten exprs (Array.pushFirst c.function c.args)
+
+            Can.If i ->
+                Array.mapAndFlatten (\b -> exprs b.condition ++ exprs b.branch) i.branches ++ exprs i.final
+
+            Can.Let l ->
+                defExprs l.def ++ exprs l.body
+
+            Can.LetRec l ->
+                Array.mapAndFlatten defExprs l.defs ++ exprs l.body
+
+            Can.LetDestruct l ->
+                exprs l.value ++ exprs l.body
+
+            Can.Case c ->
+                exprs c.subject ++ Array.mapAndFlatten (\b -> exprs b.body) c.branches
+
+            Can.Access a ->
+                exprs a.record
+
+            Can.Update u ->
+                exprs u.record ++ Array.mapAndFlatten (\f -> exprs f.value.value) u.fields
+
+            Can.Record fields ->
+                Array.mapAndFlatten (\f -> exprs f.value) fields
+
+            _ ->
+                []
+        )

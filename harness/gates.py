@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run every gate at once, each into a log of its own.
 
-    ./harness/gates.py                    # all twenty-three, fmt-fuzz among them
+    ./harness/gates.py                    # all twenty-six, fmt-fuzz among them
     ./harness/gates.py --release          # and the release set: gen, semver-oracle, suites-optimize
     ./harness/gates.py --build            # `devbox run build` in the fork first
     ./harness/gates.py -g core-golden -g fmt
@@ -106,9 +106,20 @@ GATES = {
     "embed": ["embed.py"],
     "scaling": ["scaling.py"],
     # harness/simulation/check.sh: the simulation build and `geng simulate`
-    # beyond what a corpus case can hold (m4-simulation.md §SM12-§SM24;
+    # beyond what a corpus case can hold (m4-simulation.md §SM12-§SM28;
     # releasing.md Dgmk93).
     "simulation": ["simulation.py"],
+    # The bootstrap from the released compiler compiler/stage0.env pins:
+    # stages 1, 2 and 3 cold, and stage 3 is stage 2 byte for byte
+    # (m4-self-host.md §SH11, Dnene185).
+    "stage0": ["stage0.py"],
+    # What geng prints when it refuses, in every form, and the wording of every
+    # error it has (m4-self-host.md §SH91, Dnene234).
+    "reports": ["reports.py"],
+    # A few programs' JavaScript held to recordings, and the backend in Geng to
+    # the binary's own over the corpus, every file byte for byte, dev and
+    # --optimize (m4-self-host.md §SH17 and §SH91, Dnene190).
+    "js": ["js.py"],
     # What the compiler writes for other programs: every accept case's source
     # map and every reject case's JSON report, read back strictly
     # (m4-test-gaps.md §TG6.3).
@@ -127,7 +138,7 @@ GATES = {
 }
 # The gates a run leaves out unless `--release` or `-g` names them.
 RELEASE = ("gen", "semver-oracle", "suites-optimize")
-TAKES_JOBS = {"run", "optimize", "core-golden", "fmt", "wire", "cache", "suites", "beam", "embed", "scaling", "outputs", "rehearse", "fmt-fuzz", "gen", "suites-optimize"}
+TAKES_JOBS = {"run", "optimize", "core-golden", "fmt", "wire", "cache", "suites", "beam", "embed", "scaling", "reports", "js", "outputs", "rehearse", "fmt-fuzz", "gen", "suites-optimize"}
 
 
 # Gates that fail under load, and so run alone (Dgmk143): `suites` and
@@ -153,7 +164,7 @@ FIRST_WALL = {
     "run": 5080, "optimize": 2229, "core-golden": 1699, "fmt": 2092, "native": 520,
     "wire": 1182, "cache": 1692, "proto": 16, "resolve": 62, "refine": 211,
     "oracle": 214, "own": 207, "quad": 50, "browser": 310, "docs": 120, "suites": 135,
-    "beam": 1080, "embed": 2137, "scaling": 2113, "simulation": 600, "outputs": 600, "rehearse": 3800, "fmt-fuzz": 2100,
+    "beam": 1080, "embed": 2137, "scaling": 2113, "simulation": 600, "stage0": 70, "reports": 110, "js": 1500, "outputs": 600, "rehearse": 3800, "fmt-fuzz": 2100,
     "gen": 1500, "semver-oracle": 90, "suites-optimize": 600,
 }  # fmt: skip
 

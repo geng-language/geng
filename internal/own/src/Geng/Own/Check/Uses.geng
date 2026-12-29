@@ -167,7 +167,7 @@ etaExpand arity e =
                                 Just { params = f.args, result = f.result }
 
                             else if Array.length f.args > missing then
-                                Just { params = Array.takeFirst missing f.args, result = Core.TFun { args = Array.dropFirst missing f.args, result = f.result } }
+                                Just { params = Array.takeFirst missing f.args, result = Core.tFun { args = Array.dropFirst missing f.args, result = f.result } }
 
                             else
                                 Nothing
@@ -951,7 +951,7 @@ two places give one, the first. -}
 match : Core.Type -> Core.Type -> Dict String Core.Type
 match a b =
     when a is
-        TVar n ->
+        TVar { name = n } ->
             Dict.singleton n b
 
         TCon x ->
@@ -1016,7 +1016,7 @@ or result types.
 dataVars : Core.Type -> Array String
 dataVars t =
     when t is
-        TVar n ->
+        TVar { name = n } ->
             [ n ]
 
         TCon { args } ->
@@ -1035,7 +1035,7 @@ dataVars t =
 ftv : Core.Type -> Array String
 ftv t =
     when t is
-        TVar n ->
+        TVar { name = n } ->
             [ n ]
 
         TCon { args } ->
@@ -1056,7 +1056,7 @@ function's, whose values the function only takes or makes. -}
 heldVars : Core.Type -> Array String
 heldVars t =
     when t is
-        TVar n ->
+        TVar { name = n } ->
             [ n ]
 
         TCon { args } ->

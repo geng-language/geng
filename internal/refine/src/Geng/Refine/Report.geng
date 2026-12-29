@@ -33,8 +33,11 @@ leaves `Int`, `rewrite` a form that says the same and stays inside it.
 (§WR11; added at version 1). `about.kind` is
 one of `argument`, `result`, `callback-result`, `callback`, `refinements`,
 `own-refinements`, `loop-invariant`, `type-invariant`, `arithmetic`,
-`fallback`, `not-a-fallback`, `unused-reason` and `reason-without-words`,
-with the fields each names, and `about.text` the report's words for it.
+`fallback`, `not-a-fallback`, `unused-reason`, `reason-without-words`,
+`termination` (`through`, the function the recursion goes through; added at
+version 1, `m4-lemmas.md` §LM8) and `trusted` (`of`, the `@trusted`
+function whose promise of its result is assumed and not checked; added at
+version 1, §LM13), with the fields each names, and `about.text` the report's words for it.
 
 A field is added with the version unchanged; one removed or changed in
 meaning raises it.
@@ -213,6 +216,12 @@ about a =
                         else
                             [ { key = "type", value = o.width } ]
                        )
+                    ++ (if o.unfolded == "" then
+                            []
+
+                        else
+                            [ { key = "unfolded", value = o.unfolded } ]
+                       )
                 )
 
         InvariantLost o ->
@@ -223,6 +232,23 @@ about a =
 
                         else
                             [ { key = "type", value = o.width } ]
+                       )
+                )
+
+        MeasureLooksAt o ->
+            kind "measure-looks-at"
+                ([ { key = "operation", value = o.kind }, { key = "written", value = o.text }, { key = "measure", value = o.measure } ]
+                    ++ (if o.width == "Int" then
+                            []
+
+                        else
+                            [ { key = "type", value = o.width } ]
+                       )
+                    ++ (if o.unfolded == "" then
+                            []
+
+                        else
+                            [ { key = "unfolded", value = o.unfolded } ]
                        )
                 )
 
@@ -237,6 +263,18 @@ about a =
 
         ReasonWithoutWords text ->
             kind "reason-without-words" [ { key = "reason", value = text } ]
+
+        Termination callee ->
+            kind "termination" [ { key = "through", value = callee } ]
+
+        Trusted name ->
+            kind "trusted" [ { key = "of", value = name } ]
+
+        Lemma name ->
+            kind "lemma" [ { key = "definition", value = name } ]
+
+        LemmaAnswerRead name ->
+            kind "lemma-answer-read" [ { key = "lemma", value = name } ]
 
 
 {-| The goals of a document `json` wrote, or why it is not one: of another
@@ -376,10 +414,11 @@ aboutDecoder =
                         D.map TypeInvariant (s "type")
 
                     "arithmetic" ->
-                        D.map3 (\k text width -> Obligation { kind = k, text = text, width = width })
+                        D.map4 (\k text width unfolded -> Obligation { kind = k, text = text, width = width, unfolded = unfolded })
                             (s "operation")
                             (s "written")
                             (D.maybe (s "type") |> D.map (Maybe.withDefault "Int"))
+                            (D.maybe (s "unfolded") |> D.map (Maybe.withDefault ""))
 
                     "invariant-lost" ->
                         D.map4 (\k text width loop -> InvariantLost { kind = k, text = text, width = width, loop = loop })
@@ -387,6 +426,14 @@ aboutDecoder =
                             (s "written")
                             (D.maybe (s "type") |> D.map (Maybe.withDefault "Int"))
                             (s "loop")
+
+                    "measure-looks-at" ->
+                        D.map5 (\k text width unfolded measure -> MeasureLooksAt { kind = k, text = text, width = width, unfolded = unfolded, measure = measure })
+                            (s "operation")
+                            (s "written")
+                            (D.maybe (s "type") |> D.map (Maybe.withDefault "Int"))
+                            (D.maybe (s "unfolded") |> D.map (Maybe.withDefault ""))
+                            (s "measure")
 
                     "fallback" ->
                         D.map4 (\k text reason words -> Fallback { kind = k, text = text, meantReason = reason, meantWords = words })
@@ -403,6 +450,18 @@ aboutDecoder =
 
                     "reason-without-words" ->
                         D.map ReasonWithoutWords (s "reason")
+
+                    "termination" ->
+                        D.map Termination (s "through")
+
+                    "trusted" ->
+                        D.map Trusted (s "of")
+
+                    "lemma" ->
+                        D.map Lemma (s "definition")
+
+                    "lemma-answer-read" ->
+                        D.map LemmaAnswerRead (s "lemma")
 
                     _ ->
                         D.fail ("no about of kind " ++ kind)

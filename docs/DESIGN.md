@@ -1086,7 +1086,9 @@ gated on byte-identical Core.
   lifetime"). D797, 2026-10-20: the Haskell front end stays through
   refinement types, whose checker is written in Geng over Core, and through a
   difficult native application after them; the self-hosted front end is
-  ported after both.*
+  ported after both.* *Started 2026-12-18 on the branch `compiler`, as a
+  survey (`docs/m4-self-host.md`): bootstrapped from an installed 0.1.0,
+  in six phases, the solver measured first.*
 - **M5 · WASM**, and the runtime/effect layer per target.
 - **M6 · JVM** (D173, `docs/jvm.md`). *Added 2026-09-13.* Deferred, not
   optional: every milestone before it is held to `jvm.md` §V5.

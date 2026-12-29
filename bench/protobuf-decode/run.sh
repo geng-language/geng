@@ -8,7 +8,6 @@ here="$(cd "$(dirname "$0")" && pwd)"
 repo="$(cd "$here/../.." && pwd)"
 label="${1:-now}"
 export PATH="$repo/.devbox/nix/profile/default/bin:$PATH"
-export GENG_BIN="$repo/compiler/geng"
 rounds="${ROUNDS:-10}"
 build="$(mktemp -d)"
 trap 'rm -rf "$build"' EXIT
@@ -19,7 +18,7 @@ for variant in "none 0 0" "decode $rounds 0" "canonical 0 $rounds"; do
     sed -e "s/DECODE/$2/" -e "s/CANONICAL/$3/" src/Main.geng >"$build/$1/src/Main.geng"
     cp "$repo/corpus/accept/protobuf-messages/src/Demo.geng" "$build/$1/src/"
     sed -e '/^source-directories = /d' -e "s#path = \"../../#path = \"$repo/#g" geng.toml >"$build/$1/geng.toml"
-    (cd "$build/$1" && node "$repo/compiler/app" make Main --optimize --output="../app-$1" >/dev/null)
+    (cd "$build/$1" && "$repo/compiler/app" make Main --optimize --output="../app-$1" >/dev/null)
 done
 for v in none decode canonical; do
     for i in 1 2 3; do

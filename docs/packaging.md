@@ -81,8 +81,8 @@ exposed = ["Basics", "Array", "Dict", "..."]
 ```
 
 `exposed` names the package's own modules. One that is a dependency's is
-refused, since nothing could import it from this package (Dgmk135,
-`releasing.md` §RL23).
+refused, since nothing could import it from this package (Dnene219,
+`m4-self-host.md` §SH64).
 
 **`runtime` is declared** because nothing in the source implies it: a package
 that only *names* `Time.now` works on every executing runtime, and one that
@@ -152,7 +152,8 @@ A `.gengpkg` archive containing, per module:
 the class set semver-relevant: adding a function field to a transparent record
 removes `Eq` from it, which is a breaking change to every downstream
 `Dict Foo v`. Gren has the machinery (`terminal/Package/Diff.hs`, `Bump.hs`) and
-it has to be taught this.
+it has to be taught this. *It was on 2026-12-25 (Dnene221,
+`m4-self-host.md` §SH69); 0.1.0 does not compare them.*
 
 ## K5 · Protobuf — **DECIDED**
 

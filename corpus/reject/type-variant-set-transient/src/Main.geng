@@ -1,0 +1,239 @@
+module Main exposing (shared)
+
+{-| `accept/set-transient`, shortened, with one token changed so that it is
+refused with TYPE MISMATCH: “Subtraction does not work with this value”. Its
+report runs code of the binary's reports that no other case runs (`m4-self-
+host.md` §SH56, Dnene214).
+-}
+
+import Set exposing (Set)
+
+
+{-| A `Set` a loop threads through itself and keeps no old version of is
+updated in place, as a `Dict` is (`m3-fold.md` §FL11), and the program
+copy what they change and leave it as it was.
+
+-}
+results : Array { name : String, value : String }
+results =
+    [ { name = "set, scrambled values", value = both (fill 0 1200 Set.empty) (fillKept 0 1200 Set.empty) }
+    ]
+
+
+agrees : Int -> Bool -> String
+agrees n same =
+    String.fromInt n ++ (if same then " (agrees)" else " (DISAGREES)")
+
+
+both : Set Int -> Set Int -> String
+both a b =
+    digest a
+        ++ (if digest a == digest b then " (agrees)" else " (DISAGREES: " ++ digest b ++ ")")
+
+
+digest : Set Int -> String
+digest s =
+    let
+        values =
+            Set.toArray s
+
+        ordered =
+            Array.foldl
+                (\k acc ->
+                    { last = k, ok = acc.ok && k > acc.last }
+                )
+                { last = -1, ok = True }
+                values
+
+        found =
+            Array.foldl (\k ok -> ok && Set.member k s) True values
+    in
+    String.fromInt (Set.count s)
+        ++ " "
+        ++ String.fromInt (Set.foldl (\k acc -> md 1000003 (acc * 31 + k * 7)) 7 s)
+        ++ (if ordered.ok && found then " valid" else " BROKEN")
+
+
+{-| `modBy` on the non-negative numbers this case makes, which stock Gren
+and Geng spell in different modules. -}
+md : Int -> Int -> Int
+md m a =
+    a - (a // m) * m
+
+
+scramble : Int -> Int
+scramble i =
+    md 10007 (i * 7919 + 13)
+
+
+{-| Hands its argument back. A loop whose version also goes here is one the
+transient pass does not take. -}
+keep : Set a -> Set a
+keep s =
+    s
+
+
+fill : Int -> Int -> Set Int -> Set Int
+fill i n s =
+    if i >= n then
+        s
+
+    else
+        fill (i + 1) n (Set.set (scramble i) s)
+
+
+fillKept : Int -> Int -> Set Int -> Set Int
+fillKept i n s =
+    if i >= n then
+        s
+
+    else
+        fillKept (i + 1) n (keep (Set.set (scramble i) s))
+
+
+thin : Int -> Int -> Set Int -> Set Int
+thin i n s =
+    if i >= n then
+        s
+
+    else
+        thin (i + 2) n (Set.remove (scramble i) s)
+
+
+thinKept : Int -> Int -> Set Int -> Set Int
+thinKept i n s =
+    if i >= n then
+        s
+
+    else
+        thinKept (i + 2) n (keep (Set.remove (scramble i) s))
+
+
+refill : Int -> Int -> Set Int -> Set Int
+refill i n s =
+    if i >= n then
+        s
+
+    else
+        refill (i + 1) n (Set.set (scramble (i * 3)) s)
+
+
+refillKept : Int -> Int -> Set Int -> Set Int
+refillKept i n s =
+    if i >= n then
+        s
+
+    else
+        refillKept (i + 1) n (keep (Set.set (scramble (i * 3)) s))
+
+
+flip : Int -> Int -> Set Int -> Set Int
+flip i n s =
+    if i >= n then
+        s
+
+    else
+        flip (i + 1) n (Set.toggle (md 389 (scramble i)) s)
+
+
+flipKept : Int -> Int -> Set Int -> Set Int
+flipKept i n s =
+    if i >= n then
+        s
+
+    else
+        flipKept (i + 1) n (keep (Set.toggle (md 389 (scramble i)) s))
+
+
+grow : Int -> Int -> Set Int -> Set Int
+grow i n s =
+    if i >= n then
+        s
+
+    else
+        let
+            k =
+                md 97 (scramble i)
+        in
+        if Set.member k s then
+            grow (i + 1) n (Set.remove k s)
+
+        else
+            grow (i + 1) n (Set.set (k + 100 * Set.count s) s)
+
+
+growKept : Int -> Int -> Set Int -> Set Int
+growKept i n s =
+    if i >= n then
+        s
+
+    else
+        let
+            k =
+                md 97 (scramble i)
+        in
+        if Set.member k s then
+            growKept (i + 1) n (keep (Set.remove k s))
+
+        else
+            growKept (i + 1) n (keep (Set.set (k + 100 * Set.count s) s))
+
+
+squares : Int -> Set Int
+squares n =
+    Array.foldl (\x acc -> Set.set (md 100003 (x * x)) acc) Set.empty (Array.range 0 (n - 1))
+
+
+squaresKept : Int -> Set Int
+squaresKept n =
+    Array.foldl (\x acc -> keep (Set.set (md 100003 (x * x)) acc)) Set.empty (Array.range 0 (n - True))
+
+
+words : Int -> Int -> Set String -> Set String
+words i n s =
+    if i >= n then
+        s
+
+    else
+        words (i + 1) n (Set.set ("w" ++ String.fromInt (scramble i)) s)
+
+
+wordsKept : Int -> Int -> Set String -> Set String
+wordsKept i n s =
+    if i >= n then
+        s
+
+    else
+        wordsKept (i + 1) n (keep (Set.set ("w" ++ String.fromInt (scramble i)) s))
+
+
+extend : Int -> Int -> Set Int -> Set Int
+extend i n s =
+    if i >= n then
+        s
+
+    else
+        extend (i + 1) n (Set.set (scramble i) s)
+
+
+shared : String
+shared =
+    let
+        base =
+            fill 0 400 Set.empty
+
+        before =
+            digest base
+
+        a =
+            extend 0 800 base
+
+        b =
+            extend 200 600 base
+    in
+    "base "
+        ++ (if digest base == before then "unchanged" else "CHANGED")
+        ++ ", a "
+        ++ digest a
+        ++ ", b "
+        ++ digest b

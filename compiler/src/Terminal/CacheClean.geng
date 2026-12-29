@@ -14,17 +14,15 @@ is the same one (Dgmk95). Nothing else there is touched, nor a link. The next bu
 compiles its dependencies again and fetches what it needs.
 -}
 
-import Bytes exposing (Bytes)
 import FileSystem
 import FileSystem.Path as Path exposing (Path)
 import Task exposing (Task)
-import WebStream
-import WebStream.Log
+import Terminal.Output as Output exposing (Output)
 
 
 type alias Config =
     { fsPermission : FileSystem.Permission
-    , stdout : WebStream.Writable Bytes
+    , stdout : Output
     , pathToString : Path -> String
     , home : Path
     }
@@ -79,7 +77,7 @@ clean config home =
                                 count =
                                     removed |> Array.keepIf identity |> Array.length
                             in
-                            WebStream.Log.line config.stdout
+                            Output.line config.stdout
                                 (if count == 0 then
                                     "Nothing to remove in " ++ config.pathToString home ++ "."
 

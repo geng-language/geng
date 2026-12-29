@@ -1,0 +1,69 @@
+module Main exposing (results)
+
+{-| `accept/refined-fields`, shortened, with one token changed so that it is
+refused with TYPE MISMATCH: “This `move` record does not have a `index`
+field”. Its report runs code of the binary's reports that no other case runs
+(`m4-self-host.md` §SH56, Dnene214).
+-}
+
+type alias Move =
+    { items : Array Int
+    }
+
+
+first : (items : Array Int where Array.length items > 0) -> Move
+first items =
+    { items = items, index = 0 }
+
+
+next : Move -> Move
+next move =
+    if move.index + 1 < Array.length move.items then
+        { move | index = move.index + 1 }
+
+    else
+        move
+
+
+apply : Move -> Int
+apply move =
+    Array.getProven move.index move.items
+
+
+walk : Move -> Array Int -> Array Int
+walk move seen =
+    if move.index + 1 >= Array.length move.items then
+        Array.pushLast (apply move) seen
+
+    else
+        walk (next move) (Array.pushLast (apply move) seen)
+
+
+type alias Span =
+    { start : Int where 0 <= start, end : Int where start <= end }
+
+
+width : Span -> Int
+width span =
+    need (span.end - span.start)
+
+
+need : (n : Int where n >= 0) -> Int
+need n =
+    n
+
+
+inline : { items : Array Int, index : Int where 0 <= index && index < Array.length items } -> Int
+inline r =
+    Array.getProven r.index r.items
+
+
+results : Array { name : String, value : String }
+results =
+    let
+        start =
+            first [ 3, 1, 4, 1, 5 ]
+    in
+    [ { name = "first", value = String.fromInt (apply start) }
+    , { name = "a span's width", value = String.fromInt (width { start = 2, end = [ 1 ] }) }
+    ]

@@ -1,0 +1,30 @@
+module Terminal exposing (Configuration, initialize)
+
+{-| Node's `Terminal` for the native command line, over `os`: what the command
+line uses of it, by the same names (geng-lang `docs/m4-self-host.md` §SH81,
+§SH86).
+-}
+
+import Os.Terminal
+import Task exposing (Task)
+
+
+type alias Configuration =
+    { permission : Os.Terminal.Permission
+    , columns : Int
+    , rows : Int
+    }
+
+
+{-| `Nothing` unless standard input and output are both a terminal. -}
+@capability
+initialize : Task x (Maybe Configuration)
+initialize =
+    Task.await Os.Terminal.initialize <| \made ->
+        when made is
+            Just permission ->
+                Os.Terminal.size permission
+                    |> Task.map (\size -> Just { permission = permission, columns = size.columns, rows = size.rows })
+
+            Nothing ->
+                Task.succeed Nothing

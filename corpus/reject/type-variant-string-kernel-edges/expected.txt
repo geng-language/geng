@@ -1,0 +1,26 @@
+-- TYPE MISMATCH ------------------------------------------------- src/Main.geng
+
+The 2nd pattern in this `when` does not match the previous ones.
+
+16|     when String.popFirst s is
+17|         Just { first, rest } ->
+18|             String.fromInt (Char.toCode first) ++ " " ++ show rest
+19|
+20|>        (Just 0) ->
+21|             "Nothing"
+
+The 2nd pattern is trying to match `Just` values of type:
+
+    Maybe number
+
+But all the previous patterns match:
+
+    Maybe { first : Char, rest : String }
+
+Hint: Only a type in `Num` works here.
+
+Note: A `when` expression can only handle one type of value, so you may want to
+use `geng help hint custom-types` to handle “mixing” types.
+
+
+Detected problems in 1 module.

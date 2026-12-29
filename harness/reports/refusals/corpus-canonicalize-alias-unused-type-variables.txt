@@ -1,0 +1,25 @@
+=== color output, exit 1
+Compiling ...
+Detected problems in 1 module.
+
+=== color error
+\e[0;36m-- UNUSED TYPE VARIABLES ----------------------------------------- src/Main.geng\e[0m
+
+Type variables a and b are unused in the `A` definition.
+
+18|\e[0;91m>\e[0mtype alias A a b =
+19|\e[0;91m>\e[0m    { x : Int }
+
+I recommend removing \e[0;33ma\e[0m and \e[0;33mb\e[0m from the declaration, like this:
+
+    type alias \e[0;92mA\e[0m = ...
+
+Why? Well, if I allowed `type alias Height a = Float` I would need to answer
+some weird questions. Is `Height Bool` the same as `Float`? Is `Height Bool` the
+same as `Height Int`? My solution is to not need to ask them!
+
+
+=== json output, exit 1
+
+=== json error
+{"type":"compile-errors","errors":[{"path":"<case>/project/src/Main.geng","name":"Main","problems":[{"title":"UNUSED TYPE VARIABLES","region":{"start":{"line":18,"column":1},"end":{"line":19,"column":16}},"message":["Type variables a and b are unused in the `A` definition.\n\n18|>type alias A a b =\n19|>    { x : Int }\n\nI recommend removing a and b from the declaration, like this:\n\n    type alias A = ...\n\nWhy? Well, if I allowed `type alias Height a = Float` I would need to answer\nsome weird questions. Is `Height Bool` the same as `Float`? Is `Height Bool` the\nsame as `Height Int`? My solution is to not need to ask them!"]}]}]}

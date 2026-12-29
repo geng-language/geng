@@ -1,0 +1,76 @@
+module Main exposing (Run, closed, control, controlDropped, main, runText, runsOf)
+
+{-| What runs of `Bytes` hold, in order (`m4-lemmas.md` §LM46): a measure
+folding the runs to the bytes they send, `Bytes.flatten [ acc, r.bytes ]`,
+and predicates that join two `Bytes` as code does, `Bytes.flatten [ a, b ]`.
+`runsOf` splits bytes into runs at each control byte, each run carrying the
+bytes it sends, and is proved to send exactly the bytes given, by the
+invariant that the runs and the text so far are the bytes up to the turns.
+`controlDropped` leaves the control byte out of its run, and is refuted.
+-}
+
+import Bytes exposing (Bytes)
+import Task exposing (Task)
+import UInt8
+
+
+main : Task Never {}
+main =
+    Task.succeed {}
+
+
+type alias Run =
+    { control : Bool, bytes : Bytes }
+
+
+{-| The bytes runs send, in order. -}
+@measure
+runText : Array Run -> Bytes
+runText runs =
+    Array.foldl (\r acc -> Bytes.flatten [ acc, r.bytes ]) Bytes.empty runs
+
+
+{-| The runs with the text so far closed as one, if there is any. -}
+closed : (runs : Array Run) -> (text : Array UInt8) -> (r : Array Run where runText r == Bytes.flatten [ runText runs, Bytes.fromUInt8s text ])
+closed runs text =
+    if Array.isEmpty text then
+        runs
+
+    else
+        Array.pushLast { control = False, bytes = Bytes.fromUInt8s text } runs
+
+
+{-| The text closed, and the control byte `u`'s run after it. -}
+control : (runs : Array Run) -> (text : Array UInt8) -> (u : UInt8) -> (r : Array Run where runText r == Bytes.flatten [ runText runs, Bytes.fromUInt8s (Array.pushLast u text) ])
+control runs text u =
+    Array.pushLast { control = True, bytes = Bytes.fromUInt8s [ u ] } (closed runs text)
+
+
+{-| The same, with the control byte's run empty: refuted. -}
+controlDropped : (runs : Array Run) -> (text : Array UInt8) -> (u : UInt8) -> (r : Array Run where runText r == Bytes.flatten [ runText runs, Bytes.fromUInt8s (Array.pushLast u text) ])
+controlDropped runs text u =
+    Array.pushLast { control = True, bytes = Bytes.empty } (closed runs text)
+
+
+{-| Bytes split into runs at each control byte: the runs send the bytes. -}
+runsOf : (bytes : Bytes) -> (r : Array Run where runText r == bytes)
+runsOf bytes =
+    let
+        made =
+            Array.range 0 (Bytes.length bytes - 1)
+                |> Array.foldl
+                    (\i acc ->
+                        when Bytes.get i bytes is
+                            Just u ->
+                                if UInt8.toInt u < 32 then
+                                    { runs = control acc.runs acc.text u, text = [] }
+
+                                else
+                                    { acc | text = Array.pushLast u acc.text }
+
+                            Nothing ->
+                                acc
+                    )
+                    { runs = [], text = [] }
+    in
+    closed made.runs made.text

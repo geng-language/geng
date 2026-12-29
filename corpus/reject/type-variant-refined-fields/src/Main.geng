@@ -1,0 +1,35 @@
+module Main exposing (walk)
+
+{-| `accept/refined-fields`, shortened, with one token changed so that it is
+refused with TYPE MISMATCH: “This `if` condition does not evaluate to a
+boolean value, True or False”. Its report runs code of the binary's reports
+that no other case runs (`m4-self-host.md` §SH56, Dnene214).
+-}
+
+type alias Move =
+    { items : Array Int
+    , index : Int where 0 <= index && index < Array.length items
+    }
+
+
+next : Move -> Move
+next move =
+    if move.index + 1 < Array.length move.items then
+        { move | index = move.index + 1 }
+
+    else
+        move
+
+
+apply : Move -> Int
+apply move =
+    Array.getProven move.index move.items
+
+
+walk : Move -> Array Int -> Array Int
+walk move seen =
+    if move.index + 1 / Array.length move.items then
+        Array.pushLast (apply move) seen
+
+    else
+        walk (next move) (Array.pushLast (apply move) seen)

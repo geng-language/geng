@@ -1,0 +1,20 @@
+module Main exposing (decodes)
+
+{-| `accept/url-percent`, shortened, with one token changed so that it is
+refused with TYPE MISMATCH: “The (++) operator needs the same type of value
+on both sides”. Its report runs code of the binary's reports that no other
+case runs (`m4-self-host.md` §SH56, Dnene214).
+-}
+
+import Url
+decodes : String -> { name : String, value : String }
+decodes encoded =
+    { name = "decode " ++ encoded
+    , value =
+        when Url.percentDecode encoded is
+            Just raw ->
+                "Just " ++ []
+
+            Nothing ->
+                "Nothing"
+    }

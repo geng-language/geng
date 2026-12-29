@@ -33,13 +33,13 @@ def build() -> None:
     geng = str(census.REPO / "compiler" / "geng")
     mem = census.load("memrun", census.REPO / "bench" / "memory" / "run.py")
     js = mem.run.TARGETS["geng-hs"]
-    extra = lambda out: {"GENG_BIN": geng, "GENG_ARRAYTR_CENSUS": str(out), "GENG_CORE_PASSES": PASSES}
+    extra = lambda out: {"GENG_BIN": geng, "GENG_FRONT": "binary", "GENG_ARRAYTR_CENSUS": str(out), "GENG_CORE_PASSES": PASSES}
     for name in ("self", "fmt"):
         out = OUT / f"{name}.tsv"
         out.unlink(missing_ok=True)
         p = mem.BY_NAME[name]
         where = p.project("node", js)
-        mem.sh(js.gren() + ["make", p.module, "--output=program"], where, {**js.env(), **extra(out)})
+        mem.sh(js.gren(binary=True) + ["make", p.module, "--output=program"], where, {**js.env(), **extra(out)})
         print(f"{name}: {len(out.read_text().splitlines()) if out.exists() else 0} lines", flush=True)
     suites = census.load("suites", census.REPO / "harness" / "suites.py")
     plain = suites.env

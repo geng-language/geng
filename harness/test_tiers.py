@@ -39,7 +39,7 @@ class Tiers(unittest.TestCase):
         for job in ("run:geng-c", "optimize:geng-c", "native", "embed", "run:geng-c-gc", "run:geng-c-gcc"):
             self.assertIn(job, sel.jobs)
         self.assertEqual(families(select("internal/beam-backend/src/Beam/Emit.geng")), {"beam"})
-        self.assertEqual(families(select("compiler/compiler/src/Generate/CoreJS.hs")), {"js"})
+        self.assertEqual(families(select("internal/js-backend/src/Geng/Js/Expression.geng")), {"js"})
 
     def test_a_package_extern_is_its_backend(self) -> None:
         self.assertEqual(families(select("std/log/src/Ext/geng_log.erl")), {"beam"})
@@ -49,7 +49,7 @@ class Tiers(unittest.TestCase):
         self.assertIn("suites", select("std/log/src/Ext/Log.js").jobs)
 
     def test_common_code_runs_every_family(self) -> None:
-        for path in ("compiler/src/Main.geng", "compiler/compiler/src/Core/Lint.hs", "std/core/src/Array.geng",
+        for path in ("compiler/src/Main.geng", "internal/front/src/Geng/Front/Nitpick.geng", "std/core/src/Array.geng",
                      "harness/run.py", "somewhere/new.txt"):  # fmt: skip
             sel = select(path)
             self.assertEqual(families(sel), set(tiers.FAMILIES), path)
@@ -57,7 +57,7 @@ class Tiers(unittest.TestCase):
             self.assertNotIn("run:geng-c-gc", sel.jobs, path)  # a variant is nightly's
 
     def test_a_pass_runs_the_pass_targets(self) -> None:
-        sel = select("compiler/compiler/src/Core/Pass/Float.hs")
+        sel = select("internal/passes/src/Geng/Pass/Float.geng")
         self.assertIn("run:geng-hs-without-float", sel.jobs)
         self.assertEqual(families(sel), set(tiers.FAMILIES))
 
@@ -88,8 +88,23 @@ class Tiers(unittest.TestCase):
         self.assertFalse(select("compiler/src/Main.geng").all)
 
     def test_the_parser_runs_the_fuzzers(self) -> None:
-        self.assertIn("fmt-fuzz", select("compiler/compiler/src/Parse/Expression.hs").jobs)
+        self.assertIn("fmt-fuzz", select("internal/front/src/Geng/Front/Parser/Expression.geng").jobs)
         self.assertNotIn("fmt-fuzz", select("compiler/src/Main.geng").jobs)
+
+    def test_what_builds_the_compiler_is_held_to_the_bootstrap(self) -> None:
+        for path in ("compiler/src/Main.geng", "internal/front/src/Geng/Front/Make.geng", "std/core/src/Array.geng",
+                     "internal/passes/src/Geng/Pass/Lint.geng", "internal/c-backend/src/C/Emit.geng"):  # fmt: skip
+            self.assertIn("stage0", select(path).jobs, path)
+        self.assertNotIn("stage0", select("internal/js-backend/src/Geng/Js/Name.geng").jobs)
+
+    def test_every_path_named_exists(self) -> None:
+        """A rule whose paths are gone would leave what took their place to
+        the common rule, as the compiler in Haskell's did when it was removed."""
+        root = HERE.parent
+        files = subprocess.run(["git", "ls-files"], cwd=root, capture_output=True, text=True, check=True).stdout.split("\n")
+        for patterns, _, _ in tiers.RULES:
+            for p in patterns:
+                self.assertTrue(any(tiers.fnmatch.fnmatchcase(f, p) for f in files), p)
 
     def test_every_job_named_exists(self) -> None:
         """A job the table names is a gate, or a target of `run` or

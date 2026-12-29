@@ -156,20 +156,20 @@ varLeavesSeen ds seen t =
 subst : Dict String Core.Type -> Core.Type -> Core.Type
 subst sub t =
     when t is
-        TVar n ->
+        TVar { name = n } ->
             Dict.get n sub |> Maybe.withDefault t
 
         TCon { name, args } ->
-            TCon { name = name, args = Array.map (subst sub) args }
+            Core.tCon { name = name, args = Array.map (subst sub) args }
 
         TFun { args, result } ->
-            TFun { args = Array.map (subst sub) args, result = subst sub result }
+            Core.tFun { args = Array.map (subst sub) args, result = subst sub result }
 
         TRecord { fields, row } ->
-            TRecord { fields = Array.map (\f -> { f | type_ = subst sub f.type_ }) fields, row = row, alias = Nothing }
+            Core.tRecord { fields = Array.map (\f -> { f | type_ = subst sub f.type_ }) fields, row = row, alias = Nothing }
 
         TForall { vars, constraints, body } ->
-            TForall { vars = vars, constraints = constraints, body = subst (Array.foldl Dict.remove sub vars) body }
+            Core.tForall { vars = vars, constraints = constraints, body = subst (Array.foldl Dict.remove sub vars) body }
 
 
 rowLeaf : String

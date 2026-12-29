@@ -26,14 +26,14 @@ import SemanticVersionRange
 import Task exposing (Task)
 import Terminal.Beam
 import Terminal.Help
+import Terminal.Input as Input exposing (Input)
+import Terminal.Output as Output exposing (Output)
 import Terminal.PackageInstall as PackageInstall
-import WebStream
-import WebStream.Log
 
 
 type alias Config =
-    { stdout : WebStream.Writable Bytes
-    , stdin : WebStream.Readable Bytes
+    { stdout : Output
+    , stdin : Input
     , fsPermission : FileSystem.Permission
     , cpPermission : ChildProcess.Permission
     , cacheRoot : Compiler.Paths.CacheRoot
@@ -48,7 +48,7 @@ type alias Config =
 type Error
     = AlreadyInitialized
     | FileSystemFailure FileSystem.Error
-    | PromptError WebStream.Error
+    | PromptError String
     | InstallError PackageInstall.PackageInstallError
 
 
@@ -110,10 +110,10 @@ run config =
                 if confirmed then
                     runNonInteractive config Path.empty
                         |> Task.andThen (\outline -> starter config |> Task.map (\wrote -> { outline = outline, wrote = wrote }))
-                        |> Task.andThen (\{ outline, wrote } -> WebStream.Log.line config.stdout (Report.prettyPrint { useColor = config.useColor } (made config outline wrote)))
+                        |> Task.andThen (\{ outline, wrote } -> Output.line config.stdout (Report.prettyPrint { useColor = config.useColor } (made config outline wrote)))
 
                 else
-                    WebStream.Log.line config.stdout "Ok, I won't do anything."
+                    Output.line config.stdout "Ok, I won't do anything."
             )
 
 
@@ -468,7 +468,7 @@ prettifyError err =
                     , PP.empty
                     , PP.words "The error is:"
                     , PP.empty
-                    , PP.words (WebStream.errorToString streamError)
+                    , PP.words streamError
                         |> PP.color PP.Red
                         |> PP.indent
                     , PP.empty

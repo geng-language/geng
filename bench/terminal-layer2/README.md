@@ -4,7 +4,7 @@ Two Geng programs against puritty's `vt`, which they reach by a path,
 `~/prj/puritty/vt`. Build each from its directory with this tree's front end
 and node:
 
-    node ../../../compiler/app make Main --output=out && node out
+    ../../../compiler/app make Main --output=out && node out
 
 (with `GENG_BIN` and `GENG_STD` set as `harness/run.py`'s `geng-hs` sets
 them).

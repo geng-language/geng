@@ -1,0 +1,15 @@
+module Main exposing (throughPipe)
+
+{-| `accept/closure-in-tail-loop`, shortened, with one token changed so that it
+is refused with TYPE MISMATCH: “Subtraction does not work with this value”.
+Its report runs code of the binary's reports that no other case runs
+(`m4-self-host.md` §SH56, Dnene214).
+-}
+
+throughPipe : Int -> Int -> Array ({} -> Int) -> Array ({} -> Int)
+throughPipe i n acc =
+    if i < n then
+        throughPipe (i + 1) n (Array.pushLast (i * 10 - (\x -> \_ -> x + i)) acc)
+
+    else
+        acc

@@ -121,7 +121,7 @@ def build_tool() -> None:
     suites = load("suites")
     TOOL.parent.mkdir(parents=True, exist_ok=True)
     proc = subprocess.run(
-        [node(), str(suites.FORK / "app"), "make", "Main", f"--output={TOOL}"],
+        [str(suites.FORK / "app"), "make", "Main", f"--output={TOOL}"],
         cwd=TOOL_SRC,
         env=suites.env(),
         capture_output=True,
@@ -207,7 +207,7 @@ def suite_programs() -> tuple[list[Program], list[str]]:
         project = REPO / suite.project
         for where, module, output in suite.prebuild:
             subprocess.run(
-                [node(), str(suites.FORK / "app"), "make", module, f"--output={output}"],
+                [str(suites.FORK / "app"), "make", module, f"--output={output}"],
                 cwd=REPO / where,
                 env=suites.env(),
                 capture_output=True,
@@ -218,7 +218,7 @@ def suite_programs() -> tuple[list[Program], list[str]]:
             app = project / r.output if r.output else WORK / "apps" / name
             app.parent.mkdir(parents=True, exist_ok=True)
             proc = subprocess.run(
-                [node(), str(suites.FORK / "app"), "make", r.module, f"--output={app}", "--sourcemaps"],
+                [str(suites.FORK / "app"), "make", r.module, f"--output={app}", "--sourcemaps"],
                 cwd=project,
                 env=suites.env(),
                 capture_output=True,

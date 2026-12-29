@@ -50,7 +50,7 @@ ALLOWED = REPO / "harness" / "rehearse" / "allowed.txt"
 sys.path.insert(0, str(REPO / "release"))
 
 VERSION = re.compile(r"^(\d+)\.(\d+)\.(\d+)$")
-CODE = ["*.geng", "*.hs", "*.js", "*.py", "*.sh", "*.erl", "*.c", "*.h", "*.go"]
+CODE = ["*.geng", "*.js", "*.py", "*.sh", "*.erl", "*.c", "*.h", "*.go"]
 # Records and fixtures, whose numbers are their own, and the script that
 # writes the version.
 NOT_CODE = ["vendor", "docs", "corpus", "bench", "harness/simulation/backend/recordings", "release/set-version.py"]
@@ -68,7 +68,7 @@ KNOWN = {
         )
     ]
 }
-RECORDINGS = [("hello", "out.js"), ("refused", "out.js"), ("hello-beam", "app"), ("refused-beam", "app"), ("hello-native", "app")]
+RECORDINGS = ["hello-beam", "hello-native"]
 
 
 def current(tree: Path) -> str:
@@ -152,6 +152,9 @@ def scratch(version: str) -> Path:
     (tree / "vendor").symlink_to(REPO / "vendor")
     for d in (".devbox", "compiler/.devbox"):
         shutil.copytree(REPO / d, tree / d, symlinks=True)
+    # The compiler that builds the tree's, as the last build's does here: with
+    # none, the build starts from stage 0, which the `stage0` gate holds.
+    shutil.copy2(REPO / "compiler" / "app", tree / "compiler" / "app")
     return tree
 
 
@@ -212,7 +215,7 @@ def rehearse(version: str, now: str, jobs: int, keep: bool) -> list[str]:
         if not ok and name in KNOWN:
             cases = re.findall(r"^\[ FAIL \] (\S+)$", log.read_text(), re.M)
             known = {case: why for case, since, why in KNOWN[name] if key(version) >= key(since)}
-            if cases and all(c in known for c in cases) and "bootstrap.js FAIL" not in log.read_text():
+            if cases and all(c in known for c in cases):
                 for c in cases:
                     print(f"     {version} {name}: {c} fails, as expected: {known[c]}", flush=True)
                 ok = True
@@ -226,16 +229,16 @@ def rehearse(version: str, now: str, jobs: int, keep: bool) -> list[str]:
     if not step("build", capped(["devbox", "run", "build"], "20G"), tree / "compiler", 1800):
         return failed
     said = subprocess.run(
-        ["node", "compiler/app", "--version"], cwd=tree, env={**env(), "GENG_BIN": str(tree / "compiler" / "geng")}, capture_output=True, text=True
+        ["compiler/app", "--version"], cwd=tree, env=env(), capture_output=True, text=True
     ).stdout.strip()
     if said != version:
         failed.append(f"{version}: the built compiler says {said!r}")
         print(f"FAIL {version} the built compiler says {said!r}")
         return failed
     step("core-proved", capped([sys.executable, "harness/refine.py", "-f", "core"]), tree)
-    for project, output in RECORDINGS:
+    for project in RECORDINGS:
         out = log_dir / "recorded" / project
-        if step(f"record {project}", capped(["harness/simulation/backend/record.sh", f"harness/simulation/backend/projects/{project}", str(out), output], "8G"), tree):
+        if step(f"record {project}", capped(["harness/simulation/backend/record.sh", f"harness/simulation/backend/projects/{project}", str(out)], "8G"), tree):
             recording = tree / "harness" / "simulation" / "backend" / "recordings" / project
             shutil.rmtree(recording)
             shutil.copytree(out, recording, symlinks=True)

@@ -1,0 +1,64 @@
+module Main exposing (parity)
+
+{-| `accept/mutual-tail-deep`, shortened, with one token changed so that it is
+refused with TYPE MISMATCH: “This expression is being used in an unexpected
+way”. Its report runs code of the binary's reports that no other case runs
+(`m4-self-host.md` §SH56, Dnene214).
+-}
+
+{-| Two members of one argument. -}
+parity : Int -> String
+parity n =
+    let
+        isEven k =
+            if k == 0 then
+                True
+
+            else
+                isOdd {} (k - 1)
+
+        isOdd k =
+            if k == 0 then
+                False
+
+            else
+                isEven (k - 1)
+    in
+    if isEven n then
+        "even"
+
+    else
+        "odd"
+
+
+{-| A state machine over the positions of a text whose every fifth character is
+a space: the number of words times a hundred, plus the longest word. `inSpace`
+takes three arguments and `inWord` four.
+-}
+words : Int -> Int
+words n =
+    let
+        isSpace i =
+            modBy 5 i == 4
+
+        inSpace i count longest =
+            if i >= n then
+                count * 100 + longest
+
+            else if isSpace i then
+                inSpace (i + 1) count longest
+
+            else
+                inWord (i + 1) (count + 1) longest 1
+
+        inWord i count longest length =
+            if i >= n then
+                count * 100 + max longest length
+
+            else if isSpace i then
+                inSpace (i + 1) count (max longest length)
+
+            else
+                inWord (i + 1) count longest (length + 1)
+    in
+    inSpace 0 0 0

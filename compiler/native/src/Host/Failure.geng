@@ -1,0 +1,276 @@
+module Host.Failure exposing (Failure, message, named, ofOs)
+
+{-| A failed call as node reports it: its code, such as `ENOENT`, and its words.
+The command line prints both, and its messages are the same whichever host it
+was built for (geng-lang `docs/m4-self-host.md` §SH82).
+-}
+
+import Bytes exposing (Bytes)
+import Os.Error
+
+
+type alias Failure =
+    { code : String, words : String }
+
+
+{-| What node's message is: the code, the words, and the call with its path. -}
+message : Failure -> String -> String
+message failure call =
+    failure.code ++ ": " ++ failure.words ++ ", " ++ call
+
+
+{-| An `os` error's, from the system's words for it, and from its kind when the
+words are not the system's. -}
+ofOs : Os.Error.Error -> Failure
+ofOs error =
+    when errnoOf (Bytes.fromString error.detail) is
+        0 ->
+            { code = ofKind error.kind, words = error.detail }
+
+        number ->
+            named number
+
+
+ofKind : Os.Error.ErrorKind -> String
+ofKind kind =
+    when kind is
+        Os.Error.NotFound ->
+            "ENOENT"
+
+        Os.Error.PermissionDenied ->
+            "EACCES"
+
+        Os.Error.AlreadyExists ->
+            "EEXIST"
+
+        Os.Error.NotADirectory ->
+            "ENOTDIR"
+
+        Os.Error.IsADirectory ->
+            "EISDIR"
+
+        Os.Error.DirectoryNotEmpty ->
+            "ENOTEMPTY"
+
+        Os.Error.StorageFull ->
+            "ENOSPC"
+
+        Os.Error.InvalidPath ->
+            "EINVAL"
+
+        _ ->
+            "UNKNOWN"
+
+
+@externPure(c, "geng_host_errno")
+errnoOf : Bytes -> Int
+
+
+{-| Linux's error of this number, by libuv's name and in its words, which are
+node's (`util.getSystemErrorMap`). -}
+named : Int -> Failure
+named number =
+    when number is
+        1 ->
+            { code = "EPERM", words = "operation not permitted" }
+
+        2 ->
+            { code = "ENOENT", words = "no such file or directory" }
+
+        3 ->
+            { code = "ESRCH", words = "no such process" }
+
+        4 ->
+            { code = "EINTR", words = "interrupted system call" }
+
+        5 ->
+            { code = "EIO", words = "i/o error" }
+
+        6 ->
+            { code = "ENXIO", words = "no such device or address" }
+
+        7 ->
+            { code = "E2BIG", words = "argument list too long" }
+
+        8 ->
+            { code = "ENOEXEC", words = "exec format error" }
+
+        9 ->
+            { code = "EBADF", words = "bad file descriptor" }
+
+        11 ->
+            { code = "EAGAIN", words = "resource temporarily unavailable" }
+
+        12 ->
+            { code = "ENOMEM", words = "not enough memory" }
+
+        13 ->
+            { code = "EACCES", words = "permission denied" }
+
+        14 ->
+            { code = "EFAULT", words = "bad address in system call argument" }
+
+        16 ->
+            { code = "EBUSY", words = "resource busy or locked" }
+
+        17 ->
+            { code = "EEXIST", words = "file already exists" }
+
+        18 ->
+            { code = "EXDEV", words = "cross-device link not permitted" }
+
+        19 ->
+            { code = "ENODEV", words = "no such device" }
+
+        20 ->
+            { code = "ENOTDIR", words = "not a directory" }
+
+        21 ->
+            { code = "EISDIR", words = "illegal operation on a directory" }
+
+        22 ->
+            { code = "EINVAL", words = "invalid argument" }
+
+        23 ->
+            { code = "ENFILE", words = "file table overflow" }
+
+        24 ->
+            { code = "EMFILE", words = "too many open files" }
+
+        25 ->
+            { code = "ENOTTY", words = "inappropriate ioctl for device" }
+
+        26 ->
+            { code = "ETXTBSY", words = "text file is busy" }
+
+        27 ->
+            { code = "EFBIG", words = "file too large" }
+
+        28 ->
+            { code = "ENOSPC", words = "no space left on device" }
+
+        29 ->
+            { code = "ESPIPE", words = "invalid seek" }
+
+        30 ->
+            { code = "EROFS", words = "read-only file system" }
+
+        31 ->
+            { code = "EMLINK", words = "too many links" }
+
+        32 ->
+            { code = "EPIPE", words = "broken pipe" }
+
+        34 ->
+            { code = "ERANGE", words = "result too large" }
+
+        36 ->
+            { code = "ENAMETOOLONG", words = "name too long" }
+
+        38 ->
+            { code = "ENOSYS", words = "function not implemented" }
+
+        39 ->
+            { code = "ENOTEMPTY", words = "directory not empty" }
+
+        40 ->
+            { code = "ELOOP", words = "too many symbolic links encountered" }
+
+        49 ->
+            { code = "EUNATCH", words = "protocol driver not attached" }
+
+        61 ->
+            { code = "ENODATA", words = "no data available" }
+
+        64 ->
+            { code = "ENONET", words = "machine is not on the network" }
+
+        71 ->
+            { code = "EPROTO", words = "protocol error" }
+
+        75 ->
+            { code = "EOVERFLOW", words = "value too large for defined data type" }
+
+        84 ->
+            { code = "EILSEQ", words = "illegal byte sequence" }
+
+        88 ->
+            { code = "ENOTSOCK", words = "socket operation on non-socket" }
+
+        89 ->
+            { code = "EDESTADDRREQ", words = "destination address required" }
+
+        90 ->
+            { code = "EMSGSIZE", words = "message too long" }
+
+        91 ->
+            { code = "EPROTOTYPE", words = "protocol wrong type for socket" }
+
+        92 ->
+            { code = "ENOPROTOOPT", words = "protocol not available" }
+
+        93 ->
+            { code = "EPROTONOSUPPORT", words = "protocol not supported" }
+
+        94 ->
+            { code = "ESOCKTNOSUPPORT", words = "socket type not supported" }
+
+        95 ->
+            { code = "ENOTSUP", words = "operation not supported on socket" }
+
+        97 ->
+            { code = "EAFNOSUPPORT", words = "address family not supported" }
+
+        98 ->
+            { code = "EADDRINUSE", words = "address already in use" }
+
+        99 ->
+            { code = "EADDRNOTAVAIL", words = "address not available" }
+
+        100 ->
+            { code = "ENETDOWN", words = "network is down" }
+
+        101 ->
+            { code = "ENETUNREACH", words = "network is unreachable" }
+
+        103 ->
+            { code = "ECONNABORTED", words = "software caused connection abort" }
+
+        104 ->
+            { code = "ECONNRESET", words = "connection reset by peer" }
+
+        105 ->
+            { code = "ENOBUFS", words = "no buffer space available" }
+
+        106 ->
+            { code = "EISCONN", words = "socket is already connected" }
+
+        107 ->
+            { code = "ENOTCONN", words = "socket is not connected" }
+
+        108 ->
+            { code = "ESHUTDOWN", words = "cannot send after transport endpoint shutdown" }
+
+        110 ->
+            { code = "ETIMEDOUT", words = "connection timed out" }
+
+        111 ->
+            { code = "ECONNREFUSED", words = "connection refused" }
+
+        112 ->
+            { code = "EHOSTDOWN", words = "host is down" }
+
+        113 ->
+            { code = "EHOSTUNREACH", words = "host is unreachable" }
+
+        114 ->
+            { code = "EALREADY", words = "connection already in progress" }
+
+        121 ->
+            { code = "EREMOTEIO", words = "remote I/O error" }
+
+        125 ->
+            { code = "ECANCELED", words = "operation canceled" }
+
+        _ ->
+            { code = "UNKNOWN", words = "unknown error" }

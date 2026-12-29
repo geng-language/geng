@@ -10,16 +10,15 @@ set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 root="$here/../.."
 export PATH="$root/.devbox/nix/profile/default/bin:$PATH"
-export GENG_BIN="$root/compiler/geng"
 export GENG_STD="$root/std"
 app="$root/compiler/app"
 roots=("$@")
 [ ${#roots[@]} -gt 0 ] || roots=(Main Joins LocalSelf LocalPair LocalAcc LocalThree TopPair NonTail)
 capped() { systemd-run --user --scope -q -p MemoryMax=4G -p MemorySwapMax=0 "$@"; }
 for m in "${roots[@]}"; do
-  (cd "$here/js" && node "$app" make "$m" --output="app-$m" >/dev/null) || exit 1
-  (cd "$here/js" && GENG_CORE_PASSES=none node "$app" make "$m" --output="app-nopasses-$m" >/dev/null) || exit 1
-  (cd "$here/beam" && node "$app" make "$m" --output="app-$m" >/dev/null) || exit 1
+  (cd "$here/js" && "$app" make "$m" --output="app-$m" >/dev/null) || exit 1
+  (cd "$here/js" && GENG_CORE_PASSES=none "$app" make "$m" --output="app-nopasses-$m" >/dev/null) || exit 1
+  (cd "$here/beam" && "$app" make "$m" --output="app-$m" >/dev/null) || exit 1
   for build in "js/app-$m" "js/app-nopasses-$m" "beam/app-$m"; do
     echo "## $build"
     case "$build" in

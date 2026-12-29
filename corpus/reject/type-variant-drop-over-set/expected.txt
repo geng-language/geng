@@ -1,0 +1,89 @@
+-- TYPE MISMATCH ------------------------------------------------- src/Main.geng
+
+The 2nd element of this array does not match all the previous elements:
+
+114|     [ { name = "slots written over in a loop, the builder read after"
+115|       }
+116|>    , { name = "swap answers the element it takes out"
+117|>      , value =
+118|>            let
+119|>                r =
+120|>                    Builder.swap 1 (pageOf 50) (pages 3 20)
+121|>
+122|>                old =
+123|>                    when r.old is
+124|>                        Just p ->
+125|>                            String.fromInt (pageTotal p)
+126|>
+127|>                        Nothing ->
+128|>                            "none"
+129|>            in
+130|>            old ++ " |" ++ pagesTotal r.builderx
+131|>      }
+132|     , { name = "a slot whose size was read before it is written over"
+133|       , value =
+134|             let
+135|                 b =
+136|                     pages 3 30
+137|
+138|                 size =
+139|                     when Builder.get 0 b is
+140|                         Just p ->
+141|                             Owned.length p.text
+142|
+143|                         Nothing ->
+144|                             -1
+145|             in
+146|             String.fromInt size ++ " |" ++ pagesTotal (Builder.set 0 (pageOf 60) b)
+147|       }
+148|     , { name = "an element swapped out of one slot and set into another"
+149|       , value =
+150|             let
+151|                 r =
+152|                     Builder.swap 0 (pageOf 0) (pages 3 55)
+153|
+154|                 moved =
+155|                     when r.old is
+156|                         Just p ->
+157|                             Builder.set 2 p r.builder
+158|
+159|                         Nothing ->
+160|                             r.builder
+161|             in
+162|             pagesTotal moved
+163|       }
+164|     ]
+
+The 2nd element is a record of type:
+
+    { name : String, value : String }
+
+But all the previous elements in the array are:
+
+    { name : String }
+
+Hint: Everything in a array must be the same type of value. This way, we never
+run into unexpected values partway through a Array.map, Array.foldl, etc. Read
+`geng help hint custom-types` to learn how to “mix” types.
+
+Hint: Seems like a record field typo. Maybe value should be name?
+
+Hint: Can more type annotations be added? Type annotations always help me give
+more specific messages, and I think they could help a lot in this case!
+
+-- TYPE MISMATCH ------------------------------------------------- src/Main.geng
+
+This `r` record does not have a `builderx` field:
+
+130|             old ++ " |" ++ pagesTotal r.builderx
+                                             ^^^^^^^^
+This is usually a typo. Here are the `r` fields that are most similar:
+
+    { builder : Builder Page
+    , old : Maybe Page
+    }
+
+So maybe builderx should be builder?
+
+
+Detected problems in 1 module.

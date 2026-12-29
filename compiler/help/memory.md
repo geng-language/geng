@@ -350,6 +350,9 @@ chunks: a few instructions, no call. Most values die young: 3.5% of what
 `geng fmt` allocates survives a 4 MB nursery, and 6 to 12% for most other
 programs. When the nursery fills, a minor collection copies the survivors
 out and the chunks are reused, so the dead cost nothing at all.
+The nursery is 4 MiB unless the application's `[native]` table says
+otherwise, with `nursery-mib` (`geng help native`), or a run sets
+`GENG_NURSERY`, in bytes, which wins over both.
 
 *Boehm* holds what survives. It is a conservative mark-and-sweep collector:
 it treats any word that looks like a pointer into the heap as one. That

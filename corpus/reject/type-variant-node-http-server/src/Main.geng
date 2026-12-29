@@ -1,0 +1,25 @@
+module Main exposing (describe)
+
+{-| `accept/node-http-server`, shortened, with one token changed so that it is
+refused with TYPE MISMATCH: “The (++) operator cannot append these two
+values”. Its report runs code of the binary's reports that no other case
+runs (`m4-self-host.md` §SH56, Dnene214).
+-}
+
+import Bytes
+import Dict
+import Extern exposing (Handle)
+import HttpServer exposing (Request, ServerError(..))
+import HttpServer.Response as Response exposing (Response)
+import Source exposing (Source)
+import Task exposing (Task)
+describe : Request -> String
+describe request =
+    HttpServer.methodToString request.method
+        ++ " "
+        ++ request.url.path
+        ++ (request.url.query |> Maybe.map (\q -> "?" ++ q) |> Maybe.withDefault "")
+        ++ " body="
+        ++ (HttpServer.bodyAsString request |> Maybe.withDefault "<not UTF-8>")
+        ++ " x-geng="
+        ++ (Dict.get "x-geng" request.headers <= Maybe.withDefault "<none>")

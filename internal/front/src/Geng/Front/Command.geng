@@ -1,0 +1,398 @@
+module Geng.Front.Command exposing
+    ( Command
+    , Dependency
+    , Outline
+    , command
+    , commandAs
+    , dependencies
+    , exposes
+    , packages
+    , project
+    )
+
+{-| A command of the command line, as it gives one to the compiler in JSON
+(`Compiler.Backend.encodeCommand`; geng-lang `m4-self-host.md` §SH73), and
+what the builder is given for it.
+
+@docs Command, Outline, Dependency, command, commandAs, dependencies
+@docs packages, project, exposes
+
+-}
+
+import Bytes
+import Dict exposing (Dict)
+import Geng.Core as Core
+import Geng.Front.Build as Build
+import Geng.Front.Dependencies as Dependencies
+import Geng.Front.Fingerprint as FP
+import Geng.Front.Interface as I
+import Geng.Front.Lower.Module as Lower
+import Geng.Front.Make as Make
+import Geng.Front.Target as Target
+import Json.Decode as D
+import Json.Encode
+
+
+{-| `kind` is the command's name; `path` is the file `output` names, if it
+names one; `sourceMaps` and `json` are `--sourcemaps` and `--report=json`. -}
+type alias Command =
+    { kind : String
+    , entryPoints : Array String
+    , outline : Outline
+    , sources : Dict String { path : String, source : String }
+    , dependencies : Dict String Dependency
+    , projectPath : String
+    , output : Make.Output
+    , path : Maybe String
+    , optimize : Bool
+    , simulate : Bool
+    , sourceMaps : Bool
+    , json : Bool
+    }
+
+
+type alias Outline =
+    { application : Bool
+    , name : String
+    , platform : String
+    , direct : Array String
+    , exposed : Array String
+    , targets : Target.Rule
+    , target : Target.Target
+    , key : String
+    }
+
+
+{-| A dependency as its fingerprint reads it, and what decides whether it
+is refused: its rule for its targets, and whether it is one of this machine
+and not a version. -}
+type alias Dependency =
+    { package : FP.Package, targets : Target.Rule, local : Bool }
+
+
+{-| The command's dependencies. -}
+dependencies : D.Decoder (Dict String Dependency)
+dependencies =
+    D.field "dependencies" (D.dict dependency)
+
+
+dependency : D.Decoder Dependency
+dependency =
+    D.map4 (\read sources targets local -> { package = { read | sources = Dict.map (\_ text -> Bytes.fromString text) sources }, targets = targets, local = local })
+        (D.field "outline" dependencyOutline)
+        (D.field "sources" (D.dict D.string))
+        (D.field "outline" rule)
+        (D.field "local" D.bool)
+
+
+{-| What an outline holds the package's externs to (`Gren.Outline`'s
+`TargetRule`). -}
+rule : D.Decoder Target.Rule
+rule =
+    let
+        targets names =
+            Array.keepIf (\t -> Array.member (Target.toString t) names) Target.everything
+    in
+    D.oneOf
+        [ D.field "target" (D.array D.string) |> D.map (\names -> Target.Declared (targets names))
+        , D.field "target" D.string |> D.map (\_ -> Target.Declared Target.everything)
+        , D.map2 (\runtime names -> Target.Implied { runtime = runtime, targets = targets names })
+            (D.field "runtime" D.string)
+            (D.field "runtime-targets" (D.array D.string))
+        , D.succeed (Target.Implied { runtime = "unknown", targets = [] })
+        ]
+
+
+{-| A dependency's outline as `Gren.Details.packageFingerprints` reads it:
+an application has version 1.0.0 and no manifest or dependencies, and a
+package's dependencies are its manifest's with `core` (Gren.Details's
+`directDependencies`).
+-}
+dependencyOutline : D.Decoder FP.Package
+dependencyOutline =
+    D.field "type" D.string
+        |> D.andThen
+            (\kind ->
+                if kind == "application" then
+                    D.succeed { version = "1.0.0", manifest = Nothing, sources = Dict.empty, dependencies = [] }
+
+                else
+                    D.map5
+                        (\name version platform modules deps ->
+                            { version = version
+                            , manifest = Just { exposed = modules, platform = platform }
+                            , sources = Dict.empty
+                            , dependencies =
+                                if name == "core" || Array.member "core" deps then
+                                    deps
+
+                                else
+                                    Array.pushLast "core" deps
+                            }
+                        )
+                        (D.field "name" D.string)
+                        (D.field "version" D.string)
+                        (D.field "platform" D.string)
+                        (D.field "exposed-modules" exposedModules)
+                        (D.field "dependencies" (D.dict D.value |> D.map Dict.keys))
+            )
+
+
+-- WHAT THE BUILDER IS GIVEN
+
+
+{-| The project as `Build` takes it: the dependencies' fingerprint, and for
+each module a direct dependency exposes the packages that do, in
+descending order of name as `Gren.Details.gatherForeigns` folds them. -}
+project : { cache : String } -> Command -> Dict String (Dict String I.Interface) -> Build.Project
+project { cache } c ifaces =
+    let
+        direct =
+            Array.keepIf (\name -> Dict.member name c.dependencies) c.outline.direct
+                |> Array.sort
+                |> Array.reverse
+
+        foreigns =
+            Array.foldl
+                (\dep acc ->
+                    let
+                        exposed =
+                            Dict.get dep c.dependencies
+                                |> Maybe.andThen (\d -> d.package.manifest)
+                                |> Maybe.map .exposed
+                                |> Maybe.withDefault []
+                    in
+                    Array.foldl
+                        (\m inner -> Dict.set m (Array.pushLast dep (Dict.get m inner |> Maybe.withDefault [])) inner)
+                        acc
+                        exposed
+                )
+                Dict.empty
+                direct
+    in
+    { cache = cache
+    , package =
+        if c.outline.application then
+            "app"
+
+        else
+            c.outline.name
+    , application = c.outline.application
+    , platform = platformOf c.outline.platform
+    , outline = c.outline.key
+    , fingerprint = FP.dependencyFingerprint (FP.packageFingerprints (Dict.map (\_ d -> d.package) c.dependencies))
+    , sources = c.sources
+    , roots =
+        if exposes c then
+            c.outline.exposed
+
+        else
+            c.entryPoints
+    , wholeProject = c.kind /= "docs" && c.outline.target == Core.TargetBeam
+    , exposed = exposes c
+    , docs =
+        if c.kind == "docs" then
+            Build.DocsNeeded
+
+        else
+            Build.DocsNotNeeded
+    , foreigns = foreigns
+    , interfaces = ifaces
+    }
+
+
+{-| Whether it is what a package exposes that is built, and not modules the
+command names. -}
+exposes : Command -> Bool
+exposes c =
+    c.kind == "docs" || Array.isEmpty c.entryPoints
+
+
+platformOf : String -> Lower.Platform
+platformOf name =
+    when name is
+        "browser" ->
+            Lower.Browser
+
+        "node" ->
+            Lower.Node
+
+        "host" ->
+            Lower.Host
+
+        _ ->
+            Lower.Common
+
+
+{-| The command's dependencies as `Dependencies` takes them; an
+application among them, which the binary refuses, is left out. -}
+packages : Command -> Dict String Dependencies.Package
+packages c =
+    Dict.foldl
+        (\name d acc ->
+            when d.package.manifest is
+                Just manifest ->
+                    Dict.set name
+                        { version = d.package.version
+                        , platform = platformOf manifest.platform
+                        , exposed = manifest.exposed
+                        , targets = d.targets
+                        , local = d.local
+                        , dependencies = d.package.dependencies
+                        , sources = Dict.map (\_ bytes -> Bytes.toString bytes |> Maybe.withDefault "") d.package.sources
+                        }
+                        acc
+
+                Nothing ->
+                    acc
+        )
+        Dict.empty
+        c.dependencies
+
+
+-- THE DECODER
+
+
+command : D.Decoder Command
+command =
+    D.field "command" D.string |> D.andThen commandAs
+
+
+{-| A command of this kind, or a package command's version read as one. -}
+commandAs : String -> D.Decoder Command
+commandAs kind =
+    D.map4
+        (\entries o sources deps ->
+            { kind = kind
+            , entryPoints = entries
+            , outline = o
+            , sources = sources
+            , dependencies = deps
+            , projectPath = ""
+            , output = Make.Unnamed
+            , path = Nothing
+            , optimize = False
+            , simulate = False
+            , sourceMaps = False
+            , json = False
+            }
+        )
+        (D.oneOf [ D.field "entry-points" (D.array D.string), D.succeed [] ])
+        (D.field "project-outline" outline)
+        (D.field "sources" (D.dict (D.map2 (\path data -> { path = path, source = data }) (D.field "path" D.string) (D.field "data" D.string))))
+        dependencies
+        |> D.andThen
+            (\c ->
+                D.map7
+                    (\root made path optimize simulate sourceMaps json ->
+                        { c | projectPath = root, output = made, path = path, optimize = optimize, simulate = simulate, sourceMaps = sourceMaps, json = json }
+                    )
+                    (D.oneOf [ D.field "project-path" D.string, D.succeed "" ])
+                    (D.oneOf [ D.field "output" output, D.succeed Make.Unnamed ])
+                    (D.oneOf [ D.at [ "output", "path" ] D.string |> D.map Just, D.succeed Nothing ])
+                    (flag "optimize")
+                    (flag "simulate")
+                    (flag "sourcemaps")
+                    (flag "report-json")
+            )
+
+
+flag : String -> D.Decoder Bool
+flag name =
+    D.oneOf [ D.field name D.bool, D.succeed False ]
+
+
+output : D.Decoder Make.Output
+output =
+    D.field "type" D.string
+        |> D.map
+            (\kind ->
+                when kind is
+                    "exe" ->
+                        Make.Exe
+
+                    "js" ->
+                        Make.Js
+
+                    "html" ->
+                        Make.Html
+
+                    "null" ->
+                        Make.Nowhere
+
+                    "stdout" ->
+                        Make.Stdout
+
+                    _ ->
+                        Make.Unnamed
+            )
+
+
+{-| What of the project's outline the build needs, and as `key` what of it
+decides what compiling it produces (`Gren.Details.ValidOutline`), as text.
+-}
+outline : D.Decoder Outline
+outline =
+    D.field "type" D.string
+        |> D.andThen
+            (\kind ->
+                if kind == "application" then
+                    D.map4
+                        (\platform dirs direct target ->
+                            { application = True
+                            , name = "app"
+                            , platform = platform
+                            , direct = withCore "app" direct
+                            , exposed = []
+                            , targets = Target.Declared []
+                            , target = Target.fromString target |> Maybe.withDefault Core.TargetJs
+                            , key = String.join "\n" ([ "application", platform ] ++ dirs)
+                            }
+                        )
+                        (D.field "platform" D.string)
+                        (D.field "source-directories" (D.array D.string))
+                        (D.at [ "dependencies", "direct" ] (D.dict D.value |> D.map Dict.keys))
+                        (D.oneOf [ D.field "target" D.string, D.succeed "js" ])
+
+                else
+                    D.map5
+                        (\name platform exposed direct target ->
+                            { application = False
+                            , name = name
+                            , platform = platform
+                            , direct = withCore name direct
+                            , exposed = exposed
+                            , targets = Target.Declared []
+                            , target = Core.TargetJs
+                            , key = String.join "\n" ([ "package", platform, name ] ++ Array.sort exposed ++ [ target ])
+                            }
+                        )
+                        (D.field "name" D.string)
+                        (D.field "platform" D.string)
+                        (D.field "exposed-modules" exposedModules)
+                        (D.field "dependencies" (D.dict D.value |> D.map Dict.keys))
+                        (D.oneOf
+                            [ D.field "target" D.value |> D.map (\v -> "target " ++ Json.Encode.encode 0 v)
+                            , D.field "runtime-targets" (D.array D.string) |> D.map (\ts -> "runtime " ++ String.join " " ts)
+                            , D.succeed ""
+                            ]
+                        )
+                        |> D.andThen (\o -> D.map (\held -> { o | targets = held }) rule)
+            )
+
+
+withCore : String -> Array String -> Array String
+withCore name direct =
+    if name == "core" || Array.member "core" direct then
+        direct
+
+    else
+        Array.pushLast "core" direct
+
+
+exposedModules : D.Decoder (Array String)
+exposedModules =
+    D.oneOf
+        [ D.array D.string
+        , D.dict (D.array D.string) |> D.map (\groups -> Dict.foldl (\_ names acc -> acc ++ names) [] groups)
+        ]

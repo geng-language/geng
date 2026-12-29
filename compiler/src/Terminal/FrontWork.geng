@@ -1,0 +1,560 @@
+module Terminal.FrontWork exposing
+    ( Answer(..)
+    , Dependencies_
+    , Module
+    , Trouble
+    , Work
+    , cannot
+    , checks
+    , compiledIn
+    , dependencyModules
+    , dumpCompiled
+    , dumpDependencyErrors
+    , dumpErrors
+    , dumpProgram
+    , files
+    , freshDependencies
+    , freshModules
+    , judge
+    , moduleKey
+    , ownModules
+    , ownership
+    , progress
+    , refuse
+    , refuseIf
+    , say
+    , stageName
+    )
+
+{-| What the worker's part of every command shares (geng-lang
+`m4-self-host.md` §SH73, §SH74): what it knows of its request and how it
+answers, what it says as it goes, the Core of the modules built, the checks,
+and what the variables of a gate ask for. `Terminal.Front` makes programs with
+it, and `Terminal.FrontPackage` answers the commands about packages.
+-}
+
+import Bytes exposing (Bytes)
+import Dict exposing (Dict)
+import FileSystem
+import FileSystem.Path as Path exposing (Path)
+import Geng.Core as Core
+import Geng.Core.Wire as Wire
+import Geng.Front.Build as Build
+import Geng.Front.Canonicalize.Error as CanError
+import Geng.Front.Command exposing (Command)
+import Geng.Front.Compile as Compile
+import Geng.Front.Dependencies as Dependencies
+import Geng.Front.Fingerprint as FP
+import Geng.Front.Parser.Error as SyntaxError
+import Geng.Front.Report as FrontReport
+import Geng.Front.Show as Show
+import Geng.Js.Externs as Externs
+import Geng.Own.Error as OwnError
+import Json.Encode as Encode
+import Task exposing (Task)
+import Terminal.FrontCache as FrontCache
+import Terminal.Own as Own
+import Terminal.Passes as Passes
+import Terminal.Refine as Refine
+
+
+{-| How a request ends: the command done, with its status; its report, when
+it is `captured`; `geng package bump`'s question, for the main thread to ask;
+or why it could not be done. -}
+type Answer
+    = Ended Int
+    | Refused String
+    | Asks { question : String, next : String }
+    | Unlinked Externs.Refusal
+    | BadBackend Trouble
+    | Broke Trouble
+
+
+type alias Trouble =
+    { what : String, why : String }
+
+
+{-| What the worker knows of its request. `silent` is a build that prints no
+progress: one whose program or whose report goes where the progress would.
+`captured` is one whose report is the caller's to read. -}
+type alias Work =
+    { fs : FileSystem.Permission
+    , fromString : String -> Path
+    , toString : Path -> String
+    , tell : String -> Task Never {}
+    , env : Dict String String
+    , home : String
+    , script : String
+    , own : Dict String String
+    , cache : FrontCache.Cache
+    , command : Command
+    , color : Bool
+    , windows : Bool
+    , silent : Bool
+    , captured : Bool
+    , ask : Refine.Ask
+    , stopAtChecks : Bool
+    }
+
+
+{-| A module of the program, its Core as it is in the wire format too, and
+the name its file has in a stage directory. -}
+type alias Module =
+    { name : Core.ModuleName
+    , file : String
+    , bytes : Bytes
+    , core : Core.Module
+    }
+
+
+type alias Dependencies_ =
+    Dict String (Result Dependencies.Failure Dependencies.Artifacts)
+
+
+say : Work -> String -> String -> Task x {}
+say work key text =
+    work.tell (Encode.encode 0 (Encode.object [ { key = key, value = Encode.string text } ]))
+        |> Task.mapError never
+
+
+{-| A line of the build's progress, unless it prints none. -}
+progress : Work -> String -> Task x {}
+progress work text =
+    if work.silent || text == "" then
+        Task.succeed {}
+
+    else
+        say work "out" text
+
+
+{-| The command refused, its report on standard error, or its answer when
+the caller reads it. -}
+refuse : Work -> FrontReport.Exit -> Task Answer a
+refuse work exit =
+    let
+        text =
+            if work.command.json then
+                FrontReport.exitJson exit
+
+            else if work.color then
+                FrontReport.toAnsi (FrontReport.exitToDoc exit)
+
+            else
+                FrontReport.toPlain (FrontReport.exitToDoc exit)
+    in
+    if work.captured then
+        Task.fail (Refused text)
+
+    else
+        say work "err" text |> Task.andThen (\_ -> Task.fail (Ended 1))
+
+
+refuseIf : Work -> Maybe FrontReport.Exit -> Task Answer {}
+refuseIf work problem =
+    when problem is
+        Just p ->
+            refuse work p
+
+        Nothing ->
+            Task.succeed {}
+
+
+files : Task String a -> Task Answer a
+files =
+    Task.mapError (\why -> Broke { what = "I cannot read or write the compiler's cache", why = why })
+
+
+compiledIn : Build.Outcome -> Int
+compiledIn outcome =
+    Dict.foldl
+        (\_ result n ->
+            when result is
+                Build.Fresh _ ->
+                    n + 1
+
+                _ ->
+                    n
+        )
+        0
+        outcome.modules
+
+
+moduleKey : Core.ModuleName -> String
+moduleKey name =
+    name.package ++ "\u{0000}" ++ name.module_
+
+
+-- WHAT A GATE ASKS FOR
+
+
+{-| The errors of the modules refused, as `harness/run.py` reads them to hold
+a case to the constructor it pins: under `GENG_DUMP_SYNTAX` a line of that
+file for each the parser refused, its path, a tab and the error (§SH38), and
+under `GENG_DUMP_CANONICAL` a file in that directory for each canonicalize
+refused, the tree its errors were gathered in (§SH40). -}
+dumpErrors : Work -> String -> Array Build.ModuleError -> Task Answer {}
+dumpErrors work package errors_ =
+    let
+        problem =
+            Task.mapError (cannot "I cannot write the errors a dump variable asks for")
+
+        syntax =
+            Array.mapAndKeepJust
+                (\e ->
+                    when e.error is
+                        Build.BadSyntax why ->
+                            Just (e.path ++ "\t" ++ Show.render (SyntaxError.showError why) ++ "\n")
+
+                        _ ->
+                            Nothing
+                )
+                errors_
+
+        names =
+            Array.mapAndKeepJust
+                (\e ->
+                    when e.error is
+                        Build.BadCompile (Compile.Names errors) ->
+                            Just { name = e.name, text = CanError.showErrors errors ++ "\n" }
+
+                        _ ->
+                            Nothing
+                )
+                errors_
+    in
+    Task.await
+        (when Dict.get "GENG_DUMP_SYNTAX" work.env is
+            Just path ->
+                if Array.isEmpty syntax then
+                    Task.succeed {}
+
+                else
+                    FileSystem.appendToFile work.fs (Bytes.fromString (String.join "" syntax)) (work.fromString path)
+                        |> Task.map (\_ -> {})
+                        |> problem
+
+            Nothing ->
+                Task.succeed {}
+        ) <|
+        \_ ->
+            when Dict.get "GENG_DUMP_CANONICAL" work.env is
+                Just directory ->
+                    let
+                        folder =
+                            directory ++ "/" ++ package
+
+                        write found =
+                            FileSystem.makeDirectory work.fs { recursive = True } (work.fromString folder)
+                                |> Task.andThen (\_ -> FileSystem.writeFile work.fs (Bytes.fromString found.text) (work.fromString (folder ++ "/" ++ found.name ++ ".can-errors.txt")))
+                                |> problem
+                    in
+                    Array.map write names |> Task.sequence |> Task.map (\_ -> {})
+
+                Nothing ->
+                    Task.succeed {}
+
+
+{-| The same for a dependency's modules that did not compile. Its syntax
+errors have no path here, and no case pins one. -}
+dumpDependencyErrors : Work -> Dependencies_ -> Task Answer {}
+dumpDependencyErrors work built =
+    Dict.foldl
+        (\package result acc ->
+            when result is
+                Err { problem = Dependencies.Compile errors } ->
+                    acc |> Task.andThen (\_ -> dumpErrors work package (Array.map (\e -> { name = e.name, path = "", error = Build.BadCompile e.error }) errors))
+
+                _ ->
+                    acc
+        )
+        (Task.succeed {})
+        built
+
+
+{-| `GENG_DUMP_IR`: the Core of each module this build compiled, and of none
+it took from a cache, which is how `harness/cache.py` knows the one from the
+other. -}
+dumpCompiled : Work -> Array { package : String, modules : Array { name : String, bytes : Maybe Bytes } } -> Task Answer {}
+dumpCompiled work packages =
+    if Dict.member "GENG_DUMP_IR" work.env then
+        Task.await (Array.map (\p -> decoded p.package p.modules) packages |> Task.sequence) <| \modules ->
+            Passes.dump work.fs work.env "GENG_DUMP_IR" Passes.Printed (Array.flatten modules)
+                |> Task.mapError Broke
+
+    else
+        Task.succeed {}
+
+
+freshModules : Build.Outcome -> Array { name : String, bytes : Maybe Bytes }
+freshModules outcome =
+    Dict.foldl
+        (\name result acc ->
+            when result is
+                Build.Fresh fresh ->
+                    Array.pushLast { name = name, bytes = fresh.core } acc
+
+                _ ->
+                    acc
+        )
+        []
+        outcome.modules
+
+
+freshDependencies : Dependencies_ -> Array { package : String, modules : Array { name : String, bytes : Maybe Bytes } }
+freshDependencies built =
+    Dict.foldl
+        (\package result acc ->
+            when result is
+                Ok { cores = Just cores } ->
+                    Array.pushLast { package = package, modules = Dict.foldl (\name bytes -> Array.pushLast { name = name, bytes = Just bytes }) [] cores } acc
+
+                _ ->
+                    acc
+        )
+        []
+        built
+
+
+{-| What a variable asks of the whole program before the passes:
+`GENG_DUMP_PROGRAM_IR`, each module printed, and `GENG_DUMP_WIRE`, each in the
+wire format. -}
+dumpProgram : Work -> Array Module -> Task Answer {}
+dumpProgram work modules =
+    Task.await (Passes.dump work.fs work.env "GENG_DUMP_PROGRAM_IR" Passes.Printed modules |> Task.mapError Broke) <| \_ ->
+        Passes.dump work.fs work.env "GENG_DUMP_WIRE" Passes.Encoded modules |> Task.mapError Broke
+
+
+-- THE PROGRAM'S CORE
+
+
+ownModules : Build.Io -> Build.Project -> Build.Outcome -> Task Answer (Array Module)
+ownModules io project outcome =
+    if not (Array.isEmpty outcome.errors) || outcome.cycle /= Nothing then
+        Task.succeed []
+
+    else
+        Dict.foldl
+            (\name result acc ->
+                when result is
+                    Build.Fresh fresh ->
+                        Array.pushLast (Task.succeed { name = name, bytes = fresh.core }) acc
+
+                    Build.Cached ->
+                        Array.pushLast (readCore io (project.cache ++ "/" ++ name ++ ".core.pb") name) acc
+
+                    _ ->
+                        acc
+            )
+            []
+            outcome.modules
+            |> Task.sequence
+            |> Task.andThen (decoded project.package)
+
+
+dependencyModules : Build.Io -> Dependencies_ -> Task Answer (Array Module)
+dependencyModules io built =
+    Dict.foldl
+        (\package result acc ->
+            when result is
+                Ok artifacts ->
+                    Array.pushLast
+                        (artifacts.facts
+                            |> Array.map
+                                (\f ->
+                                    when artifacts.cores |> Maybe.andThen (Dict.get f.name) is
+                                        Just bytes ->
+                                            Task.succeed { name = f.name, bytes = Just bytes }
+
+                                        Nothing ->
+                                            readCore io (artifacts.directory ++ "/" ++ f.name ++ ".core.pb") f.name
+                                )
+                            |> Task.sequence
+                            |> Task.andThen (decoded package)
+                        )
+                        acc
+
+                Err _ ->
+                    acc
+        )
+        []
+        built
+        |> Task.sequence
+        |> Task.map Array.flatten
+
+
+readCore : Build.Io -> String -> String -> Task Answer { name : String, bytes : Maybe Bytes }
+readCore io path name =
+    io.read path |> files |> Task.map (\bytes -> { name = name, bytes = bytes })
+
+
+decoded : String -> Array { name : String, bytes : Maybe Bytes } -> Task Answer (Array Module)
+decoded package found =
+    let
+        bad name why =
+            Err (Broke { what = "I cannot read the Core of " ++ name, why = why })
+
+        one { name, bytes } =
+            when bytes is
+                Nothing ->
+                    bad name "it is not in the cache, or it could not be written there"
+
+                Just data ->
+                    when Wire.read data is
+                        Err e ->
+                            bad name (Wire.errorToString e)
+
+                        Ok core ->
+                            Ok { name = core.name, file = stageName package name, bytes = data, core = core }
+    in
+    Array.foldl (\m acc -> Result.andThen (\sofar -> Result.map (\ok -> Array.pushLast ok sofar) (one m)) acc) (Ok []) found
+        |> (\result ->
+                when result is
+                    Ok modules ->
+                        Task.succeed modules
+
+                    Err stop ->
+                        Task.fail stop
+           )
+
+
+{-| A module's file in a stage directory (`Core.Dump.wireFileName`): its
+package's segments, escaped as a JavaScript name's are and joined by dashes,
+a dot and its name. -}
+stageName : String -> String -> String
+stageName package name =
+    let
+        escaped segment =
+            segment
+                |> String.replace "_" "_u"
+                |> String.replace "." "_d"
+                |> String.replace "-" "_h"
+                |> String.replace "~" "_t"
+    in
+    String.join "-" (Array.map escaped (String.split "/" package)) ++ "." ++ name ++ ".corepb"
+
+
+-- THE CHECKS
+
+
+{-| The ownership checker and the refinement checker over the program, what
+they found said, and whether the build goes on. Under `stopAtChecks`, `geng
+report proofs`, only the refinements are read, and nothing is refused. -}
+checks : Work -> Dict String FP.Fingerprint -> Array Module -> Array Module -> Task Answer Bool
+checks work prints own modules =
+    Task.await
+        (if work.stopAtChecks then
+            Task.succeed []
+
+         else
+            ownership work prints own modules
+        )
+        (judge work prints modules)
+
+
+{-| The ownership checker's lines on the modules, `own` the project's, each
+module with a record read from it. -}
+ownership : Work -> Dict String FP.Fingerprint -> Array Module -> Array Module -> Task Answer (Array String)
+ownership work prints own modules =
+    Own.checkCores work.fs (work.fromString work.cache.ownership) (recordKeys prints own modules)
+        |> Task.mapError Broke
+
+
+{-| The refinement checker over the modules, what it and the ownership
+checker found said, and whether the build goes on. -}
+judge : Work -> Dict String FP.Fingerprint -> Array Module -> Array String -> Task Answer Bool
+judge work prints modules lines =
+    Task.await (coreProved work (Dict.get "core" prints)) <| \proved ->
+        let
+            ask =
+                work.ask
+
+            -- a core the gate did not prove is checked too
+            -- (review-2026-11-21 R16)
+            refined =
+                Refine.checkCores { ask | core = ask.core || (not proved && not work.stopAtChecks) } (Array.map .core modules)
+
+            violated =
+                Array.mapAndKeepJust OwnError.parse lines
+
+            refused =
+                not (Array.isEmpty violated)
+                    || (refined.refuses && not (Dict.member "GENG_UNCHECKED_REFINEMENTS" work.env))
+        in
+        work.tell
+            (Encode.encode 0
+                (Encode.object
+                    [ { key = "lines", value = Encode.array Encode.string lines }
+                    , { key = "goals", value = refined.answer }
+                    ]
+                )
+            )
+            |> Task.mapError never
+            |> Task.map (\_ -> work.stopAtChecks || not refused)
+
+
+{-| The name of each module's ownership record (geng-lang `m4-own.md` §OW26):
+made of the dependencies' fingerprint and the module's name, and of the Core
+of every module of the project's for one of the project's, so that an edit to
+one checks all of them again and no dependency. The directory is this
+compiler's, so the checker's own fingerprint is not in it. -}
+recordKeys : Dict String FP.Fingerprint -> Array Module -> Array Module -> Array { name : Core.ModuleName, key : String, core : Core.Module }
+recordKeys prints own modules =
+    let
+        ownNames =
+            Array.foldl (\m acc -> Dict.set (moduleKey m.name) {} acc) Dict.empty own
+
+        spelled name =
+            name.package ++ " " ++ name.module_
+
+        ownPrint =
+            Array.sortBy (\m -> moduleKey m.name) own
+                |> Array.foldl (\m acc -> FP.bytes m.bytes (FP.chars (spelled m.name) acc)) FP.empty
+
+        dependencies =
+            FP.dependencyFingerprint prints
+
+        keyOf name =
+            FP.fingerprint
+                (if Dict.member (moduleKey name) ownNames then
+                    ownPrint
+
+                 else
+                    FP.empty
+                )
+                dependencies
+                |> FP.chars (spelled name)
+                |> FP.toName
+    in
+    Array.map (\m -> { name = m.name, key = keyOf m.name, core = m.core }) modules
+
+
+{-| Whether the build's `core` is one whose every goal `harness/refine.py`
+proved: its fingerprint is a line of `core-proved` beside this program. A
+build without `core`, `core` itself, has none to prove. -}
+coreProved : Work -> Maybe FP.Fingerprint -> Task Answer Bool
+coreProved work print =
+    when print is
+        Nothing ->
+            Task.succeed True
+
+        Just p ->
+            Task.await
+                (when Dict.get "GENG_CORE_FINGERPRINT" work.env is
+                    Just path ->
+                        FileSystem.writeFile work.fs (Bytes.fromString (FP.toHex p ++ "\n")) (work.fromString path)
+                            |> Task.map (\_ -> {})
+                            |> Task.mapError (cannot "I cannot write GENG_CORE_FINGERPRINT")
+
+                    Nothing ->
+                        Task.succeed {}
+                ) <|
+                \_ ->
+                    FileSystem.realPath work.fs (work.fromString work.script)
+                        |> Task.andThen (\script -> FileSystem.readFile work.fs (Path.append (Path.fromPosixString "core-proved") (Path.parentPath script |> Maybe.withDefault Path.empty)))
+                        |> Task.map (\bytes -> Bytes.toString bytes |> Maybe.withDefault "" |> String.lines |> Array.map String.trim |> Array.member (FP.toHex p))
+                        |> Task.onError (\_ -> Task.succeed False)
+
+
+cannot : String -> FileSystem.Error -> Answer
+cannot what error =
+    Broke { what = what, why = FileSystem.errorToString error }

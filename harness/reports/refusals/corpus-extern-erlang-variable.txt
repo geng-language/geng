@@ -1,0 +1,38 @@
+=== color output, exit 1
+Compiling ...
+Detected problems in 1 module.
+
+=== color error
+\e[0;36m-- EXTERN HANDS IN A TYPE VARIABLE ------------------------------- src/Main.geng\e[0m
+
+The `erlang` extern `anyTerm` has Erlang hand Geng a value at the type variable
+`a`, and only Erlang could say what that value is:
+
+26| anyTerm : String -> a
+    \e[0;91m^^^^^^^\e[0m
+Nothing checks such a value, so a wrong one fails later, wherever Geng first
+uses it, naming neither this extern nor the type. Have the row answer an
+`Extern.Handle`, which is the host's own value and is never looked inside, and
+put the constraint on the Geng function around it, as in `call : Inbound reply
+=> Server req reply -> req -> Task x reply`, whose body applies `inbound` to the
+handle. The check is then made at the type each caller asks for.
+
+\e[0;36m-- EXTERN HANDS IN A TYPE VARIABLE ------------------------------- src/Main.geng\e[0m
+
+The `erlang` extern `callExtern` has Erlang hand Geng a value at the type
+variable `reply`, and only Erlang could say what that value is:
+
+18| callExtern : Server request reply -> request -> Task String reply
+    \e[0;91m^^^^^^^^^^\e[0m
+Nothing checks such a value, so a wrong one fails later, wherever Geng first
+uses it, naming neither this extern nor the type. Have the row answer an
+`Extern.Handle`, which is the host's own value and is never looked inside, and
+put the constraint on the Geng function around it, as in `call : Inbound reply
+=> Server req reply -> req -> Task x reply`, whose body applies `inbound` to the
+handle. The check is then made at the type each caller asks for.
+
+
+=== json output, exit 1
+
+=== json error
+{"type":"compile-errors","errors":[{"path":"<case>/project/src/Main.geng","name":"Main","problems":[{"title":"EXTERN HANDS IN A TYPE VARIABLE","region":{"start":{"line":26,"column":1},"end":{"line":26,"column":8}},"message":["The `erlang` extern `anyTerm` has Erlang hand Geng a value at the type variable\n`a`, and only Erlang could say what that value is:\n\n26| anyTerm : String -> a\n    ^^^^^^^\nNothing checks such a value, so a wrong one fails later, wherever Geng first\nuses it, naming neither this extern nor the type. Have the row answer an\n`Extern.Handle`, which is the host's own value and is never looked inside, and\nput the constraint on the Geng function around it, as in `call : Inbound reply\n=> Server req reply -> req -> Task x reply`, whose body applies `inbound` to the\nhandle. The check is then made at the type each caller asks for."]},{"title":"EXTERN HANDS IN A TYPE VARIABLE","region":{"start":{"line":18,"column":1},"end":{"line":18,"column":11}},"message":["The `erlang` extern `callExtern` has Erlang hand Geng a value at the type\nvariable `reply`, and only Erlang could say what that value is:\n\n18| callExtern : Server request reply -> request -> Task String reply\n    ^^^^^^^^^^\nNothing checks such a value, so a wrong one fails later, wherever Geng first\nuses it, naming neither this extern nor the type. Have the row answer an\n`Extern.Handle`, which is the host's own value and is never looked inside, and\nput the constraint on the Geng function around it, as in `call : Inbound reply\n=> Server req reply -> req -> Task x reply`, whose body applies `inbound` to the\nhandle. The check is then made at the type each caller asks for."]}]}]}

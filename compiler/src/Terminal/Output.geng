@@ -1,0 +1,35 @@
+module Terminal.Output exposing (Output(..), line, string)
+
+{-| Where a command writes: the program's own output and errors, by `core`'s
+`Console`, which every host has (geng-lang `docs/m4-self-host.md` §SH83), or
+nowhere, for a step whose words are not the command's to show. A write that
+fails is ignored, since there is nobody left to tell.
+-}
+
+import Bytes exposing (Bytes)
+import Console
+import Task exposing (Task)
+
+
+type Output
+    = Stdout
+    | Stderr
+    | Nowhere
+
+
+string : Output -> String -> Task x {}
+string output text =
+    when output is
+        Stdout ->
+            Console.write text
+
+        Stderr ->
+            Console.writeErr text
+
+        Nowhere ->
+            Task.succeed {}
+
+
+line : Output -> String -> Task x {}
+line output text =
+    string output (text ++ "\n")

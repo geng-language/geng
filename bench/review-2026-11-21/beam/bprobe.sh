@@ -5,7 +5,7 @@ REPO=/home/gram/prj/geng-lang
 FORK=$REPO/compiler
 case=$(realpath "$1")
 export PATH=$REPO/.devbox/nix/profile/default/bin:$PATH
-export GENG_BIN=$FORK/geng GENG_STD=$REPO/std GENG_HOME=$(dirname "$(realpath "$0")")/home GENG_DEP_ERRORS=1 NO_COLOR=1
+export GENG_STD=$REPO/std GENG_HOME=$(dirname "$(realpath "$0")")/home GENG_DEP_ERRORS=1 NO_COLOR=1
 [ "${STRICT:-}" = 1 ] || export GENG_UNCHECKED_REFINEMENTS=1
 mkdir -p "$GENG_HOME"
 cat > "$case/geng.toml" <<'T'
@@ -21,5 +21,5 @@ target = "beam"
 "github.com/geng-language/beam" = { path = "/home/gram/prj/geng-lang/std/beam" }
 T
 cd "$case" && rm -rf app app.otp
-systemd-run --user --scope -q -p MemoryMax=6G -p MemorySwapMax=0 -- timeout 600 node $FORK/app make Main --output=app ${OPT:-}
+systemd-run --user --scope -q -p MemoryMax=6G -p MemorySwapMax=0 -- timeout 600 $FORK/app make Main --output=app ${OPT:-}
 echo "exit=$?"

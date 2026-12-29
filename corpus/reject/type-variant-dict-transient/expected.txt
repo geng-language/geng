@@ -1,0 +1,47 @@
+-- TYPE MISMATCH ------------------------------------------------- src/Main.geng
+
+Something is off with the body of the `squaresKept` definition:
+
+242|     Array.foldl (\x acc -> keep (Dict.set (scramble x) (x > x) acc)) Dict.empty (Array.range 0 (n - 1))
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+This `foldl` call produces:
+
+    Dict Int Bool
+
+But the type annotation on `squaresKept` says it should be:
+
+    Dict Int Int
+
+-- TYPE MISMATCH ------------------------------------------------- src/Main.geng
+
+The 1st argument to `foldl` is not what I expect:
+
+242|     Array.foldl (\x acc -> keep (Dict.set (scramble x) (x > x) acc)) Dict.empty (Array.range 0 (n - 1))
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+This argument is an anonymous function of type:
+
+    Int -> Dict Int Bool -> Dict Int Int
+
+But `foldl` needs the 1st argument to be:
+
+    Int -> Dict Int Bool -> Dict Int Bool
+
+Hint: Geng does not have “truthiness” such that ints and strings and arrays are
+automatically converted to booleans. Do that conversion explicitly!
+
+-- TYPE MISMATCH ------------------------------------------------- src/Main.geng
+
+The 1st argument to `keep` is not what I expect:
+
+242|     Array.foldl (\x acc -> keep (Dict.set (scramble x) (x > x) acc)) Dict.empty (Array.range 0 (n - 1))
+                                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+This `set` call produces:
+
+    Dict Int Bool
+
+But `keep` needs the 1st argument to be:
+
+    Dict Int Int
+
+
+Detected problems in 1 module.

@@ -1,0 +1,104 @@
+module Main exposing (Ints(..), Tree(..), boundedCount, counted, isNil, last, lastOf, length, main, size, sizeOf, wrapped)
+
+{-| Code's call of a measure computes in `Int`, and wraps where the measure's
+exact answer passes `Int`'s range (`m4-lemmas.md` §LM51, Dbee37). So the call
+owes that the answer stays within `Int`, as a sum does, and a count, `length`
+or `size`, is known to be at least 0. A call on an argument with no bound is
+refused at the sum its unfolding does; with a bound it is proved; a measure
+of no arithmetic, `last`, owes nothing.
+-}
+
+import Task exposing (Task)
+
+
+main : Task Never {}
+main =
+    Task.succeed {}
+
+
+type Ints
+    = Nil
+    | Cons { head : Int, rest : Ints }
+
+
+type Tree
+    = Leaf
+    | Node { left : Tree, right : Tree }
+
+
+@measure
+length : Ints -> Int
+length xs =
+    when xs is
+        Nil ->
+            0
+
+        Cons { rest } ->
+            1 + length rest
+
+
+@measure
+last : Ints -> Int
+last xs =
+    when xs is
+        Nil ->
+            0
+
+        Cons { head, rest } ->
+            if isNil rest then
+                head
+
+            else
+                last rest
+
+
+@measure
+isNil : Ints -> Bool
+isNil xs =
+    when xs is
+        Nil ->
+            True
+
+        Cons _ ->
+            False
+
+
+@measure
+size : Tree -> Int
+size t =
+    when t is
+        Leaf ->
+            0
+
+        Node { left = l, right = r } ->
+            size l + size r + 1
+
+
+@measure
+sizeOf : Tree -> Int
+sizeOf t =
+    size t
+
+
+{-| Refused: on a list of 2147483648 elements code's `length xs` wraps. -}
+counted : (xs : Ints) -> (r : Int where r == length xs)
+counted xs =
+    length xs
+
+
+{-| Proved: the argument's bound holds the call within `Int`. -}
+boundedCount : (xs : Ints where length xs <= 100) -> (r : Int where r == length xs)
+boundedCount xs =
+    length xs
+
+
+{-| Proved, owing nothing: `last` answers an element the list holds. -}
+lastOf : (xs : Ints) -> (r : Int where r == last xs)
+lastOf xs =
+    last xs
+
+
+{-| Refused: `sizeOf t` is `size t`, which code computes, and may wrap. -}
+wrapped : (t : Tree) -> (r : Int where r == sizeOf t)
+wrapped t =
+    sizeOf t

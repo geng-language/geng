@@ -1,0 +1,33 @@
+-- TYPE MISMATCH ------------------------------------------------- src/Main.geng
+
+The right side of (|>) needs to be a function so I can pipe arguments to it!
+
+19|             HttpClient.get "data:text/plain,hello"
+20|                 |> HttpClient.expectString
+21|>                |> HttpClient.send http
+22|>                > Task.mapError (\_ -> "failed")
+
+But instead of a function, I am seeing:
+
+    Bool
+
+-- TYPE MISMATCH ------------------------------------------------- src/Main.geng
+
+I need both sides of (>) to be the same type:
+
+21|>                |> HttpClient.send http
+22|>                > Task.mapError (\_ -> "failed")
+
+The left side of (>) is:
+
+    HttpClient.RequestConfiguration expectedBody
+    -> Task HttpClient.Error (HttpClient.Response expectedBody)
+
+But the right side is:
+
+    Task x a -> Task String a
+
+I cannot compare different types though! Which side of (>) is the problem?
+
+
+Detected problems in 1 module.

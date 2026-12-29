@@ -10,8 +10,8 @@ path and its `Terminal.Beam` is the second driver (`docs/m2-beam.md` §BM23).
 
 The link is `Geng.Core.Link`, in `internal/core-wire` since the C backend
 became its second user (`m3-native.md` §NA21): `Core/Program.hs`'s `link` and
-`chooseExterns` ported onto `Geng.Core`, because a Geng backend outside the
-Haskell binary cannot call the compiler's. What it is not is the whole of `Core.Program` —
+`chooseExterns` ported onto `Geng.Core`, because a Geng backend could not
+call the compiler's while that was in Haskell. What it is not is the whole of `Core.Program` —
 there is no emission order to compute (Erlang functions may be defined in any
 order), no field table to shorten (a record is a map keyed by its own atoms),
 and no kernel to walk. `harness/beam.py` holds what it answers to the

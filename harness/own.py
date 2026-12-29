@@ -90,7 +90,6 @@ def env(work: Path, build: str) -> dict[str, str]:
     for name in ("GENG_OWN_REPORT", "GENG_OWN_ERRORS"):
         e.pop(name, None)
     e["PATH"] = f"{DEVBOX_BIN}{os.pathsep}{e.get('PATH', '')}"
-    e["GENG_BIN"] = str(FORK / "geng")
     e["GENG_STD"] = str(REPO / "std")
     e["GENG_HOME"] = str(WORK / "home")
     e["NO_COLOR"] = "1"
@@ -121,7 +120,7 @@ def build(case: Path, which: str) -> Built | str:
     for f in (work / f"report-{which}.tsv", work / f"errors-{which}.txt"):
         f.unlink(missing_ok=True)
     proc = subprocess.run(
-        ["systemd-run", "--user", "--scope", "-p", "MemoryMax=8G", "-q", "node", str(FORK / "app"), "make", "Main", "--output=out.js"],
+        ["systemd-run", "--user", "--scope", "-p", "MemoryMax=8G", "-q", str(FORK / "app"), "make", "Main", "--output=out.js"],
         cwd=work,
         env=env(work, which),
         capture_output=True,
@@ -150,7 +149,7 @@ def report_app() -> Path | str:
     for name in ("GENG_OWN_REPORT", "GENG_OWN_ERRORS"):
         e.pop(name, None)
     proc = subprocess.run(
-        ["systemd-run", "--user", "--scope", "-p", "MemoryMax=8G", "-q", "node", str(FORK / "app"), "make", "Main", f"--output={REPORT_APP}"],
+        ["systemd-run", "--user", "--scope", "-p", "MemoryMax=8G", "-q", str(FORK / "app"), "make", "Main", f"--output={REPORT_APP}"],
         cwd=REPO / "internal" / "own" / "report",
         env=e,
         capture_output=True,
@@ -174,7 +173,7 @@ def oracle(case: Path) -> list[str]:
     e["GENG_CORE_PASSES"] = ORACLE_PASSES
     e["GENG_DUMP_PASSED"] = str(passed)
     proc = subprocess.run(
-        ["systemd-run", "--user", "--scope", "-p", "MemoryMax=8G", "-q", "node", str(FORK / "app"), "make", "Main", "--output=oracle.js"],
+        ["systemd-run", "--user", "--scope", "-p", "MemoryMax=8G", "-q", str(FORK / "app"), "make", "Main", "--output=oracle.js"],
         cwd=work,
         env=e,
         capture_output=True,
@@ -255,7 +254,7 @@ def semver_outputs(case: Path) -> tuple[str, str, str] | str:
     work = WORK / "semver" / case.name
     out = work / "docs.json"
     proc = subprocess.run(
-        ["node", str(FORK / "app"), "generate", "docs", f"--output={out}"],
+        [str(FORK / "app"), "generate", "docs", f"--output={out}"],
         cwd=work / "repo",
         env=refine.semver_env(work),
         stdin=subprocess.DEVNULL,

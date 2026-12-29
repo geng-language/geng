@@ -1,15 +1,14 @@
 #!/bin/sh
 # Builds the Geng toolchain from this source tarball (README.md).
 #
-#   ./build.sh                  build the backend and the front end
+#   ./build.sh                  build the compiler
 #   ./build.sh install PREFIX   install into PREFIX (PREFIX/bin/geng)
 #   ./build.sh check PREFIX     build and run examples/hello with the install
 #   ./build.sh dist OUTDIR      an install as OUTDIR/geng-VERSION-linux-ARCH.tar.xz
 #
-# Needs GHC 9.10, cabal 3.12, Node 22 or later, and a C compiler (clang, gcc or
-# cc on PATH, or GENG_CC) for native programs. Nothing is downloaded: the Haskell
-# packages are in hackage/, and the front end's first build is
-# compiler/bootstrap.js's.
+# Needs a C compiler: clang, gcc or cc on PATH, or GENG_CC. Nothing is
+# downloaded, and no Geng is needed: compiler/c/ is the compiler's own C, as
+# the compiler writes it for the sources here.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 version=$(cat "$here/VERSION")
@@ -18,43 +17,28 @@ C=$here/compiler
 say() { printf 'build.sh: %s\n' "$*"; }
 fail() { printf 'build.sh: %s\n' "$*" >&2; exit 1; }
 
-prereqs() {
-    command -v ghc >/dev/null || fail "no ghc: GHC 9.10 is needed (ghcup install ghc 9.10.3)"
-    command -v cabal >/dev/null || fail "no cabal: cabal 3.12 is needed (ghcup install cabal 3.12.1.0)"
-    command -v node >/dev/null || fail "no node: Node 22 or later is needed"
-    case $(ghc --numeric-version) in
-        9.10.*) ;;
-        *) fail "ghc is $(ghc --numeric-version); GHC 9.10 is needed" ;;
-    esac
-    node_major=$(node -p 'process.versions.node.split(".")[0]')
-    [ "$node_major" -ge 22 ] || fail "node is $(node --version); Node 22 or later is needed"
-}
-
 build() {
-    prereqs
+    cc=${GENG_CC:-$(command -v clang || command -v gcc || command -v cc || true)}
+    [ -n "$cc" ] || fail "no C compiler: clang, gcc or cc on PATH, or GENG_CC, is needed"
     cd "$C"
-    # cabal's own config, naming only the packages in hackage/: the default
-    # one it writes on a first run names Hackage, which it then fetches the
-    # index of even when the project makes another repository the active one.
-    {
-        echo "repository geng-vendored"
-        echo "  url: file+noindex://$here/hackage"
-    } >"$here/hackage/cabal.config"
-    CABAL_CONFIG=$here/hackage/cabal.config
-    export CABAL_CONFIG
-    {
-        echo "packages: ."
-        printf 'constraints: '
-        sed 's/$/,/' "$here/hackage/constraints" | tr '\n' ' ' | sed 's/, *$//'
-        echo
-    } >cabal.project
-    # The index of hackage/, made from the directory, with no network
-    cabal update geng-vendored >/dev/null
-    say "the backend, with GHC $(ghc --numeric-version)"
-    ./build_bin.sh
-    say "the front end, with Node $(node --version)"
-    ./build_front_end.sh
-    say "the front end built itself, and agrees with its first build byte for byte"
+    rm -f app app.first app.new
+    say "the compiler from its C, with $cc"
+    GENG_CC=$cc sh c/compile.sh "$C/app.first"
+    # The C is this compiler's own output for the sources here, so the program
+    # it makes has to make itself from them, byte for byte (geng-lang
+    # m4-self-host.md §SH90, Dnene233).
+    say "the compiler again, from its sources, with itself"
+    work=$(mktemp -d)
+    trap 'rm -rf "$work"' EXIT
+    (
+        cd native
+        for v in GENG_HELP GENG_C_PARTS GENG_CFLAGS GENG_LDFLAGS; do unset "$v"; done
+        GENG_CC=$cc GENG_STD=$here/std GENG_HOME=$work/home ../app.first make Main --output=../app.new
+    ) || fail "the compiler made from compiler/c cannot build itself"
+    cmp app.first app.new || fail "compiler/c is not the C of the sources here"
+    rm app.first
+    mv app.new app
+    say "the compiler built itself, and is the same byte for byte"
 }
 
 # The standard library as a user's build reads it: each package's manifest and
@@ -74,19 +58,20 @@ std_files() { # from, to
 
 install() {
     prefix=${1:?install needs a PREFIX}
-    [ -x "$C/geng" ] && [ -f "$C/app" ] || fail "nothing built yet: run ./build.sh first"
+    [ -x "$C/app" ] || fail "nothing built yet: run ./build.sh first"
     mkdir -p "$prefix/bin" "$prefix/lib/geng/bin"
     prefix=$(cd "$prefix" && pwd)
     L=$prefix/lib/geng
-    cp "$C/geng" "$L/bin/geng-backend"
-    # the symbols are a quarter of the backend, and no user reads them
-    if command -v strip >/dev/null; then strip "$L/bin/geng-backend"; fi
-    # The fingerprint of the core harness/refine.py proved, which the backend
+    # an install from before §SH90 had these in its place
+    rm -f "$L/bin/geng-backend" "$L/bin/geng.js"
+    cp "$C/app" "$L/bin/geng"
+    # the symbols are a quarter of the program, and no user reads them
+    if command -v strip >/dev/null; then strip "$L/bin/geng"; fi
+    # The fingerprint of the core harness/refine.py proved, which geng
     # reads beside itself: without it every build checks core's goals again,
     # 1.85 s for a warm build of a two-module application against 0.50 s
     # (releasing.md §RL22.33, Dnene181).
     cp "$C/core-proved" "$L/bin/core-proved"
-    cp "$C/app" "$L/bin/geng.js"
     cp "$here/VERSION" "$here/SOURCES" "$here/LICENSE" "$here/THIRD-PARTY-NOTICES.md" "$here/CHANGELOG.md" "$L/"
     # Vim's and a TextMate grammar's files for .geng, where an editor is told
     # to look (releasing.md §RL22.34, Dnene183)
@@ -106,11 +91,10 @@ install() {
 #!/bin/sh
 # Geng: lib/geng/VERSION says which, and lib/geng/SOURCES what it was built from.
 L=$(dirname "$(dirname "$(readlink -f "$0")")")/lib/geng
-GENG_BIN=${GENG_BIN:-$L/bin/geng-backend}
 GENG_STD=${GENG_STD:-$L/std}
 GENG_HELP=${GENG_HELP:-$L/help}
-export GENG_BIN GENG_STD GENG_HELP
-exec node "$L/bin/geng.js" "$@"
+export GENG_STD GENG_HELP
+exec "$L/bin/geng" "$@"
 EOF
     chmod +x "$prefix/bin/geng"
     say "installed $prefix/bin/geng, with $(ls "$L/std" | wc -l) standard packages"
@@ -173,7 +157,7 @@ check() {
 
     # the notices and every licence they name travel with the install (§RL22.25)
     if [ -f "$L/THIRD-PARTY-NOTICES.md" ] && [ -f "$L/LICENSES/Boehm-GC.txt" ] &&
-        [ -f "$L/LICENSES/haskell/base.txt" ] && [ -f "$L/std/core/LICENSE" ]; then
+        [ -f "$L/LICENSES/containers.txt" ] && [ -f "$L/std/core/LICENSE" ]; then
         say "ok    the notices: $(find "$L/LICENSES" -name '*.txt' | wc -l) licences"
     else
         say "FAIL  the notices: THIRD-PARTY-NOTICES.md or LICENSES/ is not in $L"
@@ -181,9 +165,9 @@ check() {
     fi
 
     # core is not proved again in every build: the record of the core the
-    # harness proved is beside the backend (§RL22.33, Dnene181)
+    # harness proved is beside the program (§RL22.33, Dnene181)
     if [ -f "$L/bin/core-proved" ] && cmp -s "$C/core-proved" "$L/bin/core-proved"; then
-        say "ok    core-proved beside the backend"
+        say "ok    core-proved beside the program"
     else
         say "FAIL  core-proved: $L/bin/core-proved is not the tree's compiler/core-proved"
         failed=1
@@ -208,7 +192,9 @@ check() {
     fi
 
     dir=$(project node "")
-    if (cd "$dir" && "$geng" make Main --output=hello >build.log 2>&1); then
+    if ! command -v node >/dev/null; then
+        say "skip  node runtime: no node on PATH"
+    elif (cd "$dir" && "$geng" make Main --output=hello >build.log 2>&1); then
         verdict "node runtime" "$(node "$dir/hello" 2>&1)"
     else
         verdict "node runtime" "build failed: $(tail -n 20 "$dir/build.log")"

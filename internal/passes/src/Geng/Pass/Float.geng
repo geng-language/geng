@@ -1,0 +1,211 @@
+module Geng.Pass.Float exposing (run)
+
+{-| A `let` nested in a `let`'s right-hand side, or in a `case`'s scrutinee,
+floated out to sit before it: `Core/Pass/Float.hs` (`docs/pre-m3-js.md`
+§JS2, D483; `m4-self-host.md` §SH20).
+
+    let a = (let b = e in c) in d     ⟹     let b = e in let a = c in d
+    case (let b = e in c) of …        ⟹     let b = e in case c of …
+
+A binder floats only if it is bound once on every path from its top-level
+definition's root (`bound`), so floating captures nothing; a recursive group
+floats as a group. The Haskell's comments give the soundness argument.
+
+-}
+
+import Dict exposing (Dict)
+import Geng.Core as Core exposing (Bind, Expr)
+import Geng.Pass.Walk as Walk
+
+
+run : Core.Module -> Core.Module
+run m =
+    { m | defs = Array.map topLevel m.defs }
+
+
+topLevel : Bind -> Bind
+topLevel b =
+    let
+        counts =
+            bound b.value
+
+        once name =
+            Dict.get name counts == Just 1
+    in
+    { binder = b.binder, value = float once b.value }
+
+
+{-| Bottom up, so an inner `let` is already flat when the one around it is
+looked at. -}
+float : (String -> Bool) -> Expr -> Expr
+float once e =
+    let
+        flat =
+            Walk.mapChildren (float once) e
+    in
+    when flat.node is
+        Core.ELet l ->
+            rebuild flat (Array.mapAndFlatten (flatBind once) l.binds) l.body
+
+        Core.ECase c ->
+            let
+                peeled =
+                    peel once c.scrutinee
+            in
+            if Array.isEmpty peeled.segments then
+                flat
+
+            else
+                rebuild flat peeled.segments { flat | node = Core.ECase { scrutinee = peeled.inner, alts = c.alts, fallback = c.fallback } }
+
+        _ ->
+            flat
+
+
+{-| One run of a `let`: plain bindings, or a recursive group. -}
+type Segment
+    = Plain Bind
+    | Group (Array Bind)
+
+
+{-| The segments one binding becomes: its right-hand side's own bindings,
+then the binding itself of what is left. -}
+flatBind : (String -> Bool) -> Bind -> Array Segment
+flatBind once b =
+    let
+        peeled =
+            peel once b.value
+    in
+    Array.pushLast (Plain { binder = b.binder, value = peeled.inner }) peeled.segments
+
+
+{-| The `let`s around an expression that may move, outermost first, and what
+they were around. -}
+peel : (String -> Bool) -> Expr -> { segments : Array Segment, inner : Expr }
+peel once v =
+    let
+        movable binds =
+            Array.all (\b -> once b.binder.name) binds
+    in
+    when v.node is
+        Core.ELet l ->
+            if movable l.binds then
+                let
+                    rest =
+                        peel once l.body
+                in
+                { segments = Array.map Plain l.binds ++ rest.segments, inner = rest.inner }
+
+            else
+                { segments = [], inner = v }
+
+        Core.ELetRec l ->
+            if movable l.binds then
+                let
+                    rest =
+                        peel once l.body
+                in
+                { segments = Array.pushFirst (Group l.binds) rest.segments, inner = rest.inner }
+
+            else
+                { segments = [], inner = v }
+
+        _ ->
+            { segments = [], inner = v }
+
+
+{-| Nested `let`s from segments: a run of plain bindings is one `ELet`, a
+group is one `ELetRec`, each around the rest, all of the outer `let`'s type
+and span. -}
+rebuild : Expr -> Array Segment -> Expr -> Expr
+rebuild outer segments body =
+    let
+        wrap node =
+            { node = node, type_ = outer.type_, span = outer.span }
+    in
+    when Array.popFirst segments is
+        Nothing ->
+            body
+
+        Just { first = Group group, rest = rest } ->
+            wrap (Core.ELetRec { binds = group, body = rebuild outer rest body })
+
+        Just _ ->
+            let
+                plains =
+                    leadingPlains segments []
+            in
+            wrap (Core.ELet { binds = plains, body = rebuild outer (Array.dropFirst (Array.length plains) segments) body })
+
+
+leadingPlains : Array Segment -> Array Bind -> Array Bind
+leadingPlains segments done =
+    when Array.popFirst segments is
+        Just { first = Plain b, rest = rest } ->
+            leadingPlains rest (Array.pushLast b done)
+
+        _ ->
+            done
+
+
+{-| How many times each local name is bound on one path from the
+definition's root: the binders here and the most any child binds (the
+Haskell's `Map.unionsWith max` over the children, added to this node's own
+count). -}
+bound : Expr -> Dict String Int
+bound e =
+    (boundSized e).d
+
+
+{-| `bound` with each table's size, so every merge walks the smaller side:
+the largest child's table is the start, the others are folded into it, and
+this node's binders are added last. Walking every table into the result
+was quadratic on a long chain of `let`s (`m4-self-host.md` §SH25). -}
+boundSized : Expr -> Counts
+boundSized e =
+    let
+        children =
+            Array.map boundSized (Walk.children e)
+
+        largest =
+            Array.foldl
+                (\c acc ->
+                    if c.n > acc.n then
+                        { i = acc.at, n = c.n, at = acc.at + 1 }
+
+                    else
+                        { i = acc.i, n = acc.n, at = acc.at + 1 }
+                )
+                { i = -1, n = -1, at = 0 }
+                children
+
+        start =
+            Maybe.withDefault { n = 0, d = Dict.empty } (Array.get largest.i children)
+
+        below =
+            Array.foldl
+                (\c acc ->
+                    if acc.at == largest.i then
+                        { at = acc.at + 1, counts = acc.counts }
+
+                    else
+                        { at = acc.at + 1, counts = Dict.foldl (\name n inner -> addWith max name n inner) acc.counts c.d }
+                )
+                { at = 0, counts = start }
+                children
+    in
+    Array.foldl (\b acc -> addWith (+) b.name 1 acc) below.counts (Walk.binders e.node)
+
+
+type alias Counts =
+    { n : Int, d : Dict String Int }
+
+
+addWith : (Int -> Int -> Int) -> String -> Int -> Counts -> Counts
+addWith f name n counts =
+    when Dict.get name counts.d is
+        Just m ->
+            { n = counts.n, d = Dict.set name (f m n) counts.d }
+
+        Nothing ->
+            { n = counts.n + 1, d = Dict.set name n counts.d }

@@ -1,0 +1,108 @@
+module Answer exposing (all)
+
+{-| The answers to a file of questions, for `run.py` to hold to zlib's. A
+question is the function asked for, a limit, and its bytes; an answer is
+whether it worked, and the bytes made or the error's words.
+-}
+
+import Bitwise
+import Bytes exposing (Bytes)
+import Compression exposing (Error(..))
+import UInt8
+
+
+all : Bytes -> Bytes
+all questions =
+    from questions 0 []
+
+
+from : Bytes -> Int -> Array Bytes -> Bytes
+from questions at made =
+    if at >= Bytes.length questions then
+        Bytes.flatten made
+
+    else
+        let
+            length =
+                word questions (at + 5)
+
+            start =
+                at + 9
+        in
+        from questions (start + length) (Array.pushLast (answer (byte questions at) (word questions (at + 1)) (Bytes.slice start (start + length) questions)) made)
+
+
+byte : Bytes -> Int -> Int
+byte bytes at =
+    Bytes.get at bytes |> Maybe.map UInt8.toInt |> Maybe.withDefault 0
+
+
+word : Bytes -> Int -> Int
+word bytes at =
+    byte bytes at
+        |> Bitwise.or (Bitwise.shiftLeftBy 8 (byte bytes (at + 1)))
+        |> Bitwise.or (Bitwise.shiftLeftBy 16 (byte bytes (at + 2)))
+        |> Bitwise.or (Bitwise.shiftLeftBy 24 (byte bytes (at + 3)))
+
+
+answer : Int -> Int -> Bytes -> Bytes
+answer function limit bytes =
+    when function is
+        0 ->
+            framed 0 (Compression.gzip bytes)
+
+        1 ->
+            framed 0 (Compression.zlib bytes)
+
+        2 ->
+            framed 0 (Compression.deflate bytes)
+
+        3 ->
+            unpacked (Compression.gunzip { limit = limit } bytes)
+
+        4 ->
+            unpacked (Compression.unzlib { limit = limit } bytes)
+
+        _ ->
+            unpacked (Compression.inflate { limit = limit } bytes)
+
+
+unpacked : Result Error Bytes -> Bytes
+unpacked result =
+    when result is
+        Ok bytes ->
+            framed 0 bytes
+
+        Err error ->
+            framed (number error) (Bytes.fromString (Compression.errorToString error))
+
+
+number : Error -> Int
+number error =
+    when error is
+        WrongFormat ->
+            1
+
+        CutShort ->
+            2
+
+        Damaged _ ->
+            3
+
+        WrongChecksum ->
+            4
+
+        TooLarge ->
+            5
+
+
+framed : Int -> Bytes -> Bytes
+framed status bytes =
+    let
+        n =
+            Bytes.length bytes
+    in
+    Bytes.flatten
+        [ Array.map UInt8.fromIntWrap [ status, n, Bitwise.shiftRightZfBy 8 n, Bitwise.shiftRightZfBy 16 n, Bitwise.shiftRightZfBy 24 n ] |> Bytes.fromUInt8s
+        , bytes
+        ]

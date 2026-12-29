@@ -1,0 +1,630 @@
+module Geng.Js.Extern exposing
+    ( Sources
+    , arity
+    , files
+    , isTask
+    , jsNames
+    , wrapper
+    )
+
+{-| The extern boundary, as `Generate/CoreJS/Extern.hs` writes it
+(`docs/m4-self-host.md` §SH15): each JavaScript module an extern names, once,
+wrapped so that its functions are read by name, and each extern a wrapper that
+checks what crosses (D192).
+
+`classify` is `Core/Extern.hs`'s, which the front end has already held every
+extern to; a type it refuses here is answered as a wrapper that throws, which
+a program the front end let through never reaches.
+
+-}
+
+import Dict exposing (Dict)
+import Geng.Core as Core
+import Geng.Js.Name as JsName
+import Geng.Js.Text as Text
+import Set exposing (Set)
+
+
+{-| Each `src/Ext/<Module>.js` a program's externs name, by package and
+module: the key is the package, a tab, and the module's short name.
+-}
+type alias Sources =
+    Dict String String
+
+
+sourceKey : String -> String -> String
+sourceKey package modul =
+    package ++ "\t" ++ modul
+
+
+arity : Core.Extern -> Int
+arity e =
+    when e.binder.type_ is
+        Core.TFun f ->
+            Array.length f.args
+
+        _ ->
+            0
+
+
+jsNames : Core.Extern -> Maybe { modul : String, function : String }
+jsNames e =
+    let
+        rows =
+            e.impls
+                |> Array.keepIf (\i -> i.language == Core.ExternJs)
+                |> Array.map .names
+    in
+    when rows is
+        [ [ modul, function ] ] ->
+            Just { modul = modul, function = function }
+
+        _ ->
+            Nothing
+
+
+{-| Whether an extern is one whose wrapper is a `Task`. -}
+isTask : Core.Extern -> Bool
+isTask e =
+    when classify e.pure e.binder.type_ is
+        Ok sig ->
+            when sig.outcome is
+                Task _ ->
+                    True
+
+                Pure _ ->
+                    False
+
+        Err _ ->
+            False
+
+
+-- FILES
+
+
+files : Sources -> Array { home : Core.ModuleName, extern : Core.Extern } -> String
+files sources externs =
+    if Array.isEmpty externs then
+        ""
+
+    else
+        let
+            wanted =
+                Array.foldl
+                    (\x acc ->
+                        when jsNames x.extern is
+                            Just names ->
+                                let
+                                    k =
+                                        sourceKey x.home.package names.modul
+
+                                    entry =
+                                        Dict.get k acc |> Maybe.withDefault { package = x.home.package, modul = names.modul, functions = Set.empty }
+                                in
+                                Dict.set k { entry | functions = Set.set names.function entry.functions } acc
+
+                            Nothing ->
+                                acc
+                    )
+                    Dict.empty
+                    externs
+        in
+        Text.externHelpers
+            ++ (Dict.foldl
+                    (\k w acc ->
+                        when Dict.get k sources is
+                            Just text ->
+                                acc ++ file w.package w.modul text (Set.toArray w.functions)
+
+                            Nothing ->
+                                acc
+                    )
+                    ""
+                    wanted
+               )
+
+
+file : String -> String -> String -> Array String -> String
+file package modul text functions =
+    "var "
+        ++ extObject package modul
+        ++ " = (function () {\n"
+        ++ text
+        ++ "\n;return {"
+        ++ String.join ", " (Array.map (\fn -> fn ++ ": typeof " ++ fn ++ " === 'undefined' ? undefined : " ++ fn) functions)
+        ++ "};\n}());\n"
+
+
+extObject : String -> String -> String
+extObject package modul =
+    JsName.fromGlobal { package = package, module_ = "Ext." ++ modul } "$"
+
+
+-- WRAPPERS
+
+
+wrapper : Core.ModuleName -> Core.Extern -> String
+wrapper home e =
+    let
+        name =
+            e.binder.name
+    in
+    when { names = jsNames e, sig = classify e.pure e.binder.type_ } is
+        { names = Just names, sig = Ok sig } ->
+            wrapped home name names sig
+
+        { names = Nothing, sig = _ } ->
+            "throw new Error('no js implementation for " ++ name ++ "');\n"
+
+        { names = _, sig = Err problem } ->
+            "throw new Error('the front half let through " ++ name ++ ": " ++ problem ++ "');\n"
+
+
+wrapped : Core.ModuleName -> String -> { modul : String, function : String } -> Signature -> String
+wrapped home name names sig =
+    let
+        impl =
+            extObject home.package names.modul ++ "." ++ names.function
+
+        label =
+            quote (home.module_ ++ "." ++ name)
+
+        params =
+            Array.indexedMap (\i _ -> "p" ++ String.fromInt i) sig.args
+
+        callWith extra =
+            impl ++ "(" ++ commas (zipWith (outArg label) sig.args params ++ extra) ++ ")"
+
+        body =
+            when sig.outcome is
+                Pure result ->
+                    "return " ++ inbound label result (callWith []) ++ ";"
+
+                Task t ->
+                    "return _TaskPrim_binding(function (callback) {\n  var settled = false;\n  var cancel = "
+                        ++ callWith
+                            [ "function (v) { if (settled) _Extern_twice("
+                                ++ label
+                                ++ "); settled = true; callback(_TaskPrim_succeed("
+                                ++ inbound label t.value "v"
+                                ++ ")); }"
+                            , "function (v) { if (settled) _Extern_twice("
+                                ++ label
+                                ++ "); settled = true; callback(_TaskPrim_fail("
+                                ++ inbound label t.error "v"
+                                ++ ")); }"
+                            ]
+                        ++ ";\n  return typeof cancel === 'function' ? cancel : null;\n});"
+
+        global =
+            JsName.fromGlobal home name
+
+        direct =
+            JsName.fromGlobalDirectFn home name
+
+        implementationArity =
+            Array.length sig.args
+                + (when sig.outcome is
+                    Pure _ ->
+                        0
+
+                    Task _ ->
+                        2
+                  )
+
+        check =
+            "_Extern_arity("
+                ++ label
+                ++ ", "
+                ++ quote ("src/Ext/" ++ names.modul ++ ".js")
+                ++ ", "
+                ++ quote names.function
+                ++ ", "
+                ++ String.fromInt implementationArity
+                ++ ", "
+                ++ impl
+                ++ ");\n"
+
+        n =
+            Array.length params
+
+        definition =
+            if n == 0 then
+                "var " ++ global ++ " = (function () {\n" ++ body ++ "\n}());\n"
+
+            else if n == 1 then
+                "var " ++ global ++ " = function (" ++ commas params ++ ") {\n" ++ body ++ "\n};\n"
+
+            else if n <= 9 then
+                "var "
+                    ++ direct
+                    ++ " = function ("
+                    ++ commas params
+                    ++ ") {\n"
+                    ++ body
+                    ++ "\n};\nvar "
+                    ++ global
+                    ++ " = F"
+                    ++ String.fromInt n
+                    ++ "("
+                    ++ direct
+                    ++ ");\n"
+
+            else
+                "var "
+                    ++ direct
+                    ++ " = function ("
+                    ++ commas params
+                    ++ ") {\n"
+                    ++ body
+                    ++ "\n};\nvar "
+                    ++ global
+                    ++ " = "
+                    ++ String.join "" (Array.map (\p -> "function (" ++ p ++ ") { return ") params)
+                    ++ direct
+                    ++ "("
+                    ++ commas params
+                    ++ ")"
+                    ++ String.join "" (Array.map (\_ -> "; }") params)
+                    ++ ";\n"
+    in
+    check ++ definition
+
+
+outArg : String -> Arg -> String -> String
+outArg label arg v =
+    when arg is
+        ArgValue value ->
+            outbound label 0 value v
+
+        ArgFunction f ->
+            let
+                names =
+                    Array.indexedMap (\i _ -> "a" ++ String.fromInt i) f.params
+
+                ins =
+                    zipWith (inbound label) f.params names
+
+                count =
+                    Array.length f.params
+
+                applied =
+                    if count == 1 then
+                        v ++ "(" ++ commas ins ++ ")"
+
+                    else if count <= 9 then
+                        "A" ++ String.fromInt count ++ "(" ++ commas (Array.pushFirst v ins) ++ ")"
+
+                    else
+                        v ++ String.join "" (Array.map (\i -> "(" ++ i ++ ")") ins)
+            in
+            "function (" ++ commas names ++ ") { return " ++ outbound label 0 f.result applied ++ "; }"
+
+
+outbound : String -> Int -> Value -> String -> String
+outbound label depth value v =
+    when value is
+        SourceOf element ->
+            "_Extern_source(" ++ label ++ ", " ++ v ++ ", " ++ elementFn element ++ ")"
+
+        Scalar "Bytes" ->
+            "_Extern_bytesOut(" ++ v ++ ")"
+
+        ArrayOf element ->
+            let
+                nested =
+                    when element is
+                        ArrayOf _ ->
+                            True
+
+                        _ ->
+                            False
+            in
+            if holdsBytes element || nested then
+                let
+                    x =
+                        "x" ++ String.fromInt depth
+                in
+                "_Arr_flat(" ++ v ++ ").map(function (" ++ x ++ ") { return " ++ outbound label (depth + 1) element x ++ "; })"
+
+            else
+                "_Arr_flat(" ++ v ++ ")"
+
+        _ ->
+            v
+
+
+elementFn : Value -> String
+elementFn element =
+    when element is
+        Scalar s ->
+            "_Extern_" ++ s
+
+        _ ->
+            "function (e, x) { return " ++ inbound "e" element "x" ++ "; }"
+
+
+holdsBytes : Value -> Bool
+holdsBytes value =
+    when value is
+        Scalar "Bytes" ->
+            True
+
+        ArrayOf element ->
+            holdsBytes element
+
+        _ ->
+            False
+
+
+inbound : String -> Value -> String -> String
+inbound label value v =
+    when value is
+        Scalar s ->
+            "_Extern_" ++ s ++ "(" ++ label ++ ", " ++ v ++ ")"
+
+        ArrayOf element ->
+            "_Extern_Array(" ++ label ++ ", " ++ v ++ ", " ++ elementFn element ++ ")"
+
+        Handle ->
+            v
+
+        Var ->
+            v
+
+        Unit ->
+            "{}"
+
+        Never ->
+            "_Extern_Never(" ++ label ++ ", " ++ v ++ ")"
+
+        SourceOf _ ->
+            v
+
+
+commas : Array String -> String
+commas items =
+    String.join ", " items
+
+
+quote : String -> String
+quote s =
+    "'" ++ s ++ "'"
+
+
+zipWith : (a -> b -> c) -> Array a -> Array b -> Array c
+zipWith f xs ys =
+    Array.indexedFoldl
+        (\i x acc ->
+            when Array.get i ys is
+                Just y ->
+                    Array.pushLast (f x y) acc
+
+                Nothing ->
+                    acc
+        )
+        []
+        xs
+
+
+-- CLASSIFY
+
+
+type alias Signature =
+    { args : Array Arg
+    , outcome : Outcome
+    }
+
+
+type Outcome
+    = Pure Value
+    | Task { error : Value, value : Value }
+
+
+type Arg
+    = ArgValue Value
+    | ArgFunction { params : Array Value, result : Value }
+
+
+{-| What crosses the boundary (D192). A scalar is its `_Extern_` helper's
+name: `Int`, `UInt32`, `Bytes` and the rest.
+-}
+type Value
+    = Scalar String
+    | ArrayOf Value
+    | Handle
+    | Var
+    | Unit
+    | Never
+    | SourceOf Value
+
+
+classify : Bool -> Core.Type -> Result String Signature
+classify isPure t =
+    when t is
+        Core.TForall f ->
+            classify isPure f.body
+
+        Core.TFun f ->
+            Result.map2 (\args outcome -> { args = args, outcome = outcome }) (traverse argument f.args) (outcomeOf isPure f.result)
+
+        _ ->
+            Result.map (\outcome -> { args = [], outcome = outcome }) (outcomeOf isPure t)
+
+
+outcomeOf : Bool -> Core.Type -> Result String Outcome
+outcomeOf isPure t =
+    if isPure then
+        Result.map Pure (resultValue t)
+
+    else
+        when t is
+            Core.TCon c ->
+                when c.args is
+                    [ x, a ] ->
+                        if isCore "Task.Internal" "Task" c.name then
+                            Result.map2 (\e v -> Task { error = e, value = v }) (crossing x) (resultValue a)
+
+                        else
+                            Err "does not cross"
+
+                    _ ->
+                        Err "does not cross"
+
+            _ ->
+                Err "does not cross"
+
+
+argument : Core.Type -> Result String Arg
+argument t =
+    when t is
+        Core.TFun f ->
+            Result.map2 (\ps r -> ArgFunction { params = ps, result = r }) (traverse argValue f.args) (resultValue f.result)
+
+        _ ->
+            Result.map ArgValue (argValue t)
+
+
+argValue : Core.Type -> Result String Value
+argValue t =
+    crossing t
+        |> Result.andThen
+            (\v ->
+                when v is
+                    Unit ->
+                        Err "a {} argument"
+
+                    Never ->
+                        Err "Never where it cannot be"
+
+                    _ ->
+                        Ok v
+            )
+
+
+resultValue : Core.Type -> Result String Value
+resultValue t =
+    crossing t
+        |> Result.andThen
+            (\v ->
+                when v is
+                    Never ->
+                        Err "Never where it cannot be"
+
+                    SourceOf _ ->
+                        Err "does not cross"
+
+                    _ ->
+                        Ok v
+            )
+
+
+crossing : Core.Type -> Result String Value
+crossing t =
+    when t is
+        Core.TVar _ ->
+            Ok Var
+
+        Core.TRecord r ->
+            if Array.isEmpty r.fields && r.row == Nothing then
+                Ok Unit
+
+            else
+                Err "does not cross"
+
+        Core.TFun _ ->
+            Err "a function where it cannot be"
+
+        Core.TCon c ->
+            let
+                one =
+                    Array.get 0 c.args
+
+                single =
+                    Array.length c.args == 1
+            in
+            if isCore "Extern" "Handle" c.name && Array.isEmpty c.args then
+                Ok Handle
+
+            else if isCore "Array" "Array" c.name && single then
+                elementOf one ArrayOf
+
+            else if isCore "Task.Internal" "Task" c.name then
+                Err "a function where it cannot be"
+
+            else if isCore "Source" "Source" c.name && single then
+                elementOf one SourceOf
+
+            else if isCore "Basics" "Never" c.name && Array.isEmpty c.args then
+                Ok Never
+
+            else if Array.isEmpty c.args then
+                when scalar c.name is
+                    Just s ->
+                        Ok (Scalar s)
+
+                    Nothing ->
+                        Err "does not cross"
+
+            else
+                Err "does not cross"
+
+        _ ->
+            Err "does not cross"
+
+
+elementOf : Maybe Core.Type -> (Value -> Value) -> Result String Value
+elementOf element wrap =
+    when element is
+        Just e ->
+            crossing e
+                |> Result.andThen
+                    (\v ->
+                        when v is
+                            Unit ->
+                                Err "does not cross"
+
+                            Never ->
+                                Err "Never where it cannot be"
+
+                            _ ->
+                                Ok (wrap v)
+                    )
+
+        Nothing ->
+            Err "does not cross"
+
+
+scalar : Core.QualName -> Maybe String
+scalar q =
+    if q.home.package /= "core" then
+        Nothing
+
+    else if q.home.module_ == "Basics" then
+        if Array.member q.name [ "Int", "UInt32", "Int64", "UInt64", "Int8", "UInt8", "Int16", "UInt16", "Float", "Float32", "Bool" ] then
+            Just q.name
+
+        else
+            Nothing
+
+    else if q.home.module_ == "Char" && q.name == "Char" then
+        Just "Char"
+
+    else if q.home.module_ == "String" && q.name == "String" then
+        Just "String"
+
+    else if q.home.module_ == "Bytes" && q.name == "Bytes" then
+        Just "Bytes"
+
+    else
+        Nothing
+
+
+isCore : String -> String -> Core.QualName -> Bool
+isCore modul name q =
+    q.home.package == "core" && q.home.module_ == modul && q.name == name
+
+
+traverse : (a -> Result String b) -> Array a -> Result String (Array b)
+traverse f items =
+    Array.foldl (\x acc -> Result.map2 Array.pushLast (f x) acc) (Ok []) items

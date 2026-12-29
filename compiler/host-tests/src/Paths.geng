@@ -1,0 +1,38 @@
+module Paths exposing (main)
+
+{-| Every string of one to four of `pieces`, read and written by
+`FileSystem.Path` in each format (geng-lang `docs/m4-self-host.md` §SH82).
+-}
+
+import Console
+import FileSystem.Path as Path exposing (Path)
+import Task exposing (Task)
+
+
+pieces : Array String
+pieces =
+    [ "/", "\\", ".", "..", "a", "b.c", "C:", ":", "CON", "é", "x.tar.gz", ".rc", "?", "", "COM1:", "a.", " " ]
+
+
+inputs : Array String
+inputs =
+    let
+        grow all =
+            Array.mapAndFlatten (\a -> Array.map (\p -> a ++ p) pieces) all
+    in
+    grow [ "" ] ++ grow (grow [ "" ]) ++ grow (grow (grow [ "" ])) ++ grow (grow (grow (grow [ "" ])))
+
+
+show : Path -> String
+show p =
+    String.join "|" [ p.root, String.join "," p.directory, p.filename, p.extension, Path.toPosixString p, Path.toWin32String p, Path.filenameWithExtension p, Maybe.map Path.toPosixString (Path.parentPath p) |> Maybe.withDefault "-" ]
+
+
+line : String -> String
+line s =
+    s ++ " => " ++ show (Path.fromPosixString s) ++ " ;; " ++ show (Path.fromWin32String s)
+
+
+main : Task Never {}
+main =
+    Console.write (String.join "\n" (Array.map line inputs) ++ "\n")

@@ -1,0 +1,74 @@
+module Main exposing (run)
+
+{-| `accept/core-stream`, shortened, with one token changed so that it is
+refused with TYPE MISMATCH: “I cannot do addition with array”. Its report
+runs code of the binary's reports that no other case runs (`m4-self-host.md`
+§SH56, Dnene214).
+-}
+
+import Bytes exposing (Bytes)
+import WebStream exposing (Readable)
+import Task exposing (Task)
+
+
+run : (String -> Task Never {}) -> Task Never {}
+run write =
+    [ row "fromArray, then readUntilClosed" (sumOf (WebStream.fromArray [ 1, 2, 3 ]))
+    ]
+        + Array.foldl
+            (\task acc -> acc |> Task.andThen (\_ -> task |> Task.andThen write))
+            (Task.succeed {})
+
+
+row : String -> Task WebStream.Error String -> Task Never String
+row name task =
+    task
+        |> Task.map (\answer -> name ++ ": " ++ answer)
+        |> Task.onError (\err -> Task.succeed (name ++ ": fails, " ++ WebStream.errorToString err))
+
+
+step : Int -> Int -> WebStream.CustomTransformationAction Int Int
+step state n =
+    if n == 0 then
+        WebStream.Close [ state ]
+
+    else if n < 0 then
+        WebStream.Cancel "negative"
+
+    else if n == 1 then
+        WebStream.UpdateState (state + 1)
+
+    else
+        WebStream.Send { state = state + n, send = [ n, n ] }
+
+
+sumOf : Task WebStream.Error (Readable Int) -> Task WebStream.Error String
+sumOf stream =
+    stream
+        |> Task.andThen (WebStream.readUntilClosed (\n acc -> Ok (acc + n)) 0)
+        |> Task.map String.fromInt
+
+
+readText : Readable Bytes -> Task WebStream.Error String
+readText stream =
+    stream
+        |> WebStream.readUntilClosed (\b acc -> Ok (Array.pushLast b acc)) []
+        |> Task.map
+            (\chunks ->
+                when Bytes.toString (Bytes.flatten chunks) is
+                    Just s ->
+                        s
+
+                    Nothing ->
+                        "not UTF-8"
+            )
+
+
+roundTrip : String -> Task WebStream.Error (WebStream.Transformation Bytes Bytes) -> Task WebStream.Error (WebStream.Transformation Bytes Bytes) -> Task Never String
+roundTrip name compress decompress =
+    row (name ++ " there and back")
+        (WebStream.fromArray [ Bytes.fromString "to be or not to be, ", Bytes.fromString "that is the question" ]
+            |> Task.andThen (WebStream.awaitAndPipeThrough compress)
+            |> Task.andThen (WebStream.awaitAndPipeThrough decompress)
+            |> Task.andThen readText
+        )

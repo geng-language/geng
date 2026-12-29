@@ -78,7 +78,7 @@ browser. Gren code does not compile unchanged.
 
 | Path | What it holds |
 |---|---|
-| `compiler/` | the compiler: the Haskell backend and the front end, written in Geng |
+| `compiler/` | the compiler, written in Geng |
 | `std/` | the standard library, `core` among it |
 | `internal/` | packages the toolchain is built from |
 | `tools/` | the coverage tool and the standalone formatter |

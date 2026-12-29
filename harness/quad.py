@@ -51,7 +51,6 @@ source-directories = ["src"]
 def env(report: Path | None) -> dict[str, str]:
     e = dict(os.environ)
     e["PATH"] = f"{DEVBOX_BIN}{os.pathsep}{e.get('PATH', '')}"
-    e["GENG_BIN"] = str(FORK / "geng")
     e["GENG_STD"] = str(REPO / "std")
     e["GENG_HOME"] = str(WORK / "home")
     e["NO_COLOR"] = "1"
@@ -70,7 +69,7 @@ def build(case: Path, reporting: bool = True) -> tuple[Path | None, str]:
     (work / "geng.toml").write_text(MANIFEST)
     report = work / "report.tsv"
     proc = subprocess.run(
-        ["node", str(FORK / "app"), "make", "Main", "--output=out.js"],
+        [str(FORK / "app"), "make", "Main", "--output=out.js"],
         cwd=work,
         env=env(report if reporting else None),
         capture_output=True,

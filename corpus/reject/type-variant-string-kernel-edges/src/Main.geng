@@ -1,0 +1,21 @@
+module Main exposing (showPopFirst)
+
+{-| `accept/string-kernel-edges`, shortened, with one token changed so that it
+is refused with TYPE MISMATCH: “The 2nd pattern in this `when` does not
+match the previous ones”. Its report runs code of the binary's reports that
+no other case runs (`m4-self-host.md` §SH56, Dnene214).
+-}
+
+show : String -> String
+show s =
+    "<" ++ s ++ ">"
+
+
+showPopFirst : String -> String
+showPopFirst s =
+    when String.popFirst s is
+        Just { first, rest } ->
+            String.fromInt (Char.toCode first) ++ " " ++ show rest
+
+        (Just 0) ->
+            "Nothing"

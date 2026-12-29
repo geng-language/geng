@@ -1,0 +1,39 @@
+module Terminal.Machine exposing (again, makeExecutable, outputsAreTerminals)
+
+{-| What the command line asks of the machine that no package's module answers
+in one name on every host (geng-lang `docs/m4-self-host.md` §SH81). This is
+the native host's; `compiler/node` has node's.
+-}
+
+import Bytes exposing (Bytes)
+import Host.Failure as Failure
+import Os.Env
+import Os.Path
+import Task exposing (Task)
+
+
+{-| Whether standard output and standard error are both terminals. -}
+outputsAreTerminals : Task x Bool
+outputsAreTerminals =
+    Task.map2 (\output errors -> output /= Nothing && errors /= Nothing)
+        Os.Env.standardOutputTerminal
+        Os.Env.standardErrorTerminal
+
+
+{-| How this program starts itself again: `Node.getEnvironment`'s first two
+arguments, and the ones to start it with. -}
+again : { node : String, script : String } -> Array String -> { program : String, arguments : Array String }
+again { script } arguments =
+    { program = script, arguments = arguments }
+
+
+{-| The file's owner may execute it; the rest of its mode is as it was. The
+task fails with why. -}
+makeExecutable : String -> Task String {}
+makeExecutable path =
+    makeExecutableWith (Os.Path.toBytes (Os.Path.fromString path))
+        |> Task.mapError (\code -> Failure.message (Failure.named code) ("stat '" ++ path ++ "'"))
+
+
+@extern(c, "geng_host_makeExecutable")
+makeExecutableWith : Bytes -> Task Int {}

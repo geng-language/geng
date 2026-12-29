@@ -162,11 +162,10 @@ def parse(text: str) -> list[Query]:
     return queries
 
 
-def env(work: Path, program: Program) -> dict[str, str]:
+def env(work: Path, program: Program, std: Path = REPO / "std") -> dict[str, str]:
     e = dict(os.environ)
     e["PATH"] = f"{DEVBOX_BIN}{os.pathsep}{e.get('PATH', '')}"
-    e["GENG_BIN"] = str(FORK / "geng")
-    e["GENG_STD"] = str(REPO / "std")
+    e["GENG_STD"] = str(std)
     e["GENG_HOME"] = str(WORK / "home")
     e["NO_COLOR"] = "1"
     e["GENG_UNCHECKED_REFINEMENTS"] = "1"
@@ -192,7 +191,8 @@ def build(program: Program) -> tuple[str | None, str, float]:
         if diff is None:
             return None, why, seconds
         # A package case asks in the package's make and in the application's.
-        parts = [f for f in (out, out.with_name(out.stem + "-app.smt2")) if f.exists()]
+        # A checker that ran and asked nothing leaves its file empty.
+        parts = [f for f in (out, out.with_name(out.stem + "-app.smt2")) if f.exists() and f.stat().st_size > 0]
         if not parts and program.package and "REFINED TYPE NEEDED" in diff:
             # The application is refused by the type checker before the
             # refinement checker runs (m4-refine-t1.md Dnene68,
@@ -219,14 +219,18 @@ def build(program: Program) -> tuple[str | None, str, float]:
         return "".join(f.read_text() for f in parts), "", seconds
     src = os.path.relpath(program.src, work)
     (work / "geng.toml").write_text(MANIFEST.format(src=src))
+    # a case with a `std` of its own is built with it beside the
+    # repository's, as the refine gate builds it: only a standard package
+    # may write `@trusted` (corpus/refine/trusted, m4-lemmas.md §LM13)
+    std = refine_gate.standard_library(program.src.parent, work)
     started = time.monotonic()
     proc = subprocess.run(
         [
             "systemd-run", "--user", "--scope", "-q", "-p", "MemoryMax=6G", "-p", "MemorySwapMax=0",
-            str(DEVBOX_BIN / "node"), str(FORK / "app"), "make", program.root, "--output=/dev/null",
+            str(FORK / "app"), "make", program.root, "--output=/dev/null",
         ],
         cwd=work,
-        env=env(work, program),
+        env=env(work, program, std),
         capture_output=True,
         timeout=900,
     )

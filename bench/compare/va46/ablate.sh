@@ -19,12 +19,12 @@ for old,new in $2:
     assert s.count(old)==1, old
     s=s.replace(old,new)
 open(p,'w').write(s)"
-  (cd $D && PATH=$R/.devbox/nix/profile/default/bin:$PATH GENG_BIN=$C/geng \
+  (cd $D && PATH=$R/.devbox/nix/profile/default/bin:$PATH \
     GENG_STD=$R/std GENG_CC=$R/.devbox/nix/profile/default/bin/clang \
     NIX_HARDENING_ENABLE= \
     GENG_CORE_PASSES=specialize,foldspec,transient,arraypop,mono,inline,float,floatin,mutual,case,tailcall,inplace \
     systemd-run --user --scope -q -p MemoryMax=12G -- \
-    node $C/app make Hot --output=$W/prog-$1 >$W/build-$1.log 2>&1)
+    $C/app make Hot --output=$W/prog-$1 >$W/build-$1.log 2>&1)
 }
 PO='{ screen = { s | hist = s.hist - pageRows }, back = pushPage page back }'
 NOPAGE='pageOut s t.back\n'

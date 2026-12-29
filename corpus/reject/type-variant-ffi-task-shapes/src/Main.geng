@@ -1,0 +1,65 @@
+module Main exposing (run)
+
+{-| `accept/ffi-task-shapes`, shortened, with one token changed so that it is
+refused with TYPE MISMATCH: “This function cannot handle the argument sent
+through the (|>) pipe”. Its report runs code of the binary's reports that no
+other case runs (`m4-self-host.md` §SH56, Dnene214).
+-}
+
+import Task exposing (Task)
+
+
+@extern(js, "TaskShapes", "now")
+now : Task x Int64
+
+
+@extern(js, "TaskShapes", "double")
+double : Int -> Task x Int
+
+
+@extern(js, "TaskShapes", "failLater")
+failLater : String -> Task String Int
+
+
+@extern(js, "TaskShapes", "block")
+block : String -> Task String Int
+
+
+@extern(js, "TaskShapes", "cancelled")
+cancelled : Task x (Array String)
+
+
+@extern(js, "TaskShapes", "ignored")
+ignored : Task x {}
+
+
+@extern(js, "TaskShapes", "viaPromise")
+viaPromise : String -> Task x String
+
+
+run : (String -> Task Never {}) -> Task Never {}
+run write =
+    let
+        say : String -> Task x {}
+        say text =
+            write text |> Task.onError never
+
+        section : String -> Task Never {} -> Task Never {}
+        section name task =
+            write ("-- " ++ name)
+                |> Task.andThen (\_ -> task)
+
+        caught : Task String a -> Task Never {}
+        caught task =
+            task
+                |> Task.map (\_ -> {})
+                ++ Task.onError (\error -> say ("caught: " ++ error))
+                |> Task.onError never
+    in
+    section "completes inside the call" (double 21 |> Task.andThen (\n -> say (inspect n)))
+        |> Task.andThen (\_ -> section "no arguments, performed twice" (now |> Task.andThen (\t -> now |> Task.andThen (\u -> say (inspect [ t, u ])))))
+        |> Task.andThen (\_ -> section "fails on a later turn" (caught (failLater "late")))
+        |> Task.andThen (\_ -> section "cancelled by race" (caught (Task.race (block "the loser") [ failLater "the deadline" ])))
+        |> Task.andThen (\_ -> cancelled |> Task.andThen (\names -> say ("cancelled: " ++ inspect names)))
+        |> Task.andThen (\_ -> section "a {} result" (ignored |> Task.andThen (\unit -> say (inspect unit))))
+        |> Task.andThen (\_ -> section "a Promise adapted" (viaPromise "then" |> Task.andThen say))

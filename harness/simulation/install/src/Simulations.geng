@@ -27,6 +27,8 @@ import Simulation
 import Task exposing (Task)
 import Terminal.CacheClean as CacheClean
 import Terminal.DocsHtml as DocsHtml
+import Terminal.Input as Input
+import Terminal.Output as Output
 import Terminal.PackageInstall as PackageInstall
 import Time
 
@@ -136,8 +138,8 @@ install fs cp =
                     , corePath = at "std/core"
                     , interactive = False
                     , useColor = False
-                    , stdout = env.stdout
-                    , stdin = env.stdin
+                    , stdout = Output.Stdout
+                    , stdin = Input.none
                     }
                     { projectPath = at "project", outline = outline }
                     |> Task.mapError (\e -> "it did not resolve:\n" ++ Report.toString (Report.Terminal { useColor = False }) Path.toPosixString (PackageInstall.prettifyError e))
@@ -436,13 +438,12 @@ compilerHome =
 
 cleanCache : FileSystem.Permission -> Task String {}
 cleanCache fs =
-    Task.await Node.getEnvironment <| \env ->
-        CacheClean.run
-            { fsPermission = fs
-            , stdout = env.stdout
-            , pathToString = Path.toPosixString
-            , home = compilerHome
-            }
+    CacheClean.run
+        { fsPermission = fs
+        , stdout = Output.Stdout
+        , pathToString = Path.toPosixString
+        , home = compilerHome
+        }
 
 
 {-| Two `geng cache clean`s at once, as two terminals give them: each lists

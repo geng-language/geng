@@ -1,0 +1,21 @@
+module Main exposing (main)
+
+import Task exposing (Task)
+
+-- A `let` that destructures a value with more than one shape is UNSAFE
+-- PATTERN (`Nitpick/PatternMatches`, `BadDestruct`).
+
+
+first : Maybe Int -> Int
+first m =
+    let
+        (Just n) =
+            m
+    in
+    n
+
+
+main : Task Never {}
+main =
+    Task.succeed (first Nothing)
+        |> Task.map (\_ -> {})

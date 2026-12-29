@@ -1,0 +1,53 @@
+module Main exposing (bumpAll)
+
+{-| `accept/literal-at-a-type-variable`, shortened, with one token changed so
+that it is refused with TYPE MISMATCH: “Something is off with the body of
+the `bumpAll` definition”. Its report runs code of the binary's reports that
+no other case runs (`m4-self-host.md` §SH56, Dnene214).
+-}
+
+import Float32
+import Int64
+import Math
+import UInt32
+import UInt64
+{-| And one inside a lambda, where the witness is the enclosing definition's.
+-}
+bumpAll : Num a => Array a -> Array a
+bumpAll values =
+    Array.map (\v -> v // 10) values
+
+
+{-| And one in a `let`, shaped as `node`'s `numberFor` is: its only numeric
+content is the literal, so its context is inferred and it generalizes. Its row
+any program with a local constrained definition (§G49.9).
+-}
+pickOr : Bool -> Int64 -> Int64
+pickOr flag n =
+    let
+        numberFor ok v =
+            if ok then
+                v
+
+            else
+                0
+    in
+    numberFor flag n + numberFor (not flag) n
+
+
+{-| A negative literal is one literal, so this is `fromInt -1` and not
+`negate (fromInt 1)`. At an unsigned type it wraps, which is A6's rule and what
+time; under a variable nothing can.
+-}
+minusOne : Num a => a -> a
+minusOne x =
+    x + -1
+
+
+{-| `fromFloat`. Compared directly, with no arithmetic after it: `Float32`'s
+`*` rounds its result, so a row that multiplied would pass with the double
+still in it.
+-}
+isTenth : (Eq a, Fractional a) => a -> Bool
+isTenth x =
+    x == 0.1

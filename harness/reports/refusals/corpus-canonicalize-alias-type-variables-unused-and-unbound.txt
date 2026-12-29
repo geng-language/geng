@@ -1,0 +1,24 @@
+=== color output, exit 1
+Compiling ...
+Detected problems in 1 module.
+
+=== color error
+\e[0;36m-- TYPE VARIABLE PROBLEMS ---------------------------------------- src/Main.geng\e[0m
+
+Type alias `A` has some type variable problems.
+
+18|\e[0;91m>\e[0mtype alias A a d =
+19|\e[0;91m>\e[0m    { x : b, y : c }
+
+Type variables \e[0;33mb\e[0m and \e[0;33mc\e[0m are used in the definition, but I do not see them
+declared. Likewise, type variables \e[0;33ma\e[0m and \e[0;33md\e[0m are delared, but not used.
+
+My guess is that a definition like this will work better:
+
+    type alias A \e[0;92mb\e[0m \e[0;92mc\e[0m = ...
+
+
+=== json output, exit 1
+
+=== json error
+{"type":"compile-errors","errors":[{"path":"<case>/project/src/Main.geng","name":"Main","problems":[{"title":"TYPE VARIABLE PROBLEMS","region":{"start":{"line":18,"column":1},"end":{"line":19,"column":21}},"message":["Type alias `A` has some type variable problems.\n\n18|>type alias A a d =\n19|>    { x : b, y : c }\n\nType variables b and c are used in the definition, but I do not see them\ndeclared. Likewise, type variables a and d are delared, but not used.\n\nMy guess is that a definition like this will work better:\n\n    type alias A b c = ..."]}]}]}

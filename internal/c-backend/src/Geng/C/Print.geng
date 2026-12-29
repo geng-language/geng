@@ -59,9 +59,19 @@ primitive it calls, `static inline`, at the signature it calls it at. One the
 kernel defines is then held to its definition — a declaration that disagrees
 is a conflicting type — and one it does not is only declared, which a
 type check accepts and a link would not.
+
+`parts` is how many times the C is compiled, each with `GENG_PART` its number
+from 0, to objects that are linked (`m4-self-host.md` §SH88, Dnene240). With
+more than 1, a function whose C is `smallest` characters or more, and every
+top-level value, is defined in one part and declared in all; everything else is in each,
+so that the C compiler inlines it as in one file. With 1 the C is one file, and
+the same as it was.
 -}
 type alias Options =
-    { primPrototypes : Bool }
+    { primPrototypes : Bool
+    , parts : Int
+    , smallest : Int
+    }
 
 
 {-| The C, and the primitives a program calls at more than one signature,
@@ -500,10 +510,64 @@ program options low =
 
         allFuns =
             low.funs ++ Dict.values found.lifted
+
+        inParts =
+            options.parts > 1
+
+        -- every function and top-level value as printed, and whether one
+        -- part alone has it
+        funTexts =
+            Array.map
+                (\f ->
+                    let
+                        text =
+                            located ctx f.body (\inner -> defineFun inner f)
+
+                        size =
+                            if inParts then
+                                printedSize text
+
+                            else
+                                0
+                    in
+                    { name = f.name, text = text, size = size, owned = inParts && size >= options.smallest }
+                )
+                allFuns
+
+        cafTexts =
+            Array.map
+                (\c ->
+                    let
+                        text =
+                            located ctx c.body (\inner -> defineCaf inner c)
+                    in
+                    { name = c.name, text = text, size = printedSize text, owned = inParts }
+                )
+                low.cafs
+
+        owned =
+            Array.foldl
+                (\t acc ->
+                    if t.owned then
+                        Set.set t.name acc
+
+                    else
+                        acc
+                )
+                Set.empty
+                funTexts
+
+        -- a function another part defines is declared without `static`
+        shared name text =
+            if Set.member name owned then
+                String.replace "GENG_UNUSED static " "" text
+
+            else
+                text
     in
     { text =
         String.join ""
-            [ prologue low
+            [ prologue options low
             , "#include \"geng_prim.h\"\n"
 
             -- A local that shadows another is an error in the program's C,
@@ -511,6 +575,12 @@ program options low =
             -- with the same flags. The names `Low` hashes past its path
             -- limit rely on it (D780).
             , "#pragma GCC diagnostic error \"-Wshadow\"\n"
+            , if inParts then
+                -- a part has every literal and helper, and uses some
+                "#pragma GCC diagnostic ignored \"-Wunused-variable\"\n#pragma GCC diagnostic ignored \"-Wunused-const-variable\"\n#pragma GCC diagnostic ignored \"-Wunused-function\"\n"
+
+              else
+                ""
             , String.join "" (Array.map (\name -> "#error \"two record layouts hash to the struct name " ++ name ++ "\"\n") (Set.toArray found.clashes))
             , if options.primPrototypes then
                 "\n/* the primitives, declared by the signatures they are called at */\n"
@@ -581,8 +651,34 @@ program options low =
             , String.join "" (Array.map papStructs closable)
             , String.join "" (Array.map groupStruct layouts)
             , "/* declarations */\n"
-            , String.join "" (Array.map (\f -> declareFun groupOf f) allFuns)
-            , String.join "" (Array.map (\c -> "GENG_UNUSED static " ++ ctype c.shape ++ " " ++ c.name ++ "(void);\n") low.cafs)
+            , (if inParts then
+                "#ifndef _WIN32\n#pragma GCC visibility push(hidden)\n#endif\n"
+
+               else
+                ""
+              )
+            , String.join "" (Array.map (\f -> shared f.name (declareFun groupOf f)) allFuns)
+            , String.join ""
+                (Array.map
+                    (\c ->
+                        (if inParts then
+                            ""
+
+                         else
+                            "GENG_UNUSED static "
+                        )
+                            ++ ctype c.shape
+                            ++ " "
+                            ++ c.name
+                            ++ "(void);\n"
+                    )
+                    low.cafs
+                )
+            , if inParts then
+                "#ifndef _WIN32\n#pragma GCC visibility pop\n#endif\n"
+
+              else
+                ""
             , String.join "" (Array.map declareMaker (Dict.values found.lifted))
             , String.join "" (Array.map declarePaps closable)
             , String.join "" (Array.map (\s -> applySignature s ++ ";\n") (Dict.values applies))
@@ -606,10 +702,28 @@ program options low =
             , "\n/* the array literals filled a part at a time (Dgmk140) */\n"
             , String.join "" (Array.map (fillFunctions ctx) fills)
             , "\n/* functions */\n"
-            , String.join "" (Array.map (\f -> located ctx f.body (\inner -> defineFun inner f)) allFuns)
-            , String.join "" (Array.map (\c -> located ctx c.body (\inner -> defineCaf inner c)) low.cafs)
+            , if inParts then
+                String.join ""
+                    (Array.mapAndKeepJust
+                        (\t ->
+                            if t.owned then
+                                Nothing
+
+                            else
+                                Just t.text
+                        )
+                        funTexts
+                    )
+                    ++ inTheirParts options.parts (Array.keepIf .owned funTexts ++ cafTexts)
+
+              else
+                String.join "" (Array.map .text funTexts) ++ String.join "" (Array.map .text cafTexts)
             , marker ""
-            , entry low.entry
+            , if inParts then
+                "#if GENG_PART == 0\n" ++ entry low.entry ++ "#endif\n"
+
+              else
+                entry low.entry
             ]
             |> lineDirectives
     , noEntry =
@@ -657,13 +771,96 @@ program options low =
     }
 
 
-prologue : Low.Program -> String
-prologue low =
+{-| How much C a text is, without the lines that are only markers. -}
+printedSize : String -> Int
+printedSize text =
+    String.split "\n" text
+        |> Array.foldl
+            (\line acc ->
+                if String.startsWith "/*@" line then
+                    acc
+
+                else
+                    acc + String.count line + 1
+            )
+            0
+
+
+{-| Functions and top-level values each in one part, in order, the parts of
+about one size. What was `static` at the start of a line is not, but for a
+top-level value's own slot and its flag, which only its function names. -}
+inTheirParts : Int -> Array { name : String, text : String, size : Int, owned : Bool } -> String
+inTheirParts parts texts =
+    let
+        total =
+            Array.foldl (\t acc -> acc + t.size) 0 texts
+
+        share =
+            Basics.max 1 (total // parts + 1)
+
+        exported t =
+            String.split "\n" t.text
+                |> Array.map
+                    (\line ->
+                        if String.startsWith "static " line && String.endsWith " {" line then
+                            String.dropFirst 7 line
+
+                        else
+                            line
+                    )
+                |> String.join "\n"
+
+        placed =
+            Array.foldl
+                (\t acc ->
+                    let
+                        part =
+                            acc.before // share
+                    in
+                    { before = acc.before + t.size
+                    , part = part
+                    , out =
+                        acc.out
+                            ++ (if part == acc.part then
+                                    []
+
+                                else
+                                    [ marker "", "#endif\n#if GENG_PART == " ++ String.fromInt part ++ "\n" ]
+                               )
+                            ++ [ exported t ]
+                    }
+                )
+                { before = 0, part = 0, out = [] }
+                texts
+    in
+    marker "" ++ "#if GENG_PART == 0\n" ++ String.join "" placed.out ++ marker "" ++ "#endif\n"
+
+
+prologue : Options -> Low.Program -> String
+prologue options low =
     "/* Generated by internal/c-backend (docs/m3-native.md). Do not edit. */\n\n"
+        ++ (if options.parts > 1 then
+                "#ifndef GENG_PART\n#error \"this C is compiled once for each of its " ++ String.fromInt options.parts ++ " parts, with GENG_PART the part's number from 0\"\n#endif\n"
+
+            else
+                ""
+           )
         ++ String.join "" (Array.map (\d -> "#define " ++ d.name ++ " " ++ String.fromInt d.value ++ "\n") low.defines)
         ++ "#include \"geng.h\"\n"
         ++ (if Array.any (\d -> d.name == "GENG_TRUE") low.defines then
-                "\n/* `Bool`'s tags, for a row, which is compiled apart from the program */\nconst int32_t geng_true = GENG_TRUE;\nconst int32_t geng_false = GENG_FALSE;\n"
+                (if options.parts > 1 then
+                    "\n#if GENG_PART == 0"
+
+                 else
+                    ""
+                )
+                    ++ "\n/* `Bool`'s tags, for a row, which is compiled apart from the program */\nconst int32_t geng_true = GENG_TRUE;\nconst int32_t geng_false = GENG_FALSE;\n"
+                    ++ (if options.parts > 1 then
+                            "#endif\n"
+
+                        else
+                            ""
+                       )
 
             else
                 ""

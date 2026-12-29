@@ -1,0 +1,47 @@
+-- TYPE MISMATCH ------------------------------------------------- src/Main.geng
+
+The right side of (|>) needs to be a function so I can pipe arguments to it!
+
+26|                     FileSystem.writeFile fs (Bytes.fromString "twelve bytes") file
+27|                         |> Task.andThen (FileHandle.openForRead fs)
+28|                         |> Task.andThen FileHandle.metadata
+29|>                        |> Task.map
+30|>                            (\m ->
+31|>                                "a file: "
+32|>                                    ++ (if m.entityType == File then "True" else "False")
+33|>                                    ++ ", 12 bytes: "
+34|>                                    ++ (if m.byteSize == 12 then "True" else "False")
+35|>                            )
+36|>                        /= Task.andThen (\answer -> FileSystem.remove fs { recursive = True } dir |> Task.map (\_ -> answer))
+
+But instead of a function, I am seeing:
+
+    Bool
+
+-- TYPE MISMATCH ------------------------------------------------- src/Main.geng
+
+I need both sides of (/=) to be the same type:
+
+29|>                        |> Task.map
+30|>                            (\m ->
+31|>                                "a file: "
+32|>                                    ++ (if m.entityType == File then "True" else "False")
+33|>                                    ++ ", 12 bytes: "
+34|>                                    ++ (if m.byteSize == 12 then "True" else "False")
+35|>                            )
+36|>                        /= Task.andThen (\answer -> FileSystem.remove fs { recursive = True } dir |> Task.map (\_ -> answer))
+
+The left side of (/=) is:
+
+    Task FileSystem.Error { a | byteSize : number, entityType : EntityType }
+    -> Task FileSystem.Error String
+
+But the right side is:
+
+    Task FileSystem.Error { a | byteSize : number, entityType : EntityType }
+    -> Task FileSystem.Error { a | byteSize : number, entityType : EntityType }
+
+Different types can never be equal though! Which side is messed up?
+
+
+Detected problems in 1 module.

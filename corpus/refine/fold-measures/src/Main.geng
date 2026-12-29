@@ -1,0 +1,166 @@
+module Main exposing (Acc, Run, closeText, main, merged, none, ones, onesRecord, pack, packWrong, pushed, pushedWrong, size, sizes, sizesFirst, total)
+
+{-| A measure defined by a fold over an array (`m4-lemmas.md` §LM43): where an
+element is put at an end, the measure of the new array is the step's of the
+element and the old array's, and of an empty array it is what the fold starts
+from. A fold that builds arrays is then proved by induction over its turns,
+with the measure among its candidates.
+-}
+
+import Bytes exposing (Bytes)
+import Task exposing (Task)
+import UInt8
+
+
+@measure
+total : Array Int -> Int
+total xs =
+    Array.foldl (\x n -> n + x) 0 xs
+
+
+type alias Run =
+    { control : Bool, bytes : Bytes }
+
+
+{-| A step with an `if`: a control run counts 1, text its bytes. -}
+@measure
+size : Array Run -> Int
+size runs =
+    Array.foldl
+        (\r n ->
+            if r.control then
+                n + 1
+
+            else
+                n + Bytes.length r.bytes
+        )
+        0
+        runs
+
+
+{-| `pushLast` is `foldl`'s step: the old total and the element. -}
+pushed : (xs : Array Int) -> (r : Array Int where total r == total xs + 5)
+pushed xs =
+    Array.pushLast 5 xs
+
+
+{-| Refuted, with the arrays it fails at. -}
+pushedWrong : (xs : Array Int) -> (r : Array Int where total r == total xs)
+pushedWrong xs =
+    Array.pushLast 5 xs
+
+
+{-| An empty array's measure is what the fold starts from. -}
+none : {} -> (r : Array Int where total r == 0)
+none _ =
+    []
+
+
+{-| A step that adds a term of the element alone counts at either end, so
+`pushFirst` is known too; `ys`, an `if`'s array, is each branch's. -}
+merged : (xs : Array Int) -> (r : Array Int where total r == total xs + 4)
+merged xs =
+    let
+        ys =
+            if Array.length xs > 2 then
+                Array.pushLast 3 xs
+
+            else
+                Array.pushFirst 1 (Array.pushLast 2 xs)
+    in
+    Array.pushLast 1 ys
+
+
+{-| Records as elements: the step reads their fields. -}
+sizes : (runs : Array Run) -> (b : Bytes) -> (r : Array Run where size r == size runs + Bytes.length b + 1)
+sizes runs b =
+    runs
+        |> Array.pushLast { control = False, bytes = b }
+        |> Array.pushLast { control = True, bytes = Bytes.empty }
+
+
+{-| The same at the first end. -}
+sizesFirst : (runs : Array Run) -> (b : Bytes) -> (r : Array Run where size r == size runs + Bytes.length b)
+sizesFirst runs b =
+    Array.pushFirst { control = False, bytes = b } runs
+
+
+{-| A fold that pushes one each turn: `total acc == the turns`. -}
+ones : (xs : Array Int) -> (r : Array Int where total r == Array.length xs)
+ones xs =
+    Array.foldl (\_ acc -> Array.pushLast 1 acc) [] xs
+
+
+{-| A record's fields, one term of each in a sum: `total acc.a + Array.length
+acc.b == the turns`. -}
+onesRecord : (xs : Array Int) -> (r : { a : Array Int, b : Array Int } where total r.a + Array.length r.b == Array.length xs)
+onesRecord xs =
+    Array.foldl
+        (\x acc ->
+            if x > 0 then
+                { acc | a = Array.pushLast 1 acc.a }
+
+            else
+                { acc | b = Array.pushLast x acc.b }
+        )
+        { a = [], b = [] }
+        xs
+
+
+type alias Acc =
+    { runs : Array Run, text : Array UInt8 }
+
+
+{-| What is held as text, closed as a run of it. -}
+closeText : (acc : Acc) -> (r : Array Run where size r == size acc.runs + Array.length acc.text)
+closeText acc =
+    if Array.isEmpty acc.text then
+        acc.runs
+
+    else
+        Array.pushLast { control = False, bytes = Bytes.fromUInt8s acc.text } acc.runs
+
+
+{-| Bytes as runs, each byte in one: `size acc.runs + Array.length acc.text
+== the turns`, the call of `closeText` known after the `if` it is in. -}
+pack : (us : Array UInt8) -> (r : Array Run where size r == Array.length us)
+pack us =
+    let
+        done =
+            Array.foldl
+                (\u acc ->
+                    if UInt8.toInt u < 32 then
+                        { runs = Array.pushLast { control = True, bytes = Bytes.empty } (closeText acc), text = [] }
+
+                    else
+                        { acc | text = Array.pushLast u acc.text }
+                )
+                { runs = [], text = [] }
+                us
+    in
+    closeText done
+
+
+{-| Text dropped at a control byte, `[ 65, 1 ]`'s `A`: refuted, by a model
+that the weaker invariant allows rather than one that runs. -}
+packWrong : (us : Array UInt8) -> (r : Array Run where size r == Array.length us)
+packWrong us =
+    let
+        done =
+            Array.foldl
+                (\u acc ->
+                    if UInt8.toInt u < 32 then
+                        { runs = Array.pushLast { control = True, bytes = Bytes.empty } acc.runs, text = [] }
+
+                    else
+                        { acc | text = Array.pushLast u acc.text }
+                )
+                { runs = [], text = [] }
+                us
+    in
+    closeText done
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

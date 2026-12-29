@@ -1,7 +1,11 @@
 module Geng.Core.Prim exposing
-    ( count
+    ( arity
+    , count
+    , floatSuffixes
+    , intSuffixes
     , name
     , names
+    , typed
     )
 
 {-| The primitive table: what an `EPrim`'s `op` means (`docs/core.md` C13).
@@ -27,7 +31,7 @@ these names are pinned to their exact codes by one comparison, and a name one
 row out of place is two disagreements rather than none. The rest are held by
 [`count`](#count) alone, which is what the wire's own refusal already enforces.
 
-@docs names, name, count
+@docs names, name, count, arity, typed, intSuffixes, floatSuffixes
 
 -}
 
@@ -352,6 +356,16 @@ names =
     ]
 
 
+{-| Whether a primitive has a type a `@prim` declaration can give it:
+`Canonicalize/Prim.hs`'s `primType` is `Just`. Six have none, and
+`GENG_DUMP_PRIMS` counts the rest as live (`Core/Program.hs`'s `renderPrims`;
+the set was read off the binary's dump of `accept/prim-coverage`,
+`m4-self-host.md` §SH24). -}
+typed : String -> Bool
+typed primitive =
+    Basics.not (Array.member primitive [ "str_to_codepoints", "str_index_of", "bytes_append", "bytes_cmp", "bytes_to_array", "task_finally" ])
+
+
 {-| How many there are. `Geng.Core.Wire` refuses a code at or past this. -}
 count : Int
 count =
@@ -362,3 +376,387 @@ count =
 name : UInt32 -> Maybe String
 name op =
     Array.get (UInt32.toInt op) names
+
+
+{-| The operations every integer width has, after its `i32_`, `u32_`, `i64_`
+or `u64_`. -}
+intSuffixes : Array String
+intSuffixes =
+    [ "add", "sub", "mul", "neg", "div", "rem", "eq", "lt", "and", "or", "xor", "not", "shl", "shr", "ushr", "clz", "popcnt" ]
+
+
+{-| The operations both float widths have, after `f64_` or `f32_`. -}
+floatSuffixes : Array String
+floatSuffixes =
+    [ "add", "sub", "mul", "div", "neg", "abs", "sqrt", "floor", "ceil", "trunc", "eq", "lt", "isnan", "isinf" ]
+
+
+-- ARITY
+
+
+{-| How many arguments a primitive takes, by name: `Core/Prim.hs`'s
+`primArity`. -}
+arity : String -> Maybe Int
+arity primName =
+    let
+        suffix =
+            when String.firstIndexOf "_" primName is
+                Just i ->
+                    String.dropFirst (i + 1) primName
+
+                Nothing ->
+                    primName
+
+        integer =
+            String.startsWith "i32_" primName || String.startsWith "u32_" primName || String.startsWith "i64_" primName || String.startsWith "u64_" primName
+    in
+    if integer && Array.member suffix intSuffixes then
+        Just
+            (if Array.member suffix [ "neg", "not", "clz", "popcnt" ] then
+                1
+
+             else
+                2
+            )
+
+    else if (String.startsWith "f64_" primName || String.startsWith "f32_" primName) && Array.member suffix floatSuffixes then
+        Just
+            (if Array.member suffix [ "add", "sub", "mul", "div", "eq", "lt" ] then
+                2
+
+             else
+                1
+            )
+
+    else
+        tableArity primName
+
+
+tableArity : String -> Maybe Int
+tableArity primName =
+    if primName == "f64_from_words" then
+        Just 2
+
+    else if Array.member primName conversions then
+        Just 1
+
+    else if String.startsWith "big_" primName || Array.member primName [ "i32_to_big", "i64_to_big" ] then
+        Just
+            (if Array.member primName [ "big_neg", "i32_to_big", "i64_to_big", "big_to_i64" ] then
+                1
+
+             else
+                2
+            )
+
+    else if primName == "debug_log" then
+        Just 2
+
+    else
+        named primName
+
+
+conversions : Array String
+conversions =
+    [ "i32_to_i64", "u32_to_i64", "u32_to_u64", "i64_to_i32", "u64_to_u32", "i32_as_u32", "u32_as_i32", "i64_as_u64", "u64_as_i64", "i32_to_f64", "i64_to_f64", "u64_to_f64", "f64_to_i32_trunc", "f64_to_i64_trunc", "f32_to_f64", "f64_to_f32", "f64_bits", "f64_from_bits", "f32_bits", "f32_from_bits", "char_to_i32", "i32_to_char", "f64_from_decimal", "i8_to_i32", "u8_to_i32", "i16_to_i32", "u16_to_i32", "i32_to_i8", "i32_to_u8", "i32_to_i16", "i32_to_u16", "f64_high_word", "f64_low_word" ]
+
+
+named : String -> Maybe Int
+named primName =
+    when primName is
+        "str_length" ->
+            Just 1
+
+        "str_to_codepoints" ->
+            Just 1
+
+        "str_from_codepoints" ->
+            Just 1
+
+        "str_to_utf8" ->
+            Just 1
+
+        "str_from_utf8" ->
+            Just 1
+
+        "str_utf8_valid" ->
+            Just 1
+
+        "str_end" ->
+            Just 1
+
+        "str_append" ->
+            Just 2
+
+        "str_offset_to_index" ->
+            Just 2
+
+        "str_next" ->
+            Just 2
+
+        "str_prev" ->
+            Just 2
+
+        "str_char_at" ->
+            Just 2
+
+        "str_join" ->
+            Just 2
+
+        "str_append_u" ->
+            Just 2
+
+        "str_append_uu" ->
+            Just 2
+
+        "str_fresh" ->
+            Just 1
+
+        "str_find" ->
+            Just 3
+
+        "str_find_last" ->
+            Just 3
+
+        "str_eq" ->
+            Just 2
+
+        "str_cmp" ->
+            Just 2
+
+        "str_index_of" ->
+            Just 3
+
+        "str_slice" ->
+            Just 3
+
+        "str_foldl" ->
+            Just 3
+
+        "str_foldr" ->
+            Just 3
+
+        "bytes_length" ->
+            Just 1
+
+        "bytes_to_array" ->
+            Just 1
+
+        "bytes_from_array" ->
+            Just 1
+
+        "bt_new" ->
+            Just 1
+
+        "bt_to_bytes" ->
+            Just 1
+
+        "bytes_get_u8" ->
+            Just 2
+
+        "bytes_append" ->
+            Just 2
+
+        "bytes_eq" ->
+            Just 2
+
+        "bytes_cmp" ->
+            Just 2
+
+        "bytes_slice" ->
+            Just 3
+
+        "bt_set_u8" ->
+            Just 3
+
+        "bt_set_bytes" ->
+            Just 3
+
+        "bt_length" ->
+            Just 1
+
+        "bo_from_builder" ->
+            Just 1
+
+        "bo_length" ->
+            Just 1
+
+        "bo_get_u8" ->
+            Just 2
+
+        "bo_append_to" ->
+            Just 4
+
+        "bo_take_first" ->
+            Just 2
+
+        "bo_to_bytes" ->
+            Just 1
+
+        "bo_drop" ->
+            Just 2
+
+        "bytes_span_within" ->
+            Just 5
+
+        "arr_length" ->
+            Just 1
+
+        "arr_get" ->
+            Just 2
+
+        "arr_append" ->
+            Just 2
+
+        "arr_append_u" ->
+            Just 2
+
+        "arr_append_uu" ->
+            Just 2
+
+        "arr_fresh" ->
+            Just 1
+
+        "arr_remove" ->
+            Just 2
+
+        "arr_set" ->
+            Just 3
+
+        "arr_slice" ->
+            Just 3
+
+        "arr_insert" ->
+            Just 3
+
+        "tr_new" ->
+            Just 1
+
+        "tr_from_array" ->
+            Just 1
+
+        "tr_length" ->
+            Just 1
+
+        "tr_to_array" ->
+            Just 1
+
+        "tr_get" ->
+            Just 2
+
+        "tr_push" ->
+            Just 2
+
+        "tr_set" ->
+            Just 3
+
+        "tr_set_array" ->
+            Just 3
+
+        "tr_fill" ->
+            Just 4
+
+        "tr_copy_within" ->
+            Just 4
+
+        "tr_generate" ->
+            Just 4
+
+        "tr_slice" ->
+            Just 3
+
+        "tr_rotate" ->
+            Just 4
+
+        "tr_append_slice" ->
+            Just 4
+
+        "tr_drop" ->
+            Just 2
+
+        "tr_new_or_crash" ->
+            Just 1
+
+        "tr_push_utf8" ->
+            Just 2
+
+        "tr_span_masked" ->
+            Just 5
+
+        "tr_append_narrowed" ->
+            Just 4
+
+        "task_succeed" ->
+            Just 1
+
+        "task_fail" ->
+            Just 1
+
+        "source_new" ->
+            Just 0
+
+        "source_next" ->
+            Just 1
+
+        "source_close" ->
+            Just 1
+
+        "task_and_then" ->
+            Just 2
+
+        "task_on_error" ->
+            Just 2
+
+        "task_concurrent" ->
+            Just 1
+
+        "task_race" ->
+            Just 2
+
+        "task_bracket" ->
+            Just 3
+
+        "task_finally" ->
+            Just 2
+
+        "task_map2" ->
+            Just 3
+
+        "task_spawn" ->
+            Just 1
+
+        "task_kill" ->
+            Just 1
+
+        "task_parallel" ->
+            Just 1
+
+        "task_context" ->
+            Just 0
+
+        "task_with_context" ->
+            Just 2
+
+        "task_map" ->
+            Just 2
+
+        "source_emit" ->
+            Just 2
+
+        "source_deliver" ->
+            Just 2
+
+        "dict_owner" ->
+            Just 1
+
+        "dict_node" ->
+            Just 6
+
+        "dict_edit" ->
+            Just 5
+
+        "dict_edit_value" ->
+            Just 3
+
+        _ ->
+            Nothing

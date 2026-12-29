@@ -1,0 +1,188 @@
+module Geng.Front.Constrain.Pattern exposing (State, add, emptyState)
+
+{-| `Type/Constrain/Pattern.hs`: what a pattern binds, and the constraints
+it makes (geng-lang `m4-self-host.md` §SH41).
+
+`vars` and `revCons` are the Haskell's lists, first first: a new one is put
+in front, and `revCons` is reversed where it is used.
+
+@docs State, emptyState, add
+
+-}
+
+import Dict exposing (Dict)
+import Geng.Front.Canonical as Can
+import Geng.Front.Constrain.Type as G exposing (Gen)
+import Geng.Solve.Type as T
+
+
+{-| -}
+type alias State =
+    { headers : G.Header
+    , vars : Array T.Var
+    , revCons : Array T.Constraint
+    }
+
+
+{-| -}
+emptyState : State
+emptyState =
+    { headers = Dict.empty, vars = [], revCons = [] }
+
+
+getType : T.PExpected T.Type -> T.Type
+getType expectation =
+    when expectation is
+        T.PNoExpectation t ->
+            t
+
+        T.PFromContext c ->
+            c.tipe
+
+
+addToHeaders : Can.Region -> String -> T.PExpected T.Type -> State -> State
+addToHeaders region name expectation state =
+    { state | headers = Dict.set name { region = G.region region, tipe = getType expectation } state.headers }
+
+
+{-| -}
+add : Can.Pattern -> T.PExpected T.Type -> State -> Gen State
+add pattern expectation state =
+    let
+        region =
+            pattern.region
+
+        r =
+            G.region region
+    in
+    when pattern.value is
+        Can.PAnything ->
+            G.ok state
+
+        Can.PVar name ->
+            G.ok (addToHeaders region name expectation state)
+
+        Can.PAlias a ->
+            add a.pattern expectation (addToHeaders region a.name expectation state)
+
+        Can.PCtor c ->
+            addCtor region c.home c.type_ c.union.vars c.name c.args expectation state
+
+        Can.PArray patterns ->
+            G.flexVar
+                |> G.andThen
+                    (\entryVar ->
+                        let
+                            entryType =
+                                T.VarN entryVar
+                        in
+                        foldIndexed
+                            (\index s p -> add p (T.PFromContext { region = r, context = T.PArrayEntry index, tipe = entryType }) s)
+                            state
+                            patterns
+                            |> G.map
+                                (\s ->
+                                    { s
+                                        | vars = Array.pushFirst entryVar s.vars
+                                        , revCons = Array.pushFirst (T.CPattern { region = r, category = T.PArray, tipe = G.arrayType entryType, expected = expectation }) s.revCons
+                                    }
+                                )
+                    )
+
+        Can.PRecord fieldPatterns ->
+            G.flexVar
+                |> G.andThen
+                    (\extVar ->
+                        G.traverse (\f -> G.flexVar |> G.map (\v -> { name = f.value.field, var = v, pattern = f.value.pattern })) fieldPatterns
+                            |> G.andThen
+                                (\fields ->
+                                    let
+                                        recordType =
+                                            T.RecordN
+                                                { fields = Array.foldl (\f acc -> Dict.set f.name (T.VarN f.var) acc) Dict.empty fields
+                                                , ext = T.VarN extVar
+                                                }
+                                    in
+                                    foldIndexed (\_ s f -> add f.pattern (T.PNoExpectation (T.VarN f.var)) s) state fields
+                                        |> G.map
+                                            (\s ->
+                                                { s
+                                                    | vars = Array.map .var fields ++ Array.pushFirst extVar s.vars
+                                                    , revCons = Array.pushFirst (T.CPattern { region = r, category = T.PRecord, tipe = recordType, expected = expectation }) s.revCons
+                                                }
+                                            )
+                                )
+                    )
+
+        Can.PInt value ->
+            G.flexNumber
+                |> G.map
+                    (\var ->
+                        { state
+                            | vars = Array.pushFirst var state.vars
+                            , revCons =
+                                [ T.CLiteral { site = T.InPattern, region = r, value = value, tipe = T.VarN var }
+                                , T.CPattern { region = r, category = T.PInt, tipe = T.VarN var, expected = expectation }
+                                ]
+                                    ++ state.revCons
+                        }
+                    )
+
+        Can.PStr _ ->
+            G.ok { state | revCons = Array.pushFirst (T.CPattern { region = r, category = T.PStr, tipe = G.string, expected = expectation }) state.revCons }
+
+        Can.PChr _ ->
+            G.ok { state | revCons = Array.pushFirst (T.CPattern { region = r, category = T.PChr, tipe = G.char, expected = expectation }) state.revCons }
+
+        Can.PBool _ ->
+            G.ok { state | revCons = Array.pushFirst (T.CPattern { region = r, category = T.PBool, tipe = G.bool, expected = expectation }) state.revCons }
+
+
+foldIndexed : (Int -> State -> a -> Gen State) -> State -> Array a -> Gen State
+foldIndexed f state items =
+    Array.foldl
+        (\item acc ->
+            acc.gen |> G.andThen (\s -> f acc.index s item) |> (\g -> { index = acc.index + 1, gen = g })
+        )
+        { index = 0, gen = G.ok state }
+        items
+        |> (\acc -> acc.gen)
+
+
+addCtor : Can.Region -> Can.ModuleName -> String -> Array String -> String -> Array Can.PatternCtorArg -> T.PExpected T.Type -> State -> Gen State
+addCtor region home typeName typeVarNames ctorName args expectation state =
+    G.traverse (\var -> G.nameToFlex var [] |> G.map (\v -> { name = var, var = v })) typeVarNames
+        |> G.andThen
+            (\varPairs ->
+                let
+                    freeVarDict =
+                        Array.foldl (\p acc -> Dict.set p.name (T.VarN p.var) acc) Dict.empty varPairs
+
+                    r =
+                        G.region region
+                in
+                foldIndexed
+                    (\_ s arg ->
+                        add arg.arg
+                            (T.PFromContext { region = r, context = T.PCtorArg { name = ctorName, index = arg.index }, tipe = G.fromSrcType freeVarDict arg.type_ })
+                            s
+                    )
+                    state
+                    args
+                    |> G.map
+                        (\s ->
+                            { s
+                                | vars = Array.map .var varPairs ++ s.vars
+                                , revCons =
+                                    Array.pushFirst
+                                        (T.CPattern
+                                            { region = r
+                                            , category = T.PCtor ctorName
+                                            , tipe = T.AppN { home = home, name = typeName, args = Array.map (\p -> T.VarN p.var) varPairs }
+                                            , expected = expectation
+                                            }
+                                        )
+                                        s.revCons
+                            }
+                        )
+            )

@@ -1,0 +1,58 @@
+module Main exposing (Shape(..), below, main, sides, total, twice, twiceOf)
+
+{-| A measure's arithmetic, owed where a call of it is unfolded
+(`docs/m4-lemmas.md` §LM22): its sums owe their range at the call, which
+names the call they come from, `in twice k unfolded`, rather than at a place
+in the measure's body.
+-}
+
+import Task exposing (Task)
+
+
+type Shape
+    = Polygon Int
+    | Circle
+
+
+@measure
+sides : Shape -> Int
+sides s =
+    when s is
+        Polygon n ->
+            n + 1
+
+        Circle ->
+            0
+
+
+{-| `n + 1` may wrap, owed at this call of `sides s`. -}
+total : (s : Shape) -> (r : Int where r == sides s)
+total s =
+    sides s
+
+
+@measure
+twice : Int -> Int
+twice n =
+    if n <= 0 then
+        0
+
+    else
+        2 + twice (n - 1)
+
+
+{-| Without a lemma, `2 + twice (k - 1)` may wrap, owed at `twice k`. -}
+twiceOf : (k : Int where 0 <= k && k <= 10) -> (r : Int where r == 2 * k)
+twiceOf k =
+    twice k
+
+
+{-| The argument is shown as it is known here, `twice (k - 1)`. -}
+below : (k : Int where 1 <= k && k <= 10) -> (r : Int where r == 2 * k - 2)
+below k =
+    twice (k - 1)
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

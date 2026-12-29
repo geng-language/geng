@@ -8,6 +8,7 @@ module Geng.Refine.Check.Calls exposing
     , inlineOf
     , knowAnswer
     , knowCtorContract
+    , measureAnswer
     , measureCalled
     , owePower
     , piped
@@ -16,6 +17,7 @@ module Geng.Refine.Check.Calls exposing
     , renameShown
     , stripLambda
     , substitute
+    , turnsParam
     , withTagRange
     )
 
@@ -26,16 +28,17 @@ import BigInt
 import Dict exposing (Dict)
 import Geng.Core as Core exposing (Expr, Node(..), Pattern(..), Step(..))
 import Geng.Refine.Atom as Atom exposing (largestWithin, measureKey)
-import Geng.Refine.Check.Arith exposing (multiply, remainder)
+import Geng.Refine.Check.Apply exposing (freshFor)
+import Geng.Refine.Check.Arith exposing (multiply, newSum, remainder)
 import Geng.Refine.Check.Elements exposing (slotThrough)
 import Geng.Refine.Check.Facts exposing (define, headOf, isCore, isJust, knowHere, mapLin, qualKey, spanText, stripTypes)
 import Geng.Refine.Check.Invariants exposing (elementsFromNamed, unfoldMeasures)
-import Geng.Refine.Check.Ops exposing (nameCall, numMethod, powAtom, pureCallAtom)
+import Geng.Refine.Check.Ops exposing (measureCallAtom, nameCall, numMethod, powAtom, pureCallAtom)
 import Geng.Refine.Check.Predicate exposing (predicate)
-import Geng.Refine.Check.Show exposing (callArgShown, callShown, operand)
+import Geng.Refine.Check.Show exposing (callArgShown, callShown, displayOf, operand)
 import Geng.Refine.Check.Table as Table
 import Geng.Refine.Check.Types exposing (Callable, Context, CtorContract, Env, Inline, Integral(..), Loop, MeasureDef, Operation(..), State, Value(..), Walked)
-import Geng.Refine.Check.Values exposing (freshIntKey)
+import Geng.Refine.Check.Values exposing (containerKey, freshIntKey, keysOf, memberFormula, memberIdentity, widthOf)
 import Geng.Refine.Formula as F exposing (Formula)
 import Geng.Refine.Lin as Lin exposing (Lin)
 import Geng.Refine.Width as Width exposing (Width)
@@ -145,10 +148,10 @@ foldLoop fold kind params step init over e =
             { home = { package = "core", module_ = "Basics" }, name = name }
 
         int =
-            Core.TCon { name = basics "Int", args = [] }
+            Core.tCon { name = basics "Int", args = [] }
 
         bool =
-            Core.TCon { name = basics "Bool", args = [] }
+            Core.tCon { name = basics "Bool", args = [] }
 
         accType =
             e.type_
@@ -156,8 +159,52 @@ foldLoop fold kind params step init over e =
         loopName =
             Table.stepOf fold
 
+        bigInt =
+            Core.tCon { name = basics "BigInt", args = [] }
+
         loopType =
-            Core.TFun { args = [ accType ], result = accType }
+            Core.tFun { args = [ accType, bigInt ], result = accType }
+
+        turns =
+            at (EVar Table.theTurns) bigInt
+
+        -- the folded value's size, its measure's function of `core`'s
+        size =
+            let
+                sizeFn =
+                    when over.type_ is
+                        Core.TCon { name } ->
+                            when name.home.module_ is
+                                "Array" ->
+                                    "length"
+
+                                _ ->
+                                    "count"
+
+                        _ ->
+                            "count"
+
+                sizeModule =
+                    when over.type_ is
+                        Core.TCon { name } ->
+                            name.home.module_
+
+                        _ ->
+                            "Array"
+            in
+            at (EApp { fn = at (EGlobal { home = { package = "core", module_ = sizeModule }, name = sizeFn }) (Core.tFun { args = [ over.type_ ], result = int }), args = [ at (EVar Table.theFoldedValue) over.type_ ] }) int
+
+        bigCall name args_ t =
+            at (EApp { fn = at (EGlobal { home = { package = "core", module_ = "BigInt" }, name = name }) (Core.tFun { args = Array.map .type_ args_, result = t }), args = args_ }) t
+
+        -- the turns below the size, as `BigInt`'s exact arithmetic and its
+        -- test say it: `the turns - size` is negative, and nothing owes a
+        -- range
+        belowSize =
+            bigCall "isNegative" [ bigCall "subBy" [ bigCall "fromInt" [ size ] bigInt, turns ] bigInt ] bool
+
+        nextTurn =
+            at (EApp { fn = at (EGlobal { home = { package = "core", module_ = "BigInt" }, name = "add" }) (Core.tFun { args = [ bigInt, bigInt ], result = bigInt }), args = [ turns, at (ELit (Core.LInt 1)) bigInt ] }) bigInt
 
         lam =
             stripLambda step
@@ -209,7 +256,7 @@ foldLoop fold kind params step init over e =
                         at (EApp { fn = step, args = turn }) accType
 
         again =
-            at (EApp { fn = at (EVar loopName) loopType, args = [ stepped ] }) accType
+            at (EApp { fn = at (EVar loopName) loopType, args = [ stepped, nextTurn ] }) accType
 
         true =
             Core.PCtor { name = basics "True", tag = UInt32.fromInt 1, args = [] }
@@ -218,26 +265,30 @@ foldLoop fold kind params step init over e =
             at (ECase { scrutinee = test, alts = [ { pattern = true, body = yes } ], fallback = Just acc }) accType
 
         lt a b =
-            at (EApp { fn = at (EGlobal (basics "ltInt")) (Core.TFun { args = [ int, int ], result = bool }), args = [ a, b ] }) bool
+            at (EApp { fn = at (EGlobal (basics "ltInt")) (Core.tFun { args = [ int, int ], result = bool }), args = [ a, b ] }) bool
 
         index =
             at (EVar Table.theIndex) int
 
         length =
-            at (EApp { fn = at (EGlobal { home = { package = "core", module_ = "Array" }, name = "length" }) (Core.TFun { args = [ over.type_ ], result = int }), args = [ at (EVar Table.theFoldedValue) over.type_ ] }) int
+            at (EApp { fn = at (EGlobal { home = { package = "core", module_ = "Array" }, name = "length" }) (Core.tFun { args = [ over.type_ ], result = int }), args = [ at (EVar Table.theFoldedValue) over.type_ ] }) int
 
+        -- a turn is taken while the turns are below the size: every fold
+        -- `Table` lists visits each element once (`m4-lemmas.md` §LM42)
         body =
-            if kind.indexed then
-                at
-                    (ELet
-                        { binds = [ { binder = binder Table.theIndex int, value = at (EVar Table.anIndex) int } ]
-                        , body = when_ (lt index length) (when_ (lt (at (ELit (Core.LInt -1)) int) index) again)
-                        }
-                    )
-                    accType
+            when_ belowSize
+                (if kind.indexed then
+                    at
+                        (ELet
+                            { binds = [ { binder = binder Table.theIndex int, value = at (EVar Table.anIndex) int } ]
+                            , body = when_ (lt index length) (when_ (lt (at (ELit (Core.LInt -1)) int) index) again)
+                            }
+                        )
+                        accType
 
-            else
-                when_ (at (EVar Table.whetherItGoesOn) bool) again
+                 else
+                    again
+                )
     in
     at
         (ELet
@@ -245,8 +296,8 @@ foldLoop fold kind params step init over e =
             , body =
                 at
                     (ELetRec
-                        { binds = [ { binder = binder loopName loopType, value = at (ELam { binders = [ binder accName accType ], body = body }) loopType } ]
-                        , body = at (EApp { fn = at (EVar loopName) loopType, args = [ init ] }) accType
+                        { binds = [ { binder = binder loopName loopType, value = at (ELam { binders = [ binder accName accType, binder Table.theTurns bigInt ], body = body }) loopType } ]
+                        , body = at (EApp { fn = at (EVar loopName) loopType, args = [ init, at (ELit (Core.LInt 0)) bigInt ] }) accType
                         }
                     )
                     accType
@@ -341,10 +392,10 @@ piped fn args e =
 
 {-| A call of a `@measure` with its one argument, unless that measure is
 being unfolded already, which a measure calling another back would be. -}
-measureCalled : Context -> { fn : Expr, witness : Maybe Expr } -> Array Expr -> State -> Maybe { key : String, def : MeasureDef, arg : Expr }
+measureCalled : Context -> { fn : Expr, witness : Maybe Expr } -> Array Expr -> State -> Maybe { key : String, def : MeasureDef, args : Array Expr }
 measureCalled ctx head args state =
-    when { fn = head.fn.node, args = args } is
-        { fn = EGlobal q, args = [ arg ] } ->
+    when head.fn.node is
+        EGlobal q ->
             let
                 key =
                     qualKey q
@@ -354,7 +405,15 @@ measureCalled ctx head args state =
 
             else
                 Dict.get key ctx.measureDefs
-                    |> Maybe.map (\def -> { key = key, def = def, arg = arg })
+                    |> Maybe.andThen
+                        (\def ->
+                            -- with all its arguments (`m4-lemmas.md` §LM24)
+                            if Array.length args == Array.length def.params then
+                                Just { key = key, def = def, args = args }
+
+                            else
+                                Nothing
+                        )
 
         _ ->
             Nothing
@@ -561,6 +620,7 @@ owePower env e head values state =
                                 , parts = Nothing
                                 , use = Nothing
                                 , power = Just { base = b.const, exponent = x, top = largestWithin b.const fixed.hi, later = [] }
+                                , unfolded = ""
                                 }
                         in
                         { state | fresh = state.fresh + 1, sums = Dict.set key power state.sums }
@@ -585,6 +645,47 @@ fresh value as before.
 -}
 pureCall : { fn : Expr, witness : Maybe Expr } -> Array Value -> Core.Type -> State -> Maybe Walked
 pureCall head values type_ state =
+    when memberCallValue head values is
+        Just f ->
+            Just { value = VBool f, state = state }
+
+        Nothing ->
+            pureCallOf head values type_ state
+
+
+{-| `Array.member x items`, `Set.member x s` or `Dict.member k d` in code,
+as the membership a predicate's call of it is (`Predicate.memberCall`,
+§WR47), so that what a refinement or a lemma says of it, `not (Set.member
+x s)` after `Set.emptyHasNoMember x s` (`m4-lemmas.md` §LM26), is what the
+code's call answers. -}
+memberCallValue : { fn : Expr, witness : Maybe Expr } -> Array Value -> Maybe Formula
+memberCallValue head values =
+    when head.fn.node is
+        EGlobal q ->
+            if q.home.package == "core" && q.name == "member" && Array.member q.home.module_ [ "Array", "Set", "Dict" ] then
+                when values is
+                    [ v, c ] ->
+                        (if q.home.module_ == "Dict" then
+                            keysOf c
+
+                         else
+                            c
+                        )
+                            |> containerKey
+                            |> Maybe.andThen (\key -> memberIdentity v |> Maybe.map (\id -> memberFormula id key))
+
+                    _ ->
+                        Nothing
+
+            else
+                Nothing
+
+        _ ->
+            Nothing
+
+
+pureCallOf : { fn : Expr, witness : Maybe Expr } -> Array Value -> Core.Type -> State -> Maybe Walked
+pureCallOf head values type_ state =
     if String.contains "$" (String.join " " (Array.map (callArgShown state) values)) then
         -- an argument only the compiler named (`$eta0`, a function passed as
         -- a callback) would show a reader nothing: such a call keeps a fresh
@@ -592,8 +693,112 @@ pureCall head values type_ state =
         Nothing
 
     else
-        pureCallAtom head values type_
+        callAtom head values type_ state
             |> Maybe.map (\made -> { value = made.value, state = nameCall made state })
+
+
+{-| Code's call of a measure whose answer may wrap, `length xs`
+(`MeasureDef.wraps`, `m4-lemmas.md` §LM51, Dbee37). The measure's atom is
+exact (§LM50), and a fixed width's sums and products are exact modulo its
+range, so code's answer is the measure's where that is within the type's
+range. Code's value is then a sum's atom equal to the measure's, which owes,
+as every sum does, that it stays within its type wherever a goal reaches
+it: `counted xs = length xs` owes that `length xs` is within `Int`. A call
+in a recursive measure's body, unfolded to say what its atom is, owes
+nothing of its own: that unfolding's sums are owed already (§LM22), and the
+call it unfolds owes its answer. In a measure's body that is code's value,
+`sizeOf t = size t`, it owes as code's call.
+
+A measure whose call is not its value (`MeasureDef.shared`, §LM52, Dbee38),
+one whose body looks at a value that may wrap, has code's call answer a value
+of its own, held to its type and no more. In the measure's own body, whose
+walk asks what it looks at, its call is the measure's still.
+-}
+measureAnswer : Env -> Expr -> { fn : Expr, witness : Maybe Expr } -> State -> Walked -> Walked
+measureAnswer env e head before made =
+    let
+        def =
+            when head.fn.node is
+                EGlobal q ->
+                    Dict.get (qualKey q) made.state.measureDefs |> Maybe.map (\d -> { wraps = d.wraps, shared = d.shared, name = q.name })
+
+                _ ->
+                    Nothing
+
+        inAtom =
+            Array.last before.unfolding
+                |> Maybe.andThen (\key -> Dict.get key made.state.measureDefs)
+                |> Maybe.map .atomic
+                |> Maybe.withDefault False
+    in
+    when { def = def, inAtom = inAtom } is
+        { def = Just d, inAtom = False } ->
+            if d.wraps && (d.shared || env.looking) then
+                when { value = made.value, fixed = widthOf e.type_ |> Maybe.andThen .fixed } is
+                    { value = VInt l, fixed = Just _ } ->
+                        newSum env e "the call" (operand made.state l) (Just l) made.state
+
+                    _ ->
+                        made
+
+            else if d.wraps then
+                -- §LM52: an `Int` or a `Bool` of its own
+                let
+                    call =
+                        when made.value is
+                            VInt l ->
+                                operand made.state l
+
+                            VBool f ->
+                                F.atoms f |> Array.first |> Maybe.map (displayOf made.state) |> Maybe.withDefault d.name
+
+                            _ ->
+                                d.name
+
+                    fresh =
+                        freshFor ("code's " ++ call) e.type_ made.state
+
+                    st =
+                        fresh.state
+
+                    keys =
+                        when fresh.value is
+                            VInt l ->
+                                Lin.variables l
+
+                            VBool f ->
+                                F.atoms f
+
+                            _ ->
+                                []
+                in
+                { value = fresh.value, state = { st | unshared = Array.foldl (\k acc -> Dict.set k { measure = d.name, call = call } acc) st.unshared keys } }
+
+            else
+                made
+
+        _ ->
+            made
+
+
+{-| A call's atom: a recursive measure's keys a custom type's value too,
+`length rest` (`m4-lemmas.md` §LM23), as a predicate's call of it does. -}
+callAtom : { fn : Expr, witness : Maybe Expr } -> Array Value -> Core.Type -> State -> Maybe { key : String, value : Value, q : Core.QualName, values : Array Value }
+callAtom head values type_ state =
+    let
+        recursiveMeasure =
+            when head.fn.node is
+                EGlobal q ->
+                    Dict.get (qualKey q) state.measureDefs |> Maybe.map .atomic |> Maybe.withDefault False
+
+                _ ->
+                    False
+    in
+    if recursiveMeasure then
+        measureCallAtom head values type_
+
+    else
+        pureCallAtom head values type_
 
 
 {-| A comparison with a constructor with no fields given its type's tags
@@ -670,10 +875,28 @@ knowAnswer env name l result state =
     when l.answers is
         Just i ->
             let
+                -- a fold's turns where it ends: the folded value's size
+                -- (`m4-lemmas.md` §LM42)
+                ended =
+                    when { turns = l.turns, folded = Dict.get Table.theFoldedValue env.locals } is
+                        { turns = Just t, folded = Just (VContainer k) } ->
+                            Dict.get k state.measures |> Maybe.map (\m -> { t = t, size = VInt (Lin.variable (measureKey m k)) })
+
+                        _ ->
+                            Nothing
+
+                endsKnown j =
+                    when ended is
+                        Just e ->
+                            e.t == j
+
+                        Nothing ->
+                            False
+
                 others =
                     l.params
                         |> Array.indexedMap (\j v -> { j = j, v = v })
-                        |> Array.keepIf (\p -> p.j /= i)
+                        |> Array.keepIf (\p -> p.j /= i && Basics.not (endsKnown p.j))
                         |> Array.mapAndFlatten (\p -> valueAtoms state p.v)
                         |> Array.foldl (\a acc -> Dict.set a {} acc) Dict.empty
 
@@ -684,7 +907,16 @@ knowAnswer env name l result state =
                                 result
 
                             else
-                                v
+                                when ended is
+                                    Just e ->
+                                        if e.t == j then
+                                            e.size
+
+                                        else
+                                            v
+
+                                    Nothing ->
+                                        v
                         )
                         l.params
             in
@@ -696,7 +928,11 @@ knowAnswer env name l result state =
                     else
                         when substitute l.params args c.formula is
                             Just f ->
-                                knowHere env f ("from the invariant of `" ++ name ++ "`, whose result is its parameter") acc
+                                if selfEvident f then
+                                    acc
+
+                                else
+                                    knowHere env f ("from the invariant of `" ++ name ++ "`, whose result is its parameter") acc
 
                             Nothing ->
                                 acc
@@ -726,6 +962,31 @@ valueAtoms state v =
 
         _ ->
             []
+
+
+{-| A formula of no atom that holds: an invariant the loop's end makes true
+of itself, `the turns <= Array.length the folded value` with the turns that
+length, which is no fact to know (`m4-lemmas.md` §LM42). -}
+selfEvident : Formula -> Bool
+selfEvident f =
+    Array.isEmpty (F.atoms f)
+        && (when F.valid [] f is
+                F.Proved ->
+                    True
+
+                _ ->
+                    False
+           )
+
+
+{-| The parameter of a fold's loop that counts its turns (`foldLoop`), by
+its place. -}
+turnsParam : Core.Bind -> Maybe Int
+turnsParam bind =
+    (stripLambda bind.value).binders
+        |> Array.indexedMap (\i b -> { i = i, name = b.name })
+        |> Array.findFirst (\b -> b.name == Table.theTurns)
+        |> Maybe.map (\found -> found.value.i)
 
 
 {-| The parameter a loop answers unchanged at every way out of its body, by
@@ -905,6 +1166,13 @@ substitute params args f =
                                     Nothing
 
                         { p = VContainer pk, a = VContainer ak } ->
+                            let
+                                -- a fold measure's (`m4-lemmas.md` §LM43)
+                                folds =
+                                    atoms
+                                        |> Array.keepIf (\atom -> Maybe.map .key (Atom.foldAtomParts atom) == Just pk)
+                                        |> Array.map (\atom -> { from = atom, temp = "#" ++ String.fromInt pair.i ++ " " ++ atom, to = Lin.variable (Atom.foldAtomRekeyed atom ak) })
+                            in
                             atoms
                                 |> Array.keepIf (\atom -> String.endsWith (" " ++ pk) atom)
                                 |> Array.map
@@ -915,7 +1183,90 @@ substitute params args f =
                                         in
                                         { from = atom, temp = "#" ++ String.fromInt pair.i ++ " " ++ m, to = Lin.variable (measureKey m ak) }
                                     )
-                                |> (\more -> Just (plan ++ more))
+                                |> (\more -> Just (plan ++ more ++ folds))
+
+                        { p = VRecord pr, a = VRecord ar } ->
+                            -- a field's measure, `Array.length r.text`, onto
+                            -- the argument's field: the container it holds,
+                            -- or the one its key names (`m4-lemmas.md` §LM42)
+                            let
+                                prefix =
+                                    " " ++ pr.from ++ "."
+
+                                fieldAtoms =
+                                    atoms |> Array.keepIf (\atom -> String.contains prefix atom)
+
+                                -- a field's fold measure, `runBytes r.runs`
+                                -- (`m4-lemmas.md` §LM43)
+                                foldFields =
+                                    atoms
+                                        |> Array.mapAndKeepJust
+                                            (\atom ->
+                                                Atom.foldAtomParts atom
+                                                    |> Maybe.andThen
+                                                        (\parts ->
+                                                            if String.startsWith (pr.from ++ ".") parts.key then
+                                                                Just { atom = atom, field = String.dropFirst (String.count pr.from + 1) parts.key }
+
+                                                            else
+                                                                Nothing
+                                                        )
+                                            )
+                                        |> Array.map
+                                            (\found ->
+                                                let
+                                                    temp =
+                                                        "#" ++ String.fromInt pair.i ++ "." ++ found.atom
+                                                in
+                                                if String.contains "." found.field then
+                                                    Nothing
+
+                                                else
+                                                    when Dict.get found.field ar.known is
+                                                        Just (VContainer k) ->
+                                                            Just { from = found.atom, temp = temp, to = Lin.variable (Atom.foldAtomRekeyed found.atom k) }
+
+                                                        Just _ ->
+                                                            Nothing
+
+                                                        Nothing ->
+                                                            Just { from = found.atom, temp = temp, to = Lin.variable (Atom.foldAtomRekeyed found.atom (ar.from ++ "." ++ found.field)) }
+                                            )
+
+                                mapped =
+                                    fieldAtoms
+                                        |> Array.map
+                                            (\atom ->
+                                                let
+                                                    at =
+                                                        String.indices prefix atom |> Array.first |> Maybe.withDefault 0
+
+                                                    m =
+                                                        String.slice 0 at atom
+
+                                                    field =
+                                                        String.dropFirst (at + String.count prefix) atom
+                                                in
+                                                if String.contains "." field || String.contains " " field || String.contains " " m then
+                                                    Nothing
+
+                                                else
+                                                    when Dict.get field ar.known is
+                                                        Just (VContainer k) ->
+                                                            Just { from = atom, temp = "#" ++ String.fromInt pair.i ++ "." ++ field ++ " " ++ m, to = Lin.variable (measureKey m k) }
+
+                                                        Just _ ->
+                                                            Nothing
+
+                                                        Nothing ->
+                                                            Just { from = atom, temp = "#" ++ String.fromInt pair.i ++ "." ++ field ++ " " ++ m, to = Lin.variable (measureKey m (ar.from ++ "." ++ field)) }
+                                            )
+                            in
+                            if Array.all isJust (mapped ++ foldFields) then
+                                Just (plan ++ Array.mapAndKeepJust identity (mapped ++ foldFields))
+
+                            else
+                                Nothing
 
                         { p = p } ->
                             if Array.any (\atom -> mentionsValue p atom) atoms then
@@ -924,8 +1275,114 @@ substitute params args f =
                             else
                                 Just plan
 
+        -- a sequence's atom rewritten whole, each key and integer inside it
+        -- the argument's (`m4-lemmas.md` §LM44): `acc == Array.slice 0
+        -- (the turns) xs` at a call; a measure's sequence, `runText acc.runs`,
+        -- the measure's of the argument's array
+        seqKey k =
+            when Atom.foldAtomParts k is
+                Just parts ->
+                    Atom.foldAtomRekeyed k (prefixKey parts.key)
+
+                Nothing ->
+                    seqKeyOf k
+
+        -- a fold measure's of what a fold has visited, `Array.slice 0 (the
+        -- turns) xs`, keyed by the slice's name, rewritten inside
+        -- (`m4-lemmas.md` §LM49)
+        prefixKey k =
+            when Atom.seqOf k is
+                Just _ ->
+                    Atom.seqNameRewrite seqKeyOf seqLin k
+
+                Nothing ->
+                    seqKeyOf k
+
+        seqKeyOf k =
+            Array.foldl
+                (\pair found ->
+                    if found /= k then
+                        found
+
+                    else
+                        when { p = pair.p, a = pair.a } is
+                            { p = VContainer pk, a = VContainer ak } ->
+                                if pk == k then
+                                    ak
+
+                                else
+                                    found
+
+                            { p = VRecord pr, a = VRecord ar } ->
+                                if String.startsWith (pr.from ++ ".") k then
+                                    let
+                                        field =
+                                            String.dropFirst (String.count pr.from + 1) k
+                                    in
+                                    when Dict.get field ar.known is
+                                        Just (VContainer fk) ->
+                                            fk
+
+                                        _ ->
+                                            ar.from ++ "." ++ field
+
+                                else
+                                    found
+
+                            _ ->
+                                found
+                )
+                k
+                pairs
+
+        intPairs =
+            pairs
+                |> Array.mapAndKeepJust
+                    (\pair ->
+                        when { p = pair.p, a = pair.a } is
+                            { p = VInt pl, a = VInt al } ->
+                                when Lin.variables pl is
+                                    [ atom ] ->
+                                        Just { from = atom, temp = "#i" ++ String.fromInt pair.i, to = al }
+
+                                    _ ->
+                                        Nothing
+
+                            _ ->
+                                Nothing
+                    )
+
+        seqLin l =
+            Array.foldl (\r acc -> Lin.substitute r.temp r.to acc) (Array.foldl (\r acc -> Lin.substitute r.from (Lin.variable r.temp) acc) l intPairs) intPairs
+
+        seqPlan =
+            atoms
+                |> Array.keepIf (\atom -> Atom.classify atom == Atom.SeqSame || Atom.classify atom == Atom.SeqRead)
+                |> Array.indexedMap (\i atom -> { from = atom, temp = "#s" ++ String.fromInt i, to = Lin.variable (Atom.seqRewrite seqKey seqLin atom) })
+
+        -- a fold measure's atom of what a fold has visited, or its
+        -- sequence's length, with the turns inside it the argument's
+        -- (`m4-lemmas.md` §LM49)
+        prefixPlan =
+            atoms
+                |> Array.mapAndKeepJust
+                    (\atom ->
+                        when { fold = Atom.foldAtomParts atom, split = String.split " " atom } is
+                            { fold = Just parts } ->
+                                Atom.seqOf parts.key |> Maybe.map (\_ -> { atom = atom, to = Atom.foldAtomRekeyed atom (prefixKey parts.key) })
+
+                            { split = [ m, k ] } ->
+                                Atom.sequenceMeasureParts atom
+                                    |> Maybe.andThen (\parts -> Atom.seqOf parts.key |> Maybe.map (\_ -> { atom = atom, to = m ++ " " ++ Atom.foldAtomRekeyed k (prefixKey parts.key) }))
+
+                            _ ->
+                                Nothing
+                    )
+                |> Array.indexedMap (\i found -> { from = found.atom, temp = "#p" ++ String.fromInt i, to = Lin.variable found.to })
+
         planned =
             Array.foldl step (Just []) pairs
+                |> Maybe.map (\plan -> plan ++ seqPlan ++ prefixPlan)
     in
     planned
         |> Maybe.andThen
@@ -961,6 +1418,9 @@ namesInside params plan atom =
 
                             VContainer k ->
                                 [ k ]
+
+                            VRecord r ->
+                                [ r.from ]
 
                             _ ->
                                 []

@@ -81,13 +81,13 @@ the two formatter drivers to one output.
 | `front` | the JS build up to the front end's Core (`GENG_STAGE_WRITE=front:`) |
 | `passes` | the Core passes, from that stage to the passed one |
 | `js` | the JS backend from the passed stage; the program is run |
-| `native` | `geng make` natively, whole; also `native.bin` (the compiler binary), `native.cc` (clang, Boehm's and the program's) and `native.backend` (the rest: the Geng backend on node) |
+| `native` | `geng make` natively, whole; also `native.cc` (clang, Boehm's and the program's) and `native.backend` (the rest: `geng` itself) |
 | `gcc` | gcc on the same C, beside clang, by `GENG_CC`'s wrapper; its time is taken out of `native`'s, and its failure is its own row |
-| `beam` | `geng make` for the BEAM; also `beam.bin`, `beam.erlc` and `beam.backend` |
+| `beam` | `geng make` for the BEAM; also `beam.erlc` and `beam.backend` |
 | `stock` | stock Gren's `gren make` on the same source; the program is run |
 | `fmt-native`, `fmt-node` | `bench/native-fmt`'s drivers over the generated modules |
 
-The phases come from wrappers on `GENG_BIN`, `GENG_CC` and `GENG_ERLC`, each
+The phases come from wrappers on `GENG_CC` and `GENG_ERLC`, each
 appending its time and peak RSS to a log. A target stops at its first failure
 or at a point past 60 s, and a stage takes the stages that read it with it:
 `front` stops `passes` and `js`, and `passes` stops `js`. A build or run that

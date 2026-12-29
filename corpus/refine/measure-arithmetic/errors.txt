@@ -1,0 +1,123 @@
+-- ARITHMETIC MAY WRAP ------------------------------------------- src/Main.geng
+
+I cannot show that `s.Polygon.0 + 1`, which is what `sides s` is by its
+definition, stays inside `Int` here:
+
+31|     sides s
+        ^^^^^^^
+
+What I know here:
+
+    s is Polygon    from the definition of `sides`
+
+With `s.Polygon.0 = 2147483647`, `s.Polygon.0 + 1` is 2147483648, past the
+largest `Int`, 2147483647.
+
+Code's `sides s` does this sum in `Int`, and wraps past its range, though in a
+refinement `sides s` is exact. A refinement on the argument that bounds it, as
+`sides s <= 1000` would, keeps the sum inside.
+
+
+-- ARITHMETIC MAY WRAP ------------------------------------------- src/Main.geng
+
+I cannot show that `2 + twice ((k - 1) - 1)`, which is what `twice (k - 1)` is
+by its definition, stays inside `Int` here:
+
+53|     twice (k - 1)
+        ^^^^^^^^^^^^^
+
+What I know here:
+
+    0 < k && k <= 10    from the refinement on `k`
+    0 < k - 1           from the definition of `twice`
+
+With `k = 2` and `twice ((k - 1) - 1) = 2147483646`, `2 + twice ((k - 1) - 1)`
+is 2147483648, past the largest `Int`, 2147483647.
+
+Code's `twice (k - 1)` does this sum in `Int`, and wraps past its range, though
+in a refinement `twice (k - 1)` is exact. A refinement on the argument that
+bounds it, as `twice (k - 1) <= 1000` would, keeps the sum inside.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`below` promises this of its result:
+
+    r == 2 * k - 2
+
+and I cannot show it here:
+
+53|     twice (k - 1)
+        ^^^^^^^^^^^^^
+
+Here, with this value for its result, that is:
+
+    2 * k == twice (k - 1) + 2
+
+What I know here:
+
+    0 < k && k <= 10    from the refinement on `k`
+    the case on line 37 in twice (k - 1) unfolded == twice (k - 1)
+        from the definition of `twice`
+    (k - 1 <= 0 && the case on line 37 in twice (k - 1) unfolded == 0)
+        || (0 < k - 1 && 2 + twice ((k - 1) - 1) == the case on line 37 in twice
+            (k - 1) unfolded)
+        from the definition of `twice`
+
+With `k = 3`, `twice ((k - 1) - 1) = 0` and `twice (k - 1) = 2`, it is False.
+
+These values give `twice (k - 1)`, `twice ((k - 1) - 1)` results I do not check
+the calls can answer, so they may be values the program cannot have.
+
+
+-- ARITHMETIC MAY WRAP ------------------------------------------- src/Main.geng
+
+I cannot show that `2 + twice (k - 1)`, which is what `twice k` is by its
+definition, stays inside `Int` here:
+
+47|     twice k
+        ^^^^^^^
+
+What I know here:
+
+    0 <= k && k <= 10    from the refinement on `k`
+    0 < k                from the definition of `twice`
+
+With `k = 1` and `twice (k - 1) = 2147483646`, `2 + twice (k - 1)` is
+2147483648, past the largest `Int`, 2147483647.
+
+Code's `twice k` does this sum in `Int`, and wraps past its range, though in a
+refinement `twice k` is exact. A refinement on the argument that bounds it, as
+`twice k <= 1000` would, keeps the sum inside.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`twiceOf` promises this of its result:
+
+    r == 2 * k
+
+and I cannot show it here:
+
+47|     twice k
+        ^^^^^^^
+
+Here, with this value for its result, that is:
+
+    2 * k == twice k
+
+What I know here:
+
+    0 <= k && k <= 10    from the refinement on `k`
+    the case on line 37 in twice k unfolded == twice k
+        from the definition of `twice`
+    (k <= 0 && the case on line 37 in twice k unfolded == 0)
+        || (0 < k && 2 + twice (k - 1) == the case on line 37 in twice k
+            unfolded)
+        from the definition of `twice`
+
+With `k = 2`, `twice (k - 1) = 0` and `twice k = 2`, it is False.
+
+These values give `twice (k - 1)`, `twice k` results I do not check the calls
+can answer, so they may be values the program cannot have.
+

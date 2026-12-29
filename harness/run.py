@@ -602,18 +602,13 @@ class StockGren(GrenJsTarget):
         return ["gren"]
 
 
-class GengHaskell(GrenJsTarget):
-    """The Haskell fork in `compiler`, on the `geng` branch.
+class GengJs(GrenJsTarget):
+    """Geng, `compiler/app`, making JavaScript for node: `internal/js-backend`
+    links the program and writes it. `devbox run build` in `compiler` makes it.
 
-    Built by `devbox run build` in that checkout, which produces the `geng`
-    backend binary and the `app` front-end bundle.
-
-    One compiler with one backend: `Generate.CoreJS` reads `Core.Program.link`'s
-    output and writes JavaScript. There were four `geng-*` targets until the old
-    pipeline was retired (`docs/m1a-js-on-core.md` §J18), because both pipelines
-    were in the binary and the corpus ran every case through each. `stock-gren`
-    is what remains of that comparison, and it is the half that was always the
-    oracle: it predates the fork.
+    The name is from when the compiler was in Haskell and one in Geng was to be
+    beside it (`docs/m4-self-host.md` §SH94). `stock-gren` is the oracle here: it
+    predates the fork.
 
     It is the compiler as it ships, so it runs the Core->Core passes, which are
     the default since D169 (`docs/m1b-classes.md` §G47.7): specialization,
@@ -840,7 +835,7 @@ class GengHaskell(GrenJsTarget):
         base = super().available()
         if base:
             return base
-        if not (self.root / "geng").exists() or not (self.root / "app").exists():
+        if not (self.root / "app").exists():
             return (
                 "not built — run `devbox run build` in compiler"
             )
@@ -848,12 +843,12 @@ class GengHaskell(GrenJsTarget):
 
     def env(self) -> dict[str, str]:
         e = super().env()
-        e["GENG_BIN"] = str(self.root / "geng")
         e["GENG_STD"] = str(FORK_STD)
         return e
 
     def gren(self) -> list[str]:
-        return ["node", str(self.root / "app")]
+        """The command line, `compiler/app`."""
+        return [str(self.root / "app")]
 
     def core(self) -> str:
         return f"local:{FORK_CORE}"
@@ -900,7 +895,7 @@ class GengHaskell(GrenJsTarget):
         return "geng.toml", "\n".join(lines) + "\n"
 
 
-class GengNoPasses(GengHaskell):
+class GengNoPasses(GengJs):
     """The fork with every Core->Core pass turned off.
 
     `docs/core.md` C4 says decision-tree construction is an *optional* pass
@@ -925,7 +920,7 @@ class GengNoPasses(GengHaskell):
         return e
 
 
-class GengSpecialize(GengHaskell):
+class GengSpecialize(GengJs):
     """The fork with specialization on, and nothing else.
 
     `docs/m1b-classes.md` §G27 is the pass and this is its gate: the same
@@ -960,7 +955,7 @@ class GengSpecialize(GengHaskell):
         return e
 
 
-class GengMono(GengHaskell):
+class GengMono(GengJs):
     """The fork with native's passes, monomorphization among them, run on node.
 
     `Core.Pass.Mono` is the native target's (D491, `docs/m3-native.md` §NA19):
@@ -987,7 +982,7 @@ class GengMono(GengHaskell):
         return e
 
 
-class GengArrayTransient(GengHaskell):
+class GengArrayTransient(GengJs):
     """The fork with JavaScript's passes and `arraytr`, run on node.
 
     `Core.Pass.ArrayTransient` (D697, `docs/m3-pushlast.md` §PL16) is the
@@ -1010,7 +1005,7 @@ class GengArrayTransient(GengHaskell):
         return e
 
 
-class GengSimulate(GengHaskell):
+class GengSimulate(GengJs):
     """The fork with `--simulate`: every effect on the engine's virtual clock.
 
     `docs/m4-simulation.md` §SM12, Dgmk63. A simulation build takes each
@@ -1057,7 +1052,7 @@ class GengSimulate(GengHaskell):
 NODE20 = Path(os.environ.get("GENG_HARNESS_NODE20") or REPO / "harness" / "node20" / ".devbox" / "nix" / "profile" / "default" / "bin" / "node")
 
 
-class GengNode20(GengHaskell):
+class GengNode20(GengJs):
     """`geng-hs`'s programs run under Node.js 20.12.2, the oldest engine the
     release notes promise that devbox offers (Dgmk69, Dgmk137;
     m4-test-gaps.md §TG6.9, P5).
@@ -1093,7 +1088,7 @@ class GengNode20(GengHaskell):
         return [str(NODE20), output]
 
 
-class GengWire(GengHaskell):
+class GengWire(GengJs):
     """The fork with every module put through the Core wire format.
 
     `docs/core.md` C10 is the wire format and D90 is why this target exists: a
@@ -1120,7 +1115,7 @@ class GengWire(GengHaskell):
         return e
 
 
-class GengBodies(GengHaskell):
+class GengBodies(GengJs):
     """The fork with every extern that has a Geng body compiled as its body.
 
     D222 lets an `@extern` carry a Geng body, which a backend with no row in the
@@ -1148,7 +1143,7 @@ class GengBodies(GengHaskell):
         return e
 
 
-class GengStaged(GengHaskell):
+class GengStaged(GengJs):
     """The fork with the driver seam cut: a build is four processes, one of
     them Geng.
 
@@ -1175,7 +1170,7 @@ class GengStaged(GengHaskell):
     a Geng program produced, and a divergence ends the build at the stage that
     caused it rather than surviving into the answer. It is folded into this
     target rather than given one of its own because a second target would
-    re-run the same three Haskell processes for a claim this one already
+    re-run the same three processes for a claim this one already
     makes, at four times the cost of the process it is here to add.
 
     __Only accept cases are staged.__ A reject case's subject is a refusal,
@@ -1196,6 +1191,18 @@ class GengStaged(GengHaskell):
 
     def prepare(self) -> None:
         self.pass_app = build_core_pass(self)
+        # A compiler that ignores GENG_STAGE_READ builds every case from its
+        # source and passes them all with nothing staged, as the front end in
+        # Geng did at first (docs/m4-self-host.md §SH75).
+        ignored = subprocess.run(
+            self.compile_cmd("Main", "ignored"),
+            cwd=self.pass_app.parent,
+            env={**self.env(), "GENG_STAGE_READ": "front:no-such-stage"},
+            capture_output=True,
+            timeout=900,
+        )
+        if ignored.returncode == 0:
+            raise SystemExit("geng-hs-staged: a build told to read a stage that is not there succeeded, so GENG_STAGE_READ is not read and this target would test nothing")
 
     def compile_steps(self, root_module: str, output: str | None) -> list[Step]:
         cmd = self.compile_cmd(root_module, output)
@@ -1415,7 +1422,7 @@ def erlc_warnings(text: str) -> list[str]:
     ]
 
 
-class GengBeam(GengHaskell):
+class GengBeam(GengJs):
     """The fork's front end and passes, and a Geng backend that writes Erlang.
 
     `docs/m2-beam.md` §BM17.8's fourth commit, and the first target whose
@@ -1542,7 +1549,7 @@ class GengBeam(GengHaskell):
         return ["./" + output]
 
 
-class GengC(GengHaskell):
+class GengC(GengJs):
     """The fork built for `target = "native"`: `geng make`, which runs the
     front end, D320's gate and native's passes, then `internal/c-backend` and
     the C compiler in the same process (`Terminal.Native`, §NA25), and then
@@ -1719,6 +1726,28 @@ class GengCGcc(GengC):
         return super().available() or (None if shutil.which("gcc") else "no gcc on PATH")
 
 
+class GengCParts(GengC):
+    """`geng-c` with the program's C compiled in three parts
+    (`m4-self-host.md` §SH88, Dnene240), every function in one of them alone.
+
+    `GENG_C_PARTS=3:0`: a case is small, and with the 2,500 characters a
+    build asks for when it says no size, hardly a function of it would be
+    called from another part. What this holds is that nothing the C or the
+    runtime's headers define is one for the program only because the program
+    was one file, as `geng_prim.h`'s count of a `Dict`'s owners was.
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.name = "geng-c-parts"
+        self.description = "geng-c with its C compiled in three parts and linked (GENG_C_PARTS=3:0)"
+
+    def env(self) -> dict[str, str]:
+        e = super().env()
+        e["GENG_C_PARTS"] = "3:0"
+        return e
+
+
 # The JavaScript passes (`Core.Pass.defaultNames`), and the ones a
 # `geng-hs-without-<pass>` target takes out alone: all but `specialize`, and
 # but `mutual` and `tailcall`, whose constant stack for a tail call is a
@@ -1728,7 +1757,7 @@ JS_PASSES = ["specialize", "foldspec", "transient", "arraypop", "inlinematch", "
 ABLATED = ["foldspec", "transient", "arraypop", "inlinematch", "float", "floatin", "case", "inplace"]
 
 
-class GengWithout(GengHaskell):
+class GengWithout(GengJs):
     """`geng-hs` with one of its passes taken out (review-2026-11-21 §8.7).
 
     No pass but `specialize` has unit tests, and nothing tests two together:
@@ -1912,7 +1941,7 @@ TARGETS: dict[str, Target] = {
     t.name: t
     for t in [
         StockGren(),
-        GengHaskell(),
+        GengJs(),
         GengNoPasses(),
         GengSpecialize(),
         GengMono(),
@@ -1926,6 +1955,7 @@ TARGETS: dict[str, Target] = {
         GengC(),
         GengCGc(),
         GengCGcc(),
+        GengCParts(),
         GengCWindows(),
         *[GengWithout(p) for p in ABLATED],
     ]
@@ -2187,6 +2217,11 @@ class Workspace:
         if src.exists():
             shutil.rmtree(src)
         shutil.copytree(case.path / "src", src)
+        if case.kind == "reject":
+            # The build directory remembers the last case's local modules, and
+            # a report that suggests module names offers them too: a reject
+            # case starts from none, as it would in a project of its own.
+            shutil.rmtree(self.dir / ".geng", ignore_errors=True)
         if self.target.extension != "geng":
             for path in list(src.rglob("*.geng")):
                 path.rename(path.with_suffix("." + self.target.extension))
@@ -2313,8 +2348,7 @@ def dump_prim_js(root: Path) -> Path | str:
     dumped.unlink(missing_ok=True)
     built = ws.sh(target.compile_cmd(cases[0].entry_module, "app"), 900, {"GENG_DUMP_PRIM_JS": str(dumped)})
     if built.returncode != 0 or not dumped.exists():
-        out = decoded(built)
-        return "accept/prim-coverage did not build, or wrote no GENG_DUMP_PRIM_JS:\n" + (out.stdout or "") + (out.stderr or "")
+        return "accept/prim-coverage did not build, or wrote no GENG_DUMP_PRIM_JS:\n" + built.stdout + built.stderr
     return dumped
 
 
@@ -2348,8 +2382,25 @@ def run_reject(ws: Workspace, case: Case, timeout: int) -> Result:
     # not staged: most refusals come before a program exists, so there would be
     # no stage directory for a second process to read, and a build that failed
     # for that reason is indistinguishable here from one that refused the case.
+    # A case that pins a syntax error's constructor (`syntax-error`) has the
+    # binary write it, on a target its wording is recorded for, and it is
+    # compared after the text (`docs/m4-self-host.md` §SH38, Dnene204). One
+    # that pins canonicalize's errors (`canonicalize-errors`, a module's name
+    # to its errors' tree as shown) has the binary write them the same way
+    # (§SH40).
+    build_env = dict(case.meta.get("build-env") or {})
+    dump = ws.dir / "syntax-dump"
+    pins_syntax = "syntax-error" in case.meta and recorded(case, ws.target)
+    if pins_syntax:
+        dump.unlink(missing_ok=True)
+        build_env["GENG_DUMP_SYNTAX"] = str(dump)
+    can_dump = ws.dir / "canonical-dump"
+    pins_names = "canonicalize-errors" in case.meta and recorded(case, ws.target)
+    if pins_names:
+        shutil.rmtree(can_dump, ignore_errors=True)
+        build_env["GENG_DUMP_CANONICAL"] = str(can_dump)
     try:
-        proc = ws.sh(ws.target.compile_cmd(case.root_module, None), timeout, case.meta.get("build-env"))
+        proc = ws.sh(ws.target.compile_cmd(case.root_module, None), timeout, build_env or None)
     except subprocess.TimeoutExpired:
         return Result(case, ws.target.name, FAIL, "compiler timed out")
 
@@ -2367,10 +2418,7 @@ def run_reject(ws: Workspace, case: Case, timeout: int) -> Result:
     # The rejection is the specification; the wording is not. `expected.txt` is
     # checked only against the compiler it was recorded for, because Geng's
     # `Reporting/` will not phrase these the way stock Gren does.
-    recorded_for = case.meta.get("error-recorded-for", [])
-    if isinstance(recorded_for, str):
-        recorded_for = [recorded_for]
-    if ws.target.name not in recorded_for:
+    if not recorded(case, ws.target):
         return Result(case, ws.target.name, PASS, "rejected (wording unchecked)")
 
     # A compiler report is split across both streams — the rendered error on
@@ -2391,15 +2439,63 @@ def run_reject(ws: Workspace, case: Case, timeout: int) -> Result:
     # workspace's. The recording names the file (`reject/runtime-node-for-beam`).
     got = re.sub(r"-- FAILED TO READ OUTLINE - .*?(?=\n\n)", "-- FAILED TO READ OUTLINE - geng.toml", got, count=1, flags=re.S)
     want = drop_compiled_count(normalize(case.expected()))
-    if got == want:
-        return Result(case, ws.target.name, PASS)
-    return Result(
-        case,
-        ws.target.name,
-        FAIL,
-        "error text does not match the recording",
-        diff_text(want + "\n", got + "\n", "expected.txt", ws.target.name),
-    )
+    if got != want:
+        return Result(
+            case,
+            ws.target.name,
+            FAIL,
+            "error text does not match the recording",
+            diff_text(want + "\n", got + "\n", "expected.txt", ws.target.name),
+        )
+    if pins_syntax:
+        written = dump.read_text().splitlines() if dump.exists() else []
+        shown = [line.split("\t", 1)[1] for line in written if "\t" in line]
+        if shown != [case.meta["syntax-error"]]:
+            return Result(
+                case,
+                ws.target.name,
+                FAIL,
+                "the parser's error is not the constructor the case pins",
+                diff_text(case.meta["syntax-error"] + "\n", "\n".join(shown) + "\n", "case.json", ws.target.name),
+            )
+    if pins_names:
+        got_names = canonicalize_errors(can_dump)
+        if got_names != case.meta["canonicalize-errors"]:
+            return Result(
+                case,
+                ws.target.name,
+                FAIL,
+                "canonicalize's errors are not the ones the case pins",
+                diff_text(
+                    json.dumps(case.meta["canonicalize-errors"], indent=2, sort_keys=True) + "\n",
+                    json.dumps(got_names, indent=2, sort_keys=True) + "\n",
+                    "case.json",
+                    ws.target.name,
+                ),
+            )
+    return Result(case, ws.target.name, PASS)
+
+
+def canonicalize_errors(dump: Path) -> dict[str, str]:
+    """What `GENG_DUMP_CANONICAL` wrote for each module canonicalize refused:
+    its name, to the errors' tree as a derived `show` in Haskell writes it (§SH40)."""
+    return {f.name[: -len(".can-errors.txt")]: f.read_text().rstrip("\n") for f in sorted(dump.rglob("*.can-errors.txt"))}
+
+
+def recorded(case: Case, target: "Target") -> bool:
+    """Whether `expected.txt` records this target's wording."""
+    recorded_for = case.meta.get("error-recorded-for", [])
+    if isinstance(recorded_for, str):
+        recorded_for = [recorded_for]
+    return target.name in recorded_for
+
+
+def runs_on(case: Case, target: "Target") -> bool:
+    """A case whose subject is its wording alone (`runs-where-recorded`) runs
+    only on the targets that record it. A syntax error is the front's, and the
+    front is the same on every `geng-*` target, so running it on the others
+    would refuse it 22 more times and check nothing more (§SH38, Dnene204)."""
+    return case.meta.get("runs-where-recorded") is not True or recorded(case, target)
 
 
 def crashed(proc: subprocess.CompletedProcess) -> str | None:
@@ -2852,9 +2948,12 @@ def main() -> int:
 
     results: list[Result] = []
     for target in targets:
+        mine = [c for c in cases if runs_on(c, target)]
+        if not mine:
+            continue
         print(f"\n=== {target.name} — {target.description}")
         target.prepare()
-        workers = max(1, min(args.jobs, len(cases)))
+        workers = max(1, min(args.jobs, len(mine)))
         pool = [Workspace(target, i) for i in range(workers)]
         free: list[Workspace] = list(pool)
 
@@ -2866,7 +2965,7 @@ def main() -> int:
                 free.append(ws)
 
         with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as ex:
-            for r in ex.map(work, cases):
+            for r in ex.map(work, mine):
                 results.append(r)
                 mark = {
                     PASS: "  ok  ",

@@ -1,0 +1,115 @@
+// A project's record of what it compiled: what the Haskell compiler's
+// `.geng/<key>/d.dat` holds (`Gren.Details.Header`), as the builder in Geng
+// keeps it; and a dependency's package as the shared cache keeps it, what
+// the binary's `artifacts/<package>/<version>/<name>.dat` holds.
+// generates: internal/front/src/Geng/Build/V1.geng
+//
+// Dnene211 (geng-lang `docs/m4-self-host.md` §SH50): the builder in Geng keeps
+// its project cache as files in schemas of record, as Dnene199 does the
+// interfaces: this record, each module's interface in
+// `schema/geng/interface/v1.proto` with only its own instances (Dnene206),
+// and each module's Core in Core's wire format (Dnene207). The record is
+// written last, so a build that dies part way leaves files nothing trusts.
+//
+// Dnene212 (§SH51): a dependency's cache is a directory,
+// `artifacts/<package>/<version>/<name>/`, of each module's Core in
+// `<Module>.core.pb` and its `package.pb`, a `Package`, written last
+// (Dnene207). An interface keeps only its own instances, and the instances
+// an importer sees are made again in memory when the package is read.
+//
+// ORDER. Each field is written in tag order and a scalar at its default is
+// not written; `locals` is in its modules' names' order, and a package's
+// `modules` in the order they were compiled, each after its imports.
+syntax = "proto3";
+
+package geng.build.v1;
+
+message Details {
+  // The dependency set's fingerprint (`Gren.Details.dependencyFingerprint`):
+  // the record applies only while it is the same.
+  Fingerprint fingerprint = 1;
+  // What of the outline decides what compiling the project produces, as
+  // text: the record applies only while it is the same.
+  string outline = 2;
+  // This record's build, which the next build's is one more than.
+  uint64 build_id = 3;
+  repeated Local locals = 4;
+}
+
+// `Gren.Fingerprint.Fingerprint`: the bytes fed, and the 32 bytes of the
+// SHA-256 chain.
+message Fingerprint {
+  uint64 count = 1;
+  bytes digest = 2;
+}
+
+// `Gren.Details.Local`: one of the project's modules as its last build left
+// it.
+message Local {
+  string name = 1;
+  string path = 2;
+  // The source's fingerprint: the module is compiled again when it moves.
+  Fingerprint source = 3;
+  // The modules it imports, in its imports' order.
+  repeated string deps = 4;
+  // The build its interface last changed in, and the build it was last
+  // compiled in: an import whose interface changed after this module was
+  // compiled sends it back to the compiler.
+  uint64 last_change = 5;
+  uint64 last_compile = 6;
+  // The fingerprints of its interface and its Core as written, which a file
+  // read back has to have; absent when none was written.
+  Fingerprint interface = 7;
+  Fingerprint core = 8;
+}
+
+// A dependency's package, compiled: each of its modules that has an
+// interface, a kernel module not among them.
+message Package {
+  repeated Module modules = 1;
+}
+
+message Module {
+  string name = 1;
+  // Whether the package exposes it, so that its importers may.
+  bool exposed = 2;
+  // Its interface in `schema/geng/interface/v1.proto`, its own instances
+  // only (Dnene206).
+  bytes interface = 3;
+  // The modules it imports that have an interface, in name order, and the
+  // package each is of: this one's, or a direct dependency's.
+  repeated Import imports = 4;
+  // The fingerprint of its `<Module>.core.pb`. A package one of whose
+  // modules' Core will not encode is not written at all, as the binary's
+  // is not (`writeDepArtifacts`).
+  Fingerprint core = 5;
+  // What a package read from the cache is refused by without its Core
+  // (geng-lang `docs/m4-self-host.md` §SH63): its `@extern`s, from which the
+  // targets it serves are derived, and whether it calls `Debug`.
+  repeated Extern externs = 6;
+  bool debug = 7;
+  // The other modules its Core names a value or a constructor of, by
+  // package and then name: with the externs, what the documentation's
+  // targets are made from (geng-lang `docs/m4-self-host.md` §SH70, Dnene222).
+  repeated Import names = 8;
+}
+
+// An `@extern` declaration's name, the language of each of its rows, in
+// order, and whether it has a Geng body.
+message Extern {
+  string name = 1;
+  repeated ExternLanguage languages = 2;
+  bool has_body = 3;
+}
+
+enum ExternLanguage {
+  EXTERN_LANGUAGE_JS = 0;
+  EXTERN_LANGUAGE_ERLANG = 1;
+  EXTERN_LANGUAGE_C = 2;
+}
+
+// A module, by its name and its package.
+message Import {
+  string name = 1;
+  string package = 2;
+}

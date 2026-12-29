@@ -1,0 +1,94 @@
+module Geng.Front.Json exposing (array, bool, int, object, string, when_)
+
+{-| JSON as the binary writes it, `Json/Encode.hs`'s `encodeUgly`: no space
+between tokens and an object's fields in the order given (geng-lang
+`m4-self-host.md` §SH70). A value is its text.
+
+@docs string, int, bool, array, object, when_
+
+-}
+
+
+{-| `Json.Encode.chars`: a carriage return, a newline, a quote and a
+backslash by their short escapes, any other control character as `\u0001`,
+and every other character as it is.
+-}
+string : String -> String
+string value =
+    if String.any escaped value then
+        "\"" ++ String.foldl (\c acc -> acc ++ escape c) "" value ++ "\""
+
+    else
+        "\"" ++ value ++ "\""
+
+
+escaped : Char -> Bool
+escaped c =
+    c == '"' || c == '\\' || Char.toCode c < 0x20
+
+
+escape : Char -> String
+escape c =
+    when c is
+        '\r' ->
+            "\\r"
+
+        '\n' ->
+            "\\n"
+
+        '"' ->
+            "\\\""
+
+        '\\' ->
+            "\\\\"
+
+        _ ->
+            if Char.toCode c < 0x20 then
+                "\\u00" ++ hex (Char.toCode c // 16) ++ hex (modBy 16 (Char.toCode c))
+
+            else
+                String.fromChar c
+
+
+hex : Int -> String
+hex digit =
+    String.slice digit (digit + 1) "0123456789abcdef"
+
+
+{-| -}
+int : Int -> String
+int =
+    String.fromInt
+
+
+{-| -}
+bool : Bool -> String
+bool value =
+    if value then
+        "true"
+
+    else
+        "false"
+
+
+{-| -}
+array : (a -> String) -> Array a -> String
+array encode values =
+    "[" ++ String.join "," (Array.map encode values) ++ "]"
+
+
+{-| -}
+object : Array { key : String, value : String } -> String
+object fields =
+    "{" ++ String.join "," (Array.map (\f -> string f.key ++ ":" ++ f.value) fields) ++ "}"
+
+
+{-| A field written only when there is something to say.
+-}
+when_ : Bool -> String -> String -> Array { key : String, value : String }
+when_ present key value =
+    if present then
+        [ { key = key, value = value } ]
+
+    else
+        []

@@ -1,0 +1,58 @@
+-- TYPE MISMATCH ------------------------------------------------- src/Main.geng
+
+The (++) operator cannot append these two values:
+
+41|     , { name = "findFirst's .value", value = Maybe.withDefault -1 (named [ { name = "a", data = 1 }, { name = "b", data = 2 } ]) ++ String.fromInt }
+                                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+I already figured out that the left side of (++) is:
+
+    Int
+
+This `fromInt` value is a:
+
+    Int -> String
+
+-- TYPE MISMATCH ------------------------------------------------- src/Main.geng
+
+The 1st argument to `pick` is not what I expect:
+
+34|             when pick (Ok { text = "hi", size = 2 }) is
+                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+This `Ok` call produces:
+
+    Result String { size : number, text : String }
+
+But `pick` needs the 1st argument to be:
+
+    Result String Output
+
+Hint: Seems like a record field typo. Maybe size should be text?
+
+Hint: Can more type annotations be added? Type annotations always help me give
+more specific messages, and I think they could help a lot in this case!
+
+-- TYPE MISMATCH ------------------------------------------------- src/Main.geng
+
+The 2nd argument to `map` is not what I expect:
+
+21|     Maybe.map .size m
+                        ^
+This `m` value is a:
+
+    Maybe Output
+
+But `map` needs the 2nd argument to be:
+
+    Maybe { a | size : b }
+
+Hint: I always figure out the argument types from left to right. If an argument
+is acceptable, I assume it is “correct” and move on. So the problem may actually
+be in one of the previous arguments!
+
+Hint: Seems like a record field typo. Maybe size should be text?
+
+Hint: Can more type annotations be added? Type annotations always help me give
+more specific messages, and I think they could help a lot in this case!
+
+
+Detected problems in 1 module.

@@ -1,0 +1,21 @@
+=== color output, exit 1
+Compiling ...
+Detected problems in 1 module.
+
+=== color error
+\e[0;36m-- PRIMITIVE OUTSIDE CORE ---------------------------------------- src/Main.geng\e[0m
+
+This `@prim` names the `i32_add` primitive, and only `core` may name a
+primitive:
+
+18| @prim("i32_add")
+          \e[0;91m^^^^^^^^^\e[0m
+A primitive is not a capability a package can be granted -- it is the language
+itself, and its preconditions are guarded by the functions `core` wraps it in.
+Whatever you were reaching for, a `core` function is the way to reach it.
+
+
+=== json output, exit 1
+
+=== json error
+{"type":"compile-errors","errors":[{"path":"<case>/project/src/Main.geng","name":"Main","problems":[{"title":"PRIMITIVE OUTSIDE CORE","region":{"start":{"line":18,"column":7},"end":{"line":18,"column":16}},"message":["This `@prim` names the `i32_add` primitive, and only `core` may name a\nprimitive:\n\n18| @prim(\"i32_add\")\n          ^^^^^^^^^\nA primitive is not a capability a package can be granted -- it is the language\nitself, and its preconditions are guarded by the functions `core` wraps it in.\nWhatever you were reaching for, a `core` function is the way to reach it."]}]}]}

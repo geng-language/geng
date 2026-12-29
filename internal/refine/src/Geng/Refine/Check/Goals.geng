@@ -10,16 +10,19 @@ module Geng.Refine.Check.Goals exposing
     , fallbackKind
     , gather
     , gatherFrom
+    , holdsQuietly
     , isProved
     , markTaken
     , meantReason
     , nearer
+    , oweSums
     , productBounds
     , productsHold
     , require
     , requireEach
     , solve
     , spanKey
+    , unreachableHere
     )
 
 {-| A goal asked of the solver: the facts it is asked with, the cone of what
@@ -31,18 +34,20 @@ import Dict exposing (Dict)
 import Geng.Core as Core exposing (Expr, Node(..), Pattern(..), Step(..))
 import Geng.Refine.Atom as Atom exposing (bigIntBitLemmas, callLemmas, callOperands, callParts, decodeLin, intArgument, isBool, isMembersOf, isPow, isProduct, isRemainder, isSum, isTag, memberParts, powLemmas, productFactors, remainderLemmas, remainderParts)
 import Geng.Refine.Blast as Blast
-import Geng.Refine.Check.Arith exposing (productLemmas)
-import Geng.Refine.Check.Cases exposing (distinct)
+import Geng.Refine.Check.Arith exposing (factorsOf, multiply, productLemmas)
+import Geng.Refine.Check.Cases exposing (distinct, isUnfoldedCase)
 import Geng.Refine.Check.Facts exposing (atomSet, factOf, factorSet, intMembership, isCore, isJust, isNothing, isTruth, newGoal, notChecked, visible, withFactors)
 import Geng.Refine.Check.Invariants exposing (unfoldMeasures)
 import Geng.Refine.Check.Predicate exposing (atomBounds, predicate)
 import Geng.Refine.Check.Show exposing (atomIndex, displayOf, explainGoal, isWrittenSum, operand)
-import Geng.Refine.Check.Types exposing (ConeIndex, Env, Fact, PartIndex, PowerSite, Readers, State, Sum, SumUse(..), Value(..))
-import Geng.Refine.Check.Values exposing (tagFact)
+import Geng.Refine.Check.Types exposing (ConeIndex, Env, Fact, MeasureDef, PartIndex, PowerSite, Readers, State, Sum, SumUse(..), Value(..))
+import Geng.Refine.Check.Values exposing (foldBase, tagFact)
 import Geng.Refine.Formula as F exposing (Formula)
 import Geng.Refine.Goal exposing (About(..), Outcome(..))
 import Geng.Refine.Lin as Lin exposing (Lin)
+import Geng.Refine.Omega exposing (Answer(..))
 import Geng.Refine.Omega as Omega
+import Geng.Refine.Sequence as Sequence
 import Geng.Refine.Width as Width exposing (Width)
 import UInt32
 
@@ -219,8 +224,23 @@ decideHow always env span about source goal state =
             asked =
                 chosen.asked
 
+            -- a loop's invariant asked at a call no value reaches holds
+            -- there, which is how inference kept it (§LM14): the probe asks
+            -- under every fact at the call, this under the goal's cone only
             outcome =
-                asked.outcome
+                when { about = about, outcome = asked.outcome } is
+                    { about = Invariant _, outcome = Proved } ->
+                        Proved
+
+                    { about = Invariant _, outcome = other } ->
+                        if isJust (unreachableHere env asked.state) then
+                            Proved
+
+                        else
+                            other
+
+                    _ ->
+                        asked.outcome
 
             after =
                 asked.state
@@ -237,7 +257,7 @@ decideHow always env span about source goal state =
                     else
                         []
             in
-            { after | goals = Array.pushLast { raised | here = renderFormula after goal, facts = shownFacts after problem.facts, notes = env.notes ++ explained ++ callNotes after asked.model outcome problem.atoms } after.goals }
+            { after | goals = Array.pushLast { raised | here = renderFormula after goal, facts = shownFacts after problem.facts, notes = env.notes ++ explained ++ callNotes after asked.model outcome problem.atoms ++ exactNotes after asked.model outcome problem.atoms ++ unsharedNotes after outcome problem.atoms } after.goals }
 
         else
             after
@@ -287,7 +307,7 @@ askConjunct env index state goal =
 
                     smaller =
                         gatherFrom { index | followBack = False, keep = Just (\f -> Basics.not (bringsExtra f)) }
-                            { sums = state.sums, defined = Dict.keepIf (\key f -> Basics.not (definesExtra key f)) state.defined, readers = state.readers }
+                            { sums = state.sums, defined = Dict.keepIf (\key f -> Basics.not (definesExtra key f)) state.defined, readers = state.readers, measureDefs = state.measureDefs, sequenceDefs = state.sequenceDefs }
                             goal
                 in
                 if Array.any (\k -> Basics.not (Array.member k ownSums)) smaller.sums then
@@ -435,14 +455,23 @@ caseOrigin subject e =
 {-| The facts an error shows (D811): those in the goal's cone, each as a
 program would write it with where it came from, once each. A fact with no
 origin is the checker's own, what `//` says of its quotient, and is not shown;
-nor are the bounds every atom has, nor a fact that still reads a tag once
-rendered, a type's range of tags, since `m.#tag` is no name a program has.
+nor are the bounds every atom has, a type's range of tags among them, which a
+fact is shown without (`withoutTagRanges`), nor a fact that still reads a tag
+once rendered, since `m.#tag` is no name a program has.
 -}
 shownFacts : State -> Array Fact -> Array { text : String, origin : String }
 shownFacts state facts =
     facts
         |> Array.keepIf (\fact -> fact.origin /= "")
-        |> Array.map (\fact -> { text = renderFormula state fact.formula, origin = fact.origin })
+        |> Array.mapAndKeepJust
+            (\fact ->
+                when withoutTagRanges fact.formula is
+                    F.Truth True ->
+                        Nothing
+
+                    formula ->
+                        Just { text = renderFormula state formula, origin = fact.origin }
+            )
         |> Array.keepIf (\shown -> Basics.not (String.contains ".#tag" shown.text))
         |> Array.foldl
             (\shown acc ->
@@ -454,6 +483,53 @@ shownFacts state facts =
             )
             { seen = Dict.empty, kept = [] }
         |> .kept
+
+
+{-| A formula without the bounds of a custom type's tag that a pattern states
+beside which constructor it is (`Cases`). They hold of every value of the
+type, so a comparison that is one is true wherever it stands, and what is left
+says the same; and no program can write one. They are stated only where the
+type's declaration is among the modules given, which must not decide what a
+report shows (geng-lang `m4-self-host.md` §SH73). -}
+withoutTagRanges : Formula -> Formula
+withoutTagRanges f =
+    when f is
+        F.AtLeastZero l ->
+            when Lin.variables l is
+                [ only ] ->
+                    if isTag only then
+                        F.Truth True
+
+                    else
+                        f
+
+                _ ->
+                    f
+
+        F.And fs ->
+            Array.map withoutTagRanges fs |> Array.keepIf (\g -> g /= F.Truth True) |> F.all
+
+        F.Or fs ->
+            let
+                parts =
+                    Array.map withoutTagRanges fs
+            in
+            if Array.member (F.Truth True) parts then
+                F.Truth True
+
+            else
+                F.any parts
+
+        F.Not g ->
+            when withoutTagRanges g is
+                F.Truth b ->
+                    F.Truth (Basics.not b)
+
+                left ->
+                    F.Not left
+
+        _ ->
+            f
 
 
 {-| A formula's parts, each a fact of its own: `a && (b && c)` is `a`, `b`
@@ -910,7 +986,7 @@ sum it reaches, and every atom in it. The cone follows a sum to its operands
 and never back, so a value computed from the goal's atoms, a hash of an index,
 is not in it unless the goal or a fact in it reads that value.
 -}
-gather : Array Fact -> { s | sums : Dict String Sum, defined : Dict String Fact, readers : Readers } -> Formula -> { hypotheses : Array Formula, facts : Array Fact, atoms : Array String, sums : Array String }
+gather : Array Fact -> { s | sums : Dict String Sum, defined : Dict String Fact, readers : Readers, measureDefs : Dict String MeasureDef, sequenceDefs : Array Sequence.Def } -> Formula -> { hypotheses : Array Formula, facts : Array Fact, atoms : Array String, sums : Array String }
 gather facts known goal =
     gatherWith True facts known goal
 
@@ -1041,15 +1117,127 @@ factsHere env state =
 {-| The cone, following a tested sum back or not (TO29): a goal tried
 without the facts that bring in sums it does not reach itself (Dnene35) does
 not follow one back either, since that brings one in. -}
-gatherWith : Bool -> Array Fact -> { s | sums : Dict String Sum, defined : Dict String Fact, readers : Readers } -> Formula -> { hypotheses : Array Formula, facts : Array Fact, atoms : Array String, sums : Array String }
+gatherWith : Bool -> Array Fact -> { s | sums : Dict String Sum, defined : Dict String Fact, readers : Readers, measureDefs : Dict String MeasureDef, sequenceDefs : Array Sequence.Def } -> Formula -> { hypotheses : Array Formula, facts : Array Fact, atoms : Array String, sums : Array String }
 gatherWith followBack facts known goal =
     gatherFrom (coneIndex followBack facts) known goal
 
 
+{-| An equality's or a read's atom (`m4-lemmas.md` §LM44), which the cone
+opens to its sequences' lengths and integers. -}
+isSequenceAtom : String -> Bool
+isSequenceAtom a =
+    isJust (Atom.seqSameParts a) || isJust (Atom.seqReadParts a)
+
+
+{-| What the sequences of the equalities and reads among `atoms` hold
+(`m4-lemmas.md` §LM44, Dbee28): each equality defined both ways, each
+sequence a predicate made defined by its name, and what the walk saw make
+the rest, read at the reads asked and the equalities' witnesses. -}
+sequenceLemmas : Array Sequence.Def -> Array String -> Array Formula
+sequenceLemmas walked atoms =
+    (sequenceReach walked atoms).lemmas
+
+
+{-| `sequenceLemmas`, with whether every read was reached within the
+bounds: when not, a model of them need not be one of sequences. -}
+sequenceReach : Array Sequence.Def -> Array String -> { lemmas : Array Formula, complete : Bool }
+sequenceReach walked atoms =
+    let
+        -- a `case`'s choice is an `Agree`, with no index of its own
+        -- (`m4-lemmas.md` §LM44)
+        agreed =
+            Array.foldl
+                (\d acc ->
+                    when d is
+                        Sequence.Agree p ->
+                            Dict.set p.atom {} acc
+
+                        _ ->
+                            acc
+                )
+                Dict.empty
+                walked
+
+        sames =
+            atoms
+                |> Array.keepIf (\a -> Basics.not (Dict.member a agreed))
+                |> Array.mapAndKeepJust (\a -> Atom.seqSameParts a |> Maybe.map (\p -> { atom = a, left = p.left, right = p.right }))
+
+        reached =
+            Array.foldl (\a acc -> Dict.set a {} acc) Dict.empty atoms
+
+        -- a value the question reaches that is a read, a fold's element
+        -- that is what it folds at the turns (`m4-lemmas.md` §LM44)
+        readValues =
+            walked
+                |> Array.mapAndKeepJust
+                    (\d ->
+                        when d is
+                            Sequence.ReadAs p ->
+                                if Array.any (\v -> Dict.member v reached) (Lin.variables p.value) then
+                                    Just { seq = p.seq, index = p.index }
+
+                                else
+                                    Nothing
+
+                            Sequence.Got p ->
+                                if Array.any (\v -> Dict.member v reached) (Lin.variables p.payload ++ Lin.variables p.tag) then
+                                    Just { seq = p.seq, index = p.index }
+
+                                else
+                                    Nothing
+
+                            _ ->
+                                Nothing
+                    )
+
+        -- only in a question about sequences already
+        asked =
+            Array.mapAndKeepJust Atom.seqReadParts atoms
+
+        reads =
+            if Array.isEmpty sames && Array.isEmpty asked then
+                []
+
+            else
+                asked ++ readValues
+
+        -- the sequences whose lengths it names: a question about lengths
+        -- alone reaches their definitions too (`m4-lemmas.md` §LM48)
+        lengthsAsked =
+            Array.mapAndKeepJust Atom.lengthSequence atoms
+
+        byLength =
+            if Array.isEmpty lengthsAsked then
+                { lemmas = [], complete = True }
+
+            else
+                Sequence.lengthReach Atom.seqLength (Array.mapAndFlatten Sequence.defsOfName lengthsAsked ++ walked) lengthsAsked
+    in
+    if Array.isEmpty sames && Array.isEmpty reads then
+        byLength
+
+    else
+        let
+            named =
+                Array.mapAndFlatten (\s -> [ s.left, s.right ]) sames
+                    ++ Array.map .seq reads
+
+            defs =
+                Array.map (\s -> Sequence.Equal s) sames
+                    ++ Array.mapAndFlatten Sequence.defsOfName named
+                    ++ walked
+
+            byReads =
+                Sequence.lemmas Atom.seqLength defs reads
+        in
+        { lemmas = byReads.lemmas ++ byLength.lemmas, complete = byReads.complete && byLength.complete }
+
+
 {-| A goal's cone grown from an index of its facts (`coneIndex`,
 `questionIndex`). -}
-gatherFrom : ConeIndex -> { s | sums : Dict String Sum, defined : Dict String Fact, readers : Readers } -> Formula -> { hypotheses : Array Formula, facts : Array Fact, atoms : Array String, sums : Array String }
-gatherFrom index { sums, defined, readers } goal =
+gatherFrom : ConeIndex -> { s | sums : Dict String Sum, defined : Dict String Fact, readers : Readers, measureDefs : Dict String MeasureDef, sequenceDefs : Array Sequence.Def } -> Formula -> { hypotheses : Array Formula, facts : Array Fact, atoms : Array String, sums : Array String }
+gatherFrom index { sums, defined, readers, measureDefs, sequenceDefs } goal =
     let
         -- A sum's exact value, or what a merged `if` or a `min` is (D850):
         -- a definition, followed from the atom it defines and never back.
@@ -1064,7 +1252,50 @@ gatherFrom index { sums, defined, readers } goal =
                         |> Maybe.map (\l -> F.eq (Lin.variable key) l)
 
         opens a =
-            isSum a || isProduct a || isRemainder a || isJust (callParts a) || Dict.member a defined
+            isSum a || isProduct a || isRemainder a || isJust (callParts a) || isJust (Atom.foldAtomParts a) || isJust (Atom.sequenceMeasureParts a) || isSequenceAtom a || Dict.member a defined
+
+        highGoal =
+            Array.any (\a -> Array.length (factorsOf a) > 2) (F.atoms goal)
+
+        -- A product one of whose factors is a sum with an exact value is
+        -- that value multiplied out (`m4-lemmas.md` §LM25): `(n - 1) * (n -
+        -- 1)` the code computed, `s * s` with `s == n - 1`, is `n * n - 2 *
+        -- n + 1`, so a fact about it meets one about `n * n`. It holds
+        -- wherever the sum's definition does, which the cone keeps beside
+        -- it, and `multiply` refuses a product of more than two values.
+        expansionOf key =
+            when productFactors key is
+                Just { left, right } ->
+                    let
+                        exactOf a =
+                            Dict.get a sums |> Maybe.andThen .exact
+
+                        leftExact =
+                            exactOf left
+
+                        rightExact =
+                            exactOf right
+                    in
+                    if leftExact == Nothing && rightExact == Nothing then
+                        Nothing
+
+                    else
+                        multiply (Maybe.withDefault (Lin.variable left) leftExact) (Maybe.withDefault (Lin.variable right) rightExact)
+                            |> Maybe.andThen
+                                (\l ->
+                                    -- past two values only for a goal that
+                                    -- holds such a product, `r == n * n *
+                                    -- n`: the atoms it brings in grow every
+                                    -- other problem (`m4-lemmas.md` §LM37)
+                                    if highGoal || Basics.not (Array.any (\v -> Array.length (factorsOf v) > 2) (Lin.variables l)) then
+                                        Just (F.eq (Lin.variable key) l)
+
+                                    else
+                                        Nothing
+                                )
+
+                Nothing ->
+                    Nothing
 
         -- the atoms a definition reads: a merged `if`'s are `State.readers`'s,
         -- kept when it was defined, since its formula can be deep and the
@@ -1075,7 +1306,10 @@ gatherFrom index { sums, defined, readers } goal =
                     kept
 
                 _ ->
-                    definitionOf a |> Maybe.map atomSet |> Maybe.withDefault (Dict.union (factorSet a) (callOperands a))
+                    definitionOf a
+                        |> Maybe.map atomSet
+                        |> Maybe.withDefault (Dict.union (factorSet a) (Dict.union (callOperands a) (Dict.union (Atom.foldOperands a) (Atom.seqAtomOperands a))))
+                        |> Dict.union (expansionOf a |> Maybe.map atomSet |> Maybe.withDefault Dict.empty)
 
         scope =
             index.scope
@@ -1175,7 +1409,7 @@ gatherFrom index { sums, defined, readers } goal =
                     in
                     grow withOpened
 
-        grown =
+        grownFirst =
             Dict.foldl (\_ h acc -> choosePart h acc)
                 (Dict.foldl (\_ h acc -> choosePart h acc)
                     (reachAll (Dict.keys (atomSet goal)) { reached = Dict.empty, chosen = Dict.empty, queue = [], kept = Dict.empty })
@@ -1184,8 +1418,72 @@ gatherFrom index { sums, defined, readers } goal =
                 index.known.tagged
                 |> grow
 
+        reachedAtoms g =
+            Dict.keys g.reached |> Array.keepIf (\a -> Basics.not (isMembersOf a))
+
+        -- the sequences' equalities the facts here hold
+        factSames =
+            (Dict.keys index.own.byAtom ++ Dict.keys index.known.byAtom)
+                |> Array.mapAndKeepJust (\a -> Atom.seqSameParts a |> Maybe.map (\p -> { atom = a, left = p.left, right = p.right }))
+
+        -- the sequences' lemmas name atoms the cone did not reach, the
+        -- length of an array a read passed through, a value read: the cone
+        -- grown from them as well, twice, so that what is known of them is
+        -- (`m4-lemmas.md` §LM44)
+        regrow n g =
+            if n <= 0 then
+                g
+
+            else
+                let
+                    -- not the reads, the witnesses and made lengths the
+                    -- lemmas name, which the lemmas give again
+                    named =
+                        sequenceLemmas sequenceDefs (reachedAtoms g)
+                            |> Array.mapAndFlatten F.atoms
+
+                    -- and a fact's equality of a sequence read, a refined
+                    -- call's `items r == …`, which the cone meets only by
+                    -- its own atom
+                    readSeqs =
+                        named
+                            |> Array.mapAndKeepJust (\a -> Atom.seqReadParts a |> Maybe.map .seq)
+                            |> Array.foldl (\s acc -> Dict.set s {} acc) Dict.empty
+
+                    equated =
+                        factSames
+                            |> Array.keepIf (\e -> Dict.member e.left readSeqs || Dict.member e.right readSeqs)
+                            |> Array.map .atom
+
+                    more =
+                        (named ++ equated)
+                            |> Array.keepIf (\a -> Basics.not (Dict.member a g.reached) && Atom.seqReadParts a == Nothing && Basics.not (String.startsWith "w[" a) && Basics.not (String.startsWith "len[" a))
+                in
+                if Array.isEmpty more then
+                    g
+
+                else
+                    regrow (n - 1) (reachAll more g |> grow)
+
+        grown =
+            regrow 2 grownFirst
+
+        -- a goal about sequences, its own atoms first, so that the reads
+        -- it asks are reached before the bounds run out on its facts'
+        -- (`m4-lemmas.md` §LM44)
         atoms =
-            Dict.keys grown.reached |> Array.keepIf (\a -> Basics.not (isMembersOf a))
+            let
+                reached =
+                    reachedAtoms grown
+
+                own =
+                    F.atoms goal
+            in
+            if Array.any isSequenceAtom own then
+                Array.keepIf (\a -> Dict.member a grown.reached) own ++ Array.keepIf (\a -> Basics.not (Array.member a own)) reached
+
+            else
+                reached
 
         -- a sum, or a power code wrote (§WR45), kept with the sums
         reachedSums =
@@ -1193,6 +1491,19 @@ gatherFrom index { sums, defined, readers } goal =
 
         reachedDefined =
             Array.keepIf (\a -> Dict.member a defined) atoms
+
+        sequenceHeld =
+            sequenceLemmas sequenceDefs atoms
+
+        -- an atom the sequences' lemmas name that the cone did not reach,
+        -- with what defines it: the length of a fold measure's sequence of
+        -- the array a push was put onto, what its fold starts from
+        -- (`m4-lemmas.md` §LM44)
+        sequenceDefined =
+            sequenceHeld
+                |> Array.foldl (\f acc -> Array.foldl (\a inner -> Dict.set a {} inner) acc (F.atoms f)) Dict.empty
+                |> Dict.keys
+                |> Array.keepIf (\a -> Dict.member a defined && Basics.not (Dict.member a grown.reached))
 
         -- the chosen parts in the order of their facts, and of each fact's
         -- conjuncts
@@ -1212,9 +1523,18 @@ gatherFrom index { sums, defined, readers } goal =
         Array.map .formula chosen
             ++ Array.mapAndKeepJust definitionOf reachedSums
             ++ Array.mapAndKeepJust definitionOf reachedDefined
+            ++ Array.mapAndKeepJust expansionOf atoms
             ++ productLemmas atoms
             ++ remainderLemmas atoms
             ++ callLemmas atoms
+            -- a fold measure of an empty array, what its fold starts from
+            -- (`m4-lemmas.md` §LM43)
+            -- and of one that folds to a sequence, its length (§LM44)
+            ++ Array.mapAndKeepJust (\a -> Maybe.orElseLazy (\_ -> Atom.sequenceMeasureParts a) (Atom.foldAtomParts a) |> Maybe.andThen (\parts -> Dict.get parts.measure measureDefs |> Maybe.andThen .fold |> Maybe.map (\fm -> foldBase fm parts.key))) atoms
+            -- what sequences hold, of the equalities and reads reached
+            -- (`m4-lemmas.md` §LM44)
+            ++ sequenceHeld
+            ++ Array.mapAndKeepJust definitionOf sequenceDefined
             ++ powLemmas atoms (Array.mapAndFlatten formulaConstants ([ goal ] ++ Array.map .formula chosen))
             ++ bigIntBitLemmas atoms (Array.mapAndFlatten formulaConstants ([ goal ] ++ Array.map .formula chosen))
     , facts =
@@ -1248,14 +1568,19 @@ When the state is recording, the question is kept as a `Query` of `kind`.
 solve : String -> String -> { p | hypotheses : Array Formula, atoms : Array String, sums : Array String } -> Formula -> State -> { outcome : Outcome, model : Maybe Lin.Model, state : State }
 solve kind definitionName problem goal state =
     let
+        -- the definition's `@proofBudget`, or the one being walked's
+        -- (`m4-lemmas.md` §LM47)
+        budget =
+            Dict.get definitionName state.budgets |> Maybe.withDefault state.budget
+
         bounds =
-            atomBounds problem.atoms
+            atomBounds (exactMeasure state) problem.atoms
 
         first =
             distinct (problem.hypotheses ++ bounds)
 
         firstTry =
-            F.validCounted first goal
+            F.validCountedWithin budget first goal
 
         firstVerdict =
             firstTry.verdict
@@ -1271,23 +1596,54 @@ solve kind definitionName problem goal state =
                     -- an obligation's, and the range of a sum a loop's
                     -- inferred invariant reads (§WR100)
                     if kind == "obligation" || kind == "range" then
-                        productBounds first (Array.keepIf isProduct (F.atoms goal)) (Array.keepIf isProduct problem.atoms)
+                        productBoundsWithin budget first (Array.keepIf isProduct (F.atoms goal)) (Array.keepIf isProduct problem.atoms)
 
                     else
                         { bounds = [], asked = [] }
 
-        hypotheses =
+        withBounds =
             first ++ productBounded.bounds
 
         secondTry =
-            if Array.length hypotheses == Array.length first then
+            if Array.length withBounds == Array.length first then
                 { verdict = firstVerdict, tests = 0 }
 
             else
-                F.validCounted hypotheses goal
+                F.validCountedWithin budget withBounds goal
+
+        -- a product one of whose factors the hypotheses fix to one value is
+        -- that value times the other (`m4-lemmas.md` §LM25): after `n == 0`,
+        -- `n * n` is 0. Asked only of a model whose products are not their
+        -- factors', and of its values
+        fixed =
+            when secondTry.verdict is
+                F.Refuted model ->
+                    if productsHold model problem.atoms then
+                        { verdict = secondTry.verdict, tests = 0, hypotheses = withBounds, asked = [] }
+
+                    else
+                        let
+                            found =
+                                fixedFactors budget withBounds model problem.atoms
+                        in
+                        if Array.isEmpty found.facts then
+                            { verdict = secondTry.verdict, tests = found.tests, hypotheses = withBounds, asked = found.asked }
+
+                        else
+                            let
+                                again =
+                                    F.validCountedWithin budget (withBounds ++ found.facts) goal
+                            in
+                            { verdict = again.verdict, tests = found.tests + again.tests, hypotheses = withBounds ++ found.facts, asked = found.asked }
+
+                _ ->
+                    { verdict = secondTry.verdict, tests = 0, hypotheses = withBounds, asked = [] }
+
+        hypotheses =
+            fixed.hypotheses
 
         verdict =
-            secondTry.verdict
+            fixed.verdict
 
         -- values whose products are not their factors' products are asked
         -- again with each factor held to its value and each product to
@@ -1303,7 +1659,7 @@ solve kind definitionName problem goal state =
                     else
                         let
                             again =
-                                F.validCounted (hypotheses ++ pinProducts model problem.atoms) goal
+                                F.validCountedWithin budget (hypotheses ++ pinProducts model problem.atoms) goal
 
                             -- pins from a model whose products are not
                             -- its factors' contradict one another where a
@@ -1314,7 +1670,7 @@ solve kind definitionName problem goal state =
                             -- exact, and a model is one of the integers
                             -- (§WR65)
                             linear _ =
-                                F.validCounted (hypotheses ++ linearProducts model problem.atoms) goal
+                                F.validCountedWithin budget (hypotheses ++ linearProducts model problem.atoms) goal
                         in
                         when again.verdict is
                             F.Refuted m ->
@@ -1357,7 +1713,7 @@ solve kind definitionName problem goal state =
                     else
                         let
                             again =
-                                F.validCounted (hs ++ lemmas) goal
+                                F.validCountedWithin budget (hs ++ lemmas) goal
                         in
                         powRounds (n - 1) (hs ++ lemmas) { verdict = again.verdict, tests = at.tests + again.tests }
 
@@ -1407,7 +1763,7 @@ solve kind definitionName problem goal state =
         nearest =
             when decided is
                 F.Undecided cause ->
-                    nearer cause powPinned.hypotheses goal
+                    nearerWithin budget cause powPinned.hypotheses goal
 
                 _ ->
                     { verdict = decided, tests = 0 }
@@ -1417,10 +1773,27 @@ solve kind definitionName problem goal state =
         -- (review-2026-11-21 R22). Values that fail are a solver's fault,
         -- and the goal is undecided, which refuses, rather than refuted
         -- with values that do not break it
+        --
+        -- A model whose products are not its factors' products is first
+        -- given values that are, each product its factors' (`m4-lemmas.md`
+        -- §LM37): when those still break the goal they are the
+        -- counterexample, so that a product of three values the expansions
+        -- bring in, of which the solver knows only linear facts, does not
+        -- leave a goal with values that do break it undecided
+        breaks m =
+            Array.all (F.holdsAt m) powPinned.hypotheses && Basics.not (F.holdsAt m goal)
+
         settled =
             when nearest.verdict is
                 F.Refuted model ->
-                    if Array.all (F.holdsAt model) powPinned.hypotheses && Basics.not (F.holdsAt model goal) then
+                    let
+                        repaired =
+                            repairProducts state.sums model problem.atoms
+                    in
+                    if Basics.not (productsHold model problem.atoms) && productsHold repaired problem.atoms && breaks repaired then
+                        F.Refuted repaired
+
+                    else if breaks model then
                         nearest.verdict
 
                     else
@@ -1440,16 +1813,30 @@ solve kind definitionName problem goal state =
                         -- not its factors' product: no counterexample
                         Undecided (productReason problem.atoms)
 
+                    else if Basics.not (sequenceReach state.sequenceDefs problem.atoms).complete then
+                        -- the reads stopped at their bounds: a model of
+                        -- fewer reads need not be one of sequences
+                        -- (`m4-lemmas.md` §LM44)
+                        Undecided sequenceReason
+
                     else
                         problem.atoms
-                            |> Array.keepIf (\a -> (Basics.not (isSum a) || isNothing (Dict.get a state.sums |> Maybe.andThen .exact)) && Atom.classify a /= Atom.Branch && Basics.not (isTag a) && Basics.not (isProduct a))
+                            |> Array.keepIf (\a -> (Basics.not (isSum a) || isNothing (Dict.get a state.sums |> Maybe.andThen .exact)) && Atom.classify a /= Atom.Branch && Basics.not (isTag a) && Basics.not (isProduct a) && Basics.not (isUnfoldedCase (displayOf state a)))
                             |> Array.map
                                 (\a ->
                                     let
                                         number =
                                             Dict.get a model |> Maybe.withDefault BigInt.zero
                                     in
-                                    { name = displayOf state a
+                                    { name =
+                                        -- an equality of sequences in
+                                        -- parentheses, `(xs == r) = False`
+                                        -- (`m4-lemmas.md` §LM44)
+                                        if Atom.classify a == Atom.SeqSame then
+                                            "(" ++ displayOf state a ++ ")"
+
+                                        else
+                                            displayOf state a
                                     , value =
                                         if isBool a then
                                             if BigInt.compare number BigInt.one == EQ then
@@ -1463,10 +1850,23 @@ solve kind definitionName problem goal state =
                                     }
                                 )
                             |> Array.sortBy .name
+                            -- two atoms shown alike with one value are one
+                            -- line: a measure's call at a sum code computed
+                            -- and at the predicate's same term, equal by
+                            -- `callLemmas` (`m4-lemmas.md` §LM36)
+                            |> Array.foldl
+                                (\entry acc ->
+                                    if Array.last acc == Just entry then
+                                        acc
+
+                                    else
+                                        Array.pushLast entry acc
+                                )
+                                []
                             |> Refuted
 
                 F.Undecided cause ->
-                    Undecided (undecidedReason cause)
+                    Undecided (undecidedReason budget cause)
     in
     { outcome = outcome
     , model =
@@ -1478,7 +1878,7 @@ solve kind definitionName problem goal state =
                 Nothing
     , state =
         if state.recording then
-            { state | queries = (state.queries ++ Array.map (\q -> { module_ = "", definition = definitionName, kind = "bound", hypotheses = q.hypotheses, goal = q.goal, verdict = q.verdict, tests = q.tests, clauses = 0, conflicts = 0 }) productBounded.asked) |> Array.pushLast { module_ = "", definition = definitionName, kind = kind, hypotheses = powPinned.hypotheses, goal = goal, verdict = settled, tests = firstTry.tests + secondTry.tests + powPinned.tests + nearest.tests, clauses = Maybe.withDefault 0 (Maybe.map .clauses blasted), conflicts = Maybe.withDefault 0 (Maybe.map .conflicts blasted) } }
+            { state | queries = (state.queries ++ Array.map (\q -> { module_ = "", definition = definitionName, kind = "bound", hypotheses = q.hypotheses, goal = q.goal, verdict = q.verdict, tests = q.tests, clauses = 0, conflicts = 0 }) productBounded.asked ++ Array.map (\q -> { module_ = "", definition = definitionName, kind = "fixed", hypotheses = q.hypotheses, goal = q.goal, verdict = q.verdict, tests = q.tests, clauses = 0, conflicts = 0 }) fixed.asked) |> Array.pushLast { module_ = "", definition = definitionName, kind = kind, hypotheses = powPinned.hypotheses, goal = goal, verdict = settled, tests = firstTry.tests + secondTry.tests + fixed.tests + powPinned.tests + nearest.tests, clauses = Maybe.withDefault 0 (Maybe.map .clauses blasted), conflicts = Maybe.withDefault 0 (Maybe.map .conflicts blasted) } }
 
         else
             state
@@ -1494,7 +1894,14 @@ products are bounded (`solve`), and the problem's others its factors may
 be: a bound is what its range needs, and nothing else does.
 -}
 productBounds : Array Formula -> Array String -> Array String -> Bounded
-productBounds given goalProducts problemProducts =
+productBounds =
+    productBoundsWithin F.branchBudget
+
+
+{-| `productBounds` with at most `budget` Omega tests a question (geng-lang
+`m4-lemmas.md` §LM47). -}
+productBoundsWithin : Int -> Array Formula -> Array String -> Array String -> Bounded
+productBoundsWithin budget given goalProducts problemProducts =
     let
         -- a factor that is a product's value, `bpl = f.mcusX * c.h` in
         -- `bpl * f.mcusY`, or a product itself, in `(by * mcusX) * h`, is
@@ -1511,7 +1918,7 @@ productBounds given goalProducts problemProducts =
             else
                 let
                     found =
-                        Array.map (\a -> { atom = a, bound = boundsWith hs [ a ] }) left
+                        Array.map (\a -> { atom = a, bound = boundsWith budget hs [ a ] }) left
 
                     askedNow =
                         asked ++ Array.mapAndFlatten (\x -> x.bound.asked) found
@@ -1529,7 +1936,7 @@ productBounds given goalProducts problemProducts =
             passes 3 given inner []
 
         outer =
-            boundsWith withInner.hs goalProducts
+            boundsWith budget withInner.hs goalProducts
     in
     { bounds = Array.dropFirst (Array.length given) withInner.hs ++ outer.bounds
     , asked = withInner.asked ++ outer.asked
@@ -1548,8 +1955,8 @@ type alias Bounded =
 
 {-| The bounds `productBounds` finds for `atoms`, each product's from its
 factors' under `hypotheses`. -}
-boundsWith : Array Formula -> Array String -> Bounded
-boundsWith hypotheses atoms =
+boundsWith : Int -> Array Formula -> Array String -> Bounded
+boundsWith budget hypotheses atoms =
     let
         power k =
             BigInt.fromInt 2 |> BigInt.powBy k
@@ -1563,7 +1970,7 @@ boundsWith hypotheses atoms =
                     F.all (within x (power k))
 
                 tried =
-                    F.validCounted hypotheses goal
+                    F.validCountedWithin budget hypotheses goal
             in
             { holds =
                 when tried.verdict is
@@ -1652,6 +2059,27 @@ blastBudget =
     100000
 
 
+{-| Whether a call's value is the one its function answers: a measure's call
+the checker has defined, every call its definition reads grounded in turn and
+nothing else read, `span 2 7 == 5`, or `even 3` read down to `even 0`
+(`m4-lemmas.md` §LM24). Such a value is no caveat.
+-}
+grounded : State -> Array String -> String -> Bool
+grounded state seen a =
+    if Array.member a seen then
+        False
+
+    else
+        when Dict.get a state.defined is
+            Just fact ->
+                F.atoms fact.formula
+                    |> Array.keepIf (\other -> other /= a)
+                    |> Array.all (\other -> isJust (callParts other) && grounded state (Array.pushLast a seen) other)
+
+            Nothing ->
+                False
+
+
 {-| A refutation's caveat (§WR59): the calls its values give a result the
 checker cannot check the function answers for those arguments, a pure
 function's (`u[` or `b[`) but a bit operation, which the bit-blaster reads
@@ -1664,6 +2092,7 @@ callNotes state model outcome atoms =
         unchecked a =
             (isJust (callParts a)
                 && isNothing (intMembership a)
+                && Basics.not (grounded state [] a)
                 && Basics.not (Blast.isBitCall a)
                 && Basics.not (Maybe.withDefault False (Maybe.map (\m -> powHolds m a) model))
             )
@@ -1697,6 +2126,116 @@ callNotes state model outcome atoms =
 
         _ ->
             []
+
+
+{-| What a refuted sum of a measure's unfolding (`m4-lemmas.md` §LM22) says
+of code's call, and how a bound mends it (§LM51, Dbee37): code does the sum
+in its type and wraps, where the measure's answer in a refinement does not.
+-}
+unfoldedNote : Sum -> Outcome -> Array String
+unfoldedNote sum outcome =
+    when { outcome = outcome, unfolded = sum.unfolded } is
+        { unfolded = "" } ->
+            []
+
+        { outcome = Refuted _, unfolded = u } ->
+            [ "Code's `" ++ u ++ "` does this sum in `" ++ sum.width.name ++ "`, and wraps past its range, though in a refinement `" ++ u ++ "` is exact. A refinement on the argument that bounds it, as `" ++ u ++ " <= 1000` would, keeps the sum inside." ]
+
+        _ ->
+            []
+
+
+{-| A note on code's call of a measure whose call is not its value
+(`m4-lemmas.md` §LM52, Dbee38), where a goal that reached one is not proved:
+the measure's body looks at a value that may wrap in code, so code's answer
+is a value of its own.
+-}
+unsharedNotes : State -> Outcome -> Array String -> Array String
+unsharedNotes state outcome atoms =
+    let
+        found =
+            atoms
+                |> Array.mapAndKeepJust (\a -> Dict.get a state.unshared)
+                |> Array.foldl
+                    (\u acc ->
+                        if Array.member u acc then
+                            acc
+
+                        else
+                            Array.pushLast u acc
+                    )
+                    []
+    in
+    when outcome is
+        Proved ->
+            []
+
+        Inferred _ ->
+            []
+
+        _ ->
+            Array.map
+                (\u -> "Code's `" ++ u.call ++ "` is not known to be the measure's `" ++ u.call ++ "`: the body of `" ++ u.measure ++ "` looks at a value that code works out in `Int` and that may wrap where the measure's does not, so code may take another branch. `geng report proofs` names the value, among the goals of `" ++ u.measure ++ "`. Code's answer is then a value of its type and no more. A body whose tests and arguments stay within `Int`, under its own conditions, makes code's call the measure's again.")
+                found
+
+
+{-| A refutation's note on a measure's value past `Int`'s range
+(`m4-lemmas.md` §LM50, Dbee36): in a refinement a measure answers an
+integer, exactly, so a value no `Int` has is no fault of the model, and a
+bound the goal needs must be given.
+-}
+exactNotes : State -> Maybe Lin.Model -> Outcome -> Array String -> Array String
+exactNotes state model outcome atoms =
+    let
+        outside a =
+            when Maybe.andThen (Dict.get a) model is
+                Just v ->
+                    BigInt.compare v (BigInt.fromInt Width.intHi) == GT || BigInt.compare v (BigInt.fromInt Width.intLo) == LT
+
+                Nothing ->
+                    False
+
+        names =
+            atoms
+                |> Array.keepIf (\a -> exactAtom state a && outside a)
+                |> Array.map (\a -> "`" ++ displayOf state a ++ "`")
+                |> Array.foldl
+                    (\n acc ->
+                        if Array.member n acc then
+                            acc
+
+                        else
+                            Array.pushLast n acc
+                    )
+                    []
+
+        why =
+            ": in a refinement every number is an integer, a measure's answer too, and none wraps as code's `Int` does. A bound this needs must be given, as a refinement on an argument gives one."
+    in
+    when { outcome = outcome, names = names } is
+        { outcome = Refuted _, names = [ one ] } ->
+            [ one ++ " is outside `Int`'s range here" ++ why ]
+
+        { outcome = Refuted _ } ->
+            when { init = Array.dropLast 1 names, last = Array.last names } is
+                { last = Just last, init = init } ->
+                    [ String.join ", " init ++ " and " ++ last ++ " are outside `Int`'s range here" ++ why ]
+
+                _ ->
+                    []
+
+        _ ->
+            []
+
+
+{-| Whether an atom is what only a measure makes, its exact value
+(`m4-lemmas.md` §LM50): a fold measure's, a recursive measure's call, or the
+length of a sequence a predicate or a fold measure makes. -}
+exactAtom : State -> String -> Bool
+exactAtom state a =
+    Atom.classify a == Atom.UserMeasure
+        || (callParts a |> Maybe.andThen (\c -> exactMeasure state c.function) |> (/=) Nothing)
+        || Atom.lengthSequence a /= Nothing
 
 
 {-| The value of a `pow` call at its arguments' values in a model, wrapped
@@ -1876,6 +2415,15 @@ powHolds model atom =
 {-| Why a goal about a product is undecided: what is known of products,
 less the bound on staying inside `Int` when every product is of `BigInt`s,
 which have nothing to stay inside (§WR36). -}
+sequenceReason : String
+sequenceReason =
+    "it is about what sequences hold, and reading them at the indices the question reaches did not end within "
+        ++ String.fromInt Sequence.readBudget
+        ++ " reads, each through at most "
+        ++ String.fromInt Sequence.readDepth
+        ++ " of what made them: as when two sequences are appended in either order. A shorter chain of what makes them, or a fact about an element, can settle it"
+
+
 productReason : Array String -> String
 productReason atoms =
     let
@@ -1891,6 +2439,62 @@ productReason atoms =
 
     else
         "it is about a product of two values, and what I know of products does not settle it: two values at least 0 multiply to one at least 0, a row's cells end before the next row's begin, and a product stays inside `Int` when one value is at most 2^j and the other at most 2^k, with j + k at most 30, as when both are at most 32,768. A tighter bound on one of them, or a test just before it, can settle it"
+
+
+{-| For each product in `atoms`, each factor that is not a product itself
+and that `hypotheses` prove is its value in `model`, the product as that
+value times the other factor: exact, and linear (`m4-lemmas.md` §LM25). The
+solver's tests for the questions it asked, one for each such factor, and
+the questions, which a recording state keeps as `fixed` queries for the
+oracle to hold.
+-}
+fixedFactors : Int -> Array Formula -> Lin.Model -> Array String -> { facts : Array Formula, tests : Int, asked : Array { hypotheses : Array Formula, goal : Formula, verdict : F.Verdict, tests : Int } }
+fixedFactors budget hypotheses model atoms =
+    let
+        at a =
+            Dict.get a model |> Maybe.withDefault BigInt.zero
+
+        fix product factor other acc =
+            if isProduct factor then
+                acc
+
+            else
+                let
+                    question =
+                        F.eq (Lin.variable factor) (Lin.constant (at factor))
+
+                    tried =
+                        F.validCountedWithin budget hypotheses question
+
+                    asked =
+                        Array.pushLast { hypotheses = hypotheses, goal = question, verdict = tried.verdict, tests = tried.tests } acc.asked
+                in
+                when tried.verdict is
+                    F.Proved ->
+                        { facts = Array.pushLast (F.eq (Lin.variable product) (Lin.scale (at factor) (Lin.variable other))) acc.facts, tests = acc.tests + tried.tests, asked = asked }
+
+                    _ ->
+                        { acc | tests = acc.tests + tried.tests, asked = asked }
+    in
+    Array.foldl
+        (\a acc ->
+            when productFactors a is
+                Just f ->
+                    let
+                        withLeft =
+                            fix a f.left f.right acc
+                    in
+                    if Array.length withLeft.facts > Array.length acc.facts || f.left == f.right then
+                        withLeft
+
+                    else
+                        fix a f.right f.left withLeft
+
+                Nothing ->
+                    acc
+        )
+        { facts = [], tests = 0, asked = [] }
+        atoms
 
 
 {-| For each product in `atoms`, its factors held to their values in `model`
@@ -1965,6 +2569,58 @@ linearProducts model atoms =
         atoms
 
 
+{-| `model` with each product atom of `atoms` its factors' product, and each
+sum code computed its exact value of them, over a few rounds, since a sum
+may be a product's factor and a product a sum's term (`m4-lemmas.md`
+§LM37): `s = n * n` and `n * s`. The other atoms keep the solver's values.
+-}
+repairProducts : Dict String Sum -> Lin.Model -> Array String -> Lin.Model
+repairProducts sums model atoms =
+    let
+        round current =
+            let
+                valueOf a =
+                    when productFactors a is
+                        Just f ->
+                            BigInt.mul (valueOf f.left) (valueOf f.right)
+
+                        Nothing ->
+                            Dict.get a current |> Maybe.withDefault BigInt.zero
+            in
+            Array.foldl
+                (\a acc ->
+                    if isProduct a then
+                        Dict.set a (valueOf a) acc
+
+                    else
+                        when Dict.get a sums |> Maybe.andThen .exact is
+                            Just l ->
+                                -- each term a product's value of its
+                                -- factors, which need be in no list
+                                Dict.set a (Dict.foldl (\name c total -> BigInt.add total (BigInt.mul c (valueOf name))) l.const l.coeffs) acc
+
+                            Nothing ->
+                                acc
+                )
+                current
+                everyAtom
+
+        -- a product's inner products too, which the problem need not reach
+        -- and `productsHold` reads
+        inner a =
+            when productFactors a is
+                Just f ->
+                    [ a ] ++ inner f.left ++ inner f.right
+
+                Nothing ->
+                    [ a ]
+
+        everyAtom =
+            Array.mapAndFlatten inner atoms
+    in
+    model |> round |> round |> round |> round
+
+
 {-| Whether a model's product atoms are their factors' products, so that it
 is a counterexample of the integers and not only of the linear problem. A
 product whose name does not read as two factors cannot be shown to be one,
@@ -2004,7 +2660,13 @@ them `or`s, past the budget together; Z3 proves it from the nearest 7, and
 every hypothesis over the atoms two rings out takes in all 21.
 -}
 nearer : Omega.Cause -> Array Formula -> Formula -> { verdict : F.Verdict, tests : Int }
-nearer cause hypotheses goal =
+nearer =
+    nearerWithin F.branchBudget
+
+
+{-| `nearer` with at most `budget` Omega tests a question (§LM47). -}
+nearerWithin : Int -> Omega.Cause -> Array Formula -> Formula -> { verdict : F.Verdict, tests : Int }
+nearerWithin budget cause hypotheses goal =
     let
         withAtoms =
             Array.indexedMap (\i h -> { index = i, formula = h, atoms = F.atoms h, splits = F.splits h }) hypotheses
@@ -2084,7 +2746,7 @@ nearer cause hypotheses goal =
         ask size tests =
             let
                 asked =
-                    F.validCounted (plain ++ Array.reverse (Array.takeFirst size nearestFirst)) goal
+                    F.validCountedWithin budget (plain ++ Array.reverse (Array.takeFirst size nearestFirst)) goal
             in
             when asked.verdict is
                 F.Proved ->
@@ -2101,19 +2763,23 @@ nearer cause hypotheses goal =
 
 
 {-| An undecided goal's reason, as `Geng.Refine.Error` words it after "I
-cannot decide it: ", or "" for the tests one decision makes, which it words
-with `Geng.Refine.Formula.branchBudget` (geng-lang `m4-refine-wrap.md`
-§WR72).
+cannot decide it: " (geng-lang `m4-refine-wrap.md` §WR72): for the tests one
+question takes, with its definition's budget and how to give it more
+(`m4-lemmas.md` §LM47).
 -}
-undecidedReason : Omega.Cause -> String
-undecidedReason cause =
+undecidedReason : Int -> Omega.Cause -> String
+undecidedReason budget cause =
     let
         settle =
             ". A test of the values it is about just before it, or a function of its own with the fact as a refinement, can settle it"
     in
     when cause is
         Omega.Splits ->
-            ""
+            "the facts here need more cases than I try for one question ("
+                ++ String.fromInt budget
+                ++ " tests)"
+                ++ settle
+                ++ ". Failing those, `@proofBudget` above the definition gives each of its questions more tests, up to 65536"
 
         Omega.Splinters ->
             "finding whole numbers that fit the facts here needs more cases than I try for one bound (" ++ String.fromInt Omega.splinterBudget ++ ")" ++ settle
@@ -2190,6 +2856,115 @@ forgetLater key state =
     { state | sums = Dict.update key (Maybe.map (\sum -> { sum | power = Maybe.map (\power -> { power | later = [] }) sum.power })) state.sums }
 
 
+{-| Why no value reaches this place, or `Nothing` when the facts in scope
+here can all hold (`m4-lemmas.md` §LM14). Every fact in scope is asked, not
+a goal's cone: a loop's inferred invariant that rules out the branch a call
+is in says nothing about the call's arguments, so a cone around them leaves
+the contradiction out. When what rules it out is an inferred invariant, the
+reason names it.
+-}
+unreachableHere : Env -> State -> Maybe String
+unreachableHere env state =
+    let
+        facts =
+            factsHere env state
+
+        isInferred f =
+            String.startsWith "inferred for the loop " f.origin
+
+        contradictory fs =
+            when F.satisfiableWithin state.budget (Array.map .formula fs) is
+                Unsat ->
+                    True
+
+                _ ->
+                    False
+    in
+    if Basics.not (contradictory facts) then
+        Nothing
+
+    else
+        let
+            inferred =
+                Array.keepIf isInferred facts
+        in
+        if Basics.not (Array.isEmpty inferred) && Basics.not (contradictory (Array.keepIf (\f -> Basics.not (isInferred f)) facts)) then
+            Just ("never reached, under the invariant " ++ String.join " && " (Array.map (\f -> renderFormula state f.formula) inferred) ++ " " ++ (Array.first inferred |> Maybe.map .origin |> Maybe.withDefault ""))
+
+        else
+            Just "never reached, as what is known on the way here cannot all hold"
+
+
+{-| Whether `goal` follows from the facts here, raising no goal: the
+termination report's question at a recursive call (`m4-lemmas.md` §LM8). A
+question assumes that each sum it reaches stays within its type, as every
+problem does, so it holds only when each of those sums is shown to, under the
+facts where it was done, as `oweSum` asks, and each sum those questions reach
+in turn: `go (i + 1)` decreases `n - i` only where `i + 1` does not wrap. A
+product of two values or a power is not shown to fit here, so a question that
+reaches one does not hold. -}
+holdsQuietly : Env -> State -> Formula -> { holds : Bool, state : State }
+holdsQuietly env unindexed goal =
+    let
+        state =
+            indexKnown unindexed
+
+        problem =
+            gatherFrom (questionIndex env state) state goal
+
+        asked =
+            solve "termination" env.definition problem goal state
+    in
+    if isProved asked.outcome then
+        sumsFit problem.sums Dict.empty asked.state
+
+    else
+        { holds = False, state = asked.state }
+
+
+{-| Each of `keys`' sums within its type under the facts where it was done,
+and the sums those questions reach, each asked once (`holdsQuietly`). -}
+sumsFit : Array String -> Dict String {} -> State -> { holds : Bool, state : State }
+sumsFit keys seen state =
+    when Array.popFirst keys is
+        Nothing ->
+            { holds = True, state = state }
+
+        Just { first, rest } ->
+            if Dict.member first seen then
+                sumsFit rest seen state
+
+            else
+                when Dict.get first state.sums is
+                    Nothing ->
+                        sumsFit rest (Dict.set first {} seen) state
+
+                    Just sum ->
+                        when { exact = sum.exact, power = sum.power } is
+                            { exact = Just l, power = Nothing } ->
+                                let
+                                    indexed =
+                                        indexKnown state
+
+                                    within =
+                                        Width.within sum.width l
+
+                                    problem =
+                                        gatherFrom (sumIndex sum indexed) indexed within
+
+                                    solved =
+                                        solve "termination" sum.definition problem within indexed
+                                in
+                                if isProved solved.outcome then
+                                    sumsFit (rest ++ problem.sums) (Dict.set first {} seen) solved.state
+
+                                else
+                                    { holds = False, state = solved.state }
+
+                            _ ->
+                                { holds = False, state = state }
+
+
 {-| A sum's obligation (D799): its exact value within `Int`, under the facts
 where it was done. A product of two values is not linear and is not checked.
 -}
@@ -2200,7 +2975,7 @@ oweSum sum unindexed =
             indexKnown unindexed
 
         raised outcome =
-            newGoal sum.definition sum.span (Obligation { kind = sum.kind, text = sum.text, width = sum.width.name }) "" outcome
+            newGoal sum.definition sum.span (Obligation { kind = sum.kind, text = sum.text, width = sum.width.name, unfolded = sum.unfolded }) "" outcome
     in
     when { exact = sum.exact, power = sum.power } is
         { power = Just { base, exponent, top, later } } ->
@@ -2257,6 +3032,7 @@ oweSum sum unindexed =
                             | facts = shownFacts after problem.facts
                             , exact = asked.model |> Maybe.map (\model -> BigInt.toString (Lin.valueIn model l))
                             , rewrite = offered.rewrite
+                            , notes = exactNotes after asked.model asked.outcome problem.atoms ++ unfoldedNote sum asked.outcome
                         }
                         after.goals
             }
@@ -2272,7 +3048,7 @@ owePowerAt sum base exponent top unindexed =
             indexKnown unindexed
 
         raised outcome =
-            newGoal sum.definition sum.span (Obligation { kind = sum.kind, text = sum.text, width = sum.width.name }) "" outcome
+            newGoal sum.definition sum.span (Obligation { kind = sum.kind, text = sum.text, width = sum.width.name, unfolded = sum.unfolded }) "" outcome
 
         within =
             F.le exponent (Lin.fromInt top)
@@ -2313,6 +3089,23 @@ owePowerAt sum base exponent top unindexed =
     }
 
 
+{-| Whether a call atom's function is a recursive measure, whose atom is its
+exact value and held to no range (`m4-lemmas.md` §LM50, Dbee36), and whether
+its answers are at least 0 (§LM51). -}
+exactMeasure : State -> String -> Maybe { nonNegative : Bool }
+exactMeasure state function =
+    when Dict.get function state.measureDefs is
+        Just def ->
+            if def.atomic then
+                Just { nonNegative = def.nonNegative }
+
+            else
+                Nothing
+
+        Nothing ->
+            Nothing
+
+
 {-| For an obligation that is one product, `x * y`, values of its factors the
 facts allow that make it wrap: both past 46,340 in size, whose square is past
 `Int`'s range, with the signs either way. The model given back holds the
@@ -2326,7 +3119,7 @@ overflowOf state problem l =
                 Just f ->
                     let
                         hypotheses =
-                            distinct (problem.hypotheses ++ atomBounds problem.atoms)
+                            distinct (problem.hypotheses ++ atomBounds (exactMeasure state) problem.atoms)
 
                         past =
                             Lin.fromInt 46341
@@ -2350,36 +3143,220 @@ overflowOf state problem l =
                         at model a =
                             Dict.get a model |> Maybe.withDefault BigInt.zero
 
+                        -- the atoms a factor is made of, through the exact
+                        -- values of the sums code computed and the factors of
+                        -- products
+                        madeOf depth a =
+                            if depth > 8 then
+                                [ a ]
+
+                            else
+                                when { product = productFactors a, exact = Dict.get a state.sums |> Maybe.andThen .exact } is
+                                    { product = Just pf } ->
+                                        madeOf (depth + 1) pf.left ++ madeOf (depth + 1) pf.right
+
+                                    { exact = Just value } ->
+                                        Array.pushFirst a (Array.mapAndFlatten (madeOf (depth + 1)) (Lin.variables value))
+
+                                    _ ->
+                                        [ a ]
+
+                        apart =
+                            let
+                                lefts =
+                                    madeOf 0 f.left
+                            in
+                            f.left /= f.right && Basics.not (Array.any (\a -> Array.member a lefts) (madeOf 0 f.right))
+
                         wraps box =
-                            when F.valid hypotheses (F.not (F.all box)) is
+                            when F.validWithin state.budget hypotheses (F.not (F.all box)) is
                                 F.Refuted model ->
                                     let
                                         full =
                                             Dict.set only (BigInt.mul (at model f.left) (at model f.right)) model
+
+                                        repaired =
+                                            repairProducts state.sums full (Array.pushLast only problem.atoms)
+
+                                        shownModel =
+                                            if Array.all (F.holdsAt repaired) hypotheses && F.holdsAt repaired (F.all box) then
+                                                repaired
+
+                                            else
+                                                full
                                     in
-                                    Just
-                                        { values =
-                                            [ { name = displayOf state f.left, value = BigInt.toString (at model f.left) }
-                                            , { name = displayOf state f.right, value = BigInt.toString (at model f.right) }
-                                            ]
-                                                |> Array.sortBy .name
-                                        , model = full
-                                        }
+                                    -- values of the integers: each product
+                                    -- its factors' product, the facts and
+                                    -- the box still holding there; or two
+                                    -- factors made of no atom in common,
+                                    -- each free to be its value as before.
+                                    -- Not `(n * n) * n`, whose `n * n` is
+                                    -- not 46341 beside `n = 46341`
+                                    -- (`m4-lemmas.md` §LM37). A square's one
+                                    -- factor is shown once.
+                                    if (Array.all (F.holdsAt repaired) hypotheses && F.holdsAt repaired (F.all box)) || apart then
+                                        Just
+                                            { values =
+                                                [ { name = displayOf state f.left, value = BigInt.toString (at shownModel f.left) }
+                                                , { name = displayOf state f.right, value = BigInt.toString (at shownModel f.right) }
+                                                ]
+                                                    |> Array.sortBy .name
+                                                    |> Array.foldl
+                                                        (\entry acc ->
+                                                            if Array.last acc == Just entry then
+                                                                acc
+
+                                                            else
+                                                                Array.pushLast entry acc
+                                                        )
+                                                        []
+                                            , model = shownModel
+                                            }
+
+                                    else
+                                        Nothing
+
+                                _ ->
+                                    Nothing
+
+                        -- A product made of one value, `(n * n) * n` being
+                        -- `n * n * n` through the sums code computed: the
+                        -- nearest values past `Int` either side of 0, each
+                        -- found by doubling and halving, and the first the
+                        -- facts allow, its products and sums its own, is the
+                        -- witness, `n = 1291` (`m4-lemmas.md` §LM39). The two
+                        -- factors need not both be past the square root.
+                        parts =
+                            Array.pushLast only (madeOf 0 only)
+
+                        leaves =
+                            parts
+                                |> Array.keepIf (\a -> Basics.not (isProduct a) && (Dict.get a state.sums |> Maybe.andThen .exact) == Nothing)
+                                |> Array.foldl
+                                    (\a acc ->
+                                        if Array.member a acc then
+                                            acc
+
+                                        else
+                                            Array.pushLast a acc
+                                    )
+                                    []
+
+                        hi =
+                            BigInt.fromInt Width.intHi
+
+                        lo =
+                            BigInt.fromInt Width.intLo
+
+                        outside v =
+                            BigInt.compare v hi == GT || BigInt.compare v lo == LT
+
+                        alone leaf v =
+                            at (repairProducts state.sums (Dict.singleton leaf v) parts) only
+
+                        -- the first `v` past `Int`, its sign `sign`, by
+                        -- doubling to one past and halving back to the
+                        -- first; `Nothing` within 32 doublings
+                        firstPast leaf sign =
+                            let
+                                at_ k =
+                                    BigInt.mul sign k
+
+                                doubling k steps =
+                                    if steps > 32 then
+                                        Nothing
+
+                                    else if outside (alone leaf (at_ k)) then
+                                        Just k
+
+                                    else
+                                        doubling (BigInt.mul (BigInt.fromInt 2) k) (steps + 1)
+
+                                -- the least past in (under, over]: `under`
+                                -- not past, `over` past
+                                halving under over steps =
+                                    if steps > 40 || BigInt.compare (BigInt.add under BigInt.one) over /= LT then
+                                        over
+
+                                    else
+                                        let
+                                            mid =
+                                                BigInt.shiftRightBy 1 (BigInt.add under over)
+                                        in
+                                        if outside (alone leaf (at_ mid)) then
+                                            halving under mid (steps + 1)
+
+                                        else
+                                            halving mid over (steps + 1)
+                            in
+                            doubling BigInt.one 0
+                                |> Maybe.map (\k -> at_ (halving (BigInt.shiftRightBy 1 k) k 0))
+                                |> Maybe.andThen
+                                    (\v ->
+                                        if outside (alone leaf v) then
+                                            Just v
+
+                                        else
+                                            Nothing
+                                    )
+
+                        allowed leaf v =
+                            when F.validWithin state.budget hypotheses (F.not (F.eq (Lin.variable leaf) (Lin.constant v))) is
+                                F.Refuted model ->
+                                    let
+                                        repaired =
+                                            repairProducts state.sums (Dict.set leaf v model) (problem.atoms ++ parts)
+                                    in
+                                    if Array.all (F.holdsAt repaired) hypotheses && outside (at repaired only) then
+                                        Just
+                                            { values = [ { name = displayOf state leaf, value = BigInt.toString v } ]
+                                            , model = repaired
+                                            }
+
+                                    else
+                                        Nothing
+
+                                _ ->
+                                    Nothing
+
+                        ofOne =
+                            when leaves is
+                                [ leaf ] ->
+                                    [ BigInt.one, BigInt.negate BigInt.one ]
+                                        |> Array.mapAndKeepJust (firstPast leaf)
+                                        |> Array.foldl
+                                            (\v found ->
+                                                when found is
+                                                    Just _ ->
+                                                        found
+
+                                                    Nothing ->
+                                                        allowed leaf v
+                                            )
+                                            Nothing
 
                                 _ ->
                                     Nothing
                     in
-                    Array.foldl
-                        (\box found ->
-                            when found is
-                                Just _ ->
-                                    found
+                    when
+                        (Array.foldl
+                            (\box found ->
+                                when found is
+                                    Just _ ->
+                                        found
 
-                                Nothing ->
-                                    wraps box
+                                    Nothing ->
+                                        wraps box
+                            )
+                            Nothing
+                            boxes
                         )
-                        Nothing
-                        boxes
+                    is
+                        Just found ->
+                            Just found
+
+                        Nothing ->
+                            ofOne
 
                 Nothing ->
                     Nothing

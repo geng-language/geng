@@ -1,0 +1,253 @@
+module Geng.Pass.TailCall exposing (run)
+
+{-| Self tail calls made jumps to a join point: `Core/Pass/TailCall.hs`
+(`docs/core.md` C4; `m4-self-host.md` §SH20). A function whose body calls
+itself in tail position, with all its arguments, becomes
+
+    \params -> join $tN = \params -> body' in jump $tN params
+
+where `body'` jumps to `$tN` in place of each such call. A top-level
+definition's self is its global; a local one's is its name; a definition
+under witnesses calls itself with the same witnesses. Each top-level
+definition numbers its joins from 0.
+
+-}
+
+import Geng.Core as Core exposing (Bind, Expr, QualName)
+import Geng.Pass.Walk as Walk
+
+
+run : Core.Module -> Core.Module
+run m =
+    { m | defs = Array.map (topLevel m.name) m.defs }
+
+
+{-| What a definition calls itself by. -}
+type Self
+    = Global QualName
+    | Local String
+
+
+isNode : Self -> Expr -> Bool
+isNode self e =
+    when { self = self, node = e.node } is
+        { self = Global q, node = Core.EGlobal g } ->
+            q.name == g.name && q.home.package == g.home.package && q.home.module_ == g.home.module_
+
+        { self = Local n, node = Core.EVar v } ->
+            n == v
+
+        _ ->
+            False
+
+
+topLevel : Core.ModuleName -> Bind -> Bind
+topLevel home b =
+    { binder = b.binder, value = (definition (Global { home = home, name = b.binder.name }) 0 b.value).expr }
+
+
+type alias Done =
+    { state : Int, expr : Expr }
+
+
+definition : Self -> Int -> Expr -> Done
+definition self uid value =
+    let
+        looped =
+            loopify self uid value
+    in
+    walk looped.state looped.expr
+
+
+loopify : Self -> Int -> Expr -> Done
+loopify self uid value =
+    when value.node is
+        Core.EWitLam w ->
+            let
+                sameWitnesses args =
+                    Array.length args == Array.length w.binders
+                        && Array.all identity
+                            (Array.indexedMap
+                                (\i a ->
+                                    when { arg = a.node, binder = Array.get i w.binders } is
+                                        { arg = Core.EVar n, binder = Just b } ->
+                                            n == b.name
+
+                                        _ ->
+                                            False
+                                )
+                                args
+                            )
+
+                isSelf fn =
+                    when fn.node is
+                        Core.EWitApp app ->
+                            isNode self app.fn && sameWitnesses app.args
+
+                        _ ->
+                            False
+
+                inner =
+                    loop isSelf uid w.body
+            in
+            { state = inner.state, expr = { node = Core.EWitLam { binders = w.binders, body = inner.expr }, type_ = value.type_, span = value.span } }
+
+        _ ->
+            loop (isNode self) uid value
+
+
+loop : (Expr -> Bool) -> Int -> Expr -> Done
+loop isSelf uid value =
+    when value.node is
+        Core.ELam l ->
+            let
+                arity =
+                    Array.length l.binders
+            in
+            if calls isSelf arity l.body then
+                let
+                    join =
+                        "$t" ++ String.fromInt uid
+
+                    rewritten =
+                        rewrite isSelf join arity l.body
+
+                    lam =
+                        { node = Core.ELam { binders = l.binders, body = rewritten }, type_ = value.type_, span = value.span }
+
+                    entry =
+                        { node = Core.EJump { join = join, args = Array.map (\p -> { node = Core.EVar p.name, type_ = p.type_, span = p.span }) l.binders }
+                        , type_ = l.body.type_
+                        , span = l.body.span
+                        }
+
+                    joined =
+                        { node = Core.EJoin { binds = [ { binder = { name = join, type_ = value.type_, span = value.span }, value = lam } ], body = entry }
+                        , type_ = l.body.type_
+                        , span = l.body.span
+                        }
+                in
+                { state = uid + 1, expr = { node = Core.ELam { binders = l.binders, body = joined }, type_ = value.type_, span = value.span } }
+
+            else
+                { state = uid, expr = value }
+
+        _ ->
+            { state = uid, expr = value }
+
+
+calls : (Expr -> Bool) -> Int -> Expr -> Bool
+calls isSelf arity body =
+    when body.node is
+        Core.EApp a ->
+            isSelf a.fn && Array.length a.args == arity
+
+        Core.ELet l ->
+            calls isSelf arity l.body
+
+        Core.ELetRec l ->
+            calls isSelf arity l.body
+
+        Core.EJoin j ->
+            calls isSelf arity j.body || Array.any (\b -> calls isSelf arity b.value) j.binds
+
+        Core.ECase c ->
+            Array.any (\alt -> calls isSelf arity alt.body) c.alts
+                || (when c.fallback is
+                        Just f ->
+                            calls isSelf arity f
+
+                        Nothing ->
+                            False
+                   )
+
+        _ ->
+            False
+
+
+rewrite : (Expr -> Bool) -> String -> Int -> Expr -> Expr
+rewrite isSelf join arity e =
+    let
+        node n =
+            { node = n, type_ = e.type_, span = e.span }
+
+        recur =
+            rewrite isSelf join arity
+    in
+    when e.node is
+        Core.EApp a ->
+            if isSelf a.fn && Array.length a.args == arity then
+                node (Core.EJump { join = join, args = a.args })
+
+            else
+                e
+
+        Core.ELet l ->
+            node (Core.ELet { binds = l.binds, body = recur l.body })
+
+        Core.ELetRec l ->
+            node (Core.ELetRec { binds = l.binds, body = recur l.body })
+
+        Core.EJoin j ->
+            node (Core.EJoin { binds = Array.map (\b -> { binder = b.binder, value = recur b.value }) j.binds, body = recur j.body })
+
+        Core.ECase c ->
+            node (Core.ECase { scrutinee = c.scrutinee, alts = Array.map (\alt -> { pattern = alt.pattern, body = recur alt.body }) c.alts, fallback = Maybe.map recur c.fallback })
+
+        _ ->
+            e
+
+
+{-| Every expression below, children in `childrenA`'s order, a local
+definition of a `let`, a group or a join loopified as a top-level one is. -}
+walk : Int -> Expr -> Done
+walk uid e =
+    let
+        node n state =
+            { state = state, expr = { node = n, type_ = e.type_, span = e.span } }
+
+        locals state binds =
+            Array.foldl
+                (\b acc ->
+                    let
+                        done =
+                            definition (Local b.binder.name) acc.state b.value
+                    in
+                    { state = done.state, binds = Array.pushLast { binder = b.binder, value = done.expr } acc.binds }
+                )
+                { state = state, binds = [] }
+                binds
+    in
+    when e.node is
+        Core.ELet l ->
+            let
+                bs =
+                    locals uid l.binds
+
+                body =
+                    walk bs.state l.body
+            in
+            node (Core.ELet { binds = bs.binds, body = body.expr }) body.state
+
+        Core.ELetRec l ->
+            let
+                bs =
+                    locals uid l.binds
+
+                body =
+                    walk bs.state l.body
+            in
+            node (Core.ELetRec { binds = bs.binds, body = body.expr }) body.state
+
+        Core.EJoin j ->
+            let
+                bs =
+                    locals uid j.binds
+
+                body =
+                    walk bs.state j.body
+            in
+            node (Core.EJoin { binds = bs.binds, body = body.expr }) body.state
+
+        _ ->
+            Walk.mapChildrenWith walk uid e

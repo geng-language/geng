@@ -1,0 +1,26 @@
+=== color output, exit 1
+Compiling ...
+Detected problems in 1 module.
+
+=== color error
+\e[0;36m-- UNDECIDED TYPE ------------------------------------------------ src/Main.geng\e[0m
+
+The module exposes `start`, and leaves its type undecided:
+
+4| start =
+   \e[0;91m^^^^^\e[0m
+    \e[0;33m{ count : Int, none : Maybe a }\e[0m
+
+Its definition may write in place a value from outside it, or log, and a
+definition that may has one type, so that it happens once. Nothing in this
+module decides the variable in it, and a module that imports `start` would read
+it as a type each of its uses could choose.
+
+\e[0;4mHint\e[0m: Give `start` an annotation with the type itself, or make it a function.
+Read `geng help hint effect-restriction` for more.
+
+
+=== json output, exit 1
+
+=== json error
+{"type":"compile-errors","errors":[{"path":"<case>/project/src/Main.geng","name":"Main","problems":[{"title":"UNDECIDED TYPE","region":{"start":{"line":4,"column":1},"end":{"line":4,"column":6}},"message":["The module exposes `start`, and leaves its type undecided:\n\n4| start =\n   ^^^^^\n    { count : Int, none : Maybe a }\n\nIts definition may write in place a value from outside it, or log, and a\ndefinition that may has one type, so that it happens once. Nothing in this\nmodule decides the variable in it, and a module that imports `start` would read\nit as a type each of its uses could choose.\n\nHint: Give `start` an annotation with the type itself, or make it a function.\nRead `geng help hint effect-restriction` for more."]}]}]}

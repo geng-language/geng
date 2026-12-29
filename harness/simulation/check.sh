@@ -6,8 +6,7 @@
 # is refused; geng simulate's search, report and replay (§SM14); and node's
 # file system simulated answers as the real one does (§SM15); and the compiler's
 # front end, a real program, under simulation (§SM19); and faults (§SM21);
-# stand-ins that talk, a host's files, and geng make with a recorded backend
-# (§SM23).
+# stand-ins that talk, a host's files, and geng make itself (§SM23, §SM28).
 # Prints what failed; exit status 1 if anything did.
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
@@ -17,7 +16,7 @@ export PATH=$R/.devbox/nix/profile/default/bin:$PATH
 work=$(mktemp -d "${TMPDIR:-/tmp}/geng-simulation-check.XXXXXX")
 trap 'rm -rf "${work:?}"' EXIT
 failed=0
-geng() { GENG_BIN=$C/geng GENG_STD=$R/std node "$C/app" "$@"; }
+geng() { GENG_STD=$R/std "$C/app" "$@"; }
 want() { # what, expected, actual
     if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1"; echo "     want: $2"; echo "     got:  $3"; failed=1; fi
 }
@@ -84,7 +83,9 @@ want "a simulated server listens, and a second on its address is refused" "first
 
 # Child processes (§SM16): a stand-in for each program, each way a run ends,
 # spawn, wait and kill, and the order in which two programs end as a choice.
-programs=$(cd "$work/programs" && geng simulate Main --budget=6 2>&1); status=$?
+# The search of every path stops by the clock: beside the other gates, 6 seconds
+# for all five simulations left it 32 paths short of its 729 (§SH94).
+programs=$(cd "$work/programs" && geng simulate Main --budget=60 2>&1); status=$?
 want "each way a run ends, as its stand-in says" "each way a run ends: passed, every path: 729 runs" "$(echo "$programs" | grep '^each way' | sed 's/ (.*//')"
 want "spawn, wait and kill" "spawn, wait and kill: passed, every path: 9 runs" "$(echo "$programs" | grep '^spawn' | sed 's/ (.*//')"
 want "a child's streams carry its input and output" "a child's streams: passed, every path" "$(echo "$programs" | grep "^a child's streams" | sed 's/: [0-9]* runs.*//')"
@@ -144,7 +145,7 @@ want "and the rename is refused as node refuses it" "ENOTEMPTY: directory not em
 # writeFile that fails has emptied the file; a save by rename keeps it; a
 # close that fails has closed the file; a child may not start. A failed
 # write says what node 22's does, which /dev/full shows.
-faults=$(cd "$work/faults" && geng simulate Main --budget=6 2>&1); status=$?
+faults=$(cd "$work/faults" && geng simulate Main --budget=60 2>&1); status=$?
 want "one fault empties a file saved in place" "Found by the search, 1 departure from the first choice (run 3), and the task failed: the file holds \"\"" "$(echo "$faults" | grep '^Found by')"
 want "and the fault is in its events" '         0 ms  a fault: FileSystem.writeFile "/home/simulation/work/saved.txt"' "$(echo "$faults" | grep 'a fault:')"
 for line in "a save by rename keeps the last one: passed, every path: 6 runs" "both saves in place land: passed, every path: 1 run" "both saves by rename land: passed, every path: 1 run" "a failed write says what node's says: passed, every path: 2 runs" "a close that fails has closed the file: passed, every path: 5 runs" "a child that does not start says why: passed, every path: 4 runs"; do
@@ -180,27 +181,29 @@ PY
 want "the simulation guide's example reports what the page shows" "$(cat "$work/guide/shown.txt")" "$(cd "$work/guide" && geng simulate Main --budget=2 2>&1)"
 want "and the replay it gives fails again" "Found by replaying the choices 0.0.0, and the task failed: the count is 1, not 2" "$(cd "$work/guide" && geng simulate Main --name="two bumps count two" --replay=0.0.0 2>&1 | grep '^Found by')"
 
-# geng make from its command line (§SM23, Dgmk67): the front end, its
-# worker's requests served on its own thread, with a recording of the real
-# backend as the stand-in. The recordings must be what the backend and the
-# front end make now; the checker refuses the refused project in the
-# simulation as in the recording; and a project the recording was not made
-# from is refused as stale.
+# geng make from its command line (§SM23, §SM28): the compiler itself, its
+# worker's requests served on its own thread, with nothing of it stood in for.
+# erlc, escript and clang replay recordings, which must be what those programs
+# do for the front end now.
 ln -sfn "$R/std/core" "$work/backend/std-core"
-# BEAM and native builds replay erlc, escript and clang as well, and a
-# refused BEAM build leaves the last good one (§SM24).
-for p in hello refused hello-beam refused-beam hello-native; do
-    case $p in hello|refused) output=out.js ;; *) output=app ;; esac
-    "$here/backend/record.sh" "$here/backend/projects/$p" "$work/recorded-$p" "$output"
+for p in hello-beam hello-native; do
+    "$here/backend/record.sh" "$here/backend/projects/$p" "$work/recorded-$p"
     # erlc does not always compile geng_rt.erl to the same bytes (OTP 27;
     # erlang/otp#11748, closed since), so a BEAM recording's .beam files and
     # the escript that holds them, and the .app and .app.src whose geng_build
     # is a hash of them, are compared by name, not content.
-    want "the recording of $p is what the backend makes now" "" "$(diff -rq "$here/backend/recordings/$p" "$work/recorded-$p" 2>&1 | grep -v -e '\.beam and .* differ$' -e '^Files .*-beam/tools/[0-9]*/written/app and .* differ$' -e '^Files .*-beam/tools/[0-9]*/written/app\.otp/\(ebin/app\.app\|src/app\.app\.src\) and .* differ$')"
+    want "the recording of $p is what the programs do now" "" "$(diff -rq "$here/backend/recordings/$p" "$work/recorded-$p" 2>&1 | grep -v -e '\.beam and .* differ$' -e '^Files .*-beam/[0-9]*/written/app and .* differ$' -e '^Files .*-beam/[0-9]*/written/app\.otp/\(ebin/app\.app\|src/app\.app\.src\) and .* differ$')"
 done
-for name in "geng make builds a program" "two builds at once in one project both build it" "geng make refuses a call it cannot show" "geng make builds a BEAM program" "a refused BEAM build keeps the last good one" "geng make builds a native program"; do
-    want "the front end: $name" "$name: passed" "$(cd "$work/backend" && geng simulate Simulations --name="$name" --budget=15 2>&1 | grep -F "$name:" | sed 's/, .*//')"
+# A program the front end runs with arguments nobody recorded is refused. In
+# a copy, so that both can be built at once.
+cp -r "$work/backend" "$work/stale"
+echo "-unrecorded" >> "$work/stale/recordings/hello-native/0/arguments"
+(cd "$work/stale" && geng simulate Simulations --name="geng make builds a native program" --budget=4 >"$work/stale.txt" 2>&1) &
+made=$(cd "$work/backend" && geng simulate Simulations --budget=20 2>&1); status=$?
+wait
+for name in "geng make builds a program" "two builds at once in one project both build it" "a build a fault broke does not stop the next" "geng make refuses a call it cannot show" "geng make builds a BEAM program" "a refused BEAM build keeps the last good one" "geng make builds a native program"; do
+    want "the front end: $name" "$name: passed" "$(echo "$made" | grep -F "$name:" | sed 's/, .*//')"
 done
-sed -i 's/hello\\n/hello there\\n/' "$work/backend/projects/hello/src/Main.geng"
-want "a recording of another project is refused" "the command is not the one recorded, from character 541" "$(cd "$work/backend" && geng simulate Simulations --name="geng make builds a program" --budget=4 2>&1 | grep -o 'the command is not the one recorded, from character [0-9]*')"
+want "and geng make's simulations pass, status 0" "0" "$status"
+want "a run nothing recorded is refused" "nothing recorded runs clang" "$(grep -o 'nothing recorded runs clang' "$work/stale.txt" | head -1)"
 exit $failed

@@ -1,0 +1,20 @@
+module Main exposing (arithmetic)
+
+{-| `accept/narrow-integer-widths`, shortened, with one token changed so that it
+is refused with TYPE MISMATCH: “The 2nd argument to `modBy` is not what I
+expect”. Its report runs code of the binary's reports that no other case
+runs (`m4-self-host.md` §SH56, Dnene214).
+-}
+
+import Bitwise exposing (Bits)
+import Math
+import Int16
+import Int8
+import UInt16
+import UInt8
+arithmetic : (Num a, Integral a, Inspect a) => a -> a -> String
+arithmetic a b =
+    inspect
+        [ a + b
+        , modBy b {} a
+        ]

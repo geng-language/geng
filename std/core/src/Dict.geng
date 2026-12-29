@@ -5,6 +5,7 @@ module Dict exposing
     , count
     , diff
     , empty
+    , emptyHasNoMember
     , findFirst
     , findLast
     , first
@@ -20,6 +21,7 @@ module Dict exposing
     , map
     , mapAndKeepJust
     , member
+    , memberCounts
     , merge
     , partition
     , remove
@@ -84,11 +86,19 @@ reads only their common prefix.
 
 @docs fromStringPairs
 
+
+## Facts
+
+A fact the refinement checker is given and does not prove, called as a fact
+of its own where a refinement needs it (`geng help refinements`).
+
+@docs memberCounts, emptyHasNoMember
+
 -}
 
 import Array exposing (Array)
 import Array.Builder
-import Basics exposing ((&&), (*), (+), (<), (<|), (==), (>), (>=), (|>), (||), Bool(..), Eq, Int, Ord, Order(..), not)
+import Basics exposing ((&&), (*), (+), (<), (<=), (<|), (==), (>), (>=), (|>), (||), Bool(..), Eq, Int, Ord, Order(..), not)
 import Inspect exposing (Inspect)
 import Maybe exposing (Maybe(..))
 import String exposing (String)
@@ -201,6 +211,37 @@ member key dict =
 
         Nothing ->
             False
+
+
+{-| A dictionary with `key` in it has at least one entry: after `_ =
+Dict.memberCounts key d`, the refinement checker knows `1 <= Dict.count d`.
+
+It is an axiom, assumed and not proved, which holds of every `Ord` that is a
+total order. It costs nothing: the call is pure and its answer is read by
+nothing.
+
+-}
+@lemma
+@trusted
+memberCounts : (key : k) -> (d : Dict k v where Dict.member key d) -> ({} where 1 <= Dict.count d)
+memberCounts _ _ =
+    {}
+
+
+{-| A dictionary with no entries has `key` nowhere in it: after `_ =
+Dict.emptyHasNoMember key d`, the refinement checker knows
+`not (Dict.member key d)`. It asks `Dict.count d == 0`, which
+`Dict.isEmpty d` and `Dict.empty` give.
+
+It is an axiom, assumed and not proved, which holds whatever `Ord` the keys
+have. It costs nothing: the call is pure and its answer is read by nothing.
+
+-}
+@lemma
+@trusted
+emptyHasNoMember : (key : k) -> (d : Dict k v where Dict.count d == 0) -> ({} where not (Dict.member key d))
+emptyHasNoMember _ _ =
+    {}
 
 
 {-| Determine the number of key-value pairs in the dictionary.
@@ -414,10 +455,13 @@ fromStringPairs pairs =
 
     isEmpty empty == True
 
-It costs O(1).
+It costs O(1). The refinement checker knows its answer is whether
+`Dict.count d == 0`, which is assumed and not proved: the tree has no count
+to read it from.
 
 -}
-isEmpty : Dict k v -> Bool
+@trusted
+isEmpty : (d : Dict k v) -> (r : Bool where r == (Dict.count d == 0))
 isEmpty dict =
     when dict is
         RBEmpty_gren_builtin ->
@@ -435,7 +479,8 @@ nodes, which a loop that keeps no older version writes in place instead on
 JavaScript and natively.
 
 -}
-set : Ord k => k -> v -> Dict k v -> Dict k v
+@trusted
+set : Ord k => (key : k) -> v -> (d : Dict k v) -> (r : Dict k v where Dict.member key r && ((Dict.member key d && Dict.count r == Dict.count d) || (not (Dict.member key d) && Dict.count r == Dict.count d + 1)))
 set setKey setValue dict =
     -- Root node is always Black
     when setHelp setKey setValue dict is
@@ -493,7 +538,8 @@ It costs O(log n), up to two comparisons of keys at each level, and it rebuilds
 the path even when the key is absent.
 
 -}
-remove : Ord k => k -> Dict k v -> Dict k v
+@trusted
+remove : Ord k => (key : k) -> (d : Dict k v) -> (r : Dict k v where not (Dict.member key r) && ((Dict.member key d && Dict.count r + 1 == Dict.count d) || (not (Dict.member key d) && Dict.count r == Dict.count d)))
 remove key dict =
     -- Root node is always Black
     when removeHelp key dict is

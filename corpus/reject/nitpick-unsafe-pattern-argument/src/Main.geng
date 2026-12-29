@@ -1,0 +1,22 @@
+module Main exposing (main)
+
+import Task exposing (Task)
+
+-- A function argument whose pattern does not cover its type is UNSAFE
+-- PATTERN (`Nitpick/PatternMatches`, `BadArg`).
+
+
+type Shape
+    = Circle { radius : Int }
+    | Square { side : Int }
+
+
+radius : Shape -> Int
+radius (Circle { radius = r }) =
+    r
+
+
+main : Task Never {}
+main =
+    Task.succeed (radius (Square { side = 2 }))
+        |> Task.map (\_ -> {})

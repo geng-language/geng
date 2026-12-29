@@ -1,0 +1,68 @@
+-- TYPE MISMATCH ------------------------------------------------- src/Main.geng
+
+The 2nd element of this array does not match all the previous elements:
+
+34|     [ { name = "get -5"
+35|       }
+36|>    , { name = "slice -4 2"
+37|>      , value = show (Array.slice (-(Just 1)) 2 three)
+38|>      }
+39|     , { name = "popFirst of empty"
+40|       , value = when Array.popFirst [] is
+41|                 Just _ ->
+42|                     "something"
+43|
+44|                 Nothing ->
+45|                     "-"
+46|       }
+47|     , { name = "findFirst that matches nothing"
+48|       , value = when Array.findFirst (\x -> x > 100) three is
+49|                 Just _ ->
+50|                     "something"
+51|
+52|                 Nothing ->
+53|                     "-"
+54|       }
+55|     , { name = "findLast that matches the first"
+56|       , value = when Array.findLast (\x -> x < 20) three is
+57|                 Just found ->
+58|                     String.fromInt found.index ++ ":" ++ String.fromInt found.value
+59|
+60|                 Nothing ->
+61|                     "-"
+62|       }
+63|     ]
+
+The 2nd element is a record of type:
+
+    { name : String, value : String }
+
+But all the previous elements in the array are:
+
+    { name : String }
+
+Hint: Everything in a array must be the same type of value. This way, we never
+run into unexpected values partway through a Array.map, Array.foldl, etc. Read
+`geng help hint custom-types` to learn how to “mix” types.
+
+Hint: Seems like a record field typo. Maybe value should be name?
+
+Hint: Can more type annotations be added? Type annotations always help me give
+more specific messages, and I think they could help a lot in this case!
+
+-- TYPE MISMATCH ------------------------------------------------- src/Main.geng
+
+I do not know how to negate this type of value:
+
+37|       , value = show (Array.slice (-(Just 1)) 2 three)
+                                        ^^^^^^^^
+This `Just` call produces:
+
+    Maybe number
+
+But I only now how to negate Int and Float values.
+
+Hint: `Maybe` is not a type in `Num`.
+
+
+Detected problems in 1 module.

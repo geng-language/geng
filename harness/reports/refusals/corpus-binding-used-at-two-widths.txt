@@ -1,0 +1,32 @@
+=== color output, exit 1
+Compiling ...
+Detected problems in 1 module.
+
+=== color error
+\e[0;36m-- TYPE MISMATCH ------------------------------------------------- src/Main.geng\e[0m
+
+The two sides of (+) are different numeric types:
+
+31|     x + one
+            \e[0;91m^^^\e[0m
+This `one` value is a:
+
+    \e[0;33mUInt64\e[0m
+
+But the other side is:
+
+    \e[0;33mInt\e[0m
+
+Arithmetic needs both sides to be the same type, and Geng never converts between
+numeric types for you. A value defined without an annotation and without
+arguments has one numeric type, the one its first use gives it.
+
+\e[0;4mHint\e[0m: Give the value a type annotation, write one value per type, or convert
+explicitly with a function from the module named after the type, like
+`UInt64.fromInt` or `Int64.toInt`.
+
+
+=== json output, exit 1
+
+=== json error
+{"type":"compile-errors","errors":[{"path":"<case>/project/src/Main.geng","name":"Main","problems":[{"title":"TYPE MISMATCH","region":{"start":{"line":31,"column":9},"end":{"line":31,"column":12}},"message":["The two sides of (+) are different numeric types:\n\n31|     x + one\n            ^^^\nThis `one` value is a:\n\n    UInt64\n\nBut the other side is:\n\n    Int\n\nArithmetic needs both sides to be the same type, and Geng never converts between\nnumeric types for you. A value defined without an annotation and without\narguments has one numeric type, the one its first use gives it.\n\nHint: Give the value a type annotation, write one value per type, or convert\nexplicitly with a function from the module named after the type, like\n`UInt64.fromInt` or `Int64.toInt`."]}]}]}

@@ -1,0 +1,26 @@
+=== color output, exit 1
+Compiling ...
+Detected problems in 1 module.
+
+=== color error
+\e[0;36m-- INFINITE TYPE ------------------------------------------------- src/Main.geng\e[0m
+
+I am inferring a weird self-referential type for this expression:
+
+9|     f (\x -> { low = x }) (\{ low } x -> { low = min low x })
+       \e[0;91m^\e[0m
+Here is my best effort at writing down the type. You will see ∞ for parts of the
+type that repeat something already printed out infinitely.
+
+    \e[0;33m({ low : ∞ } -> { low : { low : ∞ } })
+    -> ({ low : ∞ } -> { low : ∞ } -> { low : { low : ∞ } })
+    -> {}\e[0m
+
+Staring at this type is usually not so helpful, so I recommend reading the hints
+at `geng help hint infinite-type` to get unstuck!
+
+
+=== json output, exit 1
+
+=== json error
+{"type":"compile-errors","errors":[{"path":"<case>/project/src/Main.geng","name":"Main","problems":[{"title":"INFINITE TYPE","region":{"start":{"line":9,"column":5},"end":{"line":9,"column":6}},"message":["I am inferring a weird self-referential type for this expression:\n\n9|     f (\\x -> { low = x }) (\\{ low } x -> { low = min low x })\n       ^\nHere is my best effort at writing down the type. You will see ∞ for parts of the\ntype that repeat something already printed out infinitely.\n\n    ({ low : ∞ } -> { low : { low : ∞ } })\n    -> ({ low : ∞ } -> { low : ∞ } -> { low : { low : ∞ } })\n    -> {}\n\nStaring at this type is usually not so helpful, so I recommend reading the hints\nat `geng help hint infinite-type` to get unstuck!"]}]}]}

@@ -39,8 +39,7 @@ import Json.Encode as Encode
 import Task exposing (Task)
 import Terminal.BackendWorker as BackendWorker
 import Terminal.Format as Format
-import WebStream
-import WebStream.Log
+import Terminal.Output as Output exposing (Output)
 
 
 {-| The format's version. It changes whenever what is written changes: a field
@@ -51,8 +50,8 @@ version =
 
 
 type alias Config =
-    { stdout : WebStream.Writable Bytes
-    , stderr : WebStream.Writable Bytes
+    { stdout : Output
+    , stderr : Output
     , fsPermission : FileSystem.Permission
     , pathToString : Path -> String
     , pathFromString : String -> Path
@@ -103,7 +102,7 @@ write : Config -> String -> Task Report {}
 write config text =
     when config.output is
         Nothing ->
-            WebStream.Log.string config.stdout text
+            Output.string config.stdout text
 
         Just path ->
             FileSystem.writeFile config.fsPermission (Bytes.fromString text) path

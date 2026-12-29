@@ -1,0 +1,54 @@
+module TrustedProbe exposing (careless, indexOfLargest, mc91)
+
+{-| `corpus/refine/trusted`'s own standard package (geng-lang `m4-lemmas.md`
+§LM13): the harness builds the case with a standard library holding it, since
+only a standard package may write `@trusted` (Dbee8).
+-}
+
+
+{-| The index of the largest element of an array that has one, the first of
+two that tie. The checker does not follow a fold's accumulator into an
+index, so the promise is trusted: assumed at every call, and not shown.
+-}
+@trusted
+indexOfLargest : (xs : Array Int where 1 <= Array.length xs) -> (r : Int where 0 <= r && r < Array.length xs)
+indexOfLargest xs =
+    Array.foldl
+        (\x acc ->
+            if x > acc.best then
+                { best = x, at = acc.next, next = acc.next + 1 }
+
+            else
+                { acc | next = acc.next + 1 }
+        )
+        { best = Array.getProven 0 xs, at = 0, next = 0 }
+        xs
+        |> .at
+
+
+{-| Trusted to answer at least 0, but what its body asks of what it calls
+is asked as in any function: the read at `i`, which nothing bounds, is
+refuted.
+-}
+@trusted
+careless : Int -> Array Int -> (r : Int where 0 <= r)
+careless i xs =
+    max 0 (Array.getProven i xs)
+
+
+{-| McCarthy's 91 function: 91 for any `n` up to 101, and `n - 10` above.
+It ends, and its promise holds, but without the attribute the checker
+refuses it: it reads it as a loop, infers `n > 100` for it, and the outer
+call cannot keep that (`m4-lemmas.md` §LM13). What goes down at its calls
+is `101 - n`, a bound written as a number, which the termination check does
+not take (Dbee11). A trusted function's recursion is not followed: it is
+trusted to answer.
+-}
+@trusted
+mc91 : Int -> (r : Int where 91 <= r)
+mc91 n =
+    if n > 100 then
+        n - 10
+
+    else
+        mc91 (mc91 (n + 11))

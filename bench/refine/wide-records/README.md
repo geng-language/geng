@@ -16,7 +16,7 @@ chains N names, checked at several N.
   size in hypotheses and atoms. `--decode` reads the files and stops.
 - `run.py [--sizes 10,100,300,1000] [--shapes queues,stages,chains,layers]` builds each
   program through the CLI on node with its stage kept
-  (`bench/refine-build/wrap.sh`), then runs `driver/check` on the stage
+  (`GENG_DUMP_WIRE`), then runs `driver/check` on the stage
   three times, less the time reading it takes, and prints a row each.
   It builds `driver/check` first if it is missing, so delete it after a
   change to the checker; it works in `.harness-work/wide-records/`.

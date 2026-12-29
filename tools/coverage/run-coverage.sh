@@ -20,7 +20,7 @@ TOOL_DIR=$(dirname "$(realpath "$0")")
 GENG_LANG=$(cd "${TOOL_DIR}/../.." && pwd)
 COMPILER="${GENG_LANG}/compiler"
 export PATH="${GENG_LANG}/.devbox/nix/profile/default/bin:${PATH}"
-export GENG_BIN="${COMPILER}/geng" GENG_STD="${GENG_STD:-${GENG_LANG}/std}"
+export GENG_STD="${GENG_STD:-${GENG_LANG}/std}"
 if [ ! -x "${TOOL_DIR}/app" ]; then
   echo "!! no ${TOOL_DIR}/app — run ${TOOL_DIR}/build.sh first" >&2
   exit 1
@@ -36,7 +36,7 @@ mkdir -p "${OUT}"
 echo "==> building the test harness with sourcemaps (output NOT *.js)"
 # Build Main from inside tests/ (its own gren app); never name the output *.js
 # or it will define the program without starting it (see PLAN.md).
-( cd tests && node "${COMPILER}/app" make Main --sourcemaps --output=cov-app ) >/dev/null 2>&1
+( cd tests && "${COMPILER}/app" make Main --sourcemaps --output=cov-app ) >/dev/null 2>&1
 
 echo "==> running the harness under V8 coverage"
 rm -rf "${COVDIR}" && mkdir -p "${COVDIR}"

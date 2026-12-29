@@ -3,6 +3,7 @@ module Geng.Refine.Check.Walk.Effects exposing
     , elementTable
     , evalAll
     , evalHanded
+    , sequenceMade
     )
 
 {-| What a call of one of `core`'s functions does with elements, by its row of
@@ -18,17 +19,19 @@ reached through the `Context` (`Types.evalWith`, `definitionWith`).
 
 import Dict exposing (Dict)
 import Geng.Core as Core exposing (Expr, Node(..), Pattern(..), Step(..))
-import Geng.Refine.Atom exposing (measureKey)
+import Geng.Refine.Atom as Atom exposing (measureKey)
 import Geng.Refine.Check.Arith exposing (remainder, retypeLin, truncatedQuotient)
 import Geng.Refine.Check.Elements exposing (Asked(..), argumentNames, asLambda, callbacksAt, handedCallback, handedKeys, handedOf, justTag, knowPayload, knowWithin, madeOf, madeOfRecords, payloadKnown, resultTail)
-import Geng.Refine.Check.Facts exposing (enter, factOf, headOf, knowHere)
+import Geng.Refine.Check.Facts exposing (enter, factOf, headOf, knowHere, spanText)
+import Geng.Refine.Check.Invariants exposing (foldPushed)
 import Geng.Refine.Check.Table as Table
 import Geng.Refine.Check.Types exposing (Constant(..), Context, Env, Integral(..), Kind(..), Operation(..), State, Value(..), evalWith)
-import Geng.Refine.Check.Values exposing (containerKey, containerOrInt, elementAtom, elementTypeOf, elementsAs, intKeyFor, keysOf, knowElements, nameTag, recordElementsAs, recordFormula)
+import Geng.Refine.Check.Values exposing (containerKey, containerOrInt, elementAtom, elementTypeOf, elementsAs, foldMeasuresOf, intKeyFor, keysOf, knowElements, lazyValue, nameTag, recordElementsAs, recordFormula)
 import Geng.Refine.Check.Walk.Read exposing (argumentElements, argumentFacts, argumentMembers, bindFresh, readElement, walkMade)
 import Geng.Refine.Formula as F
 import Geng.Refine.Goal exposing (About(..), Outcome(..))
 import Geng.Refine.Lin as Lin exposing (Lin)
+import Geng.Refine.Sequence as Sequence
 import Geng.Refine.Width as Width exposing (Width)
 
 
@@ -88,6 +91,113 @@ evalHanded ctx env e args state =
             { values = plain.values
             , state = callbackLambda ctx env "" Dict.empty [] (handedKeys handed c.i plain.values) c.arg plain.state
             }
+
+
+{-| What a call of `core`'s makes of a sequence (`m4-lemmas.md` §LM44): an
+array `pushLast` or `append` made, a slice, the `Bytes` `fromUInt8s` made,
+the element `getProven` read, a definition `Geng.Refine.Sequence` reads where a question reaches it. -}
+sequenceMade : Expr -> Array Value -> Value -> State -> State
+sequenceMade e args result state =
+    let
+        named bytes v =
+            containerKey v |> Maybe.map (\key -> Atom.seqName (Atom.SeqNamed { bytes = bytes, key = key }))
+
+        int v =
+            when v is
+                VInt l ->
+                    Just l
+
+                _ ->
+                    Nothing
+
+        def =
+            when e.node is
+                EApp app ->
+                    when { head = (headOf app.fn).fn.node, args = args } is
+                        { head = EGlobal q, args = [ a0, a1 ] } ->
+                            when { package = q.home.package, m = q.home.module_, f = q.name } is
+                                { package = "core", m = "Array", f = "pushLast" } ->
+                                    Maybe.map3 (\made onto value -> Sequence.Pushed { made = made, onto = onto, value = value }) (named False result) (named False a1) (int a0)
+
+                                { package = "core", m = "Array", f = "pushFirst" } ->
+                                    Maybe.map3 (\made onto value -> Sequence.PushedFirst { made = made, onto = onto, value = value }) (named False result) (named False a1) (int a0)
+
+                                -- each element its index past `lo`, so that a
+                                -- fold over a range reads its turn's index
+                                -- (`m4-lemmas.md` §LM44)
+                                { package = "core", m = "Array", f = "range" } ->
+                                    Maybe.map2 (\made lo -> Sequence.Ranged { made = made, lo = lo }) (named False result) (int a0)
+
+                                { package = "core", m = "Array", f = "append" } ->
+                                    Maybe.map3 (\made left right -> Sequence.Appended { made = made, left = left, right = right }) (named False result) (named False a0) (named False a1)
+
+                                { package = "core", m = "Array", f = "getProven" } ->
+                                    Maybe.map2 (\seq index -> Sequence.ReadAs { seq = seq, index = index, value = Maybe.withDefault index (int result) }) (named False a1) (int a0)
+                                        |> Maybe.andThen (\d -> int result |> Maybe.map (\_ -> d))
+
+                                { package = "core", m = "Bytes", f = "getProven" } ->
+                                    Maybe.map2 (\seq index -> Sequence.ReadAs { seq = seq, index = index, value = Maybe.withDefault index (int result) }) (named True a1) (int a0)
+                                        |> Maybe.andThen (\d -> int result |> Maybe.map (\_ -> d))
+
+                                _ ->
+                                    Nothing
+
+                        { head = EGlobal q, args = [ a0 ] } ->
+                            if q.home.package == "core" && q.home.module_ == "Bytes" && q.name == "fromUInt8s" then
+                                Maybe.map2 (\made from -> Sequence.Same { made = made, from = from }) (named True result) (named False a0)
+
+                            else
+                                Nothing
+
+                        { head = EGlobal q, args = [ lo, hi, a2 ] } ->
+                            if q.home.package == "core" && q.name == "slice" && (q.home.module_ == "Array" || q.home.module_ == "Bytes") then
+                                let
+                                    bytes =
+                                        q.home.module_ == "Bytes"
+                                in
+                                Maybe.map2 (\l h -> { lo = l, hi = h }) (int lo) (int hi)
+                                    |> Maybe.andThen (\range -> Maybe.map2 (\made from -> Sequence.Sliced { made = made, from = from, lo = range.lo, hi = range.hi }) (named bytes result) (named bytes a2))
+
+                            else
+                                Nothing
+
+                        _ ->
+                            Nothing
+
+                _ ->
+                    Nothing
+
+        -- `get i s`'s answer, as `Sequence.Got` says it: a definition of
+        -- `s`, so that only a question that reaches `s`'s elements asks it
+        -- (`m4-lemmas.md` §LM44)
+        got st =
+            when { node = e.node, args = args, result = result, type_ = e.type_ } is
+                { node = EApp app, args = [ VInt i, from ], result = VCustom c, type_ = Core.TCon { args = [ element ] } } ->
+                    when (headOf app.fn).fn.node is
+                        EGlobal q ->
+                            if q.home.package == "core" && q.name == "get" && (q.home.module_ == "Array" || q.home.module_ == "Bytes") then
+                                when { seq = named (q.home.module_ == "Bytes") from, payload = lazyValue (c.key ++ ".Just.0") element } is
+                                    { seq = Just seq, payload = VInt payload } ->
+                                        { st | sequenceDefs = Array.pushLast (Sequence.Got { seq = seq, index = i, tag = c.tag, just = justTag, payload = payload, fromEnd = q.home.module_ == "Array" }) st.sequenceDefs }
+
+                                    _ ->
+                                        st
+
+                            else
+                                st
+
+                        _ ->
+                            st
+
+                _ ->
+                    st
+    in
+    when def is
+        Just d ->
+            got { state | sequenceDefs = Array.pushLast d state.sequenceDefs }
+
+        Nothing ->
+            got state
 
 
 {-| What `core`'s array functions do with elements, which no signature can
@@ -474,9 +584,11 @@ elementTable ctx env e exprs args result state =
                                                     when calleeName is
                                                         "pushLast" ->
                                                             { withRecords | ends = Dict.set key { first = Just alone, last = Just always } withRecords.ends }
+                                                                |> foldPushed True value onto key (foldMeasuresOf withRecords element) onto
 
                                                         "pushFirst" ->
                                                             { withRecords | ends = Dict.set key { first = Just always, last = Just alone } withRecords.ends }
+                                                                |> foldPushed False value onto key (foldMeasuresOf withRecords element) onto
 
                                                         _ ->
                                                             withRecords
@@ -714,8 +826,23 @@ elementTable ctx env e exprs args result state =
                         recovered =
                             c.key ++ "#recovered"
 
+                        -- shown by what it is, the callback's answer at its
+                        -- place, where the checker's key named it
+                        -- (`m4-lemmas.md` §LM35)
+                        shown =
+                            when Array.get r.callback exprs is
+                                Just given ->
+                                    let
+                                        st =
+                                            m.state
+                                    in
+                                    { st | display = Dict.set recovered ("the callback's answer at " ++ spanText given.span) st.display }
+
+                                Nothing ->
+                                    m.state
+
                         first =
-                            elementAtom m.state
+                            elementAtom shown
 
                         withCallback =
                             knowElements recovered

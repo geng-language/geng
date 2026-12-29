@@ -1,0 +1,19 @@
+module Main exposing (pick)
+
+{-| `accept/partial-application-log`, shortened, with one token changed so that
+it is refused with TYPE MISMATCH: “Something is off with the 1st branch of
+this `if` expression”. Its report runs code of the binary's reports that no
+other case runs (`m4-self-host.md` §SH56, Dnene214).
+-}
+
+import Console
+import Task exposing (Task)
+
+
+pick : Int -> Int -> Int
+pick a =
+    if Debug.log "picked" a == 1 then
+        \b -> (\_ -> 0)
+
+    else
+        \b -> a + b

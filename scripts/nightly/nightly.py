@@ -63,7 +63,18 @@ def log(msg: str) -> None:
 def env() -> dict[str, str]:
     e = dict(os.environ)
     e["PATH"] = f"{HOME}/bin:{HOME}/.nix-profile/bin:{e.get('PATH', '/usr/bin:/bin')}"
+    e["GENG_STAGE0"] = str(HOME / "opt" / f"geng-{stage0_version()}")
     return e
+
+
+def stage0_version() -> str:
+    """The released Geng that the checked-out commit's compiler is first built
+    by (compiler/stage0.env, m4-self-host.md §SH11)."""
+    try:
+        text = (REPO / "compiler" / "stage0.env").read_text()
+    except OSError:  # a commit from before the compiler was in Geng
+        return "none"
+    return next(line.split("=", 1)[1].strip() for line in text.splitlines() if line.startswith("STAGE0_VERSION="))
 
 
 def git(*args: str, check: bool = True) -> str:
@@ -160,6 +171,10 @@ def test(commit: str, source: str) -> dict:
     steps = [
         (["rsync", "-a", "--delete", "--exclude=*.folded", "--exclude=.harness-work",
           f"{source}:prj/geng-lang/vendor/", "vendor/"], REPO, 3600),
+        # Stage 0, from its GitHub release when this machine has not got it (a
+        # commit from before `fetch` can still use one that is here)
+        *([(["bash", "-c", "scripts/stage0.sh check || scripts/stage0.sh fetch"], REPO, 3600)]
+          if stage0_version() != "none" else []),
         (["devbox", "install"], REPO, BUILD_TIMEOUT),
         (["devbox", "run", "build"], REPO / "compiler", BUILD_TIMEOUT),
     ]  # fmt: skip
@@ -170,7 +185,10 @@ def test(commit: str, source: str) -> dict:
             summary["detail"] = tail(out, 40)
             return finish(summary, run_dir)
 
-    code = run([sys.executable, "harness/gates.py", "--local"], out, REPO, GATES_TIMEOUT)
+    # The devbox's Python, not the machine's: beelink1's is 3.10, and the
+    # harness reads TOML with the standard library, which 3.11 has first.
+    python = REPO / ".devbox" / "nix" / "profile" / "default" / "bin" / "python3"
+    code = run([str(python), "harness/gates.py", "--local"], out, REPO, GATES_TIMEOUT)
     lines, failed, closing = gate_lines(out)
     summary.update(result="green" if code == 0 else "red", code=code, wall=int(time.time() - start),
                    gates=lines, failed=failed, closing=closing)  # fmt: skip

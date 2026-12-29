@@ -1,0 +1,226 @@
+module Geng.Js.Literal exposing (float, string)
+
+{-| Core literals as JavaScript source, as `Generate/JavaScript/Literal.hs`
+writes them (`docs/m4-self-host.md` §SH15).
+-}
+
+
+{-| Characters as the body of a single-quoted JavaScript string literal.
+
+Escaped: the quote, the backslash, the C0 controls, DEL, U+2028 and U+2029,
+and `<` as `\u003c` (a security review's T4). Everything else is itself, so
+a character past U+FFFF is written as itself and not as two halves.
+
+-}
+string : String -> String
+string s =
+    String.foldl (\c acc -> acc ++ escape c) "" s
+
+
+escape : Char -> String
+escape c =
+    let
+        code =
+            Char.toCode c
+    in
+    if c == '\'' then
+        "\\'"
+
+    else if c == '\\' then
+        "\\\\"
+
+    else if c == '\n' then
+        "\\n"
+
+    else if c == '\r' then
+        "\\r"
+
+    else if c == '\t' then
+        "\\t"
+
+    else if c == '<' then
+        "\\u003c"
+
+    else if code < 32 || code == 127 || code == 8232 || code == 8233 then
+        "\\u" ++ String.padLeft 4 '0' (hex code)
+
+    else
+        String.fromChar c
+
+
+hex : Int -> String
+hex n =
+    if n == 0 then
+        "0"
+
+    else
+        hexHelp n ""
+
+
+hexHelp : Int -> String -> String
+hexHelp n done =
+    if n == 0 then
+        done
+
+    else
+        let
+            d =
+                modBy 16 n
+        in
+        hexHelp (n // 16)
+            (String.fromChar
+                (if d < 10 then
+                    charOf (48 + d)
+
+                 else
+                    charOf (97 + d - 10)
+                )
+                ++ done
+            )
+
+
+{-| A `Double` as Haskell's `show` writes it, which is also JavaScript:
+`0.1`, `1.0`, `1.0e-2`, `1.2345e7`, `-0.0`, `Infinity`, `NaN`.
+
+The digits are the shortest that read back as the number, which is what
+`String.fromFloat` writes too, in its own layout; this reads them back out of
+it and lays them out as `formatRealFloat FFGeneric` does: fixed from 0.1 up
+to but not including 10⁷, and with an exponent otherwise.
+-}
+float : Float -> String
+float x =
+    if isNaN x then
+        "NaN"
+
+    else if isInfinite x then
+        if x < 0 then
+            "-Infinity"
+
+        else
+            "Infinity"
+
+    else if x == 0 then
+        if 1 / x < 0 then
+            "-0.0"
+
+        else
+            "0.0"
+
+    else
+        let
+            shown =
+                String.fromFloat x
+
+            sign =
+                if x < 0 then
+                    "-"
+
+                else
+                    ""
+
+            unsigned =
+                if x < 0 then
+                    String.dropFirst 1 shown
+
+                else
+                    shown
+
+            parts =
+                digitsOf unsigned
+        in
+        sign ++ layout parts.digits (parts.exponent + 1)
+
+
+{-| The digits of a positive number as `String.fromFloat` writes it, with no
+leading or trailing zero, and the decimal exponent of the first. -}
+digitsOf : String -> { digits : String, exponent : Int }
+digitsOf shown =
+    when String.firstIndexOf "e" shown is
+        Just at ->
+            let
+                mantissa =
+                    String.takeFirst at shown
+
+                exponent =
+                    String.dropFirst (at + 1) shown |> String.toInt |> Maybe.withDefault 0
+
+                digits =
+                    String.replace "." "" mantissa |> trimTrailingZeros
+            in
+            { digits = digits, exponent = exponent }
+
+        Nothing ->
+            let
+                point =
+                    String.firstIndexOf "." shown |> Maybe.withDefault (String.count shown)
+
+                whole =
+                    String.takeFirst point shown
+
+                fraction =
+                    String.dropFirst (point + 1) shown
+
+                all =
+                    whole ++ fraction
+
+                leading =
+                    countLeadingZeros all 0
+
+                digits =
+                    String.dropFirst leading all |> trimTrailingZeros
+            in
+            { digits = digits, exponent = String.count whole - 1 - leading }
+
+
+countLeadingZeros : String -> Int -> Int
+countLeadingZeros s n =
+    if String.startsWith "0" s then
+        countLeadingZeros (String.dropFirst 1 s) (n + 1)
+
+    else
+        n
+
+
+trimTrailingZeros : String -> String
+trimTrailingZeros s =
+    if String.endsWith "0" s && String.count s > 1 then
+        trimTrailingZeros (String.dropLast 1 s)
+
+    else
+        s
+
+
+{-| `formatRealFloat FFGeneric Nothing` on `floatToDigits`'s answer: `e` is
+the exponent of 0.d₁d₂…, one more than the first digit's.
+-}
+layout : String -> Int -> String
+layout digits e =
+    if e < 0 || e > 7 then
+        String.takeFirst 1 digits
+            ++ "."
+            ++ orZero (String.dropFirst 1 digits)
+            ++ "e"
+            ++ String.fromInt (e - 1)
+
+    else if e == 0 then
+        "0." ++ digits
+
+    else if String.count digits > e then
+        String.takeFirst e digits ++ "." ++ String.dropFirst e digits
+
+    else
+        digits ++ String.repeat (e - String.count digits) "0" ++ ".0"
+
+
+orZero : String -> String
+orZero s =
+    if s == "" then
+        "0"
+
+    else
+        s
+
+
+charOf : Int -> Char
+charOf n =
+    Char.fromCode n |> Maybe.withDefault '0'

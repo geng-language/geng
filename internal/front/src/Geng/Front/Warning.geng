@@ -1,0 +1,25 @@
+module Geng.Front.Warning exposing (Context(..), Warning(..))
+
+{-| `Reporting.Warning`: what canonicalize warns of, and the `meant` marks
+it carries up on the same channel.
+
+@docs Warning, Context
+
+-}
+
+import Geng.Front.Canonical as Can
+
+
+{-| -}
+type Warning
+    = UnusedImport { region : Can.Region, name : String }
+    | UnusedVariable { region : Can.Region, context : Context, name : String }
+    | MissingTypeAnnotation { region : Can.Region, name : String, type_ : Can.Type }
+    | Meant Can.Meant
+
+
+{-| Where an unused variable was bound: a `let`'s definition, or a pattern.
+-}
+type Context
+    = Def
+    | Pattern

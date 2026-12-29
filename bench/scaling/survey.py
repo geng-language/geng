@@ -11,8 +11,8 @@ Each probe is built as `bench/sweep/sweep.py` builds it, and each point is run
 with `GENG_NURSERY_STATS` too, which counts the bytes allocated (D727). A series
 stops growing past a point slower than `--stop` seconds.
 `compile` builds a `source` probe's generated program the way the sweep's
-`compile` kind does, and counts each build's instructions, the GHC runtime's
-bytes allocated where the Haskell binary runs (`GHCRTS=-t`), and the
+`compile` kind does, and counts each build's instructions, the bytes
+`geng` allocated (`GENG_NURSERY_STATS`), and the
 formatter drivers' work: the native one's bytes, node's instructions.
 `report` gives each metric's ratio between successive sizes and its spread
 across the repetitions.
@@ -40,35 +40,6 @@ WORK = REPO / ".harness-work" / "scaling"
 COLUMNS = ["probe", "series", "target", "size", "rep", "state", "seconds", "instructions", "allocated", "promoted", "minors"]
 
 
-GHC_WRAP = """#!{python} -I
-import os, subprocess, sys
-env = dict(os.environ, GHCRTS="-t")
-real = env.pop("GENG_REAL_BIN")
-p = subprocess.Popen([real, *sys.argv[1:]], env=env, stderr=subprocess.PIPE)
-for line in p.stderr:
-    if line.startswith(b"<<ghc:"):
-        with open(os.environ["GENG_GHC_LOG"], "ab") as log:
-            log.write(line)
-    else:
-        sys.stderr.buffer.write(line)
-        sys.stderr.buffer.flush()
-code = p.wait()
-if code < 0:
-    os.kill(os.getpid(), -code)
-sys.exit(code)
-"""
-
-
-def ghc_wrapper() -> Path:
-    where = WORK / "ghc-wrap"
-    text = GHC_WRAP.format(python=sys.executable)
-    if not (where.exists() and where.read_text() == text):
-        WORK.mkdir(parents=True, exist_ok=True)
-        where.write_text(text)
-        where.chmod(0o755)
-    return where
-
-
 def one(cmd: list[str], cap: str, limit: float, native: bool, cwd: Path | None = None, extra: dict | None = None) -> dict:
     WORK.mkdir(parents=True, exist_ok=True)
     perf_out = WORK / f"perf.{os.getpid()}"
@@ -77,15 +48,6 @@ def one(cmd: list[str], cap: str, limit: float, native: bool, cwd: Path | None =
     stats.unlink(missing_ok=True)
     env = {**os.environ, "PATH": f"{sweep.run.devbox_bin()}{os.pathsep}{os.environ.get('PATH', '')}"}
     env.update(extra or {})
-    ghc = WORK / f"ghc.{os.getpid()}"
-    ghc.unlink(missing_ok=True)
-    if "GHCRTS" in env:
-        # The binary takes only a bare `-t` (it is linked without -rtsopts),
-        # which writes its summary to standard error: GHC_WRAP keeps that line.
-        del env["GHCRTS"]
-        env["GENG_REAL_BIN"] = env["GENG_BIN"]
-        env["GENG_BIN"] = str(ghc_wrapper())
-        env["GENG_GHC_LOG"] = str(ghc)
     if native:
         env["GENG_NURSERY_STATS"] = str(stats)
     full = sweep.capped(["perf", "stat", "-x,", "-e", "instructions:u", "-o", str(perf_out), "--", *cmd], cap)
@@ -104,10 +66,6 @@ def one(cmd: list[str], cap: str, limit: float, native: bool, cwd: Path | None =
                 row["instructions"] = int(parts[0]) if parts[0].isdigit() else ""
     except OSError:
         pass
-    if ghc.exists():
-        # Every run of the binary appends a summary; `bytes allocated` is the first of each.
-        import re as _re
-        row["allocated"] = sum(int(m) for m in _re.findall(r"<<ghc: (\d+) bytes", ghc.read_text()))
     if native and stats.exists():
         kv = dict(line.split() for line in stats.read_text().splitlines() if line.strip())
         row["allocated"] = kv.get("allocated_bytes", "")
@@ -183,7 +141,7 @@ def compile_survey(args) -> None:
                     where = WORK / "compile" / probe.family / probe.name / sname / str(size)
                     slow = False
                     shown = []
-                    # front and passes: the JS build's stages, the Haskell binary counted by GHC's RTS
+                    # front and passes: the JS build's stages
                     project = where / "js"
                     sweep.write_project(project, "node", files)
                     t = sweep.run.TARGETS["geng-hs"]
@@ -199,7 +157,7 @@ def compile_survey(args) -> None:
                             if stage == "front":
                                 shutil.rmtree(project / ".geng", ignore_errors=True)
                                 shutil.rmtree(project / "stage-front", ignore_errors=True)
-                            r = one(t.gren() + ["make", "Main"], probe.cap, args.limit, False, project, {**t.env(), **stages[stage], "GHCRTS": ""})
+                            r = one(t.gren() + ["make", "Main"], probe.cap, args.limit, True, project, {**t.env(), **stages[stage]})
                             put(probe.id, sname, stage, size, rep, r)
                             if r["state"] != "ok" or r["seconds"] > args.stop:
                                 slow = True
@@ -215,7 +173,7 @@ def compile_survey(args) -> None:
                         env = sweep.native_env(project / "cc.log")
                         for rep in range(args.reps):
                             shutil.rmtree(project / ".geng", ignore_errors=True)
-                            r = one(t.gren() + ["make", "Main", "--output=program"], probe.cap, args.limit, False, project, {**env, "GHCRTS": ""})
+                            r = one(t.gren() + ["make", "Main", "--output=program"], probe.cap, args.limit, True, project, env)
                             put(probe.id, sname, "native-make", size, rep, r)
                             if r["state"] != "ok" or r["seconds"] > args.stop:
                                 slow = True

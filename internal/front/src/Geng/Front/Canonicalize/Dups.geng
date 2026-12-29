@@ -1,0 +1,143 @@
+module Geng.Front.Canonicalize.Dups exposing (Dups, checkFields, detect, insert, none, one, union, unions)
+
+{-| `Canonicalize.Environment.Dups`: names gathered with every place each is
+defined, and the check that each is defined once.
+
+`detect` is `Map.traverseWithKey`, whose error tree is `Data.Map`'s; this
+one joins the errors as a list's, in key order (geng-lang
+`m4-self-host.md` §SH40). They differ only when two names are each defined
+twice.
+
+@docs Dups, checkFields, detect, none, one, insert, union, unions
+
+-}
+
+import Dict exposing (Dict)
+import Geng.Front.Canonical as Can
+import Geng.Front.Canonicalize.Error as Error exposing (Error)
+import Geng.Front.Result as R exposing (OneOrMore(..))
+
+
+{-| -}
+type alias Dups a =
+    Dict String (OneOrMore { region : Can.Region, value : a })
+
+
+{-| -}
+none : Dups a
+none =
+    Dict.empty
+
+
+{-| -}
+one : String -> Can.Region -> a -> Dups a
+one name region value =
+    Dict.singleton name (One { region = region, value = value })
+
+
+{-| A later definition: the earlier stays first.
+-}
+insert : String -> Can.Region -> a -> Dups a -> Dups a
+insert name region value dups =
+    Dict.update name
+        (\old ->
+            when old is
+                Nothing ->
+                    Just (One { region = region, value = value })
+
+                Just earlier ->
+                    Just (More { left = earlier, right = One { region = region, value = value } })
+        )
+        dups
+
+
+{-| `Map.unionWith OneOrMore.more`.
+-}
+union : Dups a -> Dups a -> Dups a
+union left right =
+    Dict.foldl
+        (\name values acc ->
+            Dict.update name
+                (\old ->
+                    when old is
+                        Nothing ->
+                            Just values
+
+                        Just earlier ->
+                            Just (More { left = earlier, right = values })
+                )
+                acc
+        )
+        left
+        right
+
+
+{-| -}
+unions : Array (Dups a) -> Dups a
+unions dicts =
+    Array.foldl (\d acc -> union acc d) none dicts
+
+
+{-| Each name's one value, or the error for its first two places.
+-}
+detect : (String -> Can.Region -> Can.Region -> Error) -> Dups a -> R.Result w Error (Array { key : String, value : a })
+detect toError dups =
+    R.traverseDict
+        (\name values ->
+            when values is
+                One info ->
+                    R.ok info.value
+
+                More m ->
+                    let
+                        two =
+                            firstTwo m.left m.right
+                    in
+                    R.throw (toError name two.first.region two.second.region)
+        )
+        (Dict.foldl (\k v acc -> Array.pushLast { key = k, value = v } acc) [] dups)
+
+
+firstTwo : OneOrMore a -> OneOrMore a -> { first : a, second : a }
+firstTwo left right =
+    when left is
+        One x ->
+            { first = x, second = firstOne right }
+
+        More m ->
+            firstTwo m.left m.right
+
+
+firstOne : OneOrMore a -> a
+firstOne o =
+    when o is
+        One x ->
+            x
+
+        More m ->
+            firstOne m.left
+
+
+{-| A record's fields, each once, in key order: `foldr addField none`, so
+the first written is first.
+-}
+checkFields : Array { name : Can.Located String, value : a } -> R.Result w Error (Array { key : String, value : a })
+checkFields fields =
+    detect
+        (\name r1 r2 -> Error.DuplicateField { name = name, region = r1, region2 = r2 })
+        (Array.foldr
+            (\f acc ->
+                Dict.update f.name.value
+                    (\old ->
+                        when old is
+                            Nothing ->
+                                Just (One { region = f.name.region, value = f.value })
+
+                            Just later ->
+                                Just (More { left = One { region = f.name.region, value = f.value }, right = later })
+                    )
+                    acc
+            )
+            none
+            fields
+        )

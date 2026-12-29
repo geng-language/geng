@@ -1,0 +1,25 @@
+=== color output, exit 1
+Compiling ...
+Detected problems in 1 module.
+
+=== color error
+\e[0;36m-- UNBOUND TYPE VARIABLES ---------------------------------------- src/Main.geng\e[0m
+
+Type variables \e[0;33mb\e[0m and \e[0;33mc\e[0m are unbound in the `A` type alias definition:
+
+18|\e[0;91m>\e[0mtype alias A =
+19|\e[0;91m>\e[0m    { x : b, y : c }
+
+You probably need to change the declaration to something like this:
+
+    type alias A \e[0;92mb\e[0m \e[0;92mc\e[0m = ...
+
+Why? Well, imagine one `A` where `b` is an Int and another where it is a Bool.
+When we explicitly list the type variables, the type checker can see that they
+are actually different types.
+
+
+=== json output, exit 1
+
+=== json error
+{"type":"compile-errors","errors":[{"path":"<case>/project/src/Main.geng","name":"Main","problems":[{"title":"UNBOUND TYPE VARIABLES","region":{"start":{"line":18,"column":1},"end":{"line":19,"column":21}},"message":["Type variables b and c are unbound in the `A` type alias definition:\n\n18|>type alias A =\n19|>    { x : b, y : c }\n\nYou probably need to change the declaration to something like this:\n\n    type alias A b c = ...\n\nWhy? Well, imagine one `A` where `b` is an Int and another where it is a Bool.\nWhen we explicitly list the type variables, the type checker can see that they\nare actually different types."]}]}]}

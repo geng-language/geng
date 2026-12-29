@@ -20,8 +20,8 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 root="$here/../.."
 export PATH="$root/.devbox/nix/profile/default/bin:$PATH"
-export GENG_BIN="$root/compiler/geng" GENG_STD="$root/std"
-geng() { node "$root/compiler/app" "$@"; }
+export GENG_STD="$root/std"
+geng() { "$root/compiler/app" "$@"; }
 cd "$here"
 node="keep$$"
 for d in rel deploy; do [ -e "$d" ] && chmod -R u+w "$d" && rm -rf "$d"; done

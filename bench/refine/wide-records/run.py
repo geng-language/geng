@@ -5,7 +5,7 @@
     run.py [--sizes 10,100,300,1000] [--shapes queues,stages,chains,layers] [--timeout S]
 
 For each shape and size, `gen.py` writes the program, the CLI builds it on
-node with the stage kept (`bench/refine-build/wrap.sh`), and `driver/check`,
+node with its Core kept (`GENG_DUMP_WIRE`), and `driver/check`,
 the checker built natively, runs on that stage. A row a program:
 
 - `node_s`: the whole build on node, compile and check, wall seconds, or
@@ -45,7 +45,6 @@ import gen  # noqa: E402
 def env(**extra: str) -> dict[str, str]:
     e = dict(os.environ)
     e["PATH"] = f"{DEVBOX_BIN}{os.pathsep}{e.get('PATH', '')}"
-    e["GENG_BIN"] = str(FORK / "geng")
     e["GENG_HOME"] = str(WORK / "home")
     e["GENG_DEP_ERRORS"] = "1"
     e["NO_COLOR"] = "1"
@@ -57,7 +56,7 @@ def env(**extra: str) -> dict[str, str]:
 def build_driver() -> None:
     if CHECK.exists():
         return
-    subprocess.run(CAP + ["node", str(FORK / "app"), "make", "Main", "--output=check"], cwd=DRIVER, env=env(), check=True)
+    subprocess.run(CAP + [str(FORK / "app"), "make", "Main", "--output=check"], cwd=DRIVER, env=env(), check=True)
 
 
 def timed(command: list[str], cwd: Path, e: dict[str, str], timeout: float) -> tuple[float, subprocess.CompletedProcess]:
@@ -76,15 +75,12 @@ def measure(shape: str, n: int, timeout: float) -> dict[str, str]:
     gen.write(shape, n, out)
     stage = out / "stage"
     e = env(
-        GENG_BIN=str(REPO / "bench" / "refine-build" / "wrap.sh"),
-        REAL_GENG_BIN=str(FORK / "geng"),
-        PROBE_LOG=str(out / "probe.log"),
-        KEEP_STAGE=str(stage),
+        GENG_DUMP_WIRE=str(stage),
         GENG_REFINE_REPORT=str(out / "report.txt"),
     )
     row = {"shape": shape, "fields": str(n)}
     try:
-        node_s, proc = timed(["node", str(FORK / "app"), "make", "Main", "--output=out.js"], out, e, timeout)
+        node_s, proc = timed([str(FORK / "app"), "make", "Main", "--output=out.js"], out, e, timeout)
     except subprocess.TimeoutExpired:
         return {**row, "node_s": f">{timeout:.0f}"}
     files = sorted(str(p) for p in stage.glob("*.corepb"))

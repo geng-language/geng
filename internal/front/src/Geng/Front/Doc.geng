@@ -1,0 +1,867 @@
+module Geng.Front.Doc exposing
+    ( Doc
+    , Style
+    , Token(..)
+    , align
+    , append
+    , black
+    , blue
+    , cat
+    , column
+    , cyan
+    , dullcyan
+    , dullred
+    , dullwhite
+    , dullyellow
+    , empty
+    , fill
+    , fillCat
+    , fillSep
+    , flatAlt
+    , green
+    , group
+    , hang
+    , hardline
+    , hcat
+    , hsep
+    , indent
+    , layout
+    , line
+    , lineBreak
+    , magenta
+    , nest
+    , nesting
+    , plain
+    , red
+    , renderAnsi
+    , renderText
+    , sep
+    , softline
+    , softlineBreak
+    , spaceAppend
+    , text
+    , unboundedWidth
+    , underline
+    , vcat
+    , vsep
+    , width
+    , yellow
+    )
+
+{-| The document the binary's reports are written in: `prettyprinter`
+1.7.2's `Doc` with `prettyprinter-ansi-terminal`'s style, as
+`ansi-wl-pprint` 1.1.1's compatibility module gives it to
+`Reporting/Doc.hs` (geng-lang `m4-self-host.md` §SH53, §SH57, Dnene216).
+
+The constructors, `group`'s flattening and the layout are the library's,
+step for step. The one difference is that the layout is strict:
+`layoutPretty` lays out both sides of a union lazily and reads the wider
+one only up to its first line break. Here the fitting test walks the
+pipeline itself. A union inside that walk fits if either side does, which
+is what the lazy layout does: the inner choice is made with the room the
+outer test has left at that column, since both are `width - column` on
+the same line (§SH57).
+
+The binary lays out with a ribbon of 1.0 at 80 columns (`renderPretty 1
+80`), or at `maxBound / 2` for one line; `layout` takes the width, and
+`unboundedWidth` stands for the second.
+
+@docs Doc, Style, Token
+
+@docs empty, text, append, spaceAppend, line, lineBreak, softline, softlineBreak, hardline, flatAlt, group, nest, align, hang, indent, fill, width, column, nesting
+
+@docs hsep, vsep, fillSep, sep, hcat, vcat, fillCat, cat
+
+@docs red, cyan, magenta, green, blue, black, yellow, dullred, dullcyan, dullyellow, dullwhite, underline, plain
+
+@docs layout, unboundedWidth, renderText, renderAnsi
+
+-}
+
+
+-- DOCUMENTS
+
+
+{-| A document, `Doc AnsiStyle`. -}
+type Doc
+    = Fail
+    | Empty
+    | Chr Char
+    | Txt { length : Int, string : String }
+    | Line
+    | FlatAlt { wide : Doc, flat : Doc }
+    | Cat { left : Doc, right : Doc }
+    | Nest { by : Int, doc : Doc }
+    | Union { flatter : Doc, other : Doc }
+    | Column (Int -> Doc)
+    | Nesting (Int -> Doc)
+    | Annotated { style : Style, doc : Doc }
+
+
+{-| `AnsiStyle` with the parts the reports set: a foreground color, its
+intensity, and underlining. `Nothing` keeps the style around it.
+-}
+type alias Style =
+    { foreground : Maybe { vivid : Bool, color : Int }
+    , underlined : Bool
+    }
+
+
+{-| `emptyDoc`. -}
+empty : Doc
+empty =
+    Empty
+
+
+{-| `pretty` on a `String`, which is `text` in the binary: one piece per
+line of the string, joined by `line`.
+-}
+text : String -> Doc
+text string =
+    String.split "\n" string
+        |> Array.map textWithoutNewlines
+        |> vsep
+
+
+textWithoutNewlines : String -> Doc
+textWithoutNewlines string =
+    when String.popFirst string is
+        Nothing ->
+            Empty
+
+        Just { first, rest } ->
+            if String.isEmpty rest then
+                Chr first
+
+            else
+                Txt { length = String.count string, string = string }
+
+
+{-| `(<>)`. -}
+append : Doc -> Doc -> Doc
+append left right =
+    Cat { left = left, right = right }
+
+
+{-| `(<+>)`. -}
+spaceAppend : Doc -> Doc -> Doc
+spaceAppend left right =
+    Cat { left = left, right = Cat { left = Chr ' ', right = right } }
+
+
+{-| `line`: a line break, or a space when grouped. -}
+line : Doc
+line =
+    FlatAlt { wide = Line, flat = Chr ' ' }
+
+
+{-| `line'`, which the compatibility module calls `linebreak`: a line
+break, or nothing when grouped.
+-}
+lineBreak : Doc
+lineBreak =
+    FlatAlt { wide = Line, flat = Empty }
+
+
+{-| `softline`: a space if what follows fits, else a line break. -}
+softline : Doc
+softline =
+    Union { flatter = Chr ' ', other = Line }
+
+
+{-| `softline'`. -}
+softlineBreak : Doc
+softlineBreak =
+    Union { flatter = Empty, other = Line }
+
+
+{-| `hardline`. -}
+hardline : Doc
+hardline =
+    Line
+
+
+{-| `flatAlt`: the first, or the second when grouped. -}
+flatAlt : Doc -> Doc -> Doc
+flatAlt wide flat =
+    FlatAlt { wide = wide, flat = flat }
+
+
+{-| `nest`. -}
+nest : Int -> Doc -> Doc
+nest by doc =
+    if by == 0 then
+        doc
+
+    else
+        Nest { by = by, doc = doc }
+
+
+{-| `column`. -}
+column : (Int -> Doc) -> Doc
+column =
+    Column
+
+
+{-| `nesting`. -}
+nesting : (Int -> Doc) -> Doc
+nesting =
+    Nesting
+
+
+{-| `align`. -}
+align : Doc -> Doc
+align doc =
+    column (\k -> nesting (\i -> nest (k - i) doc))
+
+
+{-| `hang`. -}
+hang : Int -> Doc -> Doc
+hang by doc =
+    align (nest by doc)
+
+
+{-| `indent`. -}
+indent : Int -> Doc -> Doc
+indent by doc =
+    hang by (append (spaces by) doc)
+
+
+{-| `width`. -}
+width : Doc -> (Int -> Doc) -> Doc
+width doc f =
+    column (\start -> append doc (column (\end -> f (end - start))))
+
+
+{-| `fill`: spaces after the document up to the width given. -}
+fill : Int -> Doc -> Doc
+fill n doc =
+    width doc (\w -> spaces (n - w))
+
+
+spaces : Int -> Doc
+spaces n =
+    if n <= 0 then
+        Empty
+
+    else if n == 1 then
+        Chr ' '
+
+    else
+        Txt { length = n, string = String.repeat n " " }
+
+
+-- GROUPING
+
+
+type Flattened
+    = Flattened Doc
+    | AlreadyFlat
+    | NeverFlat
+
+
+{-| `group`: the document on one line if it fits. -}
+group : Doc -> Doc
+group doc =
+    when doc is
+        Union _ ->
+            doc
+
+        FlatAlt { wide, flat } ->
+            when changesUponFlattening flat is
+                Flattened flat2 ->
+                    Union { flatter = flat2, other = wide }
+
+                AlreadyFlat ->
+                    Union { flatter = flat, other = wide }
+
+                NeverFlat ->
+                    wide
+
+        _ ->
+            when changesUponFlattening doc is
+                Flattened flat ->
+                    Union { flatter = flat, other = doc }
+
+                AlreadyFlat ->
+                    doc
+
+                NeverFlat ->
+                    doc
+
+
+mapFlattened : (Doc -> Doc) -> Flattened -> Flattened
+mapFlattened f result =
+    when result is
+        Flattened doc ->
+            Flattened (f doc)
+
+        AlreadyFlat ->
+            AlreadyFlat
+
+        NeverFlat ->
+            NeverFlat
+
+
+changesUponFlattening : Doc -> Flattened
+changesUponFlattening doc =
+    when doc is
+        FlatAlt { flat } ->
+            Flattened (flatten flat)
+
+        Line ->
+            NeverFlat
+
+        Union { flatter } ->
+            Flattened flatter
+
+        Nest { by, doc = inner } ->
+            mapFlattened (\d -> Nest { by = by, doc = d }) (changesUponFlattening inner)
+
+        Annotated { style, doc = inner } ->
+            mapFlattened (\d -> Annotated { style = style, doc = d }) (changesUponFlattening inner)
+
+        Column f ->
+            Flattened (Column (\k -> flatten (f k)))
+
+        Nesting f ->
+            Flattened (Nesting (\i -> flatten (f i)))
+
+        Cat { left, right } ->
+            when changesUponFlattening left is
+                NeverFlat ->
+                    NeverFlat
+
+                Flattened left2 ->
+                    when changesUponFlattening right is
+                        NeverFlat ->
+                            NeverFlat
+
+                        Flattened right2 ->
+                            Flattened (Cat { left = left2, right = right2 })
+
+                        AlreadyFlat ->
+                            Flattened (Cat { left = left2, right = right })
+
+                AlreadyFlat ->
+                    when changesUponFlattening right is
+                        NeverFlat ->
+                            NeverFlat
+
+                        Flattened right2 ->
+                            Flattened (Cat { left = left, right = right2 })
+
+                        AlreadyFlat ->
+                            AlreadyFlat
+
+        Empty ->
+            AlreadyFlat
+
+        Chr _ ->
+            AlreadyFlat
+
+        Txt _ ->
+            AlreadyFlat
+
+        Fail ->
+            NeverFlat
+
+
+flatten : Doc -> Doc
+flatten doc =
+    when doc is
+        FlatAlt { flat } ->
+            flatten flat
+
+        Cat { left, right } ->
+            Cat { left = flatten left, right = flatten right }
+
+        Nest { by, doc = inner } ->
+            Nest { by = by, doc = flatten inner }
+
+        Line ->
+            Fail
+
+        Union { flatter } ->
+            flatten flatter
+
+        Column f ->
+            Column (\k -> flatten (f k))
+
+        Nesting f ->
+            Nesting (\i -> flatten (f i))
+
+        Annotated { style, doc = inner } ->
+            Annotated { style = style, doc = flatten inner }
+
+        Fail ->
+            doc
+
+        Empty ->
+            doc
+
+        Chr _ ->
+            doc
+
+        Txt _ ->
+            doc
+
+
+-- CONCATENATION
+
+
+{-| `concatWith`: `foldr1`, so the joins nest to the right. -}
+concatWith : (Doc -> Doc -> Doc) -> Array Doc -> Doc
+concatWith f docs =
+    when Array.popLast docs is
+        Nothing ->
+            Empty
+
+        Just { last, initial } ->
+            Array.foldr f last initial
+
+
+{-| `hsep`. -}
+hsep : Array Doc -> Doc
+hsep =
+    concatWith spaceAppend
+
+
+{-| `vsep`. -}
+vsep : Array Doc -> Doc
+vsep =
+    concatWith (\x y -> append x (append line y))
+
+
+{-| `fillSep`. -}
+fillSep : Array Doc -> Doc
+fillSep =
+    concatWith (\x y -> append x (append softline y))
+
+
+{-| `sep`. -}
+sep : Array Doc -> Doc
+sep docs =
+    group (vsep docs)
+
+
+{-| `hcat`. -}
+hcat : Array Doc -> Doc
+hcat =
+    concatWith append
+
+
+{-| `vcat`. -}
+vcat : Array Doc -> Doc
+vcat =
+    concatWith (\x y -> append x (append lineBreak y))
+
+
+{-| `fillCat`. -}
+fillCat : Array Doc -> Doc
+fillCat =
+    concatWith (\x y -> append x (append softlineBreak y))
+
+
+{-| `cat`. -}
+cat : Array Doc -> Doc
+cat docs =
+    group (vcat docs)
+
+
+-- STYLES
+
+
+foreground : Bool -> Int -> Doc -> Doc
+foreground vivid color doc =
+    Annotated
+        { style = { foreground = Just { vivid = vivid, color = color }, underlined = False }
+        , doc = doc
+        }
+
+
+{-| -}
+black : Doc -> Doc
+black =
+    foreground True 0
+
+
+{-| -}
+red : Doc -> Doc
+red =
+    foreground True 1
+
+
+{-| -}
+green : Doc -> Doc
+green =
+    foreground True 2
+
+
+{-| -}
+yellow : Doc -> Doc
+yellow =
+    foreground True 3
+
+
+{-| -}
+blue : Doc -> Doc
+blue =
+    foreground True 4
+
+
+{-| -}
+magenta : Doc -> Doc
+magenta =
+    foreground True 5
+
+
+{-| -}
+cyan : Doc -> Doc
+cyan =
+    foreground True 6
+
+
+{-| -}
+dullred : Doc -> Doc
+dullred =
+    foreground False 1
+
+
+{-| -}
+dullyellow : Doc -> Doc
+dullyellow =
+    foreground False 3
+
+
+{-| -}
+dullcyan : Doc -> Doc
+dullcyan =
+    foreground False 6
+
+
+{-| -}
+dullwhite : Doc -> Doc
+dullwhite =
+    foreground False 7
+
+
+{-| -}
+underline : Doc -> Doc
+underline doc =
+    Annotated { style = { foreground = Nothing, underlined = True }, doc = doc }
+
+
+{-| `unAnnotate`, before the layout as the binary does it: a style between
+two line breaks keeps the first's indentation, which without it is dropped.
+-}
+plain : Doc -> Doc
+plain doc =
+    when doc is
+        Annotated { doc = inner } ->
+            plain inner
+
+        FlatAlt { wide, flat } ->
+            FlatAlt { wide = plain wide, flat = plain flat }
+
+        Cat { left, right } ->
+            Cat { left = plain left, right = plain right }
+
+        Nest { by, doc = inner } ->
+            Nest { by = by, doc = plain inner }
+
+        Union { flatter, other } ->
+            Union { flatter = plain flatter, other = plain other }
+
+        Column f ->
+            Column (\k -> plain (f k))
+
+        Nesting f ->
+            Nesting (\i -> plain (f i))
+
+        _ ->
+            doc
+
+
+-- LAYOUT
+
+
+{-| `SimpleDocStream`'s elements; `TFail` ends a layout that failed, which
+the binary's renderers stop on with an error.
+-}
+type Token
+    = TChar Char
+    | TText String
+    | TLine Int
+    | TPush Style
+    | TPop
+    | TFail
+
+
+type Pipeline
+    = Nil
+    | Cons { indent : Int, doc : Doc, rest : Pipeline }
+    | UndoAnn Pipeline
+
+
+{-| The width `toLine` lays out at, which no line reaches. The binary's is
+`maxBound / 2`, past a 32-bit `Int`.
+-}
+unboundedWidth : Int
+unboundedWidth =
+    1073741823
+
+
+{-| `layoutPretty` with `AvailablePerLine width 1.0`. -}
+layout : Int -> Doc -> Array Token
+layout pageWidth doc =
+    best pageWidth 0 0 (Cons { indent = 0, doc = doc, rest = Nil }) []
+
+
+{-| `best`, with the tokens so far. A line break's indentation is 0 when
+the next token is a line break or the end, so those two look back.
+-}
+best : Int -> Int -> Int -> Pipeline -> Array Token -> Array Token
+best pageWidth nl cc pipeline out =
+    when pipeline is
+        Nil ->
+            endLine out
+
+        UndoAnn rest ->
+            best pageWidth nl cc rest (Array.pushLast TPop out)
+
+        Cons { indent = i, doc, rest } ->
+            when doc is
+                Fail ->
+                    Array.pushLast TFail out
+
+                Empty ->
+                    best pageWidth nl cc rest out
+
+                Chr c ->
+                    best pageWidth nl (cc + 1) rest (Array.pushLast (TChar c) out)
+
+                Txt { length, string } ->
+                    best pageWidth nl (cc + length) rest (Array.pushLast (TText string) out)
+
+                Line ->
+                    best pageWidth i i rest (Array.pushLast (TLine i) (endLine out))
+
+                FlatAlt { wide } ->
+                    best pageWidth nl cc (Cons { indent = i, doc = wide, rest = rest }) out
+
+                Cat { left, right } ->
+                    best pageWidth nl cc (Cons { indent = i, doc = left, rest = Cons { indent = i, doc = right, rest = rest } }) out
+
+                Nest { by, doc = inner } ->
+                    best pageWidth nl cc (Cons { indent = i + by, doc = inner, rest = rest }) out
+
+                Union { flatter, other } ->
+                    let
+                        first =
+                            Cons { indent = i, doc = flatter, rest = rest }
+                    in
+                    if fits (remainingWidth pageWidth nl cc) cc first then
+                        best pageWidth nl cc first out
+
+                    else
+                        best pageWidth nl cc (Cons { indent = i, doc = other, rest = rest }) out
+
+                Column f ->
+                    best pageWidth nl cc (Cons { indent = i, doc = f cc, rest = rest }) out
+
+                Nesting f ->
+                    best pageWidth nl cc (Cons { indent = i, doc = f i, rest = rest }) out
+
+                Annotated { style, doc = inner } ->
+                    best pageWidth nl cc (Cons { indent = i, doc = inner, rest = UndoAnn rest }) (Array.pushLast (TPush style) out)
+
+
+{-| A line break just before a line break or the end has no indentation. -}
+endLine : Array Token -> Array Token
+endLine out =
+    when Array.last out is
+        Just (TLine _) ->
+            Array.set (Array.length out - 1) (TLine 0) out
+
+        _ ->
+            out
+
+
+{-| `remainingWidth` with a ribbon of 1.0, whose ribbon is the page:
+`min (width - column) (lineIndent + width - column)`, written so that the
+sum cannot pass a 32-bit `Int`.
+-}
+remainingWidth : Int -> Int -> Int -> Int
+remainingWidth pageWidth lineIndent currentColumn =
+    pageWidth - currentColumn + min 0 lineIndent
+
+
+{-| `layoutPretty`'s `fits` on what `best` would lay out of the pipeline,
+up to its first line break.
+-}
+fits : Int -> Int -> Pipeline -> Bool
+fits w cc pipeline =
+    if w < 0 then
+        False
+
+    else
+        when pipeline is
+            Nil ->
+                True
+
+            UndoAnn rest ->
+                fits w cc rest
+
+            Cons { indent = i, doc, rest } ->
+                when doc is
+                    Fail ->
+                        False
+
+                    Empty ->
+                        fits w cc rest
+
+                    Chr _ ->
+                        fits (w - 1) (cc + 1) rest
+
+                    Txt { length } ->
+                        fits (w - length) (cc + length) rest
+
+                    Line ->
+                        True
+
+                    FlatAlt { wide } ->
+                        fits w cc (Cons { indent = i, doc = wide, rest = rest })
+
+                    Cat { left, right } ->
+                        fits w cc (Cons { indent = i, doc = left, rest = Cons { indent = i, doc = right, rest = rest } })
+
+                    Nest { by, doc = inner } ->
+                        fits w cc (Cons { indent = i + by, doc = inner, rest = rest })
+
+                    Union { flatter, other } ->
+                        fits w cc (Cons { indent = i, doc = flatter, rest = rest })
+                            || fits w cc (Cons { indent = i, doc = other, rest = rest })
+
+                    Column f ->
+                        fits w cc (Cons { indent = i, doc = f cc, rest = rest })
+
+                    Nesting f ->
+                        fits w cc (Cons { indent = i, doc = f i, rest = rest })
+
+                    Annotated { doc = inner } ->
+                        fits w cc (Cons { indent = i, doc = inner, rest = UndoAnn rest })
+
+
+-- RENDERING
+
+
+{-| The tokens' text without their styles, as `renderShowS` and the JSON
+writer's `toJsonHelp` give it.
+-}
+renderText : Array Token -> String
+renderText tokens =
+    Array.foldl
+        (\token acc ->
+            when token is
+                TChar c ->
+                    Array.pushLast (String.fromChar c) acc
+
+                TText string ->
+                    Array.pushLast string acc
+
+                TLine i ->
+                    Array.pushLast (String.pushFirst '\n' (String.repeat i " ")) acc
+
+                TPush _ ->
+                    acc
+
+                TPop ->
+                    acc
+
+                TFail ->
+                    acc
+        )
+        []
+        tokens
+        |> String.join ""
+
+
+{-| `renderLazy`: each style pushed is laid over the one around it, and
+each push and pop writes the whole style in force, from a reset.
+-}
+renderAnsi : Array Token -> String
+renderAnsi tokens =
+    let
+        none =
+            { foreground = Nothing, underlined = False }
+
+        step token state =
+            when token is
+                TChar c ->
+                    { state | out = Array.pushLast (String.fromChar c) state.out }
+
+                TText string ->
+                    { state | out = Array.pushLast string state.out }
+
+                TLine i ->
+                    { state | out = Array.pushLast (String.pushFirst '\n' (String.repeat i " ")) state.out }
+
+                TPush style ->
+                    let
+                        current =
+                            Array.last state.styles |> Maybe.withDefault none
+
+                        new =
+                            { foreground =
+                                when style.foreground is
+                                    Just _ ->
+                                        style.foreground
+
+                                    Nothing ->
+                                        current.foreground
+                            , underlined = style.underlined || current.underlined
+                            }
+                    in
+                    { out = Array.pushLast (sgr new) state.out, styles = Array.pushLast new state.styles }
+
+                TPop ->
+                    let
+                        styles =
+                            Array.dropLast 1 state.styles
+                    in
+                    { out = Array.pushLast (sgr (Array.last styles |> Maybe.withDefault none)) state.out, styles = styles }
+
+                TFail ->
+                    state
+    in
+    (Array.foldl step { out = [], styles = [ none ] } tokens).out
+        |> String.join ""
+
+
+{-| `setSGRCode` of the style: a reset, then the foreground, then the
+underlining.
+-}
+sgr : Style -> String
+sgr style =
+    let
+        color =
+            when style.foreground is
+                Just { vivid, color = c } ->
+                    if vivid then
+                        ";" ++ String.fromInt (90 + c)
+
+                    else
+                        ";" ++ String.fromInt (30 + c)
+
+                Nothing ->
+                    ""
+
+        under =
+            if style.underlined then
+                ";4"
+
+            else
+                ""
+    in
+    "\u{001B}[0" ++ color ++ under ++ "m"

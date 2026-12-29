@@ -1,0 +1,86 @@
+module Geng.Front.Canonicalize.Binops exposing (Step(..), run)
+
+{-| `Canonicalize.Binops`: a flat chain of operators made a tree by their
+precedence and associativity.
+
+@docs Step, run
+
+-}
+
+import Geng.Front.Canonical as Can
+import Geng.Front.Canonicalize.Environment as Env
+import Geng.Front.Canonicalize.Error as Error exposing (Error)
+import Geng.Front.Result as R
+
+
+{-| -}
+type Step
+    = Done Can.Expr
+    | More { pairs : Array { expr : Can.Expr, op : Env.Binop }, final : Can.Expr }
+    | Clash { left : Env.Binop, right : Env.Binop }
+
+
+{-| -}
+run : Can.Region -> Step -> R.Result w Error Can.Expr
+run overallRegion step =
+    when step is
+        Done expr ->
+            R.ok expr
+
+        More m ->
+            when Array.popFirst m.pairs is
+                Nothing ->
+                    R.ok m.final
+
+                Just split ->
+                    run overallRegion (toBinopStep (toBinop split.first.op split.first.expr) split.first.op split.rest m.final)
+
+        Clash c ->
+            R.throw (Error.Binop { region = overallRegion, name = c.left.op, name2 = c.right.op })
+
+
+toBinopStep : (Can.Expr -> Can.Expr) -> Env.Binop -> Array { expr : Can.Expr, op : Env.Binop } -> Can.Expr -> Step
+toBinopStep makeBinop rootOp middle final =
+    when Array.popFirst middle is
+        Nothing ->
+            Done (makeBinop final)
+
+        Just split ->
+            let
+                expr =
+                    split.first.expr
+
+                op =
+                    split.first.op
+            in
+            if op.precedence < rootOp.precedence then
+                More { pairs = Array.pushFirst { expr = makeBinop expr, op = op } split.rest, final = final }
+
+            else if op.precedence > rootOp.precedence then
+                when toBinopStep (toBinop op expr) op split.rest final is
+                    Done newLast ->
+                        Done (makeBinop newLast)
+
+                    More m ->
+                        toBinopStep makeBinop rootOp m.pairs m.final
+
+                    Clash c ->
+                        Clash c
+
+            else
+                when { root = rootOp.associativity, this = op.associativity } is
+                    { root = Can.Left, this = Can.Left } ->
+                        toBinopStep (\right -> toBinop op (makeBinop expr) right) op split.rest final
+
+                    { root = Can.Right, this = Can.Right } ->
+                        toBinopStep (\right -> makeBinop (toBinop op expr right)) op split.rest final
+
+                    _ ->
+                        Clash { left = rootOp, right = op }
+
+
+toBinop : Env.Binop -> Can.Expr -> Can.Expr -> Can.Expr
+toBinop binop left right =
+    Can.at
+        { start = left.region.start, end = right.region.end }
+        (Can.Binop { op = binop.op, target = binop.target, annotation = binop.annotation, left = left, right = right })

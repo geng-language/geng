@@ -1,0 +1,30 @@
+-- TYPE MISMATCH ------------------------------------------------- src/Main.geng
+
+This function cannot handle the argument sent through the (|>) pipe:
+
+105|         raced shape acks open
+106|>            |> Task.andThen
+107|>                (\g ->
+108|>                    when g.item is
+109|>                        Nothing ->
+110|>                            loop shape acks (Array.keepIf (\o -> o.index /= g.from) open) got
+111|>
+112|>                        Just _ ->
+113|>                            loop shape acks open (Array.update g.fromx (\n -> n + 1) got)
+114|>                )
+
+The argument is:
+
+    Task x Got
+
+But (|>) is piping it to a function that expects:
+
+    Task x { c | from : Int, fromx : Int, item : Maybe a }
+
+Hint: Seems like a record field typo. Maybe fromx should be from?
+
+Hint: Can more type annotations be added? Type annotations always help me give
+more specific messages, and I think they could help a lot in this case!
+
+
+Detected problems in 1 module.

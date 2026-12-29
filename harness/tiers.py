@@ -33,7 +33,7 @@ from dataclasses import dataclass, field
 # Each family: its main target, and the gates that hold only it. `run:T` and
 # `optimize:T` name one target of a split gate.
 FAMILIES: dict[str, dict[str, list[str]]] = {
-    "js": {"main": ["run:geng-hs", "optimize:geng-hs"], "own": ["browser", "run:geng-hs-node20"]},
+    "js": {"main": ["run:geng-hs", "optimize:geng-hs"], "own": ["browser", "js", "run:geng-hs-node20"]},
     "beam": {"main": ["run:geng-beam", "optimize:geng-beam"], "own": ["beam"]},
     "c": {"main": ["run:geng-c", "optimize:geng-c"], "own": ["native", "embed", "run:geng-c-windows"]},
 }
@@ -53,6 +53,9 @@ WORDS: dict[str, list[str]] = {
     **{name: [*f["main"], *f["own"]] for name, f in FAMILIES.items()},
     "common": COMMON,
     "passes": [*COMMON, *PASS_TARGETS],
+    # The compiler is a Geng program that builds itself, natively: its own
+    # sources, and what it is built through, are held to the bootstrap too.
+    "compiler": [*COMMON, "suites", "reports", "stage0"],
 }
 
 # (patterns, what they need, why). The first rule a path matches is the one
@@ -87,24 +90,29 @@ RULES: list[tuple[list[str], list[str], str]] = [
       "harness/test_tiers.py"], ["tiers"], "the gate runner itself"),
     (["harness/run.py"], ["common"], "the corpus runner"),
     # The backends.
-    (["internal/c-backend/runtime/*"], ["c", "run:geng-c-gc", "run:geng-c-gcc"], "the C runtime"),
-    (["internal/c-backend/*"], ["c"], "the C backend"),
-    (["internal/beam-backend/*"], ["beam"], "the BEAM backend"),
-    (["internal/core-wire/*", "schema/*", "compiler/compiler/src/Core/Wire*"],
-     ["common", "wire", "run:geng-hs-wire", "run:geng-hs-staged", "cache"],
+    (["internal/c-backend/runtime/*"], ["c", "stage0", "run:geng-c-gc", "run:geng-c-gcc"],
+     "the C runtime, the compiler's own too"),
+    (["internal/c-backend/*"], ["c", "stage0"], "the C backend, which builds the compiler"),
+    (["internal/beam-backend/*"], ["beam", "suites"], "the BEAM backend"),
+    (["internal/js-backend/*"], ["js"], "the JavaScript backend"),
+    (["internal/core-wire/*", "schema/*"],
+     ["compiler", "wire", "run:geng-hs-wire", "run:geng-hs-staged", "cache"],
      "the Core wire format every Geng backend reads"),
-    (["internal/refine/*", "internal/sat/*"], ["refine", "oracle", "suites"], "the refinement checker"),
-    (["internal/own/*"], ["own", "suites"], "the ownership checker"),
+    (["internal/refine/*", "internal/sat/*"], ["refine", "oracle", "reports", "suites"], "the refinement checker"),
+    (["internal/own/*"], ["own", "reports", "suites"], "the ownership checker"),
     # The compiler.
-    (["compiler/compiler/src/Generate/*"], ["js"], "the JavaScript backend"),
-    (["compiler/compiler/src/Core/Pass/*", "compiler/compiler/src/Core/Pass.hs"], ["passes"], "a Core pass"),
-    (["compiler/help/*", "compiler/src/Help/*", "compiler/src/Docs/*", "compiler/terminal/Docs.hs"],
-     ["docs", "common"], "geng help and the documentation commands"),
-    (["compiler/compiler/src/Parse/*"], ["common", "fmt", "fmt-fuzz"],
-     "the parser, whose syntax the formatter's fuzzers hold"),
+    (["internal/passes/*"], ["passes", "compiler", "js"], "a Core pass"),
     (["compiler/browse-tests/*"], ["suites"], "geng doc --browse's suites"),
+    (["compiler/help/*", "compiler/src/Help/*", "compiler/src/Docs/*", "compiler/browse*",
+      "internal/front/src/Geng/Front/Doc*"],
+     ["docs", "compiler"], "geng help and the documentation commands"),
+    (["internal/front/src/Geng/Front/Parser/*"], ["compiler", "fmt", "fmt-fuzz"],
+     "the parser, whose syntax the formatter's fuzzers hold"),
+    (["internal/front/*", "internal/solve/*"], ["compiler"], "the front end"),
     (["compiler/simulate/*"], ["simulation", "run:geng-hs-sim"], "the simulator"),
-    (["compiler/*"], ["common", "suites"], "the compiler"),
+    (["compiler/host-tests/*"], ["native"], "the native host's modules against node's"),
+    (["compiler/native/*"], ["compiler", "native"], "the native host"),
+    (["compiler/*"], ["compiler"], "the compiler"),
     # The standard packages: a package's externs are its backend's.
     (["std/*.js"], ["js", "suites"], "JavaScript externs"),
     (["std/*.erl"], ["beam", "suites"], "BEAM externs"),
@@ -116,6 +124,7 @@ RULES: list[tuple[list[str], list[str], str]] = [
     (["std/simulation/*"], ["simulation", "run:geng-hs-sim", "suites"], "the simulation package"),
     (["std/protobuf/*"], ["proto", "suites"], "the protobuf package"),
     (["std/format/*", "tools/format/*"], ["fmt", "suites"], "the formatter"),
+    (["std/core/*"], ["compiler", "docs"], "core, which every backend and the compiler compile"),
     (["std/*"], ["common", "suites", "docs"], "a standard package every backend compiles"),
     (["tools/coverage/*"], ["suites"], "the coverage tool"),
 ]  # fmt: skip

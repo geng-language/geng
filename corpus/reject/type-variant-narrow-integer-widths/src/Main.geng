@@ -1,0 +1,58 @@
+module Main exposing (results)
+
+{-| `accept/narrow-integer-widths`, shortened, with one token changed so that it
+is refused with TYPE MISMATCH: “Exponentiation does not work with this
+value”. Its report runs code of the binary's reports that no other case runs
+(`m4-self-host.md` §SH56, Dnene214).
+-}
+
+import Bitwise exposing (Bits)
+import Math
+import Int16
+import Int8
+import UInt16
+import UInt8
+
+
+poly : Num a => a -> a
+poly x =
+    x + 200
+
+
+arithmetic : (Num a, Integral a, Inspect a) => a -> a -> String
+arithmetic a b =
+    inspect
+        [ a + b
+        ]
+
+
+shifts : (Bits a, Inspect a) => a -> String
+shifts a =
+    inspect
+        [ Bitwise.shiftLeftBy 1 a
+        ]
+
+
+logical : (Bits a, Inspect a) => a -> a -> String
+logical a b =
+    inspect [ Bitwise.and a b, Bitwise.or a b, Bitwise.xor a b, Bitwise.complement a ]
+
+
+describe : UInt8 -> String
+describe n =
+    when n is
+        0 ->
+            "the minimum"
+
+        0xFF ->
+            "the maximum"
+
+        _ ->
+            "neither"
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "Int8 bounds", value = inspect [ Int8.minValue, Int8.maxValue, (-128 : Int8), (127 : Int8), (0x7F : Int8) ] }
+    , { name = "UInt8 wraps", value = inspect [ (255 : UInt8) + 1, (0 : UInt8) - 1, (16 : UInt8) * 16, negate (1 : UInt8), (2 : UInt8) ^ [ 1 ] ] }
+    ]

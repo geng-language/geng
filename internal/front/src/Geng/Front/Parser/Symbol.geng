@@ -1,0 +1,113 @@
+module Geng.Front.Parser.Symbol exposing
+    ( hasTypeEnds
+    , isBinopChar
+    , operator
+    , refuseHasType
+    )
+
+{-| `Parse/Symbol.hs` (geng-lang `m4-self-host.md` §SH54): operators, and
+the lone `:` that is not one (D358).
+
+@docs operator, hasTypeEnds, refuseHasType, isBinopChar
+
+-}
+
+import Bytes exposing (Bytes)
+import Geng.Front.Parser.Error as E
+import Geng.Front.Parser.Primitives as P
+
+
+{-| An operator, refusing the five that are syntax: `.` having consumed
+nothing, the others having consumed. -}
+operator : (Int -> Int -> x) -> (E.BadOperator -> Int -> Int -> x) -> P.Parser x String
+operator toExpectation toError =
+    P.Parser
+        (\state ->
+            let
+                newPos =
+                    chompOps state.src state.pos state.end
+            in
+            if state.pos == newPos then
+                P.Eerr { row = state.row, col = state.col, toError = toExpectation }
+
+            else
+                when P.slice state.src state.pos newPos is
+                    "." ->
+                        P.Eerr { row = state.row, col = state.col, toError = toError E.BadDot }
+
+                    "|" ->
+                        P.Cerr { row = state.row, col = state.col, toError = toError E.BadPipe }
+
+                    "->" ->
+                        P.Cerr { row = state.row, col = state.col, toError = toError E.BadArrow }
+
+                    "=" ->
+                        P.Cerr { row = state.row, col = state.col, toError = toError E.BadEquals }
+
+                    ":" ->
+                        P.Cerr { row = state.row, col = state.col, toError = toError E.BadHasType }
+
+                    op ->
+                        P.Cok { value = op, state = { state | pos = newPos, col = state.col + (newPos - state.pos) } }
+        )
+
+
+isHasType : Bytes -> Int -> Int -> Bool
+isHasType src pos end =
+    pos < end && P.byteAt src pos == 0x3A && not (pos + 1 < end && isBinopChar (P.byteAt src (pos + 1)))
+
+
+{-| Fail having consumed nothing if a lone `:` is next, so that an
+expression ends in front of it. -}
+hasTypeEnds : (Int -> Int -> x) -> P.Parser x {}
+hasTypeEnds toExpectation =
+    P.Parser
+        (\state ->
+            if isHasType state.src state.pos state.end then
+                P.Eerr { row = state.row, col = state.col, toError = toExpectation }
+
+            else
+                P.Eok { value = {}, state = state }
+        )
+
+
+{-| Refuse a lone `:` where no annotation can follow. -}
+refuseHasType : (E.BadOperator -> Int -> Int -> x) -> P.Parser x {}
+refuseHasType toError =
+    P.Parser
+        (\state ->
+            if isHasType state.src state.pos state.end then
+                P.Cerr { row = state.row, col = state.col, toError = toError E.BadHasType }
+
+            else
+                P.Eok { value = {}, state = state }
+        )
+
+
+chompOps : Bytes -> Int -> Int -> Int
+chompOps src pos end =
+    if pos < end && isBinopChar (P.byteAt src pos) then
+        chompOps src (pos + 1) end
+
+    else
+        pos
+
+
+{-| One of `+-/*=.<>:&|^?%!`. -}
+isBinopChar : Int -> Bool
+isBinopChar word =
+    word == 0x2B
+        || word == 0x2D
+        || word == 0x2F
+        || word == 0x2A
+        || word == 0x3D
+        || word == 0x2E
+        || word == 0x3C
+        || word == 0x3E
+        || word == 0x3A
+        || word == 0x26
+        || word == 0x7C
+        || word == 0x5E
+        || word == 0x3F
+        || word == 0x25
+        || word == 0x21

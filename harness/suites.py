@@ -287,11 +287,20 @@ SUITES = [
     # 549 since releasing.md §RL22.18: Runtime.built is every runtime isBuilt
     # says yes to, linux and windows included, and builtNames says so.
     # 552 since releasing.md Dnene176: a name may hold ~, a host may not, and
-    # escapePath gives ~ as _t.
+    # escapePath gives ~ as _t. 555 since m4-lemmas.md §LM13: `@trusted` on an
+    # annotated value, refused without an annotation and on a custom type.
+    # 559 since m4-lemmas.md §LM20: `@lemma` on an annotated value, with no
+    # name on its answer, then `@trusted`, and refused before another
+    # attribute and on a custom type. 561 since §LM24: a measure's call of
+    # several arguments in a predicate, and one that ends before a `-`. 562
+    # since §LM29: another module's, qualified. 570 since §LM47:
+    # `@proofBudget(n)` on an annotated value, then `@lemma`, then
+    # `@candidate`, and refused as a fraction, with no number, without an
+    # annotation, before `@measure` and on a custom type.
     Suite(
         "compiler",
         "std/compiler/tests",
-        [Run("Main", {"passed": 552, "failed": 0})],
+        [Run("Main", {"passed": 570, "failed": 0})],
         beam=True,
         native=True,
     ),
@@ -356,11 +365,28 @@ SUITES = [
     # `answersParam`, `piped` and `constructorCall` sixteen (review §8.7).
     # 317 since §WR92: an atom with no word, `substitute` at a compound atom,
     # and `productsHold`, eight (R19b-d). 318 since 2026-12-03: `str_length`
-    # is read as `String.count` (stdlib-refinements.md §SR12).
-    Suite("refine", "internal/refine/tests", [Run("Main", {"passed": 318, "failed": 0})], beam=True, native=True),
+    # is read as `String.count` (stdlib-refinements.md §SR12). 319 on
+    # `proofs` since §LM42: a binder named as a fold's turns is the checker's
+    # (m4-lemmas.md). 335 since §LM44: `Test.Sequence`, 16, what a sequence
+    # holds reduced to Omega; 342 with its step 2, an equality's atom defined
+    # both ways, seven; 344 with step 3, `pushFirst`'s reads, two; 346 with
+    # step 4, an append's being `Bytes` or not, two; 351 with step 5, `get`'s
+    # answer, five; 352 with §LM45, ors a failure does not depend on split
+    # once, one; 353 with §LM46, an or a choice cut down failing by that
+    # choice, one; 357 with §LM47, a definition's own budget, four; 365
+    # with §LM48, the length of a sequence a predicate makes, eight; 368
+    # with §LM49, a fold measure of what a fold has visited carried to a
+    # call, three; 371 with §LM50, a measure's own atom held to no range,
+    # three; 372 with §LM51, a counting measure's atom held at least 0, one.
+    Suite("refine", "internal/refine/tests", [Run("Main", {"passed": 372, "failed": 0})], beam=True, native=True),
     # The ownership checker's table of primitives held to Geng.Core.Prim
     # both ways (review-2026-11-21 O3, m4-own.md §OW43).
     Suite("own", "internal/own/tests", [Run("Main", {"passed": 1, "failed": 0})], beam=True, native=True),
+    # The passes': each of the lint's rules shown to find what breaks it
+    # (review-2026-11-21 §8.5), and every primitive's code pinned (core.md
+    # C13). The compiler in Haskell held both in its own tests, which no gate
+    # ran (m4-self-host.md §SH94).
+    Suite("passes", "internal/passes/tests", [Run("Main", {"passed": 27, "failed": 0})]),
     # The BEAM backend's own (review-2026-11-21 E6): `Geng.Beam.Range`, which
     # the corpus reaches only through whole programs.
     Suite("beam-backend", "internal/beam-backend/tests", [Run("Main", {"passed": 15, "failed": 0})], beam=True, native=True),
@@ -422,6 +448,12 @@ SUITES = [
     Suite("browse", "compiler/browse-tests", [Run("BrowseTests", {"passed": 44, "failed": 0})], beam=True, native=True, beam_reachable=True),
     Suite("browse-pty", "compiler/browse-tests", [Run("pty.py", {"passed": 11, "failed": 0})], kind="pty"),
     Suite("node", "std/node/tests", [Run("Main", {"passed": 36, "failed": 0})]),
+    Suite(
+        "node-console",
+        "std/node/integration-tests/console",
+        [Run("Main", {"passed": 3, "failed": 0}, output="bin/app", script="test/requests.mjs")],
+        kind="node-test",
+    ),
     Suite(
         "node-file-system",
         "std/node/integration-tests/file-system",
@@ -542,6 +574,10 @@ SUITES = [
         beam=True,
         native=True,
     ),
+    # The package's own suite on every target, and then its answers against
+    # zlib's: 25,625 questions on node and natively (m4-self-host.md §SH84).
+    Suite("compression", "std/compression/tests", [Run("Main", {"passed": 59, "failed": 0})], beam=True, native=True),
+    Suite("compression-zlib", "std/compression/tests/zlib", [Run("run.py", {"questions": 25625, "wrong": 0})], kind="zlib"),
     Suite(
         "toml",
         "std/toml/tests",
@@ -583,8 +619,11 @@ SUITES = [
         "std/format/tests",
         # 404 since geng-doc.md Dnene128: `Classes/MethodDoc`. 405 since
         # syntax.md Dnene139: `NegativePatterns/`. 406 since releasing.md
-        # §RL22.26 (Dgmk100): `PatternsAndLiterals/RawControlCharacters`.
-        [Run("Main", {"passed": 406, "failed": 0})],
+        # §RL22.26 (Dgmk100): `PatternsAndLiterals/RawControlCharacters`. 407
+        # since m4-lemmas.md §LM13: `Attributes/TrustedAttribute`. 408 since
+        # §LM20: `Attributes/LemmaAttribute`. 409 since §LM47:
+        # `Attributes/ProofBudgetAttribute`.
+        [Run("Main", {"passed": 409, "failed": 0})],
     ),
     # The formatter's CLI, whose suite spawns the built app as `../app`: the
     # modes that write files, `--diff`, `--show`, `--remove-unused-imports`
@@ -593,11 +632,13 @@ SUITES = [
     # removed import are refused and gone, and TrailingCommentChain's kept
     # comment sits on its own row. 91 from 2026-11-07: FieldRefinementUsage,
     # an import a record field's predicate uses and a comment after that
-    # signature, both of which the cut lost before (Dnene15).
+    # signature, both of which the cut lost before (Dnene15). 92 since
+    # m4-lemmas.md §LM24: LemmaTrustedShift, a lemma's `@trusted` row moved
+    # with the rest, which the cut left behind since §LM20.
     Suite(
         "format-cli",
         "tools/format/tests",
-        [Run("Main", {"passed": 91, "failed": 0})],
+        [Run("Main", {"passed": 92, "failed": 0})],
         kind="unit-node",
         prebuild=[("tools/format", "Main", "app")],
     ),
@@ -702,7 +743,7 @@ SUITES += [
 # project is a member of puritty's workspace; `derive` gives it a Geng range
 # and `vt` by path for the BEAM and natively.
 PURITTY = Path(os.environ.get("GENG_PURITTY", str(Path.home() / "prj" / "puritty")))
-SUITES.append(Suite("vt", str(PURITTY / "vt" / "tests"), [Run("Main", {"passed": 269, "failed": 0})], beam=True, native=True, outside=True))
+SUITES.append(Suite("vt", str(PURITTY / "vt" / "tests"), [Run("Main", {"passed": 271, "failed": 0})], beam=True, native=True, outside=True))
 
 # Each suite marked `beam`, again, for the BEAM (D459), and each marked
 # `native`, again, as a native executable (D759).
@@ -860,7 +901,6 @@ def reachable_copy(suite: Suite, roots: list[Path], out: Path) -> list[Path]:
 def env(report: Path | None = None) -> dict[str, str]:
     e = dict(os.environ)
     e["PATH"] = f"{DEVBOX_BIN}{os.pathsep}{e.get('PATH', '')}"
-    e["GENG_BIN"] = str(FORK / "geng")
     e["GENG_STD"] = str(REPO / "std")
     e["NO_COLOR"] = "1"
     if report is not None:
@@ -931,6 +971,10 @@ def counts(kind: str, output: str) -> dict[str, int]:
     elif kind == "simulate":
         found["passed"] = len(re.findall(r"^.*: passed, .*$", output, re.M))
         found["failed"] = len(re.findall(r"^-- SIMULATION FAILED: ", output, re.M))
+    elif kind == "zlib":
+        m = re.search(r"compression: (\d+) questions, (\d+) wrong", output)
+        if m:
+            found["questions"], found["wrong"] = int(m[1]), int(m[2])
     elif kind == "toml-test":
         for m in re.finditer(r"^\s*(\w+) tests: (\d+) passed,\s+(\d+) failed", output, re.M):
             found[f"{m.group(1)} passed"] = int(m.group(2))
@@ -968,7 +1012,7 @@ def run_suite(suite: Suite, verbose: bool) -> tuple[Suite, bool, list[str], floa
         # A native application is built as a native suite is.
         native = 'target = "native"' in (REPO / where / "geng.toml").read_text()
         build = subprocess.run(
-            [str(DEVBOX_BIN / "node"), str(FORK / "app"), "make", module, f"--output={output}", *OPTIMIZE],
+            [str(FORK / "app"), "make", module, f"--output={output}", *OPTIMIZE],
             cwd=REPO / where,
             env=native_env(env(report)) if native else env(report),
             capture_output=True,
@@ -995,6 +1039,8 @@ def run_suite(suite: Suite, verbose: bool) -> tuple[Suite, bool, list[str], floa
         return run_geng_test(suite, project, verbose, start)
     if suite.kind == "pty":
         return run_pty(suite, project, work, verbose, start)
+    if suite.kind == "zlib":
+        return run_zlib(suite, project, verbose, start)
     if suite.kind == "simulate":
         return run_simulate(suite, project, verbose, start)
     for run in suite.runs:
@@ -1003,7 +1049,7 @@ def run_suite(suite: Suite, verbose: bool) -> tuple[Suite, bool, list[str], floa
         report = work / f"{run.module}.unspecialized"
         report.unlink(missing_ok=True)
         build = subprocess.run(
-            [str(DEVBOX_BIN / "node"), str(FORK / "app"), "make", run.module, f"--output={exe}", *OPTIMIZE],
+            [str(FORK / "app"), "make", run.module, f"--output={exe}", *OPTIMIZE],
             cwd=project,
             env=native_env(env(report)) if suite.kind in ("native", "unit-node-native") else env(report),
             capture_output=True,
@@ -1116,6 +1162,24 @@ def run_pty(suite: Suite, project: Path, work: Path, verbose: bool, start: float
     return suite, ok, lines, time.monotonic() - start
 
 
+def run_zlib(suite: Suite, project: Path, verbose: bool, start: float) -> tuple[Suite, bool, list[str], float]:
+    """A `zlib` suite: the project's own `run.py`, which builds its programs and
+    says how many answers were wrong."""
+    run = suite.runs[0]
+    cmd = ["systemd-run", "--user", "--scope", "-q", "-p", f"MemoryMax={BEAM_MEMORY}", "-p", "MemorySwapMax=0", sys.executable, run.module]
+    # clang under UBSan as a native suite's, and not GENG_MONO_STRICT, which the
+    # node program would be held to as well
+    asked = native_env(env())
+    del asked["GENG_MONO_STRICT"]
+    result = subprocess.run(cmd, cwd=project, env=asked, capture_output=True, text=True, timeout=600)
+    output = result.stdout + result.stderr
+    ok = result.returncode == 0 and counts(suite.kind, output) == run.expected
+    lines = [f"{run.module}: " + ", ".join(f"{k} {n}" for k, n in counts(suite.kind, output).items())]
+    if verbose or not ok:
+        lines += ["    " + l for l in output.splitlines()[-60:]]
+    return suite, ok, lines, time.monotonic() - start
+
+
 def run_simulate(suite: Suite, project: Path, verbose: bool, start: float) -> tuple[Suite, bool, list[str], float]:
     """A `simulate` suite: its recordings' module is checked against what
     `record.py` writes from them, then `geng simulate` runs the module's
@@ -1131,7 +1195,7 @@ def run_simulate(suite: Suite, project: Path, verbose: bool, start: float) -> tu
         cmd = [
             "systemd-run", "--user", "--scope", "-q",
             "-p", f"MemoryMax={BEAM_MEMORY}", "-p", "MemorySwapMax=0",
-            str(DEVBOX_BIN / "node"), str(FORK / "app"), "simulate", run.module, *run.args,
+            str(FORK / "app"), "simulate", run.module, *run.args,
         ]
         result = subprocess.run(cmd, cwd=project, env=env(), capture_output=True, text=True, timeout=900)
         output = result.stdout + result.stderr
@@ -1158,7 +1222,7 @@ def run_geng_test(suite: Suite, project: Path, verbose: bool, start: float) -> t
     lines: list[str] = []
     ok = True
     for run in suite.runs:
-        cmd = [str(DEVBOX_BIN / "node"), str(FORK / "app"), "test", *run.args]
+        cmd = [str(FORK / "app"), "test", *run.args]
         if suite.name.endswith(("-beam", "-native")):
             cmd = ["systemd-run", "--user", "--scope", "-q", "-p", f"MemoryMax={BEAM_MEMORY}", "-p", "MemorySwapMax=0", *cmd]
         result = subprocess.run(cmd, cwd=project, env=env(), capture_output=True, text=True, timeout=900)

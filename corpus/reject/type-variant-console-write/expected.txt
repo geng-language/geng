@@ -1,0 +1,32 @@
+-- TYPE MISMATCH ------------------------------------------------- src/Main.geng
+
+The right side of (|>) needs to be a function so I can pipe arguments to it!
+
+15|     [ Console.write "one write, "
+16|     ]
+17|>        |> Task.sequence
+18|>        /= Task.map (\_ -> {})
+
+But instead of a function, I am seeing:
+
+    Bool
+
+-- TYPE MISMATCH ------------------------------------------------- src/Main.geng
+
+I need both sides of (/=) to be the same type:
+
+17|>        |> Task.sequence
+18|>        /= Task.map (\_ -> {})
+
+The left side of (/=) is:
+
+    Array (Task x1 a1) -> Task x1 (Array a1)
+
+But the right side is:
+
+    Task x a -> Task x {}
+
+Different types can never be equal though! Which side is messed up?
+
+
+Detected problems in 1 module.

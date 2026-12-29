@@ -1,0 +1,665 @@
+module FileSystem.Path exposing
+    ( Path
+    --
+    , append
+    , appendPosixString
+    , appendWin32String
+    --
+    , empty
+    --
+    , filenameWithExtension
+    , fromPosixString
+    , fromWin32String
+    , join
+    , parentPath
+    , prepend
+    , prependPosixString
+    , prependWin32String
+    , toPosixString
+    , toWin32String
+    )
+
+{-| A path represents the location of a file or directory in a filesystem.
+
+@docs Path
+
+## Constructors
+
+@docs empty, fromPosixString, toPosixString, fromWin32String, toWin32String
+
+## Query
+
+@docs filenameWithExtension, parentPath
+
+## Manipulation
+
+@docs append, appendPosixString, appendWin32String, prepend, prependPosixString, prependWin32String, join
+-}
+
+
+{-| A cross-platform representation of a filesystem path.
+
+If `root` is empty, it means that the path is relative to the working directory.
+On posix-compatible systems (Linux, Mac...), the root value is "/" if not empty.
+On Windows, the root refers to the specific disk that the path applies to.
+
+`filename` (and `extension`) refers to the last part of a path. It can still
+represent a directory.
+
+-}
+type alias Path =
+    { root : String
+    , directory : Array String
+    , filename : String
+    , extension : String
+    }
+
+
+{-| The empty [Path](#Path). Normally treated as the current directory.
+-}
+empty : Path
+empty =
+    { root = ""
+    , directory = []
+    , filename = ""
+    , extension = ""
+    }
+
+
+{-| Build a [Path](#Path) from a `String`. The `String` should represent a Posix-compatible path.
+-}
+fromPosixString : String -> Path
+fromPosixString string =
+    parse "/" (startsWithDot False string) (partsPosix (normalizePosix string))
+
+
+{-| String representation of a [Path](#Path) for Posix systems.
+-}
+toPosixString : Path -> String
+toPosixString path =
+    if path == empty then
+        "."
+
+    else
+        -- A Windows root is kept, its separators written `/`.
+        String.replace "\\" "/" path.root ++ String.join "/" (names path)
+
+
+{-| Build a [Path](#Path) from a `String`. The `String` should represent a Windows-compatible path.
+-}
+fromWin32String : String -> Path
+fromWin32String string =
+    parse "\\" (startsWithDot True string) (partsWin32 (normalizeWin32 string))
+
+
+{-| `String` representation of a [Path](#Path) for Windows.
+-}
+toWin32String : Path -> String
+toWin32String path =
+    if path == empty then
+        "."
+
+    else
+        path.root ++ String.join "\\" (names path)
+
+
+-- PARSING, as node's `path.posix` and `path.win32` do it
+
+
+names : Path -> Array String
+names path =
+    when filenameWithExtension path is
+        "" ->
+            path.directory
+
+        name ->
+            Array.pushLast name path.directory
+
+
+{-| What node's `parse` gives, but the name and its extension in one. -}
+type alias Parts =
+    { root : String, dir : String, base : String }
+
+
+{-| A leading `./` is kept as a `.` directory, as `node`'s package keeps it. -}
+parse : String -> Bool -> Parts -> Path
+parse separator dotted parts =
+    let
+        inside =
+            if String.startsWith parts.root parts.dir then
+                String.dropFirst (String.count parts.root) parts.dir
+
+            else
+                parts.dir
+
+        directory =
+            String.split separator inside |> Array.keepIf (\d -> d /= "")
+
+        named =
+            nameAndExtension parts.base
+    in
+    { root = parts.root
+    , directory =
+        if dotted then
+            Array.pushFirst "." directory
+
+        else
+            directory
+    , filename = named.filename
+    , extension = named.extension
+    }
+
+
+{-| Split at the last dot; a leading dot begins no extension, and `.` is no
+name. -}
+nameAndExtension : String -> { filename : String, extension : String }
+nameAndExtension base =
+    when String.lastIndexOf "." base is
+        Just i ->
+            if base == "." then
+                { filename = "", extension = "" }
+
+            else if i == 0 || base == ".." then
+                { filename = base, extension = "" }
+
+            else
+                { filename = String.takeFirst i base, extension = String.dropFirst (i + 1) base }
+
+        Nothing ->
+            { filename = base, extension = "" }
+
+
+startsWithDot : Bool -> String -> Bool
+startsWithDot windows string =
+    String.startsWith "./" string || (windows && String.startsWith ".\\" string)
+
+
+{-| `normalizeString`: empty names and `.` dropped, and `..` with the name
+before it, or kept where the path may go above where it starts. -}
+normalizeNames : { above : Bool, separator : String } -> Array String -> String
+normalizeNames { above, separator } all =
+    Array.foldl
+        (\name kept ->
+            if name == "" || name == "." then
+                kept
+
+            else if name /= ".." then
+                Array.pushLast name kept
+
+            else
+                when Array.last kept is
+                    Just last ->
+                        if last /= ".." then
+                            Array.dropLast 1 kept
+
+                        else if above then
+                            Array.pushLast name kept
+
+                        else
+                            kept
+
+                    Nothing ->
+                        if above then
+                            [ name ]
+
+                        else
+                            kept
+        )
+        []
+        all
+        |> String.join separator
+
+
+normalizePosix : String -> String
+normalizePosix path =
+    let
+        absolute =
+            String.startsWith "/" path
+
+        trailing =
+            String.endsWith "/" path
+
+        inside =
+            normalizeNames { above = not absolute, separator = "/" } (String.split "/" path)
+    in
+    if path == "" then
+        "."
+
+    else if inside == "" then
+        if absolute then
+            "/"
+
+        else if trailing then
+            "./"
+
+        else
+            "."
+
+    else
+        (if absolute then
+            "/"
+
+         else
+            ""
+        )
+            ++ inside
+            ++ (if trailing then
+                    "/"
+
+                else
+                    ""
+               )
+
+
+partsPosix : String -> Parts
+partsPosix path =
+    partsAfter (\c -> c == '/')
+        path
+        (if String.startsWith "/" path then
+            1
+
+         else
+            0
+        )
+
+
+{-| The directory and the last name of a path whose root is its first
+`rootEnd` characters. -}
+partsAfter : (Char -> Bool) -> String -> Int -> Parts
+partsAfter isSeparator path rootEnd =
+    let
+        chars =
+            String.toArray path
+
+        end =
+            lastWhere (not << isSeparator) rootEnd (Array.length chars - 1) chars
+
+        root =
+            String.takeFirst rootEnd path
+    in
+    if end < rootEnd then
+        { root = root, dir = root, base = "" }
+
+    else
+        let
+            start =
+                lastWhere isSeparator rootEnd end chars + 1
+        in
+        { root = root
+        , dir =
+            if start > rootEnd then
+                String.takeFirst (start - 1) path
+
+            else
+                root
+        , base = String.slice start (end + 1) path
+        }
+
+
+{-| The last index from `i` down to `low` whose character is one, or `low - 1`. -}
+lastWhere : (Char -> Bool) -> Int -> Int -> Array Char -> Int
+lastWhere isOne low i chars =
+    if i < low then
+        low - 1
+
+    else if at isOne i chars then
+        i
+
+    else
+        lastWhere isOne low (i - 1) chars
+
+
+{-| The first index from `i` whose character is one, or the length. -}
+firstWhere : (Char -> Bool) -> Int -> Array Char -> Int
+firstWhere isOne i chars =
+    if i >= Array.length chars || at isOne i chars then
+        i
+
+    else
+        firstWhere isOne (i + 1) chars
+
+
+at : (Char -> Bool) -> Int -> Array Char -> Bool
+at isOne i chars =
+    when Array.get i chars is
+        Just c ->
+            isOne c
+
+        Nothing ->
+            False
+
+
+isWin32Separator : Char -> Bool
+isWin32Separator c =
+    c == '/' || c == '\\'
+
+
+isDrive : Char -> Bool
+isDrive c =
+    (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')
+
+
+{-| Where the two names of `\\\\server\\share` begin and end, if the path
+begins with them. -}
+shareOf : Array Char -> Maybe { serverEnd : Int, share : Int, shareEnd : Int }
+shareOf chars =
+    let
+        serverEnd =
+            firstWhere isWin32Separator 2 chars
+
+        share =
+            firstWhere (not << isWin32Separator) serverEnd chars
+    in
+    if at isWin32Separator 0 chars && at isWin32Separator 1 chars && serverEnd > 2 && share < Array.length chars then
+        Just { serverEnd = serverEnd, share = share, shareEnd = firstWhere isWin32Separator share chars }
+
+    else
+        Nothing
+
+
+{-| What `path.win32.normalize` finds at the start: a device, how much of the
+path it and the root take, and whether the path is absolute; or the whole
+answer, for a share alone. -}
+type Win32Root
+    = Share String
+    | Root { device : Maybe String, end : Int, absolute : Bool }
+
+
+win32Root : String -> Array Char -> Win32Root
+win32Root path chars =
+    let
+        colon =
+            String.firstIndexOf ":" path |> Maybe.withDefault -1
+    in
+    if at isWin32Separator 0 chars then
+        if not (at isWin32Separator 1 chars) then
+            Root { device = Nothing, end = 1, absolute = True }
+
+        else
+            when shareOf chars is
+                Nothing ->
+                    Root { device = Nothing, end = 0, absolute = True }
+
+                Just { serverEnd, share, shareEnd } ->
+                    let
+                        server =
+                            String.slice 2 serverEnd path
+
+                        device =
+                            "\\\\" ++ server ++ "\\" ++ String.slice share shareEnd path
+                    in
+                    if server == "." || server == "?" then
+                        let
+                            possible =
+                                if colon >= 4 then
+                                    String.slice 4 (colon + 1) path
+
+                                else
+                                    ""
+                        in
+                        if isReserved (String.dropLast 1 possible) then
+                            Root { device = Just ("\\\\?\\" ++ possible), end = 4 + String.count possible, absolute = True }
+
+                        else
+                            Root { device = Just ("\\\\" ++ server), end = 4, absolute = True }
+
+                    else if shareEnd == Array.length chars then
+                        Share (device ++ "\\")
+
+                    else
+                        Root { device = Just device, end = shareEnd, absolute = True }
+
+    else if colon == 1 && at isDrive 0 chars then
+        if at isWin32Separator 2 chars then
+            Root { device = Just (String.takeFirst 2 path), end = 3, absolute = True }
+
+        else
+            Root { device = Just (String.takeFirst 2 path), end = 2, absolute = False }
+
+    else if colon > 0 && isReserved (String.takeFirst colon path) then
+        Root { device = Just (String.takeFirst (colon + 1) path), end = colon + 1, absolute = False }
+
+    else
+        Root { device = Nothing, end = 0, absolute = False }
+
+
+normalizeWin32 : String -> String
+normalizeWin32 path =
+    let
+        chars =
+            String.toArray path
+    in
+    if path == "" then
+        "."
+
+    else if Array.length chars == 1 then
+        if path == "/" then
+            "\\"
+
+        else
+            path
+
+    else
+        when win32Root path chars is
+            Share whole ->
+                whole
+
+            Root { device, end, absolute } ->
+                let
+                    inside =
+                        normalizeNames { above = not absolute, separator = "\\" }
+                            (String.split "/" (String.replace "\\" "/" (String.dropFirst end path)))
+
+                    trailing =
+                        at isWin32Separator (Array.length chars - 1) chars
+
+                    named =
+                        if inside == "" && not absolute then
+                            "."
+
+                        else
+                            inside
+
+                    tail =
+                        if named /= "" && trailing then
+                            named ++ "\\"
+
+                        else
+                            named
+
+                    tailChars =
+                        String.toArray (String.takeFirst 2 tail)
+
+                    -- a relative path that would now read as a drive's
+                    -- (CVE-2024-36139)
+                    readsAsDrive =
+                        (at isDrive 0 tailChars && at (\c -> c == ':') 1 tailChars)
+                            || Array.any (\i -> i == Array.length chars - 1 || at isWin32Separator (i + 1) chars) (String.indices ":" path)
+
+                    -- node asks this of the name before the colon, and with no
+                    -- colon of all but the last character
+                    reserved =
+                        when String.firstIndexOf ":" path is
+                            Just colon ->
+                                isReserved (String.takeFirst colon path)
+
+                            Nothing ->
+                                isReserved (String.dropLast 1 path)
+                in
+                if not absolute && device == Nothing && String.contains ":" path && readsAsDrive then
+                    ".\\" ++ tail
+
+                else if reserved then
+                    ".\\" ++ Maybe.withDefault "" device ++ tail
+
+                else
+                    Maybe.withDefault "" device
+                        ++ (if absolute then
+                                "\\"
+
+                            else
+                                ""
+                           )
+                        ++ tail
+
+
+partsWin32 : String -> Parts
+partsWin32 path =
+    let
+        chars =
+            String.toArray path
+
+        length =
+            Array.length chars
+
+        rootEnd =
+            if at isWin32Separator 0 chars then
+                when shareOf chars is
+                    Just { shareEnd } ->
+                        min length (shareEnd + 1)
+
+                    Nothing ->
+                        1
+
+            else if at isDrive 0 chars && at (\c -> c == ':') 1 chars then
+                if at isWin32Separator 2 chars then
+                    3
+
+                else
+                    2
+
+            else
+                0
+    in
+    partsAfter isWin32Separator path rootEnd
+
+
+isReserved : String -> Bool
+isReserved name =
+    Array.member (String.toUpper name) reservedNames
+
+
+reservedNames : Array String
+reservedNames =
+    [ "CON", "PRN", "AUX", "NUL" ]
+        ++ Array.mapAndFlatten
+            (\port -> Array.map (\n -> port ++ n) [ "1", "2", "3", "4", "5", "6", "7", "8", "9", "¹", "²", "³" ])
+            [ "COM", "LPT" ]
+
+
+{-| Return the filename and file extension for a [Path](#Path).
+
+    "/home/me/file.md"
+        |> fromPosixString
+        |> filenameWithExtension
+        -- returns "file.md"
+-}
+filenameWithExtension : Path -> String
+filenameWithExtension path =
+    if String.isEmpty path.extension then
+        path.filename
+
+    else
+        path.filename ++ "." ++ path.extension
+
+
+{-| Return a [Path](#Path) that represents the directory which holds the given [Path](#Path)
+
+    "/home/me/file.md"
+        |> fromPosixString
+        |> parentPath
+        -- returns (Just "/home/me")
+-}
+parentPath : Path -> Maybe Path
+parentPath path =
+    when Array.popLast path.directory is
+        Nothing ->
+            if filenameWithExtension path == "" then
+                Nothing
+
+            else
+                Just
+                    { path
+                        | filename = ""
+                        , extension = ""
+                    }
+
+        Just { last, initial } ->
+            let
+                -- The last directory read as a parse reads a name, at its
+                -- last dot, a leading dot not counting: split at every dot it
+                -- kept `archive.tar.gz` whole, where the parser gives
+                -- `archive.tar` and `gz` (node#82; geng-lang releasing.md
+                -- RL20, row 09). A directory holds no separator, so the POSIX
+                -- parse reads it for either format.
+                { filename, extension } =
+                    fromPosixString last
+            in
+            Just
+                { path
+                    | directory = initial
+                    , filename = filename
+                    , extension = extension
+                }
+
+
+{-| Join two paths by appending the first [Path](#Path) onto the second.
+-}
+append : Path -> Path -> Path
+append left right =
+    prepend right left
+
+
+{-| Convenience function. Converts String with [fromPosixString](#fromPosixString) before appending.
+-}
+appendPosixString : String -> Path -> Path
+appendPosixString str path =
+    prepend path (fromPosixString str)
+
+
+{-| Convenience function. Converts String with [fromWin32String](#fromWin32String) before appending.
+-}
+appendWin32String : String -> Path -> Path
+appendWin32String str path =
+    prepend path (fromWin32String str)
+
+
+{-| Join two paths by prepending the first [Path](#Path) onto the second.
+-}
+prepend : Path -> Path -> Path
+prepend left right =
+    { left
+        | directory =
+            left.directory
+                |> Array.pushLast (filenameWithExtension left)
+                |> Array.append right.directory
+                |> Array.keepIf (\dir -> dir /= "")
+        , filename = right.filename
+        , extension = right.extension
+    }
+
+
+{-| Convenience function. Converts String with [fromPosixString](#fromPosixString) before prepending.
+-}
+prependPosixString : String -> Path -> Path
+prependPosixString str path =
+    prepend (fromPosixString str) path
+
+
+{-| Convenience function. Converts String with [fromWin32String](#fromWin32String) before prepending.
+-}
+prependWin32String : String -> Path -> Path
+prependWin32String str path =
+    prepend (fromWin32String str) path
+
+
+{-| Join all paths in an `Array`.
+-}
+join : Array Path -> Path
+join paths =
+    when Array.popFirst paths is
+        Just { first, rest } ->
+            Array.foldl append first rest
+
+        Nothing ->
+            empty

@@ -1,0 +1,1449 @@
+module Geng.Pass.Quad exposing (report)
+
+{-| The quadratic shapes report (`m4-quadratic.md`, D1070): the shapes a
+quadratic is written in, over the Core the front end lowered, before any pass.
+It changes nothing. `GENG_QUAD_REPORT` writes a line for each site, tab
+separated: the check, the package, the module, the definition, where, and what
+it saw. `Core/Pass/Quad.hs`, rule for rule (`m4-self-host.md` §SH23); its
+comments give the checks, `rewalk`, `rewalk-fold`, `accwalk` and `forked`.
+
+-}
+
+import Dict exposing (Dict)
+import Geng.Core as Core exposing (Expr, QualName, Type)
+import Geng.Pass.Specialize as Specialize
+import Geng.Pass.Walk as Walk
+import Set exposing (Set)
+
+
+-- NAMES
+
+
+type Callee
+    = G QualName
+    | L String
+
+
+calleeKey : Callee -> String
+calleeKey c =
+    when c is
+        G q ->
+            "G" ++ Walk.qualKey q
+
+        L n ->
+            "L" ++ n
+
+
+key : QualName -> String
+key q =
+    q.home.module_ ++ "." ++ q.name
+
+
+{-| What the table says of core's functions: the arguments whose length each
+costs. -}
+seed : Dict String (Array Int)
+seed =
+    let
+        rows m fs ps =
+            Array.map (\f -> { k = m ++ "." ++ f, v = ps }) fs
+    in
+    Array.foldl (\r acc -> Dict.set r.k r.v acc)
+        Dict.empty
+        (Array.flatten
+            [ rows "Array" [ "map", "indexedMap", "keepIf", "indexedKeepIf", "mapAndKeepJust", "findFirst", "findLast", "member", "any", "all", "mapAndFlatten", "intersperse", "partition", "sortBy", "sortWith" ] [ 1 ]
+            , rows "Array" [ "foldl", "foldr", "indexedFoldl", "indexedFoldr", "set" ] [ 2 ]
+            , rows "Array" [ "reverse", "minimum", "maximum", "flatten", "sort" ] [ 0 ]
+            , rows "Array" [ "map2" ] [ 1, 2 ]
+            , rows "String" [ "count", "reverse", "words", "lines", "toUpper", "toLower", "toArray", "fromArray", "graphemes", "graphemeLength", "toInt", "toFloat" ] [ 0 ]
+            , rows "String" [ "join", "contains", "firstIndexOf", "lastIndexOf", "indices", "map", "keepIf", "split", "dropFirst", "takeFirst", "dropLast", "takeLast" ] [ 1 ]
+            , rows "String" [ "replace", "slice", "foldl", "foldr", "foldlGraphemes" ] [ 2 ]
+            , rows "Dict" [ "count", "keys", "values", "union", "intersect", "toArray" ] [ 0 ]
+            , rows "Dict" [ "map", "keepIf", "mapAndKeepJust", "partition" ] [ 1 ]
+            , rows "Dict" [ "foldl", "foldr" ] [ 2 ]
+            , rows "Set" [ "count", "union", "intersect", "toArray" ] [ 0 ]
+            , rows "Set" [ "map", "keepIf", "partition" ] [ 1 ]
+            , rows "Set" [ "foldl", "foldr" ] [ 2 ]
+            , rows "Bytes" [ "toString", "flatten", "fromString" ] [ 0 ]
+            ]
+        )
+
+
+{-| A function that hands a function the elements of a collection: where the
+function is, where the collection is, which of its parameters are the
+elements, and which is the accumulator. -}
+type alias Hof =
+    { fn : Int, coll : Int, elems : Array Int, acc : Maybe Int }
+
+
+hofs : Dict String Hof
+hofs =
+    let
+        rows m fs h =
+            Array.map (\f -> { k = m ++ "." ++ f, v = h }) fs
+    in
+    Array.foldl (\r acc -> Dict.set r.k r.v acc)
+        Dict.empty
+        (Array.flatten
+            [ rows "Array" [ "foldl", "foldr" ] { fn = 0, coll = 2, elems = [ 0 ], acc = Just 1 }
+            , rows "Array" [ "indexedFoldl", "indexedFoldr" ] { fn = 0, coll = 2, elems = [ 1 ], acc = Just 2 }
+            , rows "Array" [ "map", "keepIf", "mapAndKeepJust", "any", "all", "findFirst", "findLast", "mapAndFlatten", "partition" ] { fn = 0, coll = 1, elems = [ 0 ], acc = Nothing }
+            , rows "Array" [ "indexedMap", "indexedKeepIf" ] { fn = 0, coll = 1, elems = [ 1 ], acc = Nothing }
+            , rows "Dict" [ "foldl", "foldr" ] { fn = 0, coll = 2, elems = [ 0, 1 ], acc = Just 2 }
+            , rows "Dict" [ "map", "keepIf", "mapAndKeepJust", "any", "all" ] { fn = 0, coll = 1, elems = [ 0, 1 ], acc = Nothing }
+            , rows "Set" [ "foldl", "foldr" ] { fn = 0, coll = 2, elems = [ 0 ], acc = Just 1 }
+            , rows "String" [ "foldl", "foldr" ] { fn = 0, coll = 2, elems = [ 0 ], acc = Just 1 }
+            ]
+        )
+
+
+{-| Functions whose result is a part of an argument. -}
+shrinkers : Dict String Int
+shrinkers =
+    let
+        rows m fs i =
+            Array.map (\f -> { k = m ++ "." ++ f, v = i }) fs
+    in
+    Array.foldl (\r acc -> Dict.set r.k r.v acc)
+        Dict.empty
+        (Array.flatten
+            [ rows "Array" [ "popFirst", "popLast", "first", "last" ] 0
+            , rows "Array" [ "dropFirst", "dropLast", "takeFirst", "takeLast", "get" ] 1
+            , rows "Array" [ "slice" ] 2
+            , rows "String" [ "popFirst", "popLast" ] 0
+            , rows "String" [ "dropFirst", "dropLast", "takeFirst", "takeLast" ] 1
+            , rows "String" [ "slice" ] 2
+            , rows "Dict" [ "get" ] 1
+            ]
+        )
+
+
+{-| An append, and which argument is its left operand: what it grows. -}
+appendLeft : QualName -> Maybe Int
+appendLeft q =
+    let
+        m =
+            q.home.module_
+
+        f =
+            q.name
+    in
+    if String.startsWith "$i$Appendable$" f && String.endsWith "$append" f then
+        Just 0
+
+    else if m == "Basics" && f == "append" then
+        Just 0
+
+    else if (m == "Array" || m == "String") && f == "prepend" then
+        Just 0
+
+    else if (m == "Array" || m == "String") && f == "append" then
+        Just 1
+
+    else
+        Nothing
+
+
+{-| A growth of an accumulator: an append's left operand, or a push's. -}
+growthOf : QualName -> Maybe Int
+growthOf q =
+    when appendLeft q is
+        Just i ->
+            Just i
+
+        Nothing ->
+            if (q.home.module_ == "Array" || q.home.module_ == "String") && (q.name == "pushLast" || q.name == "pushFirst") then
+                Just 1
+
+            else
+                Nothing
+
+
+-- EXPRESSIONS
+
+
+calleeOf : Expr -> Maybe Callee
+calleeOf e =
+    when e.node is
+        Core.EGlobal q ->
+            Just (G q)
+
+        Core.EVar n ->
+            Just (L n)
+
+        Core.ETyApp t ->
+            calleeOf t.fn
+
+        Core.EWitApp w ->
+            calleeOf w.fn
+
+        _ ->
+            Nothing
+
+
+appOf : Expr -> Maybe { callee : Callee, args : Array Expr }
+appOf e =
+    when e.node is
+        Core.EApp a ->
+            when appOf a.fn is
+                Just inner ->
+                    Just { callee = inner.callee, args = inner.args ++ a.args }
+
+                Nothing ->
+                    Maybe.map (\c -> { callee = c, args = a.args }) (calleeOf a.fn)
+
+        _ ->
+            Nothing
+
+
+lambdaOf : Expr -> Maybe { binders : Array Core.Binder, body : Expr }
+lambdaOf e =
+    when e.node is
+        Core.ETyLam t ->
+            lambdaOf t.body
+
+        Core.EWitLam w ->
+            lambdaOf w.body
+
+        Core.ELam l ->
+            Just { binders = l.binders, body = l.body }
+
+        _ ->
+            Nothing
+
+
+globalKey : Callee -> Maybe QualName
+globalKey c =
+    when c is
+        G q ->
+            Just q
+
+        L _ ->
+            Nothing
+
+
+freeNames : Expr -> Set String
+freeNames e =
+    when e.node is
+        Core.EVar n ->
+            Set.singleton n
+
+        _ ->
+            Array.foldl (\c acc -> Set.union (freeNames c) acc) Set.empty (Walk.children e)
+
+
+patVars : Bool -> Core.Pattern -> Array { name : String, strict : Bool }
+patVars strict pat =
+    when pat is
+        Core.PVar b ->
+            [ { name = b.name, strict = strict } ]
+
+        Core.PWild ->
+            []
+
+        Core.PLit _ ->
+            []
+
+        Core.PCtor c ->
+            Array.mapAndFlatten (patVars True) c.args
+
+        Core.PRecord r ->
+            Array.mapAndFlatten (\f -> patVars True f.pattern) r.fields
+
+        Core.PArray a ->
+            Array.mapAndFlatten (patVars True) a.items
+                ++ (when a.tail is
+                        Just b ->
+                            [ { name = b.name, strict = True } ]
+
+                        Nothing ->
+                            []
+                   )
+
+        Core.PAs a ->
+            Array.pushFirst { name = a.binder.name, strict = strict } (patVars strict a.pattern)
+
+
+-- THE WALK
+
+
+{-| A walk along a collection (`kAlong`), of one path down it (`kPath`), or
+of the whole (`kFull`), ordered as the Haskell's `Kind` is. -}
+kAlong : Int
+kAlong =
+    0
+
+
+kPath : Int
+kPath =
+    1
+
+
+kFull : Int
+kFull =
+    2
+
+
+type alias Walkers =
+    Dict String (Array { i : Int, kind : Int })
+
+
+type alias Ctx =
+    { walkers : Walkers
+    , datas : Dict String Core.DataDecl
+    , inPlace : Set String
+    }
+
+
+{-| Which alternative of which case each event is in, innermost first. -}
+type alias Arm =
+    Array { span : Core.Span, k : Int }
+
+
+onePath : Arm -> Arm -> Bool
+onePath a b =
+    Array.all (\x -> Array.all (\y -> x.span /= y.span || x.k == y.k) b) a
+
+
+type alias Root =
+    { i : Int, part : Bool }
+
+
+type alias Env =
+    { roots : Dict String Root
+    , locals : Walkers
+    , self : Set String
+    , arm : Arm
+    }
+
+
+type Ev
+    = SelfCall { roots : Array (Maybe Root), args : Array Expr, arm : Arm }
+    | SelfElems Int
+    | Walked { callee : Callee, kind : Int, arg : Expr, span : Core.Span, root : Maybe Root, arm : Arm }
+    | Grow { arg : Expr, span : Core.Span, arm : Arm }
+
+
+type alias Finding =
+    { check : String, def : String, span : Core.Span, detail : String }
+
+
+type alias Out =
+    { evs : Array Ev, found : Array Finding }
+
+
+noOut : Out
+noOut =
+    { evs = [], found = [] }
+
+
+andOut : Out -> Out -> Out
+andOut a b =
+    { evs = a.evs ++ b.evs, found = a.found ++ b.found }
+
+
+outs : Array Out -> Out
+outs os =
+    Array.foldl (\o acc -> andOut acc o) noOut os
+
+
+rootOf : Env -> Expr -> Maybe Root
+rootOf env e =
+    when e.node is
+        Core.EVar n ->
+            Dict.get n env.roots
+
+        Core.EAccess a ->
+            Maybe.map (\r -> { i = r.i, part = True }) (rootOf env a.base)
+
+        _ ->
+            when appOf e is
+                Just app ->
+                    when app.callee is
+                        G q ->
+                            when Dict.get (key q) shrinkers is
+                                Just i ->
+                                    if i < Array.length app.args then
+                                        Maybe.andThen (\a -> Maybe.map (\r -> { i = r.i, part = True }) (rootOf env a)) (Array.get i app.args)
+
+                                    else
+                                        Nothing
+
+                                Nothing ->
+                                    Nothing
+
+                        L _ ->
+                            Nothing
+
+                Nothing ->
+                    Nothing
+
+
+walkersOf : Ctx -> Env -> Callee -> Array { i : Int, kind : Int }
+walkersOf ctx env c =
+    when Dict.get (calleeKey c) env.locals is
+        Just ps ->
+            ps
+
+        Nothing ->
+            when Maybe.andThen (\q -> Dict.get (key q) seed) (globalKey c) is
+                Just ps ->
+                    Array.map (\p -> { i = p, kind = kAlong }) ps
+
+                Nothing ->
+                    Maybe.withDefault [] (Dict.get (calleeKey c) ctx.walkers)
+
+
+at : Int -> Array Expr -> Maybe Expr
+at i xs =
+    if i < 0 then
+        Nothing
+
+    else
+        Array.get i xs
+
+
+{-| The events of one expression, and the findings of the loops and local
+functions inside it. -}
+walk : Ctx -> String -> Env -> Expr -> Out
+walk ctx def env e =
+    let
+        sp =
+            e.span
+    in
+    when e.node is
+        Core.ECase c ->
+            let
+                r =
+                    rootOf env c.scrutinee
+
+                bindArm k a =
+                    let
+                        armed =
+                            { env | arm = Array.pushFirst { span = sp, k = k } env.arm }
+                    in
+                    when r is
+                        Just root ->
+                            { armed | roots = Array.foldr (\v acc -> Dict.set v.name { i = root.i, part = root.part || v.strict } acc) env.roots (patVars False a.pattern) }
+
+                        Nothing ->
+                            armed
+            in
+            outs
+                (Array.pushFirst (walk ctx def env c.scrutinee) (Array.indexedMap (\k a -> walk ctx def (bindArm k a) a.body) c.alts)
+                    ++ (when c.fallback is
+                            Just f ->
+                                [ walk ctx def { env | arm = Array.pushFirst { span = sp, k = -1 } env.arm } f ]
+
+                            Nothing ->
+                                []
+                       )
+                )
+
+        Core.ELet l ->
+            let
+                done =
+                    Array.foldl (\b acc -> letBind ctx def env acc b) { env = env, out = noOut } l.binds
+            in
+            andOut done.out (walk ctx def done.env l.body)
+
+        Core.ELetRec l ->
+            let
+                group =
+                    Set.fromArray (Array.map (\b -> calleeKey (L b.binder.name)) l.binds)
+
+                done =
+                    localGroup ctx def env group l.binds
+            in
+            andOut done.out (walk ctx def done.env l.body)
+
+        _ ->
+            when appOf e is
+                Just app ->
+                    call ctx def env e app.callee app.args
+
+                Nothing ->
+                    outs (Array.map (walk ctx def env) (Walk.children e))
+
+
+{-| One binding of a `let`. A function's group is walked from the `let`'s own
+environment, as the Haskell's `localGroup` is (it closes over `walk`'s), so a
+function bound after a value does not see the value's root. -}
+letBind : Ctx -> String -> Env -> { env : Env, out : Out } -> Core.Bind -> { env : Env, out : Out }
+letBind ctx def env0 acc b =
+    let
+        n =
+            b.binder.name
+    in
+    when lambdaOf b.value is
+        Just _ ->
+            let
+                done =
+                    localGroup ctx def env0 (Set.singleton (calleeKey (L n))) [ b ]
+            in
+            { env = done.env, out = andOut acc.out done.out }
+
+        Nothing ->
+            let
+                en =
+                    when rootOf acc.env b.value is
+                        Just r ->
+                            let
+                                old =
+                                    acc.env
+                            in
+                            { old | roots = Dict.set n r old.roots }
+
+                        Nothing ->
+                            acc.env
+            in
+            { env = en, out = andOut acc.out (walk ctx def acc.env b.value) }
+
+
+{-| A local group: each function's walked arguments to a fixed point, and its
+findings under the enclosing definition's name. A local function that calls
+the one being walked is a step of its recursion: a call of it is the
+recursive call, and it is not walked on its own. -}
+localGroup : Ctx -> String -> Env -> Set String -> Array Core.Bind -> { env : Env, out : Out }
+localGroup ctx def env group binds =
+    let
+        fns =
+            Array.mapAndKeepJust
+                (\b ->
+                    Maybe.map (\l -> { callee = L b.binder.name, binders = l.binders, body = l.body }) (lambdaOf b.value)
+                )
+                binds
+
+        wraps =
+            Basics.not (Set.isEmpty env.self) && Array.any (\f -> mentionsAny env.self f.body) fns
+
+        step locals =
+            Dict.union
+                (Array.foldl
+                    (\f acc -> Dict.set (calleeKey f.callee) (linear (fnWalk ctx (def ++ "." ++ calleeText f.callee) { env | locals = locals } group f.binders f.body)) acc)
+                    Dict.empty
+                    fns
+                )
+                locals
+
+        final =
+            step (step (step env.locals))
+    in
+    if wraps then
+        { env = { env | self = Set.union group env.self }, out = noOut }
+
+    else
+        let
+            env2 =
+                { env | locals = final }
+        in
+        { env = env2
+        , out = { evs = [], found = Array.mapAndFlatten (\f -> (fnWalk ctx (def ++ "." ++ calleeText f.callee) env2 group f.binders f.body).found) fns }
+        }
+
+
+call : Ctx -> String -> Env -> Expr -> Callee -> Array Expr -> Out
+call ctx def env e c args =
+    let
+        sp =
+            e.span
+
+        selfMember x =
+            Set.member (calleeKey x) env.self
+
+        witnessHas f =
+            when f.node is
+                Core.EWitApp w ->
+                    Array.any (mentionsAny env.self) w.args || witnessHas w.fn
+
+                Core.ETyApp t ->
+                    witnessHas t.fn
+
+                Core.EApp a ->
+                    witnessHas a.fn
+
+                _ ->
+                    False
+
+        witnessed =
+            when e.node is
+                Core.EApp a ->
+                    witnessHas a.fn
+
+                _ ->
+                    False
+
+        hof =
+            Maybe.andThen (\q -> Dict.get (key q) hofs) (globalKey c)
+
+        descentHof =
+            witnessed
+                || (when hof is
+                        Just h ->
+                            when at h.fn args is
+                                Just fn ->
+                                    when lambdaOf fn is
+                                        Just l ->
+                                            mentionsAny env.self l.body
+
+                                        Nothing ->
+                                            when calleeOf fn is
+                                                Just f ->
+                                                    selfMember f
+
+                                                Nothing ->
+                                                    False
+
+                                Nothing ->
+                                    False
+
+                        Nothing ->
+                            False
+                   )
+
+        selfEv =
+            if selfMember c then
+                [ SelfCall { roots = Array.map (rootOf env) args, args = args, arm = env.arm } ]
+
+            else
+                []
+
+        walkEvs =
+            if selfMember c || descentHof || Set.member (spanKey sp) ctx.inPlace then
+                []
+
+            else
+                Array.mapAndKeepJust
+                    (\w ->
+                        Maybe.map (\a -> Walked { callee = c, kind = w.kind, arg = a, span = sp, root = rootOf env a, arm = env.arm }) (at w.i args)
+                    )
+                    (walkersOf ctx env c)
+
+        growEvs =
+            when Maybe.andThen growthOf (globalKey c) is
+                Just i ->
+                    when at i args is
+                        Just a ->
+                            [ Grow { arg = a, span = sp, arm = env.arm } ]
+
+                        Nothing ->
+                            []
+
+                Nothing ->
+                    []
+
+        handledOut =
+            when hof is
+                Just h ->
+                    when { fn = at h.fn args, coll = at h.coll args } is
+                        { fn = Just fn, coll = Just coll } ->
+                            let
+                                collRoot =
+                                    rootOf env coll
+                            in
+                            when lambdaOf fn is
+                                Just l ->
+                                    { out = foldBody ctx def env h coll collRoot l.binders l.body, handled = [ h.fn ] }
+
+                                Nothing ->
+                                    when { f = calleeOf fn, r = collRoot } is
+                                        { f = Just f, r = Just root } ->
+                                            if selfMember f then
+                                                { out = { evs = [ SelfElems root.i ], found = [] }, handled = [] }
+
+                                            else
+                                                { out = noOut, handled = [] }
+
+                                        _ ->
+                                            { out = noOut, handled = [] }
+
+                        _ ->
+                            { out = noOut, handled = [] }
+
+                Nothing ->
+                    { out = noOut, handled = [] }
+
+        rest =
+            outs
+                (Array.indexedMap
+                    (\j a ->
+                        if Array.member j handledOut.handled then
+                            noOut
+
+                        else
+                            walk ctx def env a
+                    )
+                    args
+                )
+    in
+    outs [ { evs = selfEv ++ walkEvs ++ growEvs, found = [] }, handledOut.out, rest ]
+
+
+{-| A fold's function: its elements are parts of what the collection is a part
+of, and its accumulator is a loop's. -}
+foldBody : Ctx -> String -> Env -> Hof -> Expr -> Maybe Root -> Array Core.Binder -> Expr -> Out
+foldBody ctx def env h coll collRoot bs body =
+    let
+        names =
+            Array.map .name bs
+
+        elems =
+            Array.indexedMap (\j n -> { j = j, n = n }) names
+                |> Array.keepIf (\x -> Array.member x.j h.elems)
+                |> Array.map .n
+
+        acc =
+            when h.acc is
+                Just j ->
+                    if j < Array.length names then
+                        Array.mapAndKeepJust (\x -> x) [ Array.get j names ]
+
+                    else
+                        []
+
+                Nothing ->
+                    []
+
+        env2 =
+            when collRoot is
+                Just root ->
+                    { env | roots = Array.foldr (\n rs -> Dict.set n { i = root.i, part = True } rs) env.roots elems }
+
+                Nothing ->
+                    { env | roots = Array.foldr (\n rs -> Dict.remove n rs) env.roots names }
+
+        inner =
+            walk ctx def env2 body
+
+        collName =
+            when coll.node is
+                Core.EVar n ->
+                    Just n
+
+                _ ->
+                    Nothing
+
+        foldFindings =
+            (when collName is
+                Just n ->
+                    Array.mapAndKeepJust
+                        (\ev ->
+                            when ev is
+                                Walked w ->
+                                    if w.kind /= kPath && isName n w.arg then
+                                        Just { check = "rewalk-fold", def = def, span = w.span, detail = "walks the folded " ++ n ++ " by " ++ calleeText w.callee }
+
+                                    else
+                                        Nothing
+
+                                _ ->
+                                    Nothing
+                        )
+                        inner.evs
+
+                Nothing ->
+                    []
+            )
+                ++ Array.map (\f -> { f | def = def }) (accFindings ctx (Array.keepIf (\b -> Array.member b.name acc) bs) inner.evs)
+    in
+    { evs = inner.evs, found = inner.found ++ foldFindings }
+
+
+mentionsAny : Set String -> Expr -> Bool
+mentionsAny cs e =
+    when calleeOf e is
+        Just c ->
+            if Set.member (calleeKey c) cs then
+                True
+
+            else
+                Array.any (mentionsAny cs) (Walk.children e)
+
+        Nothing ->
+            Array.any (mentionsAny cs) (Walk.children e)
+
+
+isName : String -> Expr -> Bool
+isName n e =
+    when e.node is
+        Core.EVar m ->
+            m == n
+
+        _ ->
+            False
+
+
+{-| Where a value is read from: a name and the fields under it. -}
+placeOf : Expr -> Maybe { name : String, fields : Array String }
+placeOf e =
+    when e.node is
+        Core.EVar m ->
+            Just { name = m, fields = [] }
+
+        Core.EAccess a ->
+            Maybe.map (\p -> { p | fields = Array.pushLast a.field p.fields }) (placeOf a.base)
+
+        _ ->
+            Nothing
+
+
+isAcc : Array String -> Expr -> Bool
+isAcc acc e =
+    when e.node is
+        Core.EVar m ->
+            Array.member m acc
+
+        Core.EAccess a ->
+            isAcc acc a.base
+
+        _ ->
+            False
+
+
+{-| A loop's accumulators, with their types: a whole walk of one in a round,
+or a path down one that is a list's, and one grown twice on one path through
+a round. -}
+accFindings : Ctx -> Array Core.Binder -> Array Ev -> Array Finding
+accFindings ctx accTs evs =
+    if Array.isEmpty accTs then
+        []
+
+    else
+        let
+            acc =
+                Array.map .name accTs
+
+            walks =
+                Array.mapAndKeepJust
+                    (\ev ->
+                        when ev is
+                            Walked w ->
+                                if isAcc acc w.arg && (w.kind /= kPath || Array.member (shapeOf ctx w.arg.type_) [ "list", "array", "string" ]) then
+                                    Just { check = "accwalk", def = "", span = w.span, detail = "walks the accumulator (" ++ shapeOf ctx w.arg.type_ ++ ") by " ++ calleeText w.callee ++ kindText w.kind }
+
+                                else
+                                    Nothing
+
+                            _ ->
+                                Nothing
+                    )
+                    evs
+
+            grows =
+                Array.mapAndKeepJust
+                    (\ev ->
+                        when ev is
+                            Grow g ->
+                                if isAcc acc g.arg then
+                                    Maybe.map (\pl -> { span = g.span, arm = g.arm, place = pl }) (placeOf g.arg)
+
+                                else
+                                    Nothing
+
+                            _ ->
+                                Nothing
+                    )
+                    evs
+
+            indexed =
+                Array.indexedMap (\j x -> { j = j, x = x }) grows
+
+            pairs =
+                Array.mapAndFlatten
+                    (\a ->
+                        Array.mapAndKeepJust
+                            (\b ->
+                                if a.j < b.j && a.x.place == b.x.place && onePath a.x.arm b.x.arm then
+                                    Just { first = a.x, second = b.x }
+
+                                else
+                                    Nothing
+                            )
+                            indexed
+                    )
+                    indexed
+
+            forked =
+                when Array.first pairs is
+                    Just p ->
+                        [ { check = "forked", def = "", span = p.first.span, detail = "the accumulator grown twice on one path through a round, at " ++ spanText p.first.span ++ " and " ++ spanText p.second.span } ]
+
+                    Nothing ->
+                        []
+        in
+        walks ++ forked
+
+
+evArm : Ev -> Maybe Arm
+evArm ev =
+    when ev is
+        Walked w ->
+            Just w.arm
+
+        Grow g ->
+            Just g.arm
+
+        _ ->
+            Nothing
+
+
+kindText : Int -> String
+kindText k =
+    if k == kFull then
+        ""
+
+    else if k == kPath then
+        " (a path)"
+
+    else
+        " (along it)"
+
+
+spanText : Core.Span -> String
+spanText s =
+    String.fromUInt32 s.startRow ++ ":" ++ String.fromUInt32 s.startCol
+
+
+calleeText : Callee -> String
+calleeText c =
+    when c is
+        G q ->
+            key q
+
+        L n ->
+            n
+
+
+{-| One function: its events and findings, given the group it recurses in. -}
+fnWalk : Ctx -> String -> Env -> Set String -> Array Core.Binder -> Expr -> Out
+fnWalk ctx def outer group bs body =
+    let
+        names =
+            Array.map .name bs
+
+        env =
+            { outer
+                | roots =
+                    Dict.union
+                        (Array.foldl (\ip acc -> Dict.set ip.n { i = ip.i, part = False } acc) Dict.empty (Array.indexedMap (\i n -> { i = i, n = n }) names))
+                        (Dict.map (\_ _ -> { i = -1, part = True }) outer.roots)
+                , self = group
+                , arm = []
+            }
+
+        r =
+            walk ctx def env body
+
+        descends =
+            Set.fromArray
+                (Array.mapAndFlatten
+                    (\ev ->
+                        when ev is
+                            SelfCall sc ->
+                                Array.mapAndKeepJust
+                                    (\mr ->
+                                        when mr is
+                                            Just root ->
+                                                if root.part && root.i >= 0 then
+                                                    Just root.i
+
+                                                else
+                                                    Nothing
+
+                                            Nothing ->
+                                                Nothing
+                                    )
+                                    sc.roots
+
+                            SelfElems i ->
+                                [ i ]
+
+                            _ ->
+                                []
+                    )
+                    r.evs
+                )
+
+        plain a =
+            when a.node is
+                Core.EVar _ ->
+                    True
+
+                Core.EAccess _ ->
+                    True
+
+                _ ->
+                    False
+
+        accs =
+            Array.indexedMap (\i n -> { i = i, n = n }) names
+                |> Array.keepIf
+                    (\x ->
+                        Array.any
+                            (\ev ->
+                                when ev is
+                                    SelfCall sc ->
+                                        when at x.i sc.args is
+                                            Just a ->
+                                                Basics.not (plain a) && Set.member x.n (freeNames a)
+
+                                            Nothing ->
+                                                False
+
+                                    _ ->
+                                        False
+                            )
+                            r.evs
+                    )
+                |> Array.map .n
+
+        shape i =
+            when binderAt i is
+                Just b ->
+                    shapeOf ctx b.type_
+
+                Nothing ->
+                    "?"
+
+        binderAt i =
+            if i < 0 then
+                Nothing
+
+            else
+                Array.get i bs
+
+        kinds =
+            Array.foldl (\p acc -> Dict.set p.i p.kind acc) Dict.empty (linear r)
+
+        descentText i =
+            if Dict.get i kinds == Just kFull then
+                "every part"
+
+            else
+                "one part a step"
+
+        selfArms =
+            Array.mapAndKeepJust
+                (\ev ->
+                    when ev is
+                        SelfCall sc ->
+                            Just sc.arm
+
+                        _ ->
+                            Nothing
+                )
+                r.evs
+
+        anyElems =
+            Array.any
+                (\ev ->
+                    when ev is
+                        SelfElems _ ->
+                            True
+
+                        _ ->
+                            False
+                )
+                r.evs
+
+        perRound arm =
+            Array.any (\a -> onePath arm a) selfArms || anyElems
+
+        nameAt i =
+            Maybe.withDefault "" (Maybe.map .name (binderAt i))
+
+        rewalks =
+            Array.mapAndKeepJust
+                (\ev ->
+                    when ev is
+                        Walked w ->
+                            when w.root is
+                                Just root ->
+                                    let
+                                        i =
+                                            root.i
+                                    in
+                                    when binderAt i is
+                                        Just b ->
+                                            if
+                                                Set.member i descends
+                                                    && perRound w.arm
+                                                    && (if w.kind == kAlong then
+                                                            Array.member (shape i) [ "array", "string", "balanced" ] && Walk.typeEq w.arg.type_ b.type_
+
+                                                        else
+                                                            typeContains ctx 3 b.type_ w.arg.type_
+                                                       )
+                                            then
+                                                Just
+                                                    { check = "rewalk"
+                                                    , def = def
+                                                    , span = w.span
+                                                    , detail =
+                                                        "recurses on a part of "
+                                                            ++ nameAt i
+                                                            ++ " ("
+                                                            ++ shape i
+                                                            ++ ", "
+                                                            ++ descentText i
+                                                            ++ ") and walks "
+                                                            ++ (if root.part then
+                                                                    "a part of it"
+
+                                                                else
+                                                                    "it"
+                                                               )
+                                                            ++ " by "
+                                                            ++ calleeText w.callee
+                                                            ++ kindText w.kind
+                                                    }
+
+                                            else
+                                                Nothing
+
+                                        Nothing ->
+                                            Nothing
+
+                                Nothing ->
+                                    Nothing
+
+                        _ ->
+                            Nothing
+                )
+                r.evs
+
+        roundEvs =
+            Array.keepIf
+                (\ev ->
+                    when evArm ev is
+                        Just arm ->
+                            perRound arm
+
+                        Nothing ->
+                            True
+                )
+                r.evs
+
+        accFound =
+            Array.map (\f -> { f | def = def }) (accFindings ctx (Array.keepIf (\b -> Array.member b.name accs) bs) roundEvs)
+    in
+    { evs = r.evs, found = r.found ++ rewalks ++ accFound }
+
+
+{-| The arguments a function's events say it walks, in order of the
+argument: the whole when two recursive calls on one path each take a part,
+or the recursion goes through a function handed the elements, or it hands
+the argument to a walk of the whole; a path otherwise. -}
+linear : Out -> Array { i : Int, kind : Int }
+linear o =
+    let
+        calls =
+            Array.mapAndFlatten
+                (\ev ->
+                    when ev is
+                        SelfCall sc ->
+                            Array.mapAndKeepJust
+                                (\mr ->
+                                    when mr is
+                                        Just root ->
+                                            if root.part && root.i >= 0 then
+                                                Just { i = root.i, arm = sc.arm }
+
+                                            else
+                                                Nothing
+
+                                        Nothing ->
+                                            Nothing
+                                )
+                                sc.roots
+
+                        _ ->
+                            []
+                )
+                o.evs
+
+        selfs =
+            Array.map
+                (\c ->
+                    { i = c.i
+                    , kind =
+                        if Array.length (Array.keepIf (\d -> d.i == c.i && onePath c.arm d.arm) calls) >= 2 then
+                            kFull
+
+                        else
+                            kPath
+                    }
+                )
+                calls
+
+        elems =
+            Array.mapAndKeepJust
+                (\ev ->
+                    when ev is
+                        SelfElems i ->
+                            Just { i = i, kind = kFull }
+
+                        _ ->
+                            Nothing
+                )
+                o.evs
+
+        walks =
+            Array.mapAndKeepJust
+                (\ev ->
+                    when ev is
+                        Walked w ->
+                            when w.root is
+                                Just root ->
+                                    if root.i >= 0 then
+                                        Just { i = root.i, kind = w.kind }
+
+                                    else
+                                        Nothing
+
+                                Nothing ->
+                                    Nothing
+
+                        _ ->
+                            Nothing
+                )
+                o.evs
+    in
+    Array.foldl
+        (\p acc -> Dict.update p.i (\old -> Just (Basics.max p.kind (Maybe.withDefault p.kind old))) acc)
+        Dict.empty
+        (selfs ++ elems ++ walks)
+        |> Dict.foldl (\i k acc -> Array.pushLast { i = i, kind = k } acc) []
+
+
+{-| Whether a value of the second type may hold one of the first: the type
+itself, or one that has it as an argument or a field, to a depth. -}
+typeContains : Ctx -> Int -> Type -> Type -> Bool
+typeContains ctx depthLeft t u =
+    if Walk.typeEq t u then
+        True
+
+    else if depthLeft <= 0 then
+        False
+
+    else
+        when u is
+            Core.TCon c ->
+                Array.any (typeContains ctx (depthLeft - 1) t) c.args
+                    || (when Dict.get (Walk.qualKey c.name) ctx.datas is
+                            Just d ->
+                                Array.any (\ct -> Array.any (typeContains ctx (depthLeft - 1) t) ct.fields) d.ctors
+
+                            Nothing ->
+                                False
+                       )
+
+            Core.TRecord r ->
+                Array.any (\f -> typeContains ctx (depthLeft - 1) t f.type_) r.fields
+
+            _ ->
+                False
+
+
+{-| What shape a parameter's type is: a list (one field of its own type), a
+tree (more), an array, a string, a balanced tree, or something else. -}
+shapeOf : Ctx -> Type -> String
+shapeOf ctx t =
+    when t is
+        Core.TCon c ->
+            when key c.name is
+                "Array.Array" ->
+                    "array"
+
+                "String.String" ->
+                    "string"
+
+                "Dict.Dict" ->
+                    "balanced"
+
+                "Set.Set" ->
+                    "balanced"
+
+                _ ->
+                    when Dict.get (Walk.qualKey c.name) ctx.datas is
+                        Just d ->
+                            let
+                                n =
+                                    Array.foldl (\ct acc -> Basics.max acc (Array.foldl (\ft inner -> inner + mentions c.name ft) 0 ct.fields)) 0 d.ctors
+                            in
+                            if n == 0 then
+                                "flat"
+
+                            else if n == 1 then
+                                "list"
+
+                            else
+                                "tree"
+
+                        Nothing ->
+                            "other"
+
+        Core.TForall f ->
+            shapeOf ctx f.body
+
+        _ ->
+            "other"
+
+
+{-| A field of the type itself counts once, an array of it twice: either is
+a tree's children. -}
+mentions : QualName -> Type -> Int
+mentions q ft =
+    when ft is
+        Core.TCon c ->
+            if Walk.qualKey c.name == Walk.qualKey q then
+                1
+
+            else if key c.name == "Array.Array" && Array.any (\a -> mentions q a > 0) c.args then
+                2
+
+            else
+                Array.foldl (\a acc -> acc + mentions q a) 0 c.args
+
+        Core.TRecord r ->
+            Array.foldl (\f acc -> acc + mentions q f.type_) 0 r.fields
+
+        _ ->
+            0
+
+
+-- THE PROGRAM
+
+
+spanKey : Core.Span -> String
+spanKey s =
+    String.join "," (Array.map String.fromUInt32 [ s.file, s.startRow, s.startCol, s.endRow, s.endCol ])
+
+
+{-| The report's lines, each once, in the order found, the modules in
+`Canonical` order. `inPlace` is where a loop writes its accumulator in place
+by `Array.set` or `update` (`ArrayTransient.writtenAt`, Dgmk34): no `accwalk`
+is named there. -}
+report : Array Core.Span -> Array Core.Module -> String
+report inPlace given =
+    let
+        mods =
+            Array.sortWith (\a b -> Specialize.compareQual { home = a.name, name = "" } { home = b.name, name = "" }) given
+
+        datas =
+            Array.foldl (\m acc -> Array.foldl (\d inner -> Dict.set (Walk.qualKey d.name) d inner) acc m.dataDecls) Dict.empty mods
+
+        groupOf =
+            Array.foldl
+                (\m acc ->
+                    Array.foldl
+                        (\g inner ->
+                            let
+                                members =
+                                    Set.fromArray (Array.map (\q -> calleeKey (G q)) g)
+                            in
+                            Array.foldl (\q deeper -> Dict.set (Walk.qualKey q) members deeper) inner g
+                        )
+                        acc
+                        m.defsRec
+                )
+                Dict.empty
+                mods
+
+        defs =
+            Array.mapAndFlatten
+                (\m ->
+                    Array.mapAndKeepJust
+                        (\b ->
+                            Maybe.map (\l -> { m = m, q = { home = m.name, name = b.binder.name }, binders = l.binders, body = l.body }) (lambdaOf b.value)
+                        )
+                        m.defs
+                )
+                mods
+
+        spans =
+            Set.fromArray (Array.map spanKey inPlace)
+
+        emptyEnv =
+            { roots = Dict.empty, locals = Dict.empty, self = Set.empty, arm = [] }
+
+        groupFor q =
+            Set.set (calleeKey (G q)) (Maybe.withDefault Set.empty (Dict.get (Walk.qualKey q) groupOf))
+
+        roundOf ws =
+            let
+                ctx =
+                    { walkers = ws, datas = datas, inPlace = spans }
+            in
+            Array.foldl
+                (\d acc ->
+                    let
+                        ps =
+                            linear (fnWalk ctx d.q.name emptyEnv (groupFor d.q) d.binders d.body)
+                    in
+                    if Array.isEmpty ps then
+                        acc
+
+                    else
+                        Dict.set (calleeKey (G d.q)) ps acc
+                )
+                Dict.empty
+                defs
+
+        merge a b =
+            Array.foldl (\p acc -> Dict.update p.i (\old -> Just (Basics.max p.kind (Maybe.withDefault p.kind old))) acc) Dict.empty (a ++ b)
+                |> Dict.foldl (\i k acc -> Array.pushLast { i = i, kind = k } acc) []
+
+        unionWith a b =
+            Dict.foldl
+                (\k v acc ->
+                    when Dict.get k acc is
+                        Just old ->
+                            Dict.set k (merge v old) acc
+
+                        Nothing ->
+                            Dict.set k v acc
+                )
+                b
+                a
+
+        pairsOf ws =
+            Dict.foldl (\k v acc -> Array.pushLast { k = k, v = v } acc) [] ws
+
+        go n ws =
+            let
+                next =
+                    unionWith (roundOf ws) ws
+            in
+            if n >= 8 || pairsOf next == pairsOf ws then
+                next
+
+            else
+                go (n + 1) next
+
+        ctxF =
+            { walkers = go 0 Dict.empty, datas = datas, inPlace = spans }
+
+        lines =
+            Array.mapAndFlatten
+                (\d ->
+                    Array.map
+                        (\f ->
+                            String.join "\t" [ f.check, d.m.name.package, d.m.name.module_, f.def, spanText f.span, f.detail ]
+                        )
+                        (fnWalk ctxF d.q.name emptyEnv (groupFor d.q) d.binders d.body).found
+                )
+                defs
+
+        unique =
+            Array.foldl
+                (\l acc ->
+                    if Set.member l acc.seen then
+                        acc
+
+                    else
+                        { seen = Set.set l acc.seen, out = Array.pushLast l acc.out }
+                )
+                { seen = Set.empty, out = [] }
+                lines
+    in
+    String.join "" (Array.map (\l -> l ++ "\n") unique.out)

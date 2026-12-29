@@ -19,8 +19,8 @@ What is counted, by target:
 |---|---|
 | `native` | user-space instructions (`perf stat -e instructions:u`), and the bytes the runtime allocated (`GENG_NURSERY_STATS`'s `allocated_bytes`, D727) |
 | `node`, `beam` | user-space instructions; the BEAM on one scheduler that does not spin before it sleeps (`m3-scaling.md` §SG12, D947) |
-| `front`, `passes` | the Haskell binary's bytes allocated, from `GHCRTS=-t` (D728): the `source` family's front end and Core passes |
-| `native-make`, `native-bin` | a native `geng make` whose C compiler compiles nothing: the whole build's instructions, the backend's lowering among them, and the binary's bytes, its native passes among them (D780) |
+| `front`, `passes`, `native-passes` | a native driver's bytes, and for `front` its instructions (`scaling/driver`, `m4-self-host.md` §SH76, Dnene227): the `source` family's front end, and the Core passes a JavaScript build runs and a native one |
+| `native-make` | a native `geng make` whose C compiler compiles nothing: the whole build's instructions, the backend's lowering among them (D780) |
 | `fmt-native` | the native formatter driver's instructions and bytes |
 | `fmt-node` | the formatter driver's instructions on node |
 
@@ -36,9 +36,10 @@ ported suites are not covered (D729, §SG7).
 `harness/scaling/sizes.tsv` records each series' smallest size per target,
 chosen by `choose` from a `measure` run (or `bench/scaling/survey.py`'s
 results): the largest three sizes in a row whose largest point took at most
-0.5 s (2 s for `front` and `passes` and 8 s for the native build, whose smallest
-point must also be clear of its baseline: 1% of its bytes for `front` and
-`passes`, 0.25% for `native-bin`, 5% of its instructions for `native-make`), or the smallest three when none is that fast.
+0.5 s (2 s for `front` and `passes`, 4 s for `native-passes` and 8 s for the
+native build, whose smallest point must also be clear of its baseline: 1% of
+its bytes for `front`, 0.05% for the passes, 8% of its instructions for
+`native-make`), or the smallest three when none is that fast.
 A probe may give a target a cap of its own (`chosen_seconds`, `m3-scaling.md`
 §SG14), where the target's chooses sizes its growth has not settled at.
 `harness/scaling/expected.tsv` is every flag the gate must raise: the quadratic
@@ -57,10 +58,10 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures
+import hashlib
 import itertools
 import math
 import os
-import re
 import shutil
 import signal
 import subprocess
@@ -85,46 +86,35 @@ METRICS = {
     "native": ("instructions", "allocated"),
     "node": ("instructions",),
     "beam": ("instructions",),
-    "front": ("allocated",),
+    "front": ("instructions", "allocated"),
     "passes": ("allocated",),
+    "native-passes": ("allocated",),
     "native-make": ("instructions",),
-    "native-bin": ("allocated",),
     "fmt-native": ("instructions", "allocated"),
     "fmt-node": ("instructions",),
 }
 PROGRAM_TARGETS = ("native", "node", "beam")
-COMPILE_STAGES = ("front", "passes", "native-make", "native-bin", "fmt-native", "fmt-node")
-# The two counts of one native build: its instructions, and the binary's bytes.
-NATIVE_STAGES = ("native-make", "native-bin")
+COMPILE_STAGES = ("front", "passes", "native-passes", "native-make", "fmt-native", "fmt-node")
+# What only a native build runs.
+NATIVE_STAGES = ("native-passes", "native-make")
+# What the native driver runs.
+DRIVEN = ("front", "passes", "native-passes")
 # `choose`: the largest point of a series' three, in seconds, and the floor a
 # compile stage's smallest point must clear above its baseline's bytes.
-CAP = {"front": 2.0, "passes": 2.0, "native-make": 8.0, "native-bin": 8.0}
+CAP = {"front": 2.0, "passes": 2.0, "native-passes": 4.0, "native-make": 8.0}
 CAP_DEFAULT = 0.5
 # `choose`: how far above its baseline a compile stage's smallest point must
-# be, by the count it is judged on. The binary's bytes repeat to 0.01%, and
-# its native build's are 2 GB that the probe does not change, hence 0.25%; a
-# whole native build's instructions vary by 1.7%, hence 5% (D780).
-COMPILE_FLOOR = {"front": ("allocated", 0.01), "passes": ("allocated", 0.01), "native-bin": ("allocated", 0.0025), "native-make": ("instructions", 0.05)}
-POINT_LIMIT = 120.0
+# be, by the count it is judged on. The driver's bytes repeat exactly, and the
+# passes' are mostly `core`'s (2.7 GB, natively 10.6), hence 0.05%; its
+# instructions vary by 0.3%, more than a probe adds to the passes, which are
+# judged on bytes alone. A whole native build ran on node when its floor was
+# chosen, whose instructions drifted by up to 10 G of 172 G between sizes that
+# add nothing, hence 8% (`m4-self-host.md` §SH78).
+COMPILE_FLOOR = {"front": ("allocated", 0.01), "passes": ("allocated", 0.0005), "native-passes": ("allocated", 0.0005), "native-make": ("instructions", 0.08)}
+# Seconds, for a build that hangs. The slowest `native-make` point takes 91 s
+# with only this running, and longer beside the other gates (§SH78).
+POINT_LIMIT = 300.0
 BASE_SIZE = {"fmt": 1, "compile": 2}
-
-GHC_WRAP = """#!{python} -I
-import os, subprocess, sys
-env = dict(os.environ, GHCRTS="-t")
-real = env.pop("GENG_REAL_BIN")
-p = subprocess.Popen([real, *sys.argv[1:]], env=env, stderr=subprocess.PIPE)
-for line in p.stderr:
-    if line.startswith(b"<<ghc:"):
-        with open(os.environ["GENG_GHC_LOG"], "ab") as log:
-            log.write(line)
-    else:
-        sys.stderr.buffer.write(line)
-        sys.stderr.buffer.flush()
-code = p.wait()
-if code < 0:
-    os.kill(os.getpid(), -code)
-sys.exit(code)
-"""
 
 STUB_CC = """#!/bin/sh
 # A C compiler that compiles nothing: what -o names is made empty. With
@@ -157,7 +147,7 @@ def c_sizes_check(s: "Series") -> list[str]:
         sweep.write_project(project, "native", files)
         t = sweep.run.TARGETS["geng-c"]
         kept = project / "kept.c"
-        env = {**t.env(), "GENG_CC": str(stub_cc()), "GENG_CFLAGS": "", "GENG_STUB_KEEP": str(kept)}
+        env = {**t.env(), "GENG_CC": str(script("stub-cc", STUB_CC)), "GENG_CFLAGS": "", "GENG_STUB_KEEP": str(kept)}
         env.pop("GENG_MONO_STRICT", None)
         r = count(t.gren() + ["make", "Main", "--output=program"], p.cap, cwd=project, extra=env)
         if r["state"] != "ok" or not kept.exists():
@@ -175,12 +165,10 @@ _counter = itertools.count()
 _lock = threading.Lock()
 
 
-def ghc_wrapper() -> Path:
-    """A `GENG_BIN` that runs the binary with `GHCRTS=-t`, the one statistics
-    option it takes linked without `-rtsopts`, and keeps the summary line it
-    writes to standard error (§SG6)."""
-    where = WORK / "ghc-wrap"
-    text = GHC_WRAP.format(python=sys.executable)
+def script(name: str, text: str) -> Path:
+    """A program of the gate's own, written once: `STUB_CC` for the
+    `native-make` stage's `GENG_CC`, and `KEEP_COMMAND`."""
+    where = WORK / name
     with _lock:
         if not (where.exists() and where.read_text() == text):
             WORK.mkdir(parents=True, exist_ok=True)
@@ -189,34 +177,79 @@ def ghc_wrapper() -> Path:
     return where
 
 
-def stub_cc() -> Path:
-    """The `native-make` stage's `GENG_CC`."""
-    where = WORK / "stub-cc"
-    with _lock:
-        if not (where.exists() and where.read_text() == STUB_CC):
-            WORK.mkdir(parents=True, exist_ok=True)
-            where.write_text(STUB_CC)
-            where.chmod(0o755)
-    return where
+_driver: Path | None = None
+_driver_lock = threading.Lock()
+_warm: set[str] = set()
 
 
-def count(cmd: list[str], cap: str, *, native: bool = False, beam: bool = False, ghc: bool = False, cwd: Path | None = None, extra: dict | None = None) -> dict:
+def driver() -> Path:
+    """`scaling/driver`, built natively, and again only when the compiler or
+    a source of it changed: it has the whole front end in it, and takes
+    minutes."""
+    global _driver
+    with _driver_lock:
+        if _driver is None:
+            where = WORK / "driver"
+            main = HERE / "scaling" / "driver" / "Main.geng"
+            packages = {n: REPO / "internal" / n for n in ("core-wire", "front", "own", "passes", "refine", "sat", "solve")}
+            made_of = [main, REPO / "compiler" / "app"]
+            for package in (REPO / "std", *packages.values()):
+                made_of += sorted(f for f in package.rglob("*") if f.suffix in (".geng", ".c", ".h", ".js", ".toml") and not {".geng", "node_modules"} & set(f.relative_to(package).parts) and f.is_file())
+            digest = hashlib.sha256()
+            for f in made_of:
+                digest.update(f"{f}\0{f.stat().st_size}\0".encode() + f.read_bytes())
+            key = digest.hexdigest()
+            stamp = where / "built"
+            if not (stamp.exists() and stamp.read_text() == key and (where / "program").exists()):
+                shutil.rmtree(where, ignore_errors=True)
+                (where / "src").mkdir(parents=True)
+                shutil.copyfile(main, where / "src" / "Main.geng")
+                t = sweep.run.TARGETS["geng-c"]
+                t.write_manifest(where, {f"github.com/geng-language/{n}": p for n, p in packages.items()})
+                sweep.sh(t.gren() + ["make", "Main", "--output=program"], where, sweep.native_env(where / "cc.log"), "16G")
+                stamp.write_text(key)
+            # its dependencies' cache is of the front end it was built with
+            shutil.rmtree(WORK / "driver-home", ignore_errors=True)
+            _driver = where / "program"
+    return _driver
+
+
+def driven(project: Path, target: str, cap: str, stage: str, checks: bool) -> dict:
+    """The driver's count of one stage of a project. Its front end reads the
+    command the command line writes for it; the first of each target's builds
+    the dependencies first, uncounted."""
+    command = project / "command.json"
+    env = {"SCALING_STAGE": stage, "SCALING_COMMAND": str(command), "SCALING_HOME": str(WORK / "driver-home"), "SCALING_PROJECT": str(project / "driven"), "SCALING_CHECKS": "1" if checks else ""}
+    program = driver()
+    # The constraint and the Core are walked recursively: a stack of 1 GiB.
+    cmd = ["sh", "-c", f'ulimit -s 1048576 && exec "{program}"']
+    if stage == "front":
+        t = sweep.run.TARGETS[target]
+        asked = {**os.environ, **t.env(), "GENG_DUMP_COMMAND": str(command)}
+        subprocess.run(t.gren() + ["make", "Main"], cwd=project, env=asked, capture_output=True, timeout=POINT_LIMIT)
+        if not command.exists():
+            raise sweep.BuildFailed(f"the command line gave no command in {project}")
+        with _driver_lock:
+            if target not in _warm:
+                sweep.sh(cmd, project, {**os.environ, **env}, "8G")
+                shutil.rmtree(project / "driven")
+                _warm.add(target)
+    return count(cmd, cap, native=True, cwd=project, extra=env)
+
+
+def count(cmd: list[str], cap: str, *, native: bool = False, beam: bool = False, cwd: Path | None = None, extra: dict | None = None) -> dict:
     """One run in a capped scope under `perf stat`: its state, wall seconds,
-    user-space instructions, and bytes allocated, natively from the runtime's
-    statistics or, with `ghc`, from the Haskell binary's. A `beam` program
+    user-space instructions, and, natively, the bytes the runtime's
+    statistics say it allocated. A `beam` program
     runs on one scheduler that does not spin (`sweep.BEAM_COUNT_ENV`)."""
     tmp = WORK / "tmp"
     tmp.mkdir(parents=True, exist_ok=True)
     n = next(_counter)
-    perf_out, stats, ghc_log = tmp / f"perf.{n}", tmp / f"stats.{n}", tmp / f"ghc.{n}"
-    for p in (perf_out, stats, ghc_log):
+    perf_out, stats = tmp / f"perf.{n}", tmp / f"stats.{n}"
+    for p in (perf_out, stats):
         p.unlink(missing_ok=True)
     env = {**os.environ, **(sweep.BEAM_COUNT_ENV if beam else {}), **(extra or {})}
     env["PATH"] = f"{sweep.run.devbox_bin()}{os.pathsep}{env.get('PATH', '')}"
-    if ghc:
-        env["GENG_REAL_BIN"] = env["GENG_BIN"]
-        env["GENG_BIN"] = str(ghc_wrapper())
-        env["GENG_GHC_LOG"] = str(ghc_log)
     if native:
         env["GENG_NURSERY_STATS"] = str(stats)
     full = sweep.capped(["perf", "stat", "-x,", "-e", "instructions:u", "-o", str(perf_out), "--", *cmd], cap)
@@ -251,15 +284,12 @@ def count(cmd: list[str], cap: str, *, native: bool = False, beam: bool = False,
                 row["instructions"] = int(parts[0])
     except OSError:
         pass
-    if ghc and ghc_log.exists():
-        # Every run of the binary appends a summary; a build may run it more than once.
-        row["allocated"] = sum(int(m) for m in re.findall(r"<<ghc: (\d+) bytes", ghc_log.read_text()))
     if native and stats.exists():
         kv = dict(line.split() for line in stats.read_text().splitlines() if line.strip())
         row["allocated"] = int(kv["allocated_bytes"]) if "allocated_bytes" in kv else ""
         row["promoted"] = kv.get("promoted_bytes", "")
         row["minors"] = kv.get("minors", "")
-    for p in (perf_out, stats, ghc_log):
+    for p in (perf_out, stats):
         p.unlink(missing_ok=True)
     return row
 
@@ -334,10 +364,6 @@ def fmt_drivers(probe: sweep.Probe) -> dict[str, list[str]]:
     return {t: sweep.build_fmt(probe, t.removeprefix("fmt-")) for t in ("fmt-native", "fmt-node") if t in probe.targets or t.removeprefix("fmt-") in probe.targets and probe.kind == "fmt"}
 
 
-# Per run, a value for `fresh_` that no earlier run used.
-_fresh = itertools.count(time.time_ns() % 2_000_000_000)
-
-
 def run_point(s: Series, cmd: list[str] | None, size: int, stages: list[str], drivers: dict[str, list[str]]) -> dict[str, dict]:
     """Every wanted target's count of one series at one size."""
     p = s.probe
@@ -345,46 +371,40 @@ def run_point(s: Series, cmd: list[str] | None, size: int, stages: list[str], dr
         return {s.target: count(cmd + sweep.series_args(s.series) + [str(size)], p.cap, native=s.target == "native", beam=s.target == "beam")}
     if p.kind == "fmt":
         return {s.target: count(cmd + [str(sweep.fmt_input(p, s.series, size))], p.cap, native=s.target == "fmt-native")}
-    # compile: the JS build's front end, then its passes from the front's stage
-    # (each from nothing: the project's `.gren` would serve a second build),
-    # then the formatter's drivers over the same modules.
+    # compile: the front end, then the passes from the Core it left, then a
+    # native build's passes and the build, then the formatter's drivers over
+    # the same modules.
     files = sweep.SOURCE_GENERATORS[p.generator](size, s.series)
-    if p.judged:
-        # The checkers keep each module's record in the home, keyed by its
-        # Core and their own fingerprint (m4-own.md D957), so a second run
-        # of an unchanged checker would read them and count no walk at all:
-        # a value no other run has makes the module's Core one never seen.
-        files = {**files, "Probe": files["Probe"] + f"\n\nfresh_ : Int\nfresh_ =\n    {next(_fresh)}\n"}
     where = WORK / "compile" / p.family / p.name / s.name / str(size)
     out: dict[str, dict] = {}
-    if "front" in stages or "passes" in stages:
-        project = where / "js"
-        sweep.write_project(project, "node", files)
-        t = sweep.run.TARGETS["geng-hs"]
-        front = {"GENG_STAGE_WRITE": f"front:{project / 'stage-front'}"}
-        r = count(t.gren() + ["make", "Main"], p.cap, ghc=True, cwd=project, extra={**t.env(), **front})
-        if "front" in stages:
+    for target, platform, passes in (("geng-hs", "node", "passes"), ("geng-c", "native", "native-passes")):
+        if passes not in stages and not (platform == "node" and "front" in stages):
+            continue
+        project = where / f"driven-{platform}"
+        sweep.write_project(project, platform, files)
+        # A probe with counts of its own is there for the checkers' walk.
+        r = driven(project, target, p.cap, "front", bool(p.judged))
+        if platform == "node" and "front" in stages:
             out["front"] = r
-        if "passes" in stages:
-            if r["state"] != "ok":
-                out["passes"] = {**r, "state": f"front {r['state']}", "allocated": ""}
-            else:
-                passes = {"GENG_STAGE_READ": f"front:{project / 'stage-front'}", "GENG_STAGE_WRITE": f"passed:{project / 'stage-passed'}"}
-                out["passes"] = count(t.gren() + ["make", "Main"], p.cap, ghc=True, cwd=project, extra={**t.env(), **passes})
+        if passes in stages:
+            out[passes] = driven(project, target, p.cap, "passes", False) if r["state"] == "ok" else {**r, "state": f"front {r['state']}", "allocated": ""}
         shutil.rmtree(project, ignore_errors=True)
-    # A native build, with a C compiler that compiles nothing: the binary's
-    # passes, `mono` and `inline` among them, and the backend's lowering, which
-    # no other stage runs (D780).
-    if any(t in stages for t in NATIVE_STAGES):
+    # A native build, with a C compiler that compiles nothing: the backend's
+    # lowering, which no other stage runs (D780).
+    if "native-make" in stages:
         project = where / "native"
         sweep.write_project(project, "native", files)
         t = sweep.run.TARGETS["geng-c"]
-        env = {**t.env(), "GENG_CC": str(stub_cc()), "GENG_CFLAGS": ""}
+        env = {**t.env(), "GENG_CC": str(script("stub-cc", STUB_CC)), "GENG_CFLAGS": ""}
         env.pop("GENG_MONO_STRICT", None)
-        r = count(t.gren() + ["make", "Main", "--output=program"], p.cap, ghc=True, cwd=project, extra=env)
-        for stage in NATIVE_STAGES:
-            if stage in stages:
-                out[stage] = r
+        # The first build after the compiler changed checks `core` again, which
+        # a baseline would count and nothing after it would: one goes uncounted.
+        with _driver_lock:
+            if "native-make" not in _warm:
+                count(t.gren() + ["make", "Main", "--output=program"], p.cap, cwd=project, extra=env)
+                shutil.rmtree(project / ".geng", ignore_errors=True)
+                _warm.add("native-make")
+        out["native-make"] = count(t.gren() + ["make", "Main", "--output=program"], p.cap, native=True, cwd=project, extra=env)
         shutil.rmtree(project, ignore_errors=True)
     wanted = [t for t in ("fmt-native", "fmt-node") if t in stages]
     if wanted:
@@ -440,12 +460,12 @@ def metrics(probe: sweep.Probe, target: str) -> tuple[str, ...]:
 
 def floor_of(probe: sweep.Probe, target: str) -> tuple[str, float]:
     """`choose`'s floor for a compile stage: its own, or for a probe judged
-    on other counts, the first of them at 5%, the floor a whole build's
-    instructions take (D780)."""
+    on other counts, the first of them at 1%, three times what the driver's
+    instructions vary by."""
     metric, floor = COMPILE_FLOOR[target]
     own = probe.judged.get(target)
     if own and own[0] != metric:
-        return own[0], 0.05
+        return own[0], 0.01
     return metric, floor
 
 
@@ -671,7 +691,7 @@ def measure(args) -> int:
     out.write(f"# scaling measure toolchain {sweep.TOOLCHAIN}\n" + "\t".join(COLUMNS) + "\n")
     drivers = {}
     for s in chosen:
-        if s.probe.kind in ("fmt", "compile") and s.probe.id not in drivers:
+        if (s.probe.kind == "fmt" or s.probe.kind == "compile" and not args.stages) and s.probe.id not in drivers:
             drivers[s.probe.id] = fmt_drivers(s.probe)
     pool = concurrent.futures.ThreadPoolExecutor(args.jobs)
     for t in sorted({s.target for s in chosen if s.probe.kind == "program"}):
@@ -680,11 +700,11 @@ def measure(args) -> int:
 
     def one_series(s: Series) -> None:
         try:
-            cmd = build(s) if s.probe.kind == "program" else drivers[s.probe.id].get(s.target)
+            cmd = build(s) if s.probe.kind == "program" else drivers.get(s.probe.id, {}).get(s.target)
         except sweep.BuildFailed as e:
             print(f"!! {s.key}: build failed: {str(e)[-300:]}", flush=True)
             return
-        live = s.targets()
+        live = [t for t in s.targets() if not args.stages or t in args.stages.split(",")]
         sizes = s.probe.size_steps(False)
         if s.probe.kind != "program":
             sizes = [BASE_SIZE[s.probe.kind], *sizes]
@@ -767,6 +787,7 @@ def main() -> int:
     ap.add_argument("--no-source", dest="source", action="store_false", help="leave out the compile probes")
     sub = ap.add_subparsers(dest="command")
     m = sub.add_parser("measure")
+    m.add_argument("--stages", help="only these of the compile probes' stages")
     m.add_argument("--stop", type=float, default=4.0)
     m.add_argument("--out", default=str(WORK / "measure.tsv"))
     c = sub.add_parser("choose")

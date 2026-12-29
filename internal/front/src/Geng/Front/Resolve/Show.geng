@@ -1,0 +1,182 @@
+module Geng.Front.Resolve.Show exposing (annotations, canType, elaboration, errors)
+
+{-| What the binary's derived `Show` writes for the resolve's answer: the
+two lines of `GENG_DUMP_SOLVE`'s `<Module>.elab.txt` and the second of
+`<Module>.refused.txt` (geng-lang `m4-self-host.md` §SH44).
+
+@docs elaboration, annotations, errors, canType
+
+-}
+
+import Dict exposing (Dict)
+import Geng.Front.Canonical.Show as CanShow
+import Geng.Front.Resolve as R
+import Geng.Front.Show as S exposing (Shows)
+import Geng.Solve.Type as T exposing (CanType(..))
+
+
+{-| `Type.Resolve.Elaboration`'s `show`. -}
+elaboration : R.Elaboration -> Shows
+elaboration e =
+    S.record "Elaboration"
+        [ { field = "_uses", value = intMap use e.uses }
+        , { field = "_params", value = intMap params e.params }
+        , { field = "_instanceParams", value = S.map (Array.map (\p -> { key = CanShow.instanceKey p.key, value = params p.value }) e.instanceParams) }
+        , { field = "_inferred", value = intMap context e.inferred }
+        ]
+
+
+{-| A `Map Name Can.Annotation`'s `show`. -}
+annotations : Dict String T.Annotation -> Shows
+annotations anns =
+    S.map (Dict.foldl (\name a acc -> Array.pushLast { key = S.utf8 name, value = annotation a } acc) [] anns)
+
+
+{-| A `NE.List Reporting.Error.Instance.Error`'s `show`: the first, then the
+rest.
+-}
+errors : Array R.Error -> Shows
+errors errs =
+    S.constructor "List"
+        [ Array.first errs |> Maybe.map error |> Maybe.withDefault (S.list [])
+        , S.list (Array.map error (Array.dropFirst 1 errs))
+        ]
+
+
+intMap : (v -> Shows) -> Dict Int v -> Shows
+intMap show dict =
+    S.map (Dict.foldl (\k v acc -> Array.pushLast { key = CanShow.nodeId k, value = show v } acc) [] dict)
+
+
+params : Array R.Param -> Shows
+params ps =
+    S.list (Array.map (\p -> S.tuple [ S.utf8 p.name, canType p.tipe ]) ps)
+
+
+context : R.Context -> Shows
+context c =
+    S.map (Dict.foldl (\var classes acc -> Array.pushLast { key = S.utf8 var, value = S.list (Array.map CanShow.class classes) } acc) [] c)
+
+
+annotation : T.Annotation -> Shows
+annotation a =
+    S.constructor "Forall"
+        [ S.map (Array.map (\v -> { key = S.utf8 v.name, value = S.list (Array.map CanShow.class v.classes) }) a.vars)
+        , canType a.tipe
+        ]
+
+
+use : R.Use -> Shows
+use u =
+    when u is
+        R.Instantiated x ->
+            S.constructor "Instantiated" [ CanShow.moduleName x.home, S.utf8 x.name, S.list (Array.map witness x.witnesses) ]
+
+        R.Projected x ->
+            S.constructor "Projected" [ witness x.witness, S.utf8 x.name ]
+
+        R.Applied ws ->
+            S.constructor "Applied" [ S.list (Array.map witness ws) ]
+
+
+witness : R.Witness -> Shows
+witness w =
+    when w is
+        R.FromParam x ->
+            S.constructor "FromParam" [ S.utf8 x.name, canType x.tipe ]
+
+        R.FromInstance x ->
+            S.constructor "FromInstance" [ CanShow.moduleName x.home, S.utf8 x.name, S.list (Array.map witness x.args), canType x.tipe ]
+
+        R.FromRecord x ->
+            S.constructor "FromRecord"
+                [ CanShow.class x.class
+                , S.list (Array.map (\f -> S.tuple [ S.utf8 f.name, witness f.witness ]) x.fields)
+                , canType x.actual
+                , canType x.tipe
+                ]
+
+        R.FromInbound x ->
+            holes "FromInbound" x
+
+        R.FromOutbound x ->
+            holes "FromOutbound" x
+
+        R.FromMigrate x ->
+            holes "FromMigrate" x
+
+
+holes : String -> { holes : Array { hole : CanType, witness : R.Witness }, actual : CanType, tipe : CanType } -> Shows
+holes name x =
+    S.constructor name
+        [ S.list (Array.map (\h -> S.tuple [ canType h.hole, witness h.witness ]) x.holes)
+        , canType x.actual
+        , canType x.tipe
+        ]
+
+
+error : R.Error -> Shows
+error err =
+    when err is
+        R.NoInstance x ->
+            S.constructor "NoInstance" [ CanShow.region x.region, wanted x.wanted, CanShow.class x.class, canType x.tipe, because x.because ]
+
+        R.NotConstrained x ->
+            S.constructor "NotConstrained" [ CanShow.region x.region, wanted x.wanted, CanShow.class x.class, S.utf8 x.var, because x.because ]
+
+        R.Ambiguous x ->
+            S.constructor "Ambiguous" [ CanShow.region x.region, wanted x.wanted, CanShow.class x.class, S.utf8 x.var, because x.because ]
+
+        R.ValueContext x ->
+            S.constructor "ValueContext" [ CanShow.region x.region, wanted x.wanted, CanShow.class x.class, S.utf8 x.var, S.utf8 x.value, because x.because ]
+
+        R.MethodContext x ->
+            S.constructor "MethodContext" [ CanShow.region x.region, S.utf8 x.method, CanShow.class x.class, CanShow.class x.other ]
+
+
+wanted : R.Wanted -> Shows
+wanted w =
+    when w is
+        R.ForMethod name ->
+            S.constructor "ForMethod" [ S.utf8 name ]
+
+        R.ForValue name ->
+            S.constructor "ForValue" [ S.utf8 name ]
+
+
+because : Array R.Because -> Shows
+because bs =
+    S.list (Array.map (\b -> S.tuple [ CanShow.class b.class, canType b.tipe ]) bs)
+
+
+{-| `AST.Canonical.Type`'s `show`, of the solver's type. -}
+canType : CanType -> Shows
+canType t =
+    when t is
+        TLambda x ->
+            S.constructor "TLambda" [ canType x.arg, canType x.result ]
+
+        TVar name ->
+            S.constructor "TVar" [ S.utf8 name ]
+
+        TType x ->
+            S.constructor "TType" [ CanShow.moduleName x.home, S.utf8 x.name, S.list (Array.map canType x.args) ]
+
+        TRecord x ->
+            S.constructor "TRecord"
+                [ S.map (Dict.foldl (\k f acc -> Array.pushLast { key = S.utf8 k, value = S.constructor "FieldType" [ S.int f.order, canType f.tipe ] } acc) [] x.fields)
+                , S.maybe S.utf8 x.ext
+                ]
+
+        TAlias x ->
+            S.constructor "TAlias"
+                [ CanShow.moduleName x.home
+                , S.utf8 x.name
+                , S.list (Array.map (\a -> S.tuple [ S.utf8 a.name, canType a.tipe ]) x.args)
+                , when x.aliasType is
+                    T.Holey h ->
+                        S.constructor "Holey" [ S.bool h.nominal, canType h.tipe ]
+
+                    T.Filled f ->
+                        S.constructor "Filled" [ S.bool f.nominal, canType f.tipe ]
+                ]

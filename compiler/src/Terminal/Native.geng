@@ -8,6 +8,7 @@ module Terminal.Native exposing
     , checkDirectories
     , expandLinked
     , isTarget
+    , nurseryOf
     , otherPlatform
     , plan
     , platformName
@@ -22,9 +23,10 @@ module Terminal.Native exposing
 {-| The native half of `geng make`, for a project whose outline says
 `target = "native"` (geng-lang `m3-native.md` §NA25).
 
-`Terminal.Beam`'s shape, smaller. The backend is `packages/c-backend`, a Geng
-package this front end imports (D491), so a native build is this process running
-the binary with `GENG_STAGE_WRITE=passed:dir`, then:
+`Terminal.Beam`'s shape, smaller. The backend is `internal/c-backend`
+(D491), and a native build is the front end's, stopped with
+`GENG_STAGE_WRITE=front:dir`, then the passes
+(`Terminal.Passes`, §SH24) and:
 
     <output>.native-build/program.c     linked, lowered and printed
     <output>.native-build/geng*.{c,h}   the runtime, which this compiler carries
@@ -143,18 +145,22 @@ import Cli.Report as Report exposing (Report)
 import Compiler.Backend
 import Compiler.Outline as Outline exposing (Outline)
 import Compiler.Runtime as Runtime
+import Compression
+import Compression
 import Dict exposing (Dict)
 import FileSystem
 import FileSystem.Path as Path exposing (Path)
 import Geng.C.Build as Build
 import Geng.C.Runtime as Carried
+import Geng.Core as Core
 import Json.Decode as Decode
 import Json.Encode as Encode
 import Task exposing (Task)
 import Terminal.BackendWorker as BackendWorker
 import Terminal.Ending as Ending
-import WebStream
-import WebStream.Log
+import Terminal.Output as Output exposing (Output)
+import Terminal.Passes as Passes
+import Toml.Decode
 
 
 {-| Whether this project is built for the `native` target. -}
@@ -187,6 +193,8 @@ type alias Toolchain =
     , includes : Array String
     , search : Maybe (Array String)
     , cxxNamed : Bool
+    -- `GENG_C_PARTS`, as it was given (`partsOf`)
+    , parts : String
     }
 
 
@@ -216,7 +224,7 @@ type alias Linked =
 type alias Config =
     { fs : FileSystem.Permission
     , cp : ChildProcess.Permission
-    , stderr : WebStream.Writable Bytes.Bytes
+    , stderr : Output
     , toString : Path -> String
     , tools : Toolchain
     , platform : Runtime.Runtime
@@ -226,6 +234,8 @@ type alias Config =
     , packages : Array Path
     , linked : Array Linked
     , subsystem : String
+    -- the application's `nursery-mib` (Dnene198)
+    , nurseryMib : Maybe Int
     , sources : Array { name : String, path : String }
     }
 
@@ -360,7 +370,58 @@ toolchain platform envVars =
                 |> Array.keepIf (\directory -> directory /= "")
                 |> Just
     , cxxNamed = Dict.get "GENG_CXX" envVars /= Nothing
+    , parts = Maybe.withDefault "" (Dict.get "GENG_C_PARTS" envVars)
     }
+
+
+{-| What `GENG_C_PARTS` asks (geng-lang `m4-self-host.md` §SH88, Dnene240):
+`N`, how many parts the program's C is compiled in, each by a C compiler of its
+own at the same time; or `N:SIZE`, SIZE being the characters of C from which a
+function is in one part alone, 2,500 when it is not given. Half as much made
+the compile quicker and the program slower (§SH87), and 0, which the corpus is
+built with, puts every function in one. One part when it is unset or empty. -}
+partsOf : String -> Maybe { parts : Int, smallest : Int }
+partsOf text =
+    let
+        within n =
+            if n >= 1 && n <= 64 then
+                Just n
+
+            else
+                Nothing
+    in
+    when String.split ":" text is
+        [ "" ] ->
+            Just { parts = 1, smallest = 2500 }
+
+        [ n ] ->
+            String.toInt n
+                |> Maybe.andThen within
+                |> Maybe.map (\parts -> { parts = parts, smallest = 2500 })
+
+        [ n, size ] ->
+            Maybe.map2 (\parts smallest -> { parts = parts, smallest = smallest })
+                (String.toInt n |> Maybe.andThen within)
+                (String.toInt size)
+
+        _ ->
+            Nothing
+
+
+{-| How many parts, for a build that `build` has let past. -}
+partCount : Config -> Int
+partCount config =
+    partsOf config.tools.parts
+        |> Maybe.map .parts
+        |> Maybe.withDefault 1
+
+
+partsRefused : String -> Report
+partsRefused text =
+    Report.create
+        "GENG_C_PARTS IS NOT A NUMBER OF PARTS"
+        Nothing
+        (PP.words ("It says how many parts the program's C is compiled in, at the same time, from 1 to 64, and it is " ++ text ++ ". A size may follow it, N:SIZE. Unset it for one part."))
 
 
 {-| The C compilers a build for Linux looks for on `PATH` when `GENG_CC`
@@ -969,7 +1030,7 @@ paths exe =
     }
 
 
-{-| What the compiler binary is run with. `Main.nativeMake` does not get here
+{-| What the front end is asked with. `Main.nativeMake` does not get here
 when either stage variable is set — for native, a person's `GENG_STAGE_WRITE`
 stops the build at the stage, as §NA20 documented — so the refusal below is
 for a caller that skips that check. -}
@@ -982,7 +1043,7 @@ stageEnvironment toString envVars thePlan =
                     "THE STAGE IS ALREADY SET"
                     Nothing
                     (PP.verticalBlock
-                        [ PP.words (name ++ " is set in this environment, and a build for the native target sets GENG_STAGE_WRITE itself: the backend is not in the compiler binary, so the build stops at the passed Core and finishes here.")
+                        [ PP.words (name ++ " is set in this environment, and a build for the native target sets GENG_STAGE_WRITE itself: it stops at the Core before the passes and finishes from there.")
                         , PP.empty
                         , PP.words "Unset it, or build this project for the js target."
                         ]
@@ -995,7 +1056,7 @@ stageEnvironment toString envVars thePlan =
         taken "GENG_STAGE_READ"
 
     else
-        Ok (Dict.singleton "GENG_STAGE_WRITE" ("passed:" ++ toString thePlan.stage))
+        Ok (Dict.singleton "GENG_STAGE_WRITE" ("front:" ++ toString thePlan.stage))
 
 
 {-| The scratch directory, made afresh. -}
@@ -1026,7 +1087,7 @@ requireProgram fs path =
                     Report.create
                         "THE BUILD STOPPED AT THE STAGE"
                         Nothing
-                        (PP.words "GENG_STAGE_WRITE is set in this environment, so the build stopped at the passed Core and wrote no program for geng run to run. Unset it to run the program.")
+                        (PP.words "GENG_STAGE_WRITE is set in this environment, so the build stopped at the stage it names and wrote no program for geng run to run. Unset it to run the program.")
             )
 
 
@@ -1049,7 +1110,11 @@ build config thePlan =
         |> Task.onError (\_ -> Task.succeed False)
         |> Task.andThen
             (\staged ->
-                if staged then
+                if staged && partsOf config.tools.parts == Nothing then
+                    abandon config.fs thePlan
+                        |> Task.andThen (\_ -> Task.fail (partsRefused config.tools.parts))
+
+                else if staged then
                     findCompiler config.fs config.tools
                         |> Task.andThen (\tools -> buildStage { config | tools = tools } thePlan)
 
@@ -1067,6 +1132,7 @@ buildStage config thePlan =
         (Encode.object
             [ { key = "target", value = Encode.string "native" }
             , { key = "exe", value = Encode.string (config.toString thePlan.exe) }
+            , { key = "env", value = Encode.dict (\name -> name) Encode.string (Dict.set "GENG_C_PARTS" config.tools.parts (passesEnv config thePlan)) }
             ]
         )
         printedDecoder
@@ -1074,7 +1140,7 @@ buildStage config thePlan =
             (\printed ->
                 when printed is
                     Refused why ->
-                        WebStream.Log.string config.stderr why
+                        Output.string config.stderr why
                             |> Task.onError (\_ -> Task.succeed {})
                             |> Task.andThen (\_ -> abandon config.fs thePlan)
                             |> Task.map (\_ -> 1)
@@ -1301,6 +1367,32 @@ printedDecoder =
         ]
 
 
+{-| What the passes on the worker are asked besides the process's
+environment: with `--debug-info` the Inline pass's account of the calls it
+left calls and the in-place pass's of the updates it copies, kept beside the
+C as `inline.tsv` and `inplace.tsv`, which `geng profile` reads (geng-lang
+`m4-profile.md` D1005, D1006). -}
+passesEnv : Config -> Plan -> Dict String String
+passesEnv config thePlan =
+    let
+        kept name =
+            config.toString (Path.append (Path.fromPosixString name) thePlan.work)
+    in
+    if config.debugInfo then
+        Dict.empty
+            |> Dict.set "GENG_INLINE_REPORT" (kept "inline.tsv")
+            |> Dict.set "GENG_INPLACE_REPORT" (kept "inplace.tsv")
+
+    else
+        Dict.empty
+
+
+requestEnv : Decode.Value -> Dict String String
+requestEnv request =
+    Decode.decodeValue (Decode.field "env" (Decode.dict Decode.string)) request
+        |> Result.withDefault Dict.empty
+
+
 {-| The backend's part, on the worker's thread: a request `buildStage` wrote,
 answered as `printedDecoder` reads it. -}
 serve : FileSystem.Permission -> (String -> Path) -> Decode.Value -> Task Never String
@@ -1313,11 +1405,22 @@ serve fs fromString request =
             let
                 thePlan =
                     paths (fromString exe)
+
+                asked =
+                    Dict.get "GENG_C_PARTS" (requestEnv request)
+                        |> Maybe.andThen partsOf
+                        |> Maybe.withDefault { parts = 1, smallest = 0 }
             in
             readStage fs thePlan.stage
+                |> Task.andThen (\files -> Passes.passed fs (requestEnv request) files)
                 |> Task.andThen
-                    (\files ->
-                        when Build.link files |> Result.andThen (Build.generate { primPrototypes = False }) is
+                    (\p ->
+                        Passes.linked fs { language = Core.ExternC, bodies = False } p
+                            |> Task.map (\program -> { program = program, library = p.program.runtime == Core.RuntimeHost })
+                    )
+                |> Task.andThen
+                    (\linked ->
+                        when Build.generate { primPrototypes = False, parts = asked.parts, smallest = asked.smallest } linked is
                             Err why ->
                                 Task.succeed (answer "refused" (Encode.string why))
 
@@ -1462,19 +1565,18 @@ libraryName exe =
 decoded only by a native build, and not each time the compiler starts. -}
 boehmSources : {} -> Task Report (Array { name : String, text : String })
 boehmSources {} =
-    WebStream.fromArray [ Build.base64 Carried.boehm ]
-        |> Task.andThen (WebStream.awaitAndPipeThrough WebStream.gzipDecompression)
-        |> Task.andThen (WebStream.readUntilClosed (\chunk chunks -> Ok (Array.pushLast chunk chunks)) [])
-        |> Task.mapError (\_ -> "it would not decompress")
-        |> Task.andThen
-            (\chunks ->
-                when Bytes.toString (Bytes.flatten chunks) |> Result.fromMaybe "it is not UTF-8" |> Result.andThen Build.boehm is
-                    Ok files ->
-                        Task.succeed files
+    (when
+        Compression.gunzip { limit = 16777216 } (Build.base64 Carried.boehm)
+            |> Result.mapError Compression.errorToString
+            |> Result.andThen (\bytes -> Bytes.toString bytes |> Result.fromMaybe "it is not UTF-8")
+            |> Result.andThen Build.boehm
+     is
+        Ok files ->
+            Task.succeed files
 
-                    Err why ->
-                        Task.fail why
-            )
+        Err why ->
+            Task.fail why
+    )
         |> Task.mapError
             (\why ->
                 Report.create
@@ -1975,6 +2077,7 @@ compile config thePlan compiled =
 {-| One run of a compiler: the C one or the C++ one (Dgmk70). -}
 type alias Step =
     { cxx : Bool
+    , link : Bool
     , args : Array String
     }
 
@@ -1984,7 +2087,8 @@ type alias Step =
 since §NA25; or, where a package has C++ (Dgmk70), each C source compiled
 to an object by the C compiler, with the flags less the link's own, and the
 objects linked by the C++ compiler, so that its runtime is linked as it
-links it. The C is not handed to the C++ compiler, whose C may be another
+links it; or, with `GENG_C_PARTS` (§SH88, Dnene240), `program.c` compiled once
+for each part, all at once, and linked. The C is not handed to the C++ compiler, whose C may be another
 compiler's (mingw's g++ beside clang) and which reads `-x c` as g++ and
 clang++ do not agree on. -}
 steps : Config -> Plan -> Compiled -> Array String -> Array String -> Array String -> Array Step
@@ -1992,42 +2096,71 @@ steps config thePlan compiled flags sources after =
     let
         exe =
             [ "-o", config.toString thePlan.exe ]
+
+        parts =
+            partCount config
     in
-    if compiled.cxx then
+    if compiled.cxx || parts > 1 then
         let
-            objectOf index source =
+            objectOf name source =
                 config.toString
                     (Path.append
-                        (Path.fromPosixString ("program-" ++ String.fromInt index ++ "-" ++ Path.filenameWithExtension (Path.fromPosixString source) ++ ".o"))
+                        (Path.fromPosixString ("program-" ++ name ++ "-" ++ Path.filenameWithExtension (Path.fromPosixString source) ++ ".o"))
                         thePlan.work
                     )
 
-            objects =
-                Array.indexedMap objectOf sources
+            compileFlags =
+                Array.keepIf (\flag -> not (linkOnly flag)) flags
+
+            one more object source =
+                { object = object
+                , step = { cxx = False, link = False, args = [ "-c" ] ++ compileFlags ++ more ++ [ "-o", object, source ] }
+                }
+
+            compiles =
+                sources
+                    |> Array.indexedMap
+                        (\index source ->
+                            if parts > 1 && Path.filenameWithExtension (Path.fromPosixString source) == "program.c" then
+                                Array.initialize parts 0 (\part -> one [ "-DGENG_PART=" ++ String.fromInt part ] (objectOf (String.fromInt index ++ "." ++ String.fromInt part) source) source)
+
+                            else
+                                [ one [] (objectOf (String.fromInt index) source) source ]
+                        )
+                    |> Array.flatten
+
+            link =
+                if compiled.cxx then
+                    { cxx = True, link = True, args = cxxFlagsOf config flags ++ exe ++ Array.map .object compiles ++ after }
+
+                else
+                    { cxx = False, link = True, args = flags ++ exe ++ Array.map .object compiles ++ after }
         in
-        Array.indexedMap (\index source -> { cxx = False, args = [ "-c" ] ++ Array.keepIf (\flag -> not (linkOnly flag)) flags ++ [ "-o", objectOf index source, source ] }) sources
-            |> Array.pushLast { cxx = True, args = cxxFlagsOf config flags ++ exe ++ objects ++ after }
+        Array.pushLast link (Array.map .step compiles)
 
     else
-        [ { cxx = False, args = flags ++ exe ++ sources ++ after } ]
+        [ { cxx = False, link = True, args = flags ++ exe ++ sources ++ after } ]
 
 
 runSteps : Config -> Array Step -> Task Report {}
 runSteps config theSteps =
-    Array.foldl
-        (\step acc ->
-            acc
-                |> Task.andThen
-                    (\_ ->
-                        if step.cxx then
-                            cxxLink config step.args
+    let
+        runStep step =
+            if step.cxx then
+                cxxLink config step.args
 
-                        else
-                            cc config step.args
-                    )
-        )
-        (Task.succeed {})
-        theSteps
+            else
+                cc config step.args
+
+        inOrder =
+            Array.foldl (\step acc -> Task.andThen (\_ -> runStep step) acc) (Task.succeed {})
+    in
+    if partCount config == 1 then
+        inOrder theSteps
+
+    else
+        Task.concurrent (Array.map runStep (Array.keepIf (\step -> not step.link) theSteps))
+            |> Task.andThen (\_ -> inOrder (Array.keepIf .link theSteps))
 
 
 {-| Each `[native]` table's system libraries (Dnene36), `-l` each, in the
@@ -2164,7 +2297,21 @@ programFlags config thePlan =
                 [ "-fstack-clash-protection" ]
            )
         ++ debugFlags config
+        ++ nurseryFlags config
         ++ maps
+
+
+{-| The application's `nursery-mib`, as the runtime's default budget in bytes,
+which `GENG_NURSERY` still overrides (Dnene198); nothing when it gives none, so
+that the build's commands are what they were. -}
+nurseryFlags : Config -> Array String
+nurseryFlags config =
+    when config.nurseryMib is
+        Just mib ->
+            [ "-DGENG_NURSERY_DEFAULT=" ++ String.fromInt (mib * 1048576) ]
+
+        Nothing ->
+            []
 
 
 debugFlags : Config -> Array String
@@ -2391,6 +2538,32 @@ readStage fs directory =
                                 |> Task.map (\data -> { name = name, data = data })
                         )
                     |> Task.sequence
+            )
+
+
+{-| An application's `[native]` `nursery-mib`, read from its manifest
+(Dnene198). `Compiler.Outline` has read and checked it already, and refuses it
+in a package and off native, but its `AppOutline` does not carry it: stage 1 of
+this compiler is built against 0.1.0's, which has no such field (geng-lang
+`m4-self-host.md` Dgmk103, §SH34). Once stage 0 is a release whose
+`AppOutline` has it, this read goes. -}
+nurseryOf : FileSystem.Permission -> Path -> Task Report (Maybe Int)
+nurseryOf fs project =
+    FileSystem.readFile fs (Path.append (Path.fromPosixString "geng.toml") project)
+        |> Task.mapError (failure "I cannot read geng.toml for its nursery-mib")
+        |> Task.andThen
+            (\data ->
+                when Bytes.toString data is
+                    Nothing ->
+                        Task.fail (failureText "I cannot read geng.toml for its nursery-mib" "It is not UTF-8.")
+
+                    Just text ->
+                        when Toml.Decode.fromString (Toml.Decode.optionalField "native" (Toml.Decode.optionalField "nursery-mib" Toml.Decode.int)) text is
+                            Ok nursery ->
+                                Task.succeed (Maybe.andThen identity nursery)
+
+                            Err error ->
+                                Task.fail (failureText "I cannot read geng.toml for its nursery-mib" (Toml.Decode.errorToString error))
             )
 
 

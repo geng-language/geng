@@ -1,0 +1,94 @@
+=== color output, exit 1
+Compiling ...
+Compiling (1)
+             
+
+=== color error
+\e[36m-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng\e[39m
+
+`getProven` requires this of its argument `i`:
+
+    0 <= i && i < Array.length a
+
+and I cannot show it here:
+
+51|         getProven level a + levels a (level - 1)
+            ^^^^^^^^^^^^^^^^^
+
+Here, with this call's values for its names, that is:
+
+    0 <= level && level < Array.length a
+
+What I know here:
+
+    level < Array.length a    from the test on line 50
+
+With `Array.length a = 0` and `level = -1`, it is False.
+
+`level <= Array.length a` is not inferred for the loop `levels`, since `level -
+1` can wrap past the end of `Int`.
+
+`level < Array.length a` is not inferred for the loop `levels`, since `level -
+1` can wrap past the end of `Int`.
+
+
+\e[36m-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng\e[39m
+
+`getProven` requires this of its argument `i`:
+
+    0 <= i && i < Array.length a
+
+and I cannot show it here:
+
+64|     Array.map (\i -> getProven i a) a
+                         ^^^^^^^^^^^^^
+
+I know nothing here that bears on it.
+
+With `i = -1`, it is False.
+
+
+\e[36m-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng\e[39m
+
+`getProven` requires this of its argument `i`:
+
+    0 <= i && i < Array.length a
+
+and I cannot show it here:
+
+33|         getProven i a
+            ^^^^^^^^^^^^^
+
+What I know here:
+
+    i < Array.length a    from the test on line 32
+
+With `Array.length a = 0` and `i = -1`, it is False.
+
+
+\e[36m-- ARITHMETIC MAY WRAP ------------------------------------------- src/Main.geng\e[39m
+
+I cannot show that `at + 4` stays inside `Int` here:
+
+41|     if 0 <= at && at + 4 <= Array.length a then
+                      ^^^^^^
+
+What I know here:
+
+    0 <= at    from the test on line 41
+
+With `at = 2147483644`, `at + 4` is 2147483648, past the largest `Int`,
+2147483647.
+
+`at <= Array.length a - 4` tests the same thing and cannot wrap.
+
+
+=== json output, exit 1
+
+=== json error
+{
+    "type": "error",
+    "title": "CANNOT SHOW A REFINEMENT",
+    "path": "src/Main.geng",
+    "message": "`getProven` requires this of its argument `i`:\n\n    0 <= i && i < Array.length a\n\nand I cannot show it here:\n\n51|         getProven level a + levels a (level - 1)\n            ^^^^^^^^^^^^^^^^^\n\nHere, with this call's values for its names, that is:\n\n    0 <= level && level < Array.length a\n\nWhat I know here:\n\n    level < Array.length a    from the test on line 50\n\nWith `Array.length a = 0` and `level = -1`, it is False.\n\n`level <= Array.length a` is not inferred for the loop `levels`, since `level -\n1` can wrap past the end of `Int`.\n\n`level < Array.length a` is not inferred for the loop `levels`, since `level -\n1` can wrap past the end of `Int`.\n\n\n-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng\n\n`getProven` requires this of its argument `i`:\n\n    0 <= i && i < Array.length a\n\nand I cannot show it here:\n\n64|     Array.map (\\i -> getProven i a) a\n                         ^^^^^^^^^^^^^\n\nI know nothing here that bears on it.\n\nWith `i = -1`, it is False.\n\n\n-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng\n\n`getProven` requires this of its argument `i`:\n\n    0 <= i && i < Array.length a\n\nand I cannot show it here:\n\n33|         getProven i a\n            ^^^^^^^^^^^^^\n\nWhat I know here:\n\n    i < Array.length a    from the test on line 32\n\nWith `Array.length a = 0` and `i = -1`, it is False.\n\n\n-- ARITHMETIC MAY WRAP ------------------------------------------- src/Main.geng\n\nI cannot show that `at + 4` stays inside `Int` here:\n\n41|     if 0 <= at && at + 4 <= Array.length a then\n                      ^^^^^^\n\nWhat I know here:\n\n    0 <= at    from the test on line 41\n\nWith `at = 2147483644`, `at + 4` is 2147483648, past the largest `Int`,\n2147483647.\n\n`at <= Array.length a - 4` tests the same thing and cannot wrap."
+}

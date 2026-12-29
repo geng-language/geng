@@ -1,0 +1,591 @@
+module Compression.Inflate exposing (Problem(..), Read, byteAt, onto, wordAt, wordBackwardAt)
+
+{-| Unpacking deflate (RFC 1951). Not exposed. -}
+
+import Array.Builder as Builder exposing (Builder)
+import Bitwise
+import Bytes exposing (Bytes)
+import Compression.Huffman as Huffman exposing (Table)
+import UInt8
+
+
+type Problem
+    = None
+    | Short
+    | Large
+    | Bad String
+
+
+{-| `at` is the byte after the data, or near where the problem is. -}
+type alias Read =
+    { at : Int, problem : Problem, out : Builder UInt8 }
+
+
+{-| Where reading is: the next byte, the bits taken from those before it and
+not yet used, lowest first, and how many. Bytes past the end are zeros, and
+`at` says when they were used. -}
+type alias State =
+    { at : Int, bits : Int, count : Int, problem : Problem, out : Builder UInt8 }
+
+
+byteAt : Int -> Bytes -> (r : Int where 0 <= r && r <= 255)
+byteAt i bytes =
+    if i >= 0 && i < Bytes.length bytes then
+        Bitwise.and 255 (UInt8.toInt (Bytes.getProven i bytes))
+
+    else
+        0
+
+
+{-| Four bytes, the lowest first. -}
+wordAt : Int -> Bytes -> Int
+wordAt i bytes =
+    let
+        from =
+            Bitwise.and 0x7FFFFFFF i
+    in
+    if from > 0x7FFFFFF0 then
+        0
+
+    else
+        byteAt from bytes
+            |> Bitwise.or (Bitwise.shiftLeftBy 8 (byteAt (from + 1) bytes))
+            |> Bitwise.or (Bitwise.shiftLeftBy 16 (byteAt (from + 2) bytes))
+            |> Bitwise.or (Bitwise.shiftLeftBy 24 (byteAt (from + 3) bytes))
+
+
+{-| Four bytes, the highest first. -}
+wordBackwardAt : Int -> Bytes -> Int
+wordBackwardAt i bytes =
+    let
+        word =
+            wordAt i bytes
+    in
+    Bitwise.shiftLeftBy 24 word
+        |> Bitwise.or (Bitwise.shiftLeftBy 8 (Bitwise.and 0xFF00 word))
+        |> Bitwise.or (Bitwise.and 0xFF00 (Bitwise.shiftRightZfBy 8 word))
+        |> Bitwise.or (Bitwise.shiftRightZfBy 24 word)
+
+
+at : Int -> Array Int -> Int
+at i array =
+    if i >= 0 && i < Array.length array then
+        Array.getProven i array
+
+    else
+        0
+
+
+{-| The lowest `n` bits. -}
+low : Int -> Int -> Int
+low n bits =
+    Bitwise.and bits (Bitwise.complement (Bitwise.shiftLeftBy n -1))
+
+
+{-| What the data at `from` unpacks to, after what the builder holds, which is
+no more than `limit` with it. A copy reaches back to `from`'s own bytes only.
+-}
+onto : (limit : Nat) -> Bytes -> Int -> (taken out : Builder UInt8) -> Read
+onto limit bytes from out =
+    let
+        base =
+            Builder.length out
+
+        done =
+            blocks limit base bytes { at = from, bits = 0, count = 0, problem = None, out = out }
+
+        -- whole bytes taken and not used go back
+        end =
+            back done.at (Bitwise.shiftRightBy 3 done.count)
+    in
+    { at = min end (Bytes.length bytes)
+    , problem =
+        if end > Bytes.length bytes && keepsProblem done.problem then
+            Short
+
+        else
+            done.problem
+    , out = done.out
+    }
+
+
+{-| Whether it was found in the bytes themselves, whatever was read after. -}
+keepsProblem : Problem -> Bool
+keepsProblem problem =
+    problem == None || problem == Short
+
+
+back : Int -> Int -> Nat
+back i n =
+    if n >= 0 && i >= n then
+        i - n
+
+    else
+        0
+
+
+{-| At least 25 bits. -}
+fill : Bytes -> (taken s : State) -> State
+fill bytes s =
+    if s.count <= 24 && s.at >= 0 && s.at < 0x7FFFFFFF then
+        fill bytes { s | bits = Bitwise.or s.bits (Bitwise.shiftLeftBy s.count (byteAt s.at bytes)), at = s.at + 1, count = Bitwise.and 31 s.count + 8 }
+
+    else
+        s
+
+
+drop : Int -> (taken s : State) -> State
+drop n s =
+    { s | bits = Bitwise.shiftRightZfBy n s.bits, count = Bitwise.and 63 s.count - Bitwise.and 31 n }
+
+
+{-| The data means nothing, as the next `used` bits say. -}
+failed : Bytes -> Int -> Problem -> (taken s : State) -> State
+failed bytes used problem s =
+    { s | problem = pastEnd s.at s.count used bytes problem }
+
+
+blocks : (limit : Nat) -> (base : Nat) -> Bytes -> (taken given : State) -> State
+blocks limit base bytes given =
+    let
+        s =
+            fill bytes given
+
+        last =
+            low 1 s.bits == 1
+
+        kind =
+            low 2 (Bitwise.shiftRightZfBy 1 s.bits)
+
+        read =
+            block limit base bytes kind (drop 3 s)
+    in
+    if last || read.problem /= None || read.at > Bytes.length bytes && read.at - Bytes.length bytes > 4 then
+        read
+
+    else
+        blocks limit base bytes read
+
+
+block : (limit : Nat) -> (base : Nat) -> Bytes -> Int -> (taken s : State) -> State
+block limit base bytes kind s =
+    if kind == 0 then
+        stored limit bytes s
+
+    else if kind == 1 then
+        coded limit base bytes fixedLiterals fixedDistances s
+
+    else if kind == 2 then
+        dynamic limit base bytes s
+
+    else
+        failed bytes 0 (Bad "a block of no known kind") s
+
+
+stored : (limit : Nat) -> Bytes -> (taken s : State) -> State
+stored limit bytes s =
+    let
+        from =
+            back s.at (Bitwise.shiftRightBy 3 s.count)
+
+        word =
+            wordAt from bytes
+
+        length =
+            Bitwise.and 0xFFFF word
+
+        left =
+            Bytes.length bytes - from
+    in
+    if left < 4 then
+        { s | problem = Short }
+
+    else if length /= Bitwise.xor 0xFFFF (Bitwise.shiftRightZfBy 16 word) then
+        failed bytes 0 (Bad "a stored block's length does not match its check") s
+
+    else if length > limit - Builder.length s.out then
+        { s | problem = Large }
+
+    else
+        let
+            some =
+                min length (left - 4)
+
+            stop =
+                from + 4 + some
+        in
+        { at = stop
+        , bits = 0
+        , count = 0
+        , problem =
+            if some < length then
+                Short
+
+            else
+                None
+        , out = copyIn bytes (from + 4) stop s.out
+        }
+
+
+copyIn : Bytes -> Int -> Int -> (taken out : Builder UInt8) -> Builder UInt8
+copyIn bytes i stop out =
+    if i < 0 || i >= stop || i >= Bytes.length bytes then
+        out
+
+    else
+        copyIn bytes (i + 1) stop (Builder.pushLast (Bytes.getProven i bytes) out)
+
+
+fixedLiterals : Table
+fixedLiterals =
+    Array.initialize 288
+        0
+        (\n ->
+            if n < 144 then
+                8
+
+            else if n < 256 then
+                9
+
+            else if n < 280 then
+                7
+
+            else
+                8
+        )
+        |> Huffman.decoding { lone = False }
+        |> Result.withDefault { width = 0, entries = [] }
+
+
+fixedDistances : Table
+fixedDistances =
+    Array.repeat 32 5
+        |> Huffman.decoding { lone = False }
+        |> Result.withDefault { width = 0, entries = [] }
+
+
+-- A BLOCK'S OWN CODES
+
+
+{-| The order the code lengths' own code lengths are in. -}
+order : Array Int
+order =
+    [ 16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15 ]
+
+
+type alias Lengths =
+    { lengths : Builder Int, state : State }
+
+
+dynamic : (limit : Nat) -> (base : Nat) -> Bytes -> (taken given : State) -> State
+dynamic limit base bytes given =
+    let
+        s =
+            fill bytes given
+
+        literals =
+            Bitwise.and 31 s.bits + 257
+
+        distances =
+            Bitwise.and 31 (Bitwise.shiftRightZfBy 5 s.bits) + 1
+
+        n =
+            Bitwise.and 15 (Bitwise.shiftRightZfBy 10 s.bits) + 4
+    in
+    if literals > 286 || distances > 30 then
+        failed bytes 14 (Bad "a block with more codes than there are") s
+
+    else
+        let
+            own =
+                ownLengths bytes n 0 (Builder.repeat 19 0) (drop 14 s)
+
+            state =
+                own.state
+        in
+        when Huffman.decoding { lone = False } (Builder.toArray own.lengths) is
+            Err why ->
+                failed bytes 0 (Bad why) state
+
+            Ok table ->
+                let
+                    all =
+                        readLengths bytes table (literals + distances) (Builder.empty 320) state
+
+                    lengths =
+                        Builder.toArray all.lengths
+
+                    after =
+                        all.state
+                in
+                if after.problem /= None then
+                    after
+
+                else if at 256 lengths == 0 then
+                    failed bytes 0 (Bad "a block with no code for its end") after
+
+                else
+                    when Huffman.decoding { lone = True } (Array.slice 0 literals lengths) is
+                        Err why ->
+                            failed bytes 0 (Bad why) after
+
+                        Ok literal ->
+                            when Huffman.decoding { lone = True } (Array.slice literals (literals + distances) lengths) is
+                                Err why ->
+                                    failed bytes 0 (Bad why) after
+
+                                Ok distance ->
+                                    coded limit base bytes literal distance after
+
+
+ownLengths : Bytes -> Int -> Int -> (taken lengths : Builder Int) -> (taken given : State) -> Lengths
+ownLengths bytes n i lengths given =
+    if i >= n then
+        { lengths = lengths, state = given }
+
+    else
+        let
+            s =
+                fill bytes given
+
+            length =
+                low 3 s.bits
+        in
+        ownLengths bytes n (i + 1) (Builder.set (at i order) length lengths) (drop 3 s)
+
+
+readLengths : Bytes -> Table -> Int -> (taken lengths : Builder Int) -> (taken given : State) -> Lengths
+readLengths bytes table n lengths given =
+    if Builder.length lengths >= n || given.problem /= None then
+        { lengths = lengths, state = given }
+
+    else
+        let
+            s =
+                fill bytes given
+
+            entry =
+                at (low table.width s.bits) table.entries
+
+            size =
+                Bitwise.and entry 15
+
+            symbol =
+                Bitwise.shiftRightZfBy 4 entry
+
+            more =
+                Bitwise.shiftRightZfBy size s.bits
+
+            room =
+                n - Builder.length lengths
+
+            extra =
+                if symbol == 16 then
+                    2
+
+                else if symbol == 17 then
+                    3
+
+                else
+                    7
+
+            times =
+                if symbol == 16 then
+                    3 + Bitwise.and 3 more
+
+                else if symbol == 17 then
+                    3 + Bitwise.and 7 more
+
+                else
+                    11 + Bitwise.and 127 more
+        in
+        if size == 0 then
+            { lengths = lengths, state = failed bytes 1 (Bad "bits that are no code") s }
+
+        else if symbol < 16 then
+            readLengths bytes table n (Builder.pushLast symbol lengths) (drop size s)
+
+        else if symbol == 16 && Builder.length lengths == 0 then
+            { lengths = lengths, state = failed bytes size (Bad "the length before the first repeated") s }
+
+        else if times > room then
+            { lengths = lengths, state = failed bytes (size + extra) (Bad "a length repeated past the last code") s }
+
+        else
+            let
+                value =
+                    if symbol == 16 then
+                        Builder.get (Builder.length lengths - 1) lengths |> Maybe.withDefault 0
+
+                    else
+                        0
+            in
+            readLengths bytes table n (repeated times value lengths) (drop (size + extra) s)
+
+
+repeated : Int -> Int -> (taken lengths : Builder Int) -> Builder Int
+repeated n value lengths =
+    if n <= 0 then
+        lengths
+
+    else
+        repeated (n - 1) value (Builder.pushLast value lengths)
+
+
+-- A BLOCK'S DATA
+
+
+lengthBase : Array Int
+lengthBase =
+    [ 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258 ]
+
+
+lengthExtra : Array Int
+lengthExtra =
+    [ 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0 ]
+
+
+distanceBase : Array Int
+distanceBase =
+    [ 1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577 ]
+
+
+distanceExtra : Array Int
+distanceExtra =
+    [ 0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13 ]
+
+
+coded : (limit : Nat) -> (base : Nat) -> Bytes -> Table -> Table -> (taken s : State) -> State
+coded limit base bytes literals distances s =
+    run limit base bytes literals.width literals.entries distances.width distances.entries 0 -1 s.at s.bits s.count s.out
+
+
+{-| One loop and not one for each part, since two functions that end in each
+other are not a loop on JavaScript, and long data would overflow its stack.
+
+`length` is 0 where a literal or a length is next. Else a copy of that length
+is being read: `symbol` is -1 where its distance's code is next, and then that
+code's symbol, whose extra bits are.
+-}
+run : (limit : Nat) -> (base : Nat) -> Bytes -> Int -> Array Int -> Int -> Array Int -> Int -> Int -> Int -> Int -> Int -> (taken out : Builder UInt8) -> State
+run limit base bytes literalWidth literals distanceWidth distances length symbol i bits count out =
+    if count <= 24 && count >= 0 && i >= 0 && i < 0x7FFFFFFF then
+        run limit base bytes literalWidth literals distanceWidth distances length symbol (i + 1) (Bitwise.or bits (Bitwise.shiftLeftBy count (byteAt i bytes))) (count + 8) out
+
+    else if length == 0 then
+        let
+            entry =
+                at (low literalWidth bits) literals
+
+            size =
+                Bitwise.and entry 15
+
+            found =
+                Bitwise.shiftRightZfBy 4 entry
+        in
+        if size == 0 then
+            { at = i, bits = bits, count = count, problem = pastEnd i count 1 bytes (Bad "bits that are no code"), out = out }
+
+        else if found < 256 then
+            if Builder.length out >= limit then
+                { at = i, bits = bits, count = count, problem = pastEnd i count size bytes Large, out = out }
+
+            else if i > Bytes.length bytes && i - Bytes.length bytes > 4 then
+                { at = i, bits = bits, count = count, problem = Short, out = out }
+
+            else
+                run limit base bytes literalWidth literals distanceWidth distances 0 -1 i (Bitwise.shiftRightZfBy size bits) (Bitwise.and 63 count - size) (Builder.pushLast (UInt8.fromIntWrap found) out)
+
+        else if found == 256 then
+            { at = i, bits = Bitwise.shiftRightZfBy size bits, count = Bitwise.and 63 count - size, problem = None, out = out }
+
+        else if found > 285 then
+            { at = i, bits = bits, count = count, problem = pastEnd i count size bytes (Bad "a length that is not one"), out = out }
+
+        else
+            let
+                extra =
+                    Bitwise.and 7 (at (found - 257) lengthExtra)
+
+                next =
+                    Bitwise.and 511 (at (found - 257) lengthBase) + Bitwise.and 511 (low extra (Bitwise.shiftRightZfBy size bits))
+            in
+            run limit base bytes literalWidth literals distanceWidth distances (max 1 next) -1 i (Bitwise.shiftRightZfBy (size + extra) bits) (Bitwise.and 63 count - (size + extra)) out
+
+    else if symbol < 0 then
+        let
+            entry =
+                at (low distanceWidth bits) distances
+
+            size =
+                Bitwise.and entry 15
+        in
+        if size == 0 then
+            { at = i, bits = bits, count = count, problem = pastEnd i count 1 bytes (Bad "bits that are no code"), out = out }
+
+        else
+            run limit base bytes literalWidth literals distanceWidth distances length (Bitwise.shiftRightZfBy 4 entry) i (Bitwise.shiftRightZfBy size bits) (Bitwise.and 63 count - size) out
+
+    else if symbol > 29 then
+        { at = i, bits = bits, count = count, problem = pastEnd i count 0 bytes (Bad "a distance that is not one"), out = out }
+
+    else
+        let
+            extra =
+                Bitwise.and 15 (at symbol distanceExtra)
+
+            distance =
+                Bitwise.and 0xFFFF (at symbol distanceBase) + Bitwise.and 0xFFFF (low extra bits)
+
+            made =
+                Builder.length out
+        in
+        if distance == 0 || distance > made - base then
+            { at = i, bits = bits, count = count, problem = pastEnd i count extra bytes (Bad "a copy from before the start"), out = out }
+
+        else if length > limit - made then
+            { at = i, bits = bits, count = count, problem = pastEnd i count extra bytes Large, out = out }
+
+        else
+            run limit base bytes literalWidth literals distanceWidth distances 0 -1 i (Bitwise.shiftRightZfBy extra bits) (Bitwise.and 63 count - extra) (copy distance length out)
+
+
+{-| The problem, or `Short` where the next `used` bits, which it was found by,
+are not all in the bytes: `count` are at hand, those from before byte `i`, and
+the ones past the end are made up. -}
+pastEnd : Int -> Int -> Int -> Bytes -> Problem -> Problem
+pastEnd i count used bytes problem =
+    let
+        length =
+            Bytes.length bytes
+
+        beyond =
+            if i > length && i >= 0 then
+                min 8 (i - length)
+
+            else
+                0
+    in
+    if Bitwise.and 31 used > Bitwise.and 63 count - 8 * beyond then
+        Short
+
+    else
+        problem
+
+
+{-| A copy may reach into what it writes, so it is made a byte at a time. -}
+copy : Int -> Int -> (taken out : Builder UInt8) -> Builder UInt8
+copy distance n out =
+    let
+        i =
+            Builder.length out - distance
+    in
+    if n > 0 && distance > 0 && i >= 0 then
+        let
+            byte =
+                Builder.getProven i out
+        in
+        copy distance (n - 1) (Builder.pushLast byte out)
+
+    else
+        out

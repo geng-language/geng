@@ -1,0 +1,33 @@
+module Main exposing (siblings)
+
+{-| `accept/local-constrained`, shortened, with one token changed so that it is
+refused with TYPE MISMATCH: “The left side of (<|) needs to be a function so
+I can pipe arguments to it!”. Its report runs code of the binary's reports
+that no other case runs (`m4-self-host.md` §SH56, Dnene214).
+-}
+
+import Math
+
+{-| Each row calls a constrained definition bound in a `let`. The specializer
+indexed only top-level bindings, so every one of them kept its witness lambda
+same name, and a record's witness built in a local.
+-}
+
+
+siblings : Int -> Bool
+siblings n =
+    let
+        same : Eq a => a -> a -> Bool
+        same x y =
+            x <| y
+
+        allSame : Eq a => Array a -> Bool
+        allSame xs =
+            when Array.first xs is
+                Nothing ->
+                    True
+
+                Just first ->
+                    Array.all (same first) xs
+    in
+    allSame [ n, n, n ] && not (allSame [ "a", "b" ])

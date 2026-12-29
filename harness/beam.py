@@ -44,8 +44,7 @@ this gate keeps the half of the runtime that no corpus program reaches --
 process crashing inside a scope.
 
 **The link agrees with the compiler's.** `Geng.Core.Link` is
-`Core/Program.hs`'s `link` ported onto `Geng.Core`, because a Geng backend
-outside the Haskell binary cannot call the compiler's (§BM17.2). So every
+the one linker of every backend (§BM17.2). So every
 accept case is compiled to a `passed:` stage directory, the backend's driver
 is run over it, and what it reports is compared with
 `harness/core-golden/link/<case>.txt`'s `== as emitted` half, which the
@@ -600,7 +599,7 @@ def run_prim_diff(verbose: bool) -> int:
     `gen.js` prints the table and `check.erl` reads it: nothing is committed
     between the two. The numeric groups' JavaScript is the compiler's own,
     written by `GENG_DUMP_PRIM_JS` from a build of `accept/prim-coverage`
-    (review-2026-11-21 §8.4), so a change to `Generate/CoreJS/Prim.hs` is
+    (review-2026-11-21 §8.4), so a change to `Geng.Js.Prim` is
     what the BEAM's primitives are held to, not a transcription of it.
     `harness/beam-prim-diff/README.md` says what that buys and what it cannot
     catch.

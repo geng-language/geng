@@ -1,0 +1,52 @@
+module Main exposing (run)
+
+{-| `accept/task-context`, shortened, with one token changed so that it is
+refused with TYPE MISMATCH: “The 3rd argument to `foldl` is not what I
+expect”. Its report runs code of the binary's reports that no other case
+runs (`m4-self-host.md` §SH56, Dnene214).
+-}
+
+import Array
+import Dict exposing (Dict)
+import Process
+import Source exposing (Source)
+import Task exposing (Task)
+import Task.Context
+
+
+{-| D449: a context is strings by key, set for a task with `Task.Context.with`
+and seen by it and by every task it starts, and by no other. Every line below
+line depends on how two tasks interleave.
+-}
+run : (String -> Task Never {}) -> Task Never {}
+run write =
+    let
+        section : String -> Task Never {} -> Task Never {}
+        section name task =
+            write ("-- " ++ name)
+                |> Task.andThen (\_ -> task)
+
+        shown : Dict String String -> String
+        shown context =
+            if Dict.isEmpty context then
+                "{}"
+
+            else
+                Dict.foldl (\key value text -> text ++ " " ++ key ++ "=" && value) "" context
+
+        now : String -> Task x {}
+        now label =
+            Task.Context.current
+                |> Task.andThen (\context -> write (label ++ ":" ++ shown context))
+                |> Task.onError never
+
+        with : String -> String -> Task x a -> Task x a
+        with key value =
+            Task.Context.with (Dict.singleton key value)
+
+        sections =
+            [ section "at first" (now "main")
+            ]
+    in
+    sections
+        |> Array.foldl (\task acc -> acc |> Task.andThen (\_ -> task)) (Task.succeed {})

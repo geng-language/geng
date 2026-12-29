@@ -1,0 +1,208 @@
+module Terminal.Js exposing
+    ( emitCore
+    , failureText
+    , refusalDecoder
+    , refusalJson
+    , refusedReport
+    , writeProgram
+    )
+
+{-| A JavaScript build's backend (geng-lang `m4-self-host.md` §SH17,
+Dnene190): `Geng.Js.Build` links and prints the program the passes left, with
+its extern files, and the build's file is written here. `Terminal.Front` asks,
+on the worker that made the Core (§SH73).
+-}
+
+import Bytes exposing (Bytes)
+import Cli.PrettyPrinter as PP
+import Cli.Report as Report exposing (Report)
+import Dict exposing (Dict)
+import FileSystem
+import FileSystem.Path as Path exposing (Path)
+import Geng.Core as Core
+import Geng.Js.Build as Build
+import Geng.Js.Externs as Externs
+import Geng.Js.Prim as Prim
+import Json.Decode as Decode
+import Json.Encode as Encode
+import Task exposing (Task)
+import Terminal.Machine as Machine
+import Terminal.Passes as Passes
+
+
+type Answer
+    = Written
+    | Printed String
+    | Trouble { what : String, why : String }
+    | Refused Externs.Refusal
+
+
+-- THE WORKER
+
+
+type alias Trouble =
+    { what : String
+    , why : String
+    }
+
+
+{-| The extern files' refusal, for `refusalDecoder` on the main thread. -}
+refusalJson : Externs.Refusal -> Encode.Value
+refusalJson r =
+    Encode.object
+        [ { key = "title", value = Encode.string r.title }
+        , { key = "intro", value = Encode.string r.intro }
+        , { key = "lines", value = Encode.array Encode.string r.lines }
+        , { key = "outro", value = Encode.string r.outro }
+        ]
+
+
+{-| What `Generate.hs`'s `javaScript` backend did after the passes, before the
+cut (§SH24): the link and its dumps (`Terminal.Passes.linked`), the extern
+files chosen out of every `Ext.*` source of the program's packages, `externs`
+(`Geng.Js.Externs`), and the program's text. `request` is what the file is
+(`Geng.Js.Build.emit`). -}
+emitCore : FileSystem.Permission -> { request : Array String, bodies : Bool, externs : Dict String String, sources : Maybe (Dict String String) } -> Passes.Passed -> Task Trouble (Result Externs.Refusal String)
+emitCore fs asked p =
+    Task.await (dumpPrims fs p.env) <| \_ ->
+    Task.await (Passes.linked fs { language = Core.ExternJs, bodies = asked.bodies } p) <| \program ->
+        when Externs.choose { simulate = Array.get 2 asked.request == Just "simulate" } asked.externs program is
+            Err e ->
+                when e.refusal is
+                    Just r ->
+                        Task.succeed (Err r)
+
+                    Nothing ->
+                        Task.fail { what = "The JavaScript backend refused the program", why = e.fault }
+
+            Ok externs ->
+                when Build.emit { program = program, mode = p.program.mode } { request = asked.request, externs = externs, sources = asked.sources } is
+                    Err why ->
+                        Task.fail { what = "The JavaScript backend refused the program", why = why }
+
+                    Ok text ->
+                        Task.succeed (Ok text)
+
+
+{-| `GENG_DUMP_PRIM_JS`, which reads no program (`Geng.Js.Prim.table`). -}
+dumpPrims : FileSystem.Permission -> Dict String String -> Task Trouble {}
+dumpPrims fs env =
+    when Dict.get "GENG_DUMP_PRIM_JS" env is
+        Just path ->
+            FileSystem.writeFile fs (Bytes.fromString Prim.table) (Path.fromPosixString path)
+                |> Task.mapError (\e -> { what = "I cannot write GENG_DUMP_PRIM_JS", why = FileSystem.errorToString e })
+                |> Task.map (\_ -> {})
+
+        Nothing ->
+            Task.succeed {}
+
+
+{-| The file written at `path`, its directory made first, with the mode a new
+file has, and its owner allowed to execute it when `executable`: it is
+written in a directory of its own and copied, since a file already at `path`
+would keep its mode. -}
+writeProgram : FileSystem.Permission -> { path : Path, executable : Bool, toString : Path -> String } -> String -> Task Trouble {}
+writeProgram fs asked text =
+    Task.await (FileSystem.makeTempDirectory fs "geng-js-" |> Task.mapError (cannot "I cannot make a directory for the build")) <| \dir ->
+        let
+            probe =
+                file "file" dir
+
+            executable =
+                if asked.executable then
+                    Machine.makeExecutable (asked.toString probe)
+                        |> Task.mapError (\why -> { what = "I cannot write the JavaScript", why = why })
+
+                else
+                    Task.succeed {}
+        in
+        FileSystem.writeFile fs (Bytes.fromString "") probe
+            |> Task.mapError (cannot "I cannot write the JavaScript")
+            |> Task.andThen (\_ -> executable)
+            |> Task.andThen (\_ -> write fs dir asked.path text)
+            |> Task.andThen (\_ -> removed fs dir)
+            |> Task.onError (\t -> removed fs dir |> Task.andThen (\_ -> Task.fail t))
+
+
+{-| The file, its directory made first. The program is written into the
+hand-off's `file`, which the binary made with the mode `terminal/Make.hs`'s
+`writeToDisk` and `makeExecutable` give a new file, and copied to the target,
+which takes that mode.
+-}
+write : FileSystem.Permission -> Path -> Path -> String -> Task Trouble {}
+write fs dir path text =
+    let
+        parent =
+            Path.parentPath path |> Maybe.withDefault Path.empty
+
+        probe =
+            file "file" dir
+    in
+    FileSystem.makeDirectory fs { recursive = True } parent
+        |> Task.onError (\_ -> Task.succeed parent)
+        |> Task.andThen (\_ -> FileSystem.writeFile fs (Bytes.fromString text) probe)
+        |> Task.andThen (\_ -> FileSystem.copyFile fs path probe)
+        |> Task.mapError (cannot "I cannot write the JavaScript")
+        |> Task.map (\_ -> {})
+
+
+-- READING
+
+
+file : String -> Path -> Path
+file name directory =
+    Path.append (Path.fromPosixString name) directory
+
+
+cannot : String -> FileSystem.Error -> Trouble
+cannot what error =
+    { what = what, why = FileSystem.errorToString error }
+
+
+failureText : String -> String -> Report
+failureText what why =
+    Report.create
+        "CANNOT BUILD THE JAVASCRIPT"
+        Nothing
+        (PP.verticalBlock
+            [ PP.words (what ++ ":")
+            , PP.empty
+            , PP.indent (PP.words why)
+            , PP.empty
+            , PP.words "The program got past every check before the backend, so this is the backend, or the disk it writes to: a defect in the compiler, or a file it cannot write."
+            ]
+        )
+
+
+{-| -}
+refusalDecoder : Decode.Decoder Externs.Refusal
+refusalDecoder =
+    Decode.map4 (\title intro lines outro -> { title = title, intro = intro, lines = lines, outro = outro })
+        (Decode.field "title" Decode.string)
+        (Decode.field "intro" Decode.string)
+        (Decode.field "lines" (Decode.array Decode.string))
+        (Decode.field "outro" Decode.string)
+
+
+{-| The extern files' refusal. -}
+refusedReport : Externs.Refusal -> Report
+refusedReport r =
+    Report.create
+        r.title
+        Nothing
+        (PP.verticalBlock
+            [ PP.words r.intro
+            , PP.empty
+            , PP.indent (PP.verticalBlock (Array.map PP.text r.lines))
+            , PP.empty
+            , PP.words r.outro
+            ]
+        )
+
+
+{-| A temporary directory removed, whatever that says. -}
+removed : FileSystem.Permission -> Path -> Task x {}
+removed fs dir =
+    FileSystem.remove fs { recursive = True } dir
+        |> Task.map (\_ -> {})
+        |> Task.onError (\_ -> Task.succeed {})

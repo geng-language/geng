@@ -28,9 +28,9 @@ import SemanticVersion exposing (SemanticVersion)
 import SemanticVersionRange exposing (SemanticVersionRange)
 import Task exposing (Task)
 import Terminal.Help as Help
+import Terminal.Input as Input exposing (Input)
+import Terminal.Output as Output exposing (Output)
 import Terminal.PackageInstall
-import WebStream
-import WebStream.Log
 
 
 type alias Config =
@@ -40,8 +40,8 @@ type alias Config =
     , corePath : Path
     , interactive : Bool
     , useColor : Bool
-    , stdout : WebStream.Writable Bytes
-    , stdin : WebStream.Readable Bytes
+    , stdout : Output
+    , stdin : Input
     }
 
 
@@ -265,7 +265,7 @@ previousOf installConfig git version maybePublished =
 say : Config -> PP.Document -> Task Error {}
 say config document =
     Report.prettyPrint { useColor = config.useColor } document
-        |> WebStream.Log.line config.stdout
+        |> Output.line config.stdout
         |> Task.map (\_ -> {})
 
 

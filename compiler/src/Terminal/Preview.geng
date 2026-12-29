@@ -10,7 +10,7 @@ package's documentation, served from this machine as the site's renderer
 draws it (`Docs.Site`, §DC24), and drawn again whenever one of its sources,
 its README or its manifest changes.
 
-Each build is two runs of the binary, which the caller makes (`Config.build`):
+Each build is two runs of the front end, which the caller makes (`Config.build`):
 the documentation as `geng doc` reads it, never refused, with every
 dependency's (`DocsLookup`), so the pages show the package as it is and its
 types link to theirs; and the documentation as `geng package validate` builds
@@ -26,7 +26,6 @@ problem in the banner.
 
 -}
 
-import Bytes exposing (Bytes)
 import Cli.PrettyPrinter as PP
 import Cli.Report as Report exposing (Report)
 import Dict exposing (Dict)
@@ -44,12 +43,11 @@ import SemanticVersion
 import Source exposing (Source)
 import Task exposing (Task)
 import Terminal.Doc as Doc
+import Terminal.Output as Output exposing (Output)
 import Url
-import WebStream
-import WebStream.Log
 
 
-{-| What a run of the binary said: its exit status and its standard error,
+{-| What a run of the front end said: its exit status and its standard error,
 which with `--report=json` is a report as JSON. -}
 type alias Captured =
     { status : Int
@@ -72,7 +70,7 @@ type alias Built =
 
 type alias Config =
     { http : HttpServer.Permission
-    , stdout : WebStream.Writable Bytes
+    , stdout : Output
     , projectPath : Path
     , toString : Path -> String
     , host : String
@@ -441,7 +439,7 @@ packagesFrom built text =
                 )
 
 
-{-| A report as the binary or this program writes it with `--report=json`:
+{-| A report as it is written with `--report=json`:
 a compile's errors, each module's problems, or one error. Text that is not
 one is kept whole, as one problem. -}
 problemsFrom : Config -> String -> Array Problem
@@ -524,7 +522,7 @@ problemsFrom config text =
 
 say : Config -> String -> Task x {}
 say config text =
-    WebStream.Log.line config.stdout text
+    Output.line config.stdout text
         |> Task.onError (\_ -> Task.succeed {})
 
 

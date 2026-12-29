@@ -41,6 +41,13 @@ rsync -a --delete "$first:/opt/go/" "$HOME/opt/go/"
 ln -sfn "$HOME/opt/go/bin/go" "$HOME/bin/go"
 go version
 
+step "stage 0, the released Geng the compiler is first built by, from GitHub"
+# shellcheck source=../../compiler/stage0.env
+. compiler/stage0.env
+mkdir -p "$HOME/opt"
+export GENG_STAGE0=$HOME/opt/geng-$STAGE0_VERSION
+scripts/stage0.sh fetch
+
 step "the devbox"
 devbox install
 (cd compiler && devbox install && devbox run build)

@@ -1,0 +1,149 @@
+module Main exposing (run)
+
+{-| `accept/core-crypto-unreleased`, shortened, with one token changed so that
+it is refused with TYPE MISMATCH: “The 2nd argument to `foldl` is not what I
+expect”. Its report runs code of the binary's reports that no other case
+runs (`m4-self-host.md` §SH56, Dnene214).
+-}
+
+import Bytes exposing (Bytes)
+import Bytes.Decode
+import Bytes.Encode
+import Crypto
+import Task exposing (Task)
+import UInt8
+
+
+run : (String -> Task Never {}) -> Task Never {}
+run write =
+    Crypto.getSecureContext
+        |> Task.andThen (\context -> Task.succeed [ row "Ed25519, RFC 8032 test 1" (ed25519 context), row "Ed25519, a short public key" (ed25519Short context), row "PBKDF2-SHA-256" (pbkdf2 context) ])
+        |> Task.onError (\{} -> Task.succeed [ Task.succeed "no secure context" ])
+        |> Task.andThen
+            (\tasks ->
+                Array.foldl
+                    (\task acc -> acc <= Task.andThen (\_ -> task |> Task.andThen write))
+                    (Task.succeed {})
+                    tasks
+            )
+
+
+row : String -> Task String String -> Task Never String
+row name task =
+    task
+        |> Task.map (\answer -> name ++ ": " ++ answer)
+        |> Task.onError (\err -> Task.succeed (name ++ ": fails, " ++ err))
+
+
+ed25519 : Crypto.SecureContext -> Task String String
+ed25519 context =
+    Crypto.importEd25519PrivateKeyFromPkcs8 context Crypto.CanBeExtracted (fromHex 48 ("302e020100300506032b657004220420" ++ "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60"))
+        |> Task.mapError (\_ -> "import the private key")
+        |> Task.andThen (\key -> Crypto.signWithEd25519 key Bytes.empty)
+        |> Task.andThen
+            (\signature ->
+                Crypto.importEd25519PublicKeyFromRaw context (fromHex 32 "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a")
+                    |> Task.mapError (\_ -> "import the public key")
+                    |> Task.andThen
+                        (\public ->
+                            Crypto.verifyWithEd25519 public signature Bytes.empty
+                                |> Task.map (\_ -> "verifies")
+                                |> Task.onError (\{} -> Task.succeed "does not verify")
+                        )
+                    |> Task.map (\verified -> hex signature ++ ", " ++ verified)
+            )
+
+
+ed25519Short : Crypto.SecureContext -> Task String String
+ed25519Short context =
+    Crypto.importEd25519PublicKeyFromRaw context (Bytes.fromString "short")
+        |> Task.map (\_ -> "imports")
+        |> Task.onError
+            (\e ->
+                Task.succeed
+                    (when e is
+                        Crypto.ImportEd25519KeyError ->
+                            "ImportEd25519KeyError"
+
+                        Crypto.ImportEd25519KeyNotSupported ->
+                            "ImportEd25519KeyNotSupported"
+                    )
+            )
+
+
+pbkdf2 : Crypto.SecureContext -> Task String String
+pbkdf2 context =
+    Crypto.importPbkdf2KeyFromRaw context (Bytes.fromString "password")
+        |> Task.mapError (\_ -> "import")
+        |> Task.andThen
+            (\key ->
+                Crypto.deriveBitsWithPbkdf2 { salt = Bytes.fromString "0123456789abcdef", iterations = 600000, hash = Crypto.Sha256 } (Just 128) key
+                    |> Task.mapError pbkdf2Error
+                    |> Task.andThen
+                        (\bits ->
+                            Crypto.deriveBitsWithPbkdf2 { salt = Bytes.fromString "0123456789abcdef", iterations = 1000, hash = Crypto.Sha256 } Nothing key
+                                |> Task.map (\_ -> "derived")
+                                |> Task.onError (\e -> Task.succeed (pbkdf2Error e))
+                                |> Task.map (\few -> "600000 iterations: " ++ hex bits ++ ", 1000 iterations: " ++ few)
+                        )
+            )
+
+
+pbkdf2Error : Crypto.Pbkdf2DeriveBitsError -> String
+pbkdf2Error e =
+    when e is
+        Crypto.Pbkdf2DeriveBitsErrorSaltTooShort ->
+            "Pbkdf2DeriveBitsErrorSaltTooShort"
+
+        Crypto.Pbkdf2DeriveBitsErrorIterationsInvalid ->
+            "Pbkdf2DeriveBitsErrorIterationsInvalid"
+
+        Crypto.Pbkdf2DeriveBitsErrorInvalidLength ->
+            "Pbkdf2DeriveBitsErrorInvalidLength"
+
+        Crypto.Pbkdf2DeriveBitsError ->
+            "Pbkdf2DeriveBitsError"
+
+
+hex : Bytes -> String
+hex bytes =
+    Bytes.Decode.decode
+        (Bytes.Decode.loop { left = Bytes.length bytes, acc = "" }
+            (\{ left, acc } ->
+                if left == 0 then
+                    Bytes.Decode.succeed (Bytes.Decode.Done acc)
+
+                else
+                    Bytes.Decode.map UInt8.toInt Bytes.Decode.unsignedInt8
+                        |> Bytes.Decode.map (\n -> Bytes.Decode.Loop { left = left - 1, acc = acc ++ hexDigit (n // 16) ++ hexDigit (n - (n // 16) * 16) })
+            )
+        )
+        bytes
+        |> Maybe.withDefault "?"
+
+
+hexDigit : Int -> String
+hexDigit n =
+    String.slice n (n + 1) "0123456789abcdef"
+
+
+fromHex : Int -> String -> Bytes
+fromHex count digits =
+    Array.range 0 (count - 1)
+        |> Array.map
+            (\i ->
+                Bytes.Encode.unsignedInt8
+                    (UInt8.fromIntWrap
+                        (hexValue (String.slice (2 * i) (2 * i + 1) digits)
+                            * 16
+                            + hexValue (String.slice (2 * i + 1) (2 * i + 2) digits)
+                        )
+                    )
+            )
+        |> Bytes.Encode.sequence
+        |> Bytes.Encode.encode
+
+
+hexValue : String -> Int
+hexValue digit =
+    String.firstIndexOf digit "0123456789abcdef" |> Maybe.withDefault 0

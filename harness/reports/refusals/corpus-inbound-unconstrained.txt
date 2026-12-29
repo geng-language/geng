@@ -1,0 +1,37 @@
+=== color output, exit 1
+Compiling ...
+Detected problems in 1 module.
+
+=== color error
+\e[0;36m-- UNCONSTRAINED TYPE VARIABLE ----------------------------------- src/Main.geng\e[0m
+
+`inbound` is a method of the `Inbound` class, and here it is used at this type:
+
+15|     inbound "Main.maybeOf"
+        \e[0;91m^^^^^^^\e[0m
+    \e[0;33mMaybe a\e[0m
+
+There is an `instance Inbound` for that, and using it means also having:
+
+    \e[0;33mInbound a\e[0m
+
+I pick an instance from the type, and `a` does not say which one. Writing
+`Inbound a =>` in the signature of the definition this is in says that the
+caller supplies it.
+
+\e[0;36m-- UNCONSTRAINED TYPE VARIABLE ----------------------------------- src/Main.geng\e[0m
+
+`inbound` is a method of the `Inbound` class, and here it is used at the type
+variable `a`:
+
+10|     inbound "Main.believed"
+        \e[0;91m^^^^^^^\e[0m
+I pick an instance from the type, and `a` does not say which one. Writing
+`Inbound a =>` in the signature of the definition this is in says that the
+caller supplies it.
+
+
+=== json output, exit 1
+
+=== json error
+{"type":"compile-errors","errors":[{"path":"<case>/project/src/Main.geng","name":"Main","problems":[{"title":"UNCONSTRAINED TYPE VARIABLE","region":{"start":{"line":15,"column":5},"end":{"line":15,"column":12}},"message":["`inbound` is a method of the `Inbound` class, and here it is used at this type:\n\n15|     inbound \"Main.maybeOf\"\n        ^^^^^^^\n    Maybe a\n\nThere is an `instance Inbound` for that, and using it means also having:\n\n    Inbound a\n\nI pick an instance from the type, and `a` does not say which one. Writing\n`Inbound a =>` in the signature of the definition this is in says that the\ncaller supplies it."]},{"title":"UNCONSTRAINED TYPE VARIABLE","region":{"start":{"line":10,"column":5},"end":{"line":10,"column":12}},"message":["`inbound` is a method of the `Inbound` class, and here it is used at the type\nvariable `a`:\n\n10|     inbound \"Main.believed\"\n        ^^^^^^^\nI pick an instance from the type, and `a` does not say which one. Writing\n`Inbound a =>` in the signature of the definition this is in says that the\ncaller supplies it."]}]}]}

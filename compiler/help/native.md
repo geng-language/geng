@@ -55,6 +55,13 @@ it is the one the compiler takes.
 at `-O0`, since their build is scratch and run once. `--optimize` changes
 what Geng emits, not the C compiler's level.
 
+*A quicker build of a large program.* The program's C is one file, which the
+C compiler works through on one core. `GENG_C_PARTS=8` has it compiled in
+eight parts at the same time, for a program that is a little slower, since
+the C compiler no longer sees all of it at once: this compiler, built so,
+took 2% longer over its own work. A small program gains nothing. It is for
+builds while you work, and not for the one you release.
+
 *Build time.* Every build compiles the collector, Boehm, from the source
 the compiler carries, so the machine needs no Boehm of its own. That is
 about 1.4 s of every `-O2` build; a one-line program takes about 4.4 s to
@@ -414,6 +421,21 @@ It is `"console"` when not given, and a Linux build does not read it. A GUI
 program started from the desktop has no console, so what it writes to its
 standard output goes nowhere: the write answers an error, and the program
 goes on.
+
+*A program that allocates a lot* may run faster with a larger nursery, the
+part of memory new values start in (`geng help memory`). It is 4 MiB unless
+the application says otherwise, in MiB, from 1 to 256:
+
+```toml
+[native]
+nursery-mib = 32
+```
+
+A larger nursery means fewer collections, and fewer values copied out of it
+that would have died soon after, at the cost of that much more memory and of
+a longer pause at each collection. A package cannot say it, since it is
+linked into a program. The `GENG_NURSERY` variable, in bytes, still sets it
+for one run, to measure another size without building again.
 
 *`web-streams`, `crypto` and `node` have no `c` rows*, so a native program that
 imports one is refused before any C is written, as
