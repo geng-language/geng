@@ -77,7 +77,7 @@ the compiler holds a fixed table from language to the targets it serves:**
 | `js` | `js`, **`wasm`** | a WasmGC module in the browser reaches the host through its JS import object, which is exactly an ES module of named functions (below) |
 | `erlang` | `beam` | |
 | `c` | `native` | |
-| `java` | `jvm` | the backend is being built (`m6-jvm.md` §JV17) |
+| `java` | `jvm` | the backend is being built (`m6-jvm.md` §JV17); `any` includes it since 2026-12-29 (Dnene253) |
 
 **The set of `@extern` languages on a module determines its `target`
 constraint** through that table. A module with only `@extern(js, …)` is
@@ -401,6 +401,11 @@ The twelve 64-bit crossings the shipped libraries declare are all syscalls or
 timers, so what the boundary would pay is not what holds the decision; R2.1 says
 what does.
 
+*Dnene258 (`m6-jvm.md` §JV20, 2026-12-29).* On the JVM D192's types cross and no
+others, as Java's own: a `String` as `String`, `Bytes` as `byte[]`, an `Array` as
+a Java array. The runtime's rope and its view of a slice are never shown, except
+at a type variable, which is not to be looked into.
+
 ## F3 · Inbound normalization — **DECIDED**, and the sharp edge
 
 Shared representation means marshalling is free **outbound**. It does not mean
@@ -449,6 +454,10 @@ And **a `Task` extern's shape is D193's**: `function (…args, succeed, fail)`,
 completing once, possibly synchronously, and optionally returning a function
 that cancels, which is the kernel's `_Scheduler_binding` made public rather
 than a `Promise`.
+
+*Dnene258 (`m6-jvm.md` §JV20).* On the JVM these rows are JavaScript's, with
+Java's static types ruling out most wrong answers. What is left to check is a null,
+a surrogate, and a box from a `Task`, a callback or a `Source`.
 
 *Amended by D401 (geng-lang `m2-interop.md` §EI14, 2026-09-21).* **On the
 BEAM the normalizer is built**, generated from the declared type, for every

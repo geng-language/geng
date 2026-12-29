@@ -43,12 +43,10 @@ type alias Target =
     Core.Target
 
 
-{-| What `target = "any"` means. It is to include the JVM (Dnene253), from when
-`core` has its `java` rows (geng-lang `m6-jvm.md` §JV17): until then `core` itself
-would not serve `any`. -}
+{-| What `target = "any"` means, the JVM included (Dnene253). -}
 everything : Array Target
 everything =
-    [ Core.TargetBeam, Core.TargetJs, Core.TargetNative, Core.TargetWasm ]
+    [ Core.TargetBeam, Core.TargetJs, Core.TargetJvm, Core.TargetNative, Core.TargetWasm ]
 
 
 {-| -}
@@ -74,7 +72,7 @@ toString target =
 {-| -}
 fromString : String -> Maybe Target
 fromString name =
-    Array.findFirst (\target -> toString target == name) (Array.pushLast Core.TargetJvm everything)
+    Array.findFirst (\target -> toString target == name) everything
         |> Maybe.map .value
 
 

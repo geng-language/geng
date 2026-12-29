@@ -38,6 +38,7 @@ import Geng.C.Low as Low exposing (Expr(..), Shape(..))
 import Geng.C.Low.Names as Names
 import Geng.C.Low.Reading as Reading
 import Geng.Jvm.ClassFile as ClassFile exposing (Class, Frame, Ins(..), Kind(..), Type(..))
+import Geng.Jvm.Extern as Extern
 import Geng.Jvm.Prim as Prim
 import Int64
 import Set exposing (Set)
@@ -382,6 +383,8 @@ type alias Tables =
     , memberOf : Dict String { group : Group, index : Int }
     , yes : Int
     , no : Int
+    -- the java rows, by extern
+    , rows : Dict String Extern.Row
     }
 
 
@@ -855,28 +858,48 @@ emit ctx want expr st =
                 |> finish want P
 
         XCallExtern c ->
-            if Set.member c.symbol Prim.rows then
-                let
-                    -- A Java row calls a function boxed, so it is handed none
-                    -- of the adapters a `c` row is.
-                    given =
-                        Array.map2 (\arg its -> { expr = arg, shape = its }) c.args c.argShapes
-                            |> Array.keepIf
-                                (\g ->
-                                    when g.expr is
-                                        XAdapter _ ->
-                                            False
+            let
+                -- A Java row calls a function boxed, so it is handed none
+                -- of the adapters a `c` row is.
+                given =
+                    Array.map2 (\arg its -> { expr = arg, shape = its }) c.args c.argShapes
+                        |> Array.keepIf
+                            (\g ->
+                                when g.expr is
+                                    XAdapter _ ->
+                                        False
 
-                                        _ ->
-                                            True
-                                )
-                in
-                all ctx (Array.map .expr given) st
-                    |> static "geng/Core" c.symbol (Array.map .shape given) c.shape
-                    |> finish want c.shape
+                                    _ ->
+                                        True
+                            )
+
+                runtimes name =
+                    all ctx (Array.map .expr given) st
+                        |> static "geng/Core" name (Array.map .shape given) c.shape
+                        |> finish want c.shape
+            in
+            -- `Outbound.out`: a slot is a value boxed, and so is what a
+            -- `Handle` holds. `Inbound.check` opens it (D516).
+            if c.symbol == "geng_handle_box" then
+                all ctx c.args st |> finish want c.shape
+
+            else if String.startsWith "geng_handle_open_" c.symbol then
+                runtimes (String.dropFirst 5 c.symbol)
 
             else
-                cannot ("the c row " ++ c.symbol) st
+                when Dict.get c.symbol ctx.t.rows is
+                    Just row ->
+                        if Extern.isRuntime row then
+                            runtimes row.method
+
+                        else
+                            Array.map2 (\g its -> { expr = g.expr, its = its }) given row.args
+                                |> Array.foldl (\a acc -> emit ctx Push a.expr acc |> crossOut row.label a.its) st
+                                |> callRow row
+                                |> finish want c.shape
+
+                    Nothing ->
+                        cannot ("the java row " ++ c.symbol) st
 
         -- A slot is a value boxed, as one is where its shape is `P`.
         XSlot s ->
@@ -887,6 +910,120 @@ emit ctx want expr st =
 
         XCannot c ->
             cannot c.why st
+
+
+{-| The value on the stack as Java has it. -}
+crossOut : String -> Extern.Cross -> St -> St
+crossOut label its st =
+    let
+        by name from to =
+            add (Invoke { kind = Static, owner = "geng/Cross", name = name, desc = "(" ++ from ++ ")" ++ its.desc }) 1 [ to ] st
+    in
+    when its.code is
+        "b" ->
+            by "outU8" "I" TInt
+
+        "q" ->
+            by "outU16" "I" TInt
+
+        "z" ->
+            by "outBool" "I" TInt
+
+        "s" ->
+            by "outString" "Ljava/lang/Object;" (TObject "java/lang/String")
+
+        "y" ->
+            by "outBytes" "Ljava/lang/Object;" (TObject "[B")
+
+        _ ->
+            if its.desc == "Ljava/lang/Object;" || String.count its.desc == 1 then
+                st
+
+            else
+                add (PushString its.code) 0 [ TObject "java/lang/String" ] st
+                    |> add (PushString label) 0 [ TObject "java/lang/String" ]
+                    |> add (Invoke { kind = Static, owner = "geng/Cross", name = "out", desc = "(Ljava/lang/Object;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/Object;" }) 3 [ TObject object ]
+                    |> cast (className its.desc)
+
+
+{-| A descriptor's class, as a cast names it: an array's is its descriptor. -}
+className : String -> String
+className desc =
+    if String.startsWith "L" desc then
+        String.dropFirst 1 desc |> String.dropLast 1
+
+    else
+        desc
+
+
+{-| The call of a row whose arguments are on the stack, and what it answered as
+Geng has it, or a crash naming the extern. -}
+callRow : Extern.Row -> St -> St
+callRow row st =
+    let
+        invoke desc pushed =
+            add (Invoke { kind = Static, owner = row.owner, name = row.method, desc = "(" ++ String.join "" (Array.map .desc row.args) ++ ")" ++ desc }) (Array.length row.args) pushed st
+
+        text it =
+            add (PushString it) 0 [ TObject "java/lang/String" ]
+
+        crossed name n desc to =
+            add (Invoke { kind = Static, owner = "geng/Cross", name = name, desc = desc }) n [ to ]
+    in
+    when row.outcome is
+        Extern.Tasks t ->
+            invoke "Lgeng/Task;" [ TObject "geng/Task" ]
+                |> text t.value.code
+                |> text t.error.code
+                |> text row.label
+                |> crossed "task" 4 "(Ljava/lang/Object;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/Object;" (TObject object)
+
+        Extern.Answers its ->
+            when its.desc is
+                "V" ->
+                    invoke "V" [] |> int 0
+
+                "I" ->
+                    let
+                        answered =
+                            invoke "I" [ TInt ]
+                    in
+                    if its.code == "a" || its.code == "b" then
+                        add (Op 145) 1 [ TInt ] answered
+
+                    else if its.code == "p" || its.code == "q" then
+                        add (Op 147) 1 [ TInt ] answered
+
+                    else if its.code == "c" then
+                        text row.label answered |> crossed "inChar" 2 "(ILjava/lang/String;)I" TInt
+
+                    else
+                        answered
+
+                "Z" ->
+                    invoke "Z" [ TInt ] |> crossed "inBool" 1 "(Z)I" TInt
+
+                "J" ->
+                    invoke "J" [ TLong ]
+
+                "F" ->
+                    invoke "F" [ TFloat ]
+
+                "D" ->
+                    invoke "D" [ TDouble ]
+
+                desc ->
+                    let
+                        answered =
+                            invoke desc [ TObject (className desc) ]
+                    in
+                    if desc == "Ljava/lang/Object;" then
+                        answered
+
+                    else
+                        text its.code answered
+                            |> text row.label
+                            |> crossed "in" 3 "(Ljava/lang/Object;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/Object;" (TObject object)
 
 
 {-| The label an expression's branches meet at, with its value on the stack
@@ -2156,8 +2293,8 @@ mainClass name c =
 
 
 {-| A program's classes. -}
-program : Low.Program -> Output
-program low =
+program : Dict String Extern.Row -> Low.Program -> Output
+program rows low =
     let
         other =
             "geng/m/Program"
@@ -2202,6 +2339,7 @@ program low =
             , memberOf = Array.foldl (\g acc -> Array.indexedFoldl (\i m inner -> Dict.set m.fn { group = g, index = i } inner) acc g.group.members) Dict.empty groups
             , yes = Maybe.withDefault 0 (define "GENG_TRUE")
             , no = Maybe.withDefault 1 (define "GENG_FALSE")
+            , rows = rows
             }
 
         made =

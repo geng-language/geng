@@ -36,8 +36,8 @@ import Set exposing (Set)
 import UInt32
 
 
-tables : Link.Program -> Tables
-tables program =
+tables : Core.ExternLanguage -> Link.Program -> Tables
+tables language program =
     let
         enums =
             program.declared
@@ -105,7 +105,7 @@ tables program =
                 q =
                     { home = e.home, name = e.extern.binder.name }
             in
-            when Array.findFirst (\impl -> impl.language == Core.ExternC) e.extern.impls is
+            when Array.findFirst (\impl -> impl.language == language) e.extern.impls is
                 Just found ->
                     let
                         sig =
@@ -115,7 +115,14 @@ tables program =
                             variables e.extern.binder.type_
                     in
                     GExtern
-                        { symbol = Maybe.withDefault (globalName q) (Array.first found.value.names)
+                        { symbol =
+                            -- A Java row is known by its extern, since one
+                            -- method may be several rows', at a type each.
+                            if language == Core.ExternJava then
+                                globalName q
+
+                            else
+                                String.join "." found.value.names
                         , task = isTask (resultType e.extern.binder.type_)
                         , params = sig.params
                         , result = sig.result

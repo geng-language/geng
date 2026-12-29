@@ -22,6 +22,13 @@ def driving(node: Path | str, driver: Path | str, *args: str) -> list[str]:
     return ["sh", "-c", 'ulimit -s 1048576; exec "$@"', "sh", str(node), "--stack-size=1000000", str(driver), *args]
 
 
+def java_files(project: Path) -> list[Path]:
+    """The Java of a project's own, its packages' and the standard packages' (docs/m6-jvm.md JV20)."""
+    std = Path(__file__).resolve().parents[2] / "std"
+    homes = [project, *sorted(project.glob("packages/*")), std / "log", std / "test"]
+    return [f for home in homes for f in sorted((home / "src" / "Ext").rglob("*.java"))]
+
+
 def main() -> int:
     node, driver, runtime, stage, root, app = sys.argv[1:]
     classes = Path(app + ".classes")
@@ -29,6 +36,10 @@ def main() -> int:
     wrote = subprocess.run(driving(node, driver, stage, str(classes), f"--root={root}"))
     if wrote.returncode != 0:
         return wrote.returncode
+    java = java_files(Path.cwd())
+    made = subprocess.run([str(Path(os.environ["JAVA21"]) / "bin/javac"), "--release", "21", "-Xlint:all", "-Werror", "-cp", runtime, "-d", str(classes), *map(str, java)])
+    if made.returncode != 0:
+        return made.returncode
     jar(Path(app), [classes, Path(runtime)])
     # `jvm.py` hands every JAR of a run to D8 at its end.
     kept = os.environ.get("GENG_JVM_JARS")

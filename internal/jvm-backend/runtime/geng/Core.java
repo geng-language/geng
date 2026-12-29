@@ -14,12 +14,34 @@ import java.util.Set;
 import java.util.TimeZone;
 
 /**
- * core's own rows, each under the name of its `c` row, which is how Low names one, until core has `java`
- * rows (docs/m6-jvm.md JV15). A function handed to one is called boxed, with no adapter. One that is a
- * task answers the task.
+ * core's own `java` rows (docs/m6-jvm.md JV20). They are the runtime's, so they take and answer its own
+ * values: a String may be a rope, and an Array a view. A function handed to one is called boxed. One that
+ * is a task answers the task.
  */
 public final class Core {
   private Core() {}
+
+  // HANDLES (D516). A Handle that holds a Geng value is the value, boxed as its shape is, so Outbound.out is
+  // nothing to do, and Inbound.check opens one at the shape its type asks for. An Int8, an Int16, an Int and
+  // a {} are all Java's Integer, so one taken for another is not seen here, as it is natively. The rows
+  // outboundOut, inboundCheck and migrateCheck are never called, since the backend writes these in their place.
+
+  private static String held(Object handle) {
+    return handle == null ? "nothing" : handle instanceof Integer ? "an Int, a UInt32, a Char or an enum" : handle instanceof Long ? "an Int64 or a UInt64"
+      : handle instanceof Float ? "a Float32" : handle instanceof Double ? "a Float" : "a value in the heap";
+  }
+  private static Object opened(Object place, Object handle, boolean ok, String asked) {
+    if (ok) return handle;
+    throw new Crash("Error: the Handle at " + Str.of(place) + " holds " + held(handle) + " where its type asks for " + asked);
+  }
+  public static Object handle_open_I1(Object place, Object handle) { return opened(place, handle, handle instanceof Integer, "an Int8 or a UInt8"); }
+  public static Object handle_open_I2(Object place, Object handle) { return opened(place, handle, handle instanceof Integer, "an Int16 or a UInt16"); }
+  public static Object handle_open_I4(Object place, Object handle) { return opened(place, handle, handle instanceof Integer, "an Int, a UInt32, a Char or an enum"); }
+  public static Object handle_open_U(Object place, Object handle) { return opened(place, handle, handle instanceof Integer, "{}"); }
+  public static Object handle_open_I8(Object place, Object handle) { return opened(place, handle, handle instanceof Long, "an Int64 or a UInt64"); }
+  public static Object handle_open_F4(Object place, Object handle) { return opened(place, handle, handle instanceof Float, "a Float32"); }
+  public static Object handle_open_F8(Object place, Object handle) { return opened(place, handle, handle instanceof Double, "a Float"); }
+  public static Object handle_open_P(Object place, Object handle) { return opened(place, handle, handle != null && !(handle instanceof Number), "a value in the heap"); }
 
   // CONSOLE: unbuffered, so what was written is out when the task completes. It cannot fail (D532).
 
@@ -28,13 +50,13 @@ public final class Core {
     try { (to == 1 ? OUT : ERR).write(text.getBytes(StandardCharsets.UTF_8)); } catch (IOException e) { /* dropped, as native drops it */ }
   }
   private static Task writing(int to, Object text) { return Task.binding(wait -> { write(to, Str.of(text)); wait.succeed(Task.UNIT); return null; }); }
-  public static Object geng_core_console_write(Object text) { return writing(1, text); }
-  public static Object geng_core_console_writeErr(Object text) { return writing(2, text); }
+  public static Object consoleWrite(Object text) { return writing(1, text); }
+  public static Object consoleWriteErr(Object text) { return writing(2, text); }
 
   // PROCESS
 
   /** A delay that is not a positive number is none, and an infinite one never ends. */
-  public static Object geng_core_process_sleep(double ms) {
+  public static Object processSleep(double ms) {
     return Task.binding(wait -> {
       if (ms == Double.POSITIVE_INFINITY) return null;
       Task.Timer t = Task.after(ms > 0 ? ms : 0, () -> wait.succeed(Task.UNIT));
@@ -42,16 +64,16 @@ public final class Core {
     });
   }
   /** The process's CPU time in microseconds. The JDK's alone: Android has no java.lang.management. */
-  public static Object geng_core_process_work(Object build) {
+  public static Object processWork(Object build) {
     return asking(() -> Task.call(build, ((com.sun.management.OperatingSystemMXBean) java.lang.management.ManagementFactory.getOperatingSystemMXBean()).getProcessCpuTime() / 1000));
   }
 
   // RANDOM, BYTES
 
-  public static Object geng_core_random_entropy(Object build) {
+  public static Object randomEntropy(Object build) {
     return asking(() -> { SecureRandom r = new SecureRandom(); return Task.call(build, r.nextInt(), r.nextInt()); });
   }
-  public static Object geng_core_bytes_hostEndianness(Object little, Object big) {
+  public static Object hostEndianness(Object little, Object big) {
     return asking(() -> java.nio.ByteOrder.nativeOrder() == java.nio.ByteOrder.LITTLE_ENDIAN ? little : big);
   }
 
@@ -61,8 +83,8 @@ public final class Core {
   /** What is asked when the task runs, and answered at once. */
   private static Task asking(Ask ask) { return Task.binding(wait -> { wait.succeed(ask.now()); return null; }); }
 
-  public static Object geng_core_time_now(Object build) { return asking(() -> Task.call(build, System.currentTimeMillis())); }
-  public static Object geng_core_time_monotonic(Object build) { return asking(() -> Task.call(build, Math.floorDiv(System.nanoTime(), 1_000_000L))); }
+  public static Object timeNow(Object build) { return asking(() -> Task.call(build, System.currentTimeMillis())); }
+  public static Object timeMonotonic(Object build) { return asking(() -> Task.call(build, Math.floorDiv(System.nanoTime(), 1_000_000L))); }
 
   private static final class Ticker {
     final double interval; final Task.Source source; final Object build;
@@ -74,11 +96,11 @@ public final class Core {
       else stopped = true;
     }
   }
-  public static Object geng_core_time_every(double interval, Object source, Object build) {
+  public static Object timeEvery(double interval, Object source, Object build) {
     double every = interval > 0 && interval != Double.POSITIVE_INFINITY ? Math.floor(interval + 0.5) : 0;
     return asking(() -> new Ticker(every, (Task.Source) source, build));
   }
-  public static Object geng_core_time_cancel(Object handle) {
+  public static Object timeCancel(Object handle) {
     return asking(() -> { Ticker t = (Ticker) handle; t.stopped = true; t.timer.cancel(); return Task.UNIT; });
   }
 
@@ -96,7 +118,7 @@ public final class Core {
     }
   }
   /** The offset now, a line's end, and the zone's rules, as Time.fromHost reads them (docs/time-zones.md TZ4). */
-  public static Object geng_core_time_here(Object build) {
+  public static Object timeHere(Object build) {
     return asking(() -> {
       byte[] file = null;
       String rule = null, tz = System.getenv("TZ");
@@ -129,14 +151,14 @@ public final class Core {
       return null;
     }
   }
-  public static Object geng_core_time_getZoneName(Object name, Object offset) {
+  public static Object timeZoneName(Object name, Object offset) {
     return asking(() -> { String zone = zoneName(); return zone != null ? Task.call(name, zone) : Task.call(offset, -offsetMinutes()); });
   }
 
   // JSON
 
   /** Whether any of an object's keys is there twice (D777). */
-  public static int geng_core_json_repeats_key(Object keys) {
+  public static int jsonRepeatsKey(Object keys) {
     int n = Arr.length(keys);
     Set<String> seen = new HashSet<>();
     for (int k = 0; k < n; k++) if (!seen.add(Str.of(Arr.getP(keys, k)))) return 0;
@@ -155,7 +177,7 @@ public final class Core {
     return n;
   }
   /** A string with an escape, decoded as Json.Value.scan decodes it, or notFound wherever that would fail (D776). */
-  public static Object geng_core_json_unescape(Object found, Object notFound, Object text, int end, int start, int backslash) {
+  public static Object jsonUnescape(Object found, Object notFound, Object text, int end, int start, int backslash) {
     String s = Str.of(text);
     StringBuilder out = new StringBuilder(backslash - start + 16).append(s, start, backslash);
     int i = backslash;

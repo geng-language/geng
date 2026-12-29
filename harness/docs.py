@@ -255,7 +255,7 @@ def geng_module_checks(found: dict) -> list[str]:
     return problems
 
 
-EVERY_TARGET = ["beam", "js", "native", "wasm"]
+EVERY_TARGET = ["beam", "js", "jvm", "native", "wasm"]
 
 
 def stream_checks(found: dict) -> list[str]:

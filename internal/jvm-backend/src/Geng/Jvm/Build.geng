@@ -4,8 +4,8 @@ module Geng.Jvm.Build exposing
     )
 
 {-| A linked program as class files (`docs/m6-jvm.md` §JV8). It reads and
-writes nothing, and the link is [`Geng.C.Build`](Geng-C-Build)'s until there is
-a `java` extern language to link for.
+writes nothing, and the link is [`Geng.C.Build`](Geng-C-Build)'s, for the `java`
+extern language.
 
 @docs Output, generate
 
@@ -14,8 +14,10 @@ a `java` extern language to link for.
 import Bytes exposing (Bytes)
 import Geng.C.Build as C
 import Geng.C.Low.Lower as Lower
+import Geng.Core as Core
 import Geng.Jvm.ClassFile as ClassFile
 import Geng.Jvm.Emit as Emit
+import Geng.Jvm.Extern as Extern
 
 
 {-| Each class by its path in a JAR, and each method's code by its size, which
@@ -31,7 +33,7 @@ generate : C.Linked -> Result String Output
 generate linked =
     let
         out =
-            Emit.program (Lower.lower { library = linked.library } linked.program)
+            Emit.program (Extern.rows linked.program) (Lower.lower { library = linked.library, language = Core.ExternJava } linked.program)
 
         encoded =
             Array.map (\c -> { name = c.name ++ ".class", class = ClassFile.encode c }) out.classes

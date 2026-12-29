@@ -151,6 +151,21 @@ def signatures() -> str | None:
     return "\n".join(wrong) or None
 
 
+def core_rows() -> str | None:
+    """Each of `core`'s `java` rows is a public method of `geng/Core`, and each method that is one, a row (§JV20).
+
+    `javac` checks a package's rows and not these, whose class the compiler
+    carries, and one that is missing is a `NoSuchMethodError` where it is first called.
+    """
+    named = {m for f in (REPO / "std/core/src").rglob("*.geng") for m in re.findall(r'@extern(?:Pure)?\(java, "geng\.Core", "(\w+)"\)', f.read_text())}
+    has = set(re.findall(r"^  public static \w+ (\w+)\(", (PACKAGE / "runtime/geng/Core.java").read_text(), re.M))
+    # What the backend writes in place, and what it calls to.
+    written = {"outboundOut", "inboundCheck", "migrateCheck"}
+    opens = {m for m in has if m.startswith("handle_open_")}
+    wrong = [f"core names {m}, and geng/Core has none" for m in sorted(named - has - written)] + [f"geng/Core has {m}, and no row of core's names it" for m in sorted(has - named - opens)]
+    return "\n".join(wrong if len(named) >= 17 else [*wrong, f"only {len(named)} rows were found: has their form changed?"]) or None
+
+
 def dex(java: Path, r8: Path, jars: list[Path]) -> dict[Path, str]:
     """What D8 says of each JAR, of those it does not take cleanly."""
     if not jars:
@@ -172,7 +187,7 @@ def dex(java: Path, r8: Path, jars: list[Path]) -> dict[Path, str]:
 
 def build(driver: Path, runtime: Path, program: native.Program) -> tuple[Path | None, str]:
     """The program's JAR and what the driver said, or none and why."""
-    target = run.TARGETS["geng-c"]
+    target = run.TARGETS["geng-jvm"]
     out = WORK / program.name
     shutil.rmtree(out, ignore_errors=True)
     native.stage(target, program, out / "stage")
@@ -224,7 +239,7 @@ def main() -> int:
         ran = pool.submit(corpus, java, args.filter, jars)
         tests = {name: pool.submit(held, java, runtime, name) for name in ("Model", "Prims", "Tasks")}
         results = list(pool.map(lambda p: check(driver, runtime, java, p), programs))
-        tests = {f"{name}.java": test.result() for name, test in tests.items()} | {"signatures": signatures()}
+        tests = {f"{name}.java": test.result() for name, test in tests.items()} | {"signatures": signatures(), "core rows": core_rows()}
         ran = ran.result()
     none = "no cases matched" in ran.stderr
     if ran.returncode != 0 and not none:

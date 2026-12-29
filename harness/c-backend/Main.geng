@@ -25,6 +25,7 @@ import Bytes
 import FileSystem
 import FileSystem.Path as Path exposing (Path)
 import Geng.C.Build as Build
+import Geng.Core as Core
 import Node
 import Task exposing (Task)
 import WebStream.Log
@@ -114,7 +115,7 @@ linkWith : Maybe String -> Array Build.File -> Result String Build.Linked
 linkWith root found =
     when root is
         Nothing ->
-            Build.link found
+            Build.link Core.ExternC found
 
         Just text ->
             let
@@ -127,7 +128,7 @@ linkWith root found =
                 module_ =
                     String.join "." (Array.dropLast 1 parts)
             in
-            Build.linkFrom { module_ = module_, name = name } found
+            Build.linkFrom Core.ExternC { module_ = module_, name = name } found
 
 
 files : FileSystem.Permission -> Path -> Task String (Array Build.File)

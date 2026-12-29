@@ -2320,7 +2320,20 @@ toReport source err =
                     region
                     Nothing
                     { before = RD.reflow ("`" ++ name ++ "` has a `js` implementation, and its type cannot cross to JavaScript:")
-                    , after = RD.stack (externProblem problem)
+                    , after = RD.stack (externProblem "JavaScript" problem)
+                    }
+            }
+
+        E.ExternJavaDoesNotCross { region = region, name = name, problem = problem } ->
+            { title = "EXTERN TYPE DOES NOT CROSS"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before = RD.reflow ("`" ++ name ++ "` has a `java` implementation, and its type cannot cross to Java:")
+                    , after = RD.stack (externProblem "Java" problem)
                     }
             }
 
@@ -2978,13 +2991,13 @@ aliasToUnionDoc name args tipe =
         ]
 
 
-externProblem : Extern.Problem -> Array Doc
-externProblem problem =
+externProblem : String -> Extern.Problem -> Array Doc
+externProblem host problem =
     when problem is
         Extern.DoesNotCross tipe ->
             [ D.indent 4 (coreType tipe)
             , RD.reflow
-                "Only JavaScript's own values cross an extern: the number types, `Bool`, `Char`, `String`, `Bytes`, an `Array` of those, an `Extern.Handle`, a type variable, and a function passed in. A record or a custom type is built on the Geng side, by a function the extern is handed and calls."
+                ("Only " ++ host ++ "'s own values cross an extern: the number types, `Bool`, `Char`, `String`, `Bytes`, an `Array` of those, an `Extern.Handle`, a type variable, and a function passed in. A record or a custom type is built on the Geng side, by a function the extern is handed and calls.")
             ]
 
         Extern.UnitArgument ->

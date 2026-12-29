@@ -1010,7 +1010,7 @@ OTP 28.5.0.6, `m2-beam.md` §BM27 and `m4-terminal.md` Dgmk117, and `erl`, `erlc
 ## The JVM backend: `jvm.py`
 
 `./harness/jvm.py` holds `internal/jvm-backend` (`docs/m6-jvm.md` §JV11 to
-§JV15), four ways at once:
+§JV20), five ways at once:
 
 - **The accept corpus**, on `run.py`'s target `geng-jvm`: each case's Core as
   `geng-c` stages it, class files, a JAR with the runtime, and Java 21, which
@@ -1022,6 +1022,8 @@ OTP 28.5.0.6, `m2-beam.md` §BM27 and `m4-terminal.md` Dgmk117, and `erl`, `erlc
   eight (§JV13); `Prims.java` the primitives at every shape to Java's own ways
   (§JV14); `Tasks.java` the scheduler's rules no case here reaches (§JV15).
 - **The primitives' types** against `geng_prim.h`'s.
+- **`core`'s `java` rows** against `geng/Core`'s methods, one for one, since no
+  `javac` sees both (§JV20).
 
 Every JAR then goes through Android's D8 at API 26, when
 `bench/jvm/survey/run.sh` has fetched it. It takes about 110 seconds on 32

@@ -25,13 +25,15 @@ A root that is a `main` is run by the runtime; a root that is a value is
 printed, which is what the spike's programs are. A library (`how.library`,
 `runtime = "host"`) has every root lowered as any binding is and no `main()`,
 and each root that is a function a wrapper beside it ([`Library`](#Library)).
--}
-lower : { library : Bool } -> Link.Program -> Program
+
+An extern's row is its one in `how.language`: `c`, or `java` for the JVM's
+backend, which reads the same `Low` (geng-lang `docs/m6-jvm.md` §JV20). -}
+lower : { library : Bool, language : Core.ExternLanguage } -> Link.Program -> Program
 lower how linked =
     let
         made =
             if how.library then
-                libraryOf (tables linked) linked
+                libraryOf (tables how.language linked) linked
 
             else
                 { library = { exports = [], types = [], enums = [], clashes = [] }, bindings = [] }
@@ -43,7 +45,7 @@ lower how linked =
             { linked | bindings = linked.bindings ++ made.bindings }
 
         t =
-            tables program
+            tables how.language program
 
         top b =
             let
@@ -164,7 +166,14 @@ lower how linked =
     , groups = groups
     , entry = entry
     , defines = tags program.declared
-    , rowRecords = rowRecords t program
+    , rowRecords =
+        when how.language is
+            Core.ExternC ->
+                rowRecords t program
+
+            -- they are the header a `c` row's file includes
+            _ ->
+                { records = [], customs = [], clashes = [] }
     }
 
 

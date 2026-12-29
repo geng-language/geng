@@ -427,7 +427,8 @@ public abstract class Task {
 
   // SOURCES (D71, E18.8)
 
-  public static final class Source {
+  /** What a row emits into, from a call Geng made or a timer: the runtime is one thread, and not yet to be entered from another. */
+  public static class Source {
     final String shape;
     private final ArrayDeque<Object> queue = new ArrayDeque<>();
     private Wait waiting;

@@ -12,6 +12,9 @@ public abstract class Fn {
   /** The function at exactly its arity. */
   public abstract Object applyBoxed(Object[] args);
 
+  /** How a row calls a function it was handed: with Java's values, as many as it takes. */
+  public final Object call(Object... args) { return applyBoxed(args); }
+
   /** This function holding its first arguments: a program's geng/Pap, which only the program can make. */
   protected abstract Fn hold(Object[] held);
 

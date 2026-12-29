@@ -19,7 +19,7 @@ final class Tasks {
   }
   static Task then(Task t, java.util.function.Function<Object, Task> f) { return Task.andThen(fn(f::apply), t); }
   static Task say(String s) { return Task.binding(w -> { said.add(s); w.succeed(Task.UNIT); return null; }); }
-  static Task sleep(double ms) { return (Task) Core.geng_core_process_sleep(ms); }
+  static Task sleep(double ms) { return (Task) Core.processSleep(ms); }
   static Task seq(Task... all) { Task t = all[0]; for (int k = 1; k < all.length; k++) { Task next = all[k]; t = then(t, v -> next); } return t; }
   static Object tasks(Task... all) { return Arr.made(java.util.Arrays.copyOf(all, all.length, Object[].class)); }
 

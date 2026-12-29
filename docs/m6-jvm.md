@@ -5,7 +5,7 @@ backend code; six of its seven questions decided the same day** as Dnene243 to
 Dnene248 (§JV9), and Ghidra added (§JV4.1). Step 1 has run
 (§JV11), and step 2, the primitives, is done (§JV12 to
 §JV14), and of step 5 the scheduler and `main` (§JV15). **Step 4 is under way**:
-surveyed and decided (§JV17), two of its five parts done (§JV18, §JV19). `jvm.md` has the
+surveyed and decided (§JV17), three of its five parts done (§JV18 to §JV20). `jvm.md` has the
 position (D173) and what was known in September; this is the survey its §V6 says
 M6 starts with, and it adds what `jvm.md` does not cover: class files, plugins
 for a Java host, and Android.
@@ -229,7 +229,7 @@ of those has a Haskell copy today**. So:
 - The first steps need none of them: a backend package reads a stage
   directory, and one written for `native` holds the same Core.
 - Dnene243 to Dnene250 are this branch's, and Dnene251 and Dnene252 are
-  `main`'s (`m1b-bracket.md` §E19, §E20). Dnene253 to Dnene257 are this
+  `main`'s (`m1b-bracket.md` §E19, §E20). Dnene253 to Dnene259 are this
   branch's again (§JV17, §JV18). **The next decision on any branch is
   Dnene258**, since all of them number on nene.
 
@@ -287,6 +287,11 @@ Gilbert agreed with the survey's leanings.
 - **Dnene247 · The floors are Java 21 and Android API 26.** Jenkins sets the
   first; 26 is where Android gained `java.nio.file`.
 - **Dnene248 · Jenkins before Android**, after plain applications.
+  *Amended by Dnene259, 2026-12-29: Ghidra, then Android, then Jenkins.* The
+  first application is a Ghidra analyzer of Geng's own native binaries, in a
+  repository of its own, `ghidra-geng`, and the second is puritty on Android. A binary built
+  with its symbols is the answer key for the same one stripped, and Ghidra runs
+  headless, so what the analyzer recovers can be scored.
 
 **Still open:** the Android SDK, for `android.jar` and an emulator, needs its
 license accepted by Gilbert, before step 7; and the class names of a library
@@ -769,7 +774,7 @@ Gilbert agreed with the four leanings.
    with `corpus/reject` cases. Nothing uses them yet. *Done, §JV18.*
 2. The runtimes, the manifest and `geng init`. *Done, §JV19.*
 3. `Low` with the language a parameter, what crosses, and the 21 rows. The
-   runtime's stand-ins in `Geng.Jvm.Prim` go.
+   runtime's stand-ins in `Geng.Jvm.Prim` go. *Done, §JV20.*
 4. `geng make` and `geng run`, and the checks of a package's Java.
 5. `harness/jvm.py` over `geng make`, a JDK in devbox, and the gate.
 
@@ -852,6 +857,76 @@ with no backend is behind it, for when they have.
 
 Held by `reject/runtime-node-for-jvm` and `reject/runtime-android-not-built`, and
 by three tests in `std/compiler`.
+
+## JV20 · `core`'s rows, and what crosses to a package's Java
+
+2026-12-29, step 4's third part. `core` has 17 `java` rows, `log` three and
+`test` one, and a program's `java` rows are what the JVM backend calls. The table
+of `c` symbols it stood on is gone. `Low.Lower` takes the language whose rows it
+lowers, and the C backend gives it `c`.
+
+**Dnene258 · What crosses a `java` row.** The types D192 lets cross to
+JavaScript, refused with the same words (`EXTERN TYPE DOES NOT CROSS`), as these
+Java types:
+
+| Geng | Java |
+|---|---|
+| `Int`, `UInt32`, `Int8`, `UInt8`, `Int16`, `UInt16`, `Char` | `int`: a `UInt8` is 0 to 255, a `UInt32` its bits, a `Char` its code point |
+| `Int64`, `UInt64` | `long`, a `UInt64` its bits |
+| `Float`, `Float32` | `double`, `float` |
+| `Bool` | `boolean` |
+| `String`, `Bytes` | `String`, `byte[]` |
+| `Array` of those, or of a `Handle` | an array: `int[]`, `String[]`, `String[][]`, `byte[]` for 8 bits, `short[]` for 16, `Object[]` for a `Handle` |
+| a function | `geng.Fn`, whose `call(Object...)` takes and answers Java's boxes |
+| a `Task` | `geng.Task` |
+| a `Source` | `geng.Task.Source`, with `emit` and `close` |
+| a `Handle`, a type variable, an `Array` of a variable | `Object`, not looked into |
+| `{}` as a result | `void`, or anything at all from a `Task` |
+
+- **What Java hands back is held to its type** (`ffi.md` F3): a narrow integer is
+  wrapped, and a surrogate `Char`, a `String` that is null or has a lone
+  surrogate, a null array, and the wrong box from a `Task`, a callback's argument
+  or a `Source`'s event each end the program with `extern Case.wrongNull: the
+  implementation gave null where the type says String`.
+- **An array may be the one Geng reads**, not a copy, in both directions, as
+  `Bytes` is on JavaScript (D202), so neither side writes to it afterwards. An
+  `Array Bool` and an array of strings, bytes or arrays are copied.
+- **`core`'s own rows take the runtime's values as they are.** Their class is
+  `geng.Core`, which no other package may name (Dnene257), and it knows a rope.
+- **A `Source` is emitted into on the program's own thread.** The scheduler has
+  no way yet to be entered from another, which is step 5's.
+
+`geng/Cross` does the converting, from a code the backend writes for each type.
+A row of scalars calls no more than a method or two of it.
+
+**Dnene253 is in effect**: `any` is five targets, in the front, in `std/compiler`
+and in the documentation commands. No standard package had to change its
+manifest. A package at runtime `any` with externs and no `java` row is refused
+until it lists its targets.
+
+**`log`** writes JavaScript's line to standard error. **`test`** catches a crash
+and an exhausted stack in the thunk, and nothing else, so a fault of the
+backend's still ends the run with its trace.
+
+**What it found.** `Low` made a name from a row's symbol, `class.method` at
+first, so two rows sharing a method at two types could not be told apart. A `java`
+row is known by its extern's global name now.
+
+Held by `accept/ffi-java`, 46 lines over every type in both directions, by
+`reject/extern-java-does-not-cross`, and by a check in `harness/jvm.py` that
+`core`'s rows and `geng/Core`'s methods are the same set, since `javac` will not
+see those. Four cases that had `js`, `erlang` and `c` files have Java too, and
+`log-lines` runs through `log`'s.
+
+**What was recorded again.** A row is a line, so `core`'s later lines moved:
+`core`'s proof was run again over the same goals, all proved, and
+`compiler/core-proved` names the new `core`; one source map moved with it. The
+documentation fixtures, the refusals and the two semver cases that list targets
+have `jvm` in them.
+
+`harness/jvm.py`: 261 of 342 cases pass, 81 are skipped and none fails; all 15 of
+the native gate's programs run. **`test`'s row has not been run**: nothing builds
+a test program for the JVM until `geng make` does.
 
 Sources: [Ghidra 12.2](https://github.com/NationalSecurityAgency/ghidra/releases/tag/Ghidra_12.2_build),
 [Jenkins 2.555.1 changelog](https://www.jenkins.io/changelog/2.555.1/),

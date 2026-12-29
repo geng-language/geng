@@ -1,0 +1,217 @@
+module Geng.Jvm.Extern exposing (Cross, Outcome(..), Row, isRuntime, rows)
+
+{-| A program's `java` rows: the class and method of each, and how each value
+crosses (`docs/m6-jvm.md` §JV20, Dnene258). What crosses is what D192 lets
+cross to JavaScript, which the front has held every row to. `core`'s own rows
+are the runtime's class `geng.Core`, and take its values as they are.
+
+@docs Cross, Outcome, Row, isRuntime, rows
+
+-}
+
+import Dict exposing (Dict)
+import Geng.C.Low.Names as Names
+import Geng.Core as Core
+import Geng.Core.Link as Link
+
+
+{-| How a type crosses: its code, which the runtime's `geng.Cross` reads, and
+its Java type's descriptor. -}
+type alias Cross =
+    { code : String, desc : String }
+
+
+{-| What a row answers: a value at once, or a task of a value or an error. -}
+type Outcome
+    = Answers Cross
+    | Tasks { value : Cross, error : Cross }
+
+
+type alias Row =
+    { owner : String
+    , method : String
+    , args : Array Cross
+    , outcome : Outcome
+    -- | The extern as a crash names it.
+    , label : String
+    }
+
+
+{-| Whether a row is one of the runtime's own. -}
+isRuntime : Row -> Bool
+isRuntime row =
+    row.owner == "geng/Core"
+
+
+{-| Each row by its extern's global name, which is what `Low` calls it. -}
+rows : Link.Program -> Dict String Row
+rows program =
+    Array.foldl
+        (\e acc ->
+            when Array.findFirst (\impl -> impl.language == Core.ExternJava) e.extern.impls is
+                Just { value = { names = [ class_, method ] } } ->
+                    let
+                        name =
+                            e.extern.binder.name
+
+                        type_ =
+                            spine e.extern.binder.type_
+                    in
+                    Dict.set (Names.globalName { home = e.home, name = name })
+                        { owner = String.replace "." "/" class_
+                        , method = method
+                        , args = Array.map cross type_.args
+                        , outcome = outcome type_.result
+                        , label = e.home.module_ ++ "." ++ name
+                        }
+                        acc
+
+                _ ->
+                    acc
+        )
+        Dict.empty
+        program.externs
+
+
+spine : Core.Type -> { args : Array Core.Type, result : Core.Type }
+spine type_ =
+    when type_ is
+        Core.TForall f ->
+            spine f.body
+
+        Core.TFun f ->
+            { args = f.args, result = f.result }
+
+        _ ->
+            { args = [], result = type_ }
+
+
+outcome : Core.Type -> Outcome
+outcome type_ =
+    when type_ is
+        Core.TCon { name = { home = { package = "core", module_ = "Task.Internal" }, name = "Task" }, args = [ error, value ] } ->
+            Tasks { value = cross value, error = cross error }
+
+        _ ->
+            Answers (cross type_)
+
+
+cross : Core.Type -> Cross
+cross type_ =
+    when type_ is
+        Core.TForall f ->
+            cross f.body
+
+        Core.TFun f ->
+            { code = "(" ++ String.join "" (Array.map (\a -> (cross a).code) f.args) ++ ")" ++ (cross f.result).code, desc = "Lgeng/Fn;" }
+
+        Core.TRecord _ ->
+            { code = "_", desc = "V" }
+
+        Core.TCon c ->
+            if c.name.home.package == "core" then
+                named c.name.name c.args
+
+            else
+                opaque
+
+        Core.TVar _ ->
+            opaque
+
+
+{-| A value at a type variable, which Java hands on and does not look into. -}
+opaque : Cross
+opaque =
+    { code = "v", desc = object }
+
+
+object : String
+object =
+    "Ljava/lang/Object;"
+
+
+named : String -> Array Core.Type -> Cross
+named name args =
+    when { name = name, args = Array.map cross args } is
+        { name = "Int8" } ->
+            { code = "a", desc = "I" }
+
+        { name = "UInt8" } ->
+            { code = "b", desc = "I" }
+
+        { name = "Int16" } ->
+            { code = "p", desc = "I" }
+
+        { name = "UInt16" } ->
+            { code = "q", desc = "I" }
+
+        { name = "Int" } ->
+            { code = "i", desc = "I" }
+
+        { name = "UInt32" } ->
+            { code = "n", desc = "I" }
+
+        { name = "Char" } ->
+            { code = "c", desc = "I" }
+
+        { name = "Int64" } ->
+            { code = "j", desc = "J" }
+
+        { name = "UInt64" } ->
+            { code = "j", desc = "J" }
+
+        { name = "Float32" } ->
+            { code = "f", desc = "F" }
+
+        { name = "Float" } ->
+            { code = "d", desc = "D" }
+
+        { name = "Bool" } ->
+            { code = "z", desc = "Z" }
+
+        { name = "String" } ->
+            { code = "s", desc = "Ljava/lang/String;" }
+
+        { name = "Bytes" } ->
+            { code = "y", desc = "[B" }
+
+        { name = "Handle" } ->
+            { code = "h", desc = object }
+
+        { name = "Never" } ->
+            { code = "x", desc = object }
+
+        { name = "Source", args = [ element ] } ->
+            { code = "~" ++ element.code, desc = "Lgeng/Task$Source;" }
+
+        -- An array of a variable's is one shape or another by the use, so it
+        -- is not looked into either.
+        { name = "Array", args = [ element ] } ->
+            if String.endsWith "v" element.code then
+                opaque
+
+            else
+                { code = "[" ++ element.code, desc = "[" ++ elementDesc element }
+
+        _ ->
+            opaque
+
+
+{-| An array of narrow integers is Java's narrow array. -}
+elementDesc : Cross -> String
+elementDesc element =
+    when element.code is
+        "a" ->
+            "B"
+
+        "b" ->
+            "B"
+
+        "p" ->
+            "S"
+
+        "q" ->
+            "S"
+
+        _ ->
+            element.desc

@@ -1,0 +1,264 @@
+module Case exposing (results)
+
+{-| `same` is Java's identity at every type, one overload each, and `seen` is
+what Java was handed, as Java prints it. `wrong…` rows answer what their type
+does not have, which is a crash naming the extern (`ffi.md` F3). A `Bool` is a
+number to the runtime, a narrow unsigned integer a signed one, and a long
+`String` a rope, and none of that is for Java to see.
+-}
+
+import Array
+import Bytes exposing (Bytes)
+import Extern exposing (Handle)
+import Float32
+import Int16
+import Int64
+import Int8
+import Task exposing (Task)
+import UInt16
+import UInt32
+import UInt64
+import UInt8
+
+
+@externPure(java, "Crossing", "same")
+int : Int -> Int
+
+
+@externPure(java, "Crossing", "same")
+uint32 : UInt32 -> UInt32
+
+
+@externPure(java, "Crossing", "same")
+int64 : Int64 -> Int64
+
+
+@externPure(java, "Crossing", "same")
+uint64 : UInt64 -> UInt64
+
+
+@externPure(java, "Crossing", "same")
+int8 : Int8 -> Int8
+
+
+@externPure(java, "Crossing", "same")
+uint8 : UInt8 -> UInt8
+
+
+@externPure(java, "Crossing", "same")
+int16 : Int16 -> Int16
+
+
+@externPure(java, "Crossing", "same")
+uint16 : UInt16 -> UInt16
+
+
+@externPure(java, "Crossing", "same")
+float : Float -> Float
+
+
+@externPure(java, "Crossing", "same")
+float32 : Float32 -> Float32
+
+
+@externPure(java, "Crossing", "same")
+bool : Bool -> Bool
+
+
+@externPure(java, "Crossing", "same")
+char : Char -> Char
+
+
+@externPure(java, "Crossing", "same")
+string : String -> String
+
+
+@externPure(java, "Crossing", "same")
+bytes : Bytes -> Bytes
+
+
+@externPure(java, "Crossing", "same")
+ints : Array Int -> Array Int
+
+
+@externPure(java, "Crossing", "same")
+octets : Array UInt8 -> Array UInt8
+
+
+@externPure(java, "Crossing", "same")
+shorts : Array Int16 -> Array Int16
+
+
+@externPure(java, "Crossing", "same")
+longs : Array Int64 -> Array Int64
+
+
+@externPure(java, "Crossing", "same")
+floats : Array Float -> Array Float
+
+
+@externPure(java, "Crossing", "same")
+bools : Array Bool -> Array Bool
+
+
+@externPure(java, "Crossing", "same")
+chars : Array Char -> Array Char
+
+
+@externPure(java, "Crossing", "same")
+nested : Array (Array String) -> Array (Array String)
+
+
+@externPure(java, "Crossing", "same")
+bytesArray : Array Bytes -> Array Bytes
+
+
+@externPure(java, "Crossing", "same")
+handles : Array Handle -> Array Handle
+
+
+@externPure(java, "Crossing", "same")
+anything : a -> a
+
+
+@externPure(java, "Crossing", "same")
+arrayOf : Array a -> Array a
+
+
+@externPure(java, "Crossing", "seen")
+seenBool : Bool -> String
+
+
+@externPure(java, "Crossing", "seen")
+seenUInt8 : UInt8 -> String
+
+
+@externPure(java, "Crossing", "seen")
+seenUInt16 : UInt16 -> String
+
+
+@externPure(java, "Crossing", "seen")
+seenString : String -> String
+
+
+@externPure(java, "Crossing", "seen")
+seenBools : Array Bool -> String
+
+
+@externPure(java, "Crossing", "seen")
+seenStrings : Array String -> String
+
+
+@externPure(java, "Crossing", "seen")
+seenBytes : Bytes -> String
+
+
+@externPure(java, "Crossing", "makeHandle")
+makeHandle : String -> Handle
+
+
+@externPure(java, "Crossing", "handleLabel")
+handleLabel : Handle -> String
+
+
+@externPure(java, "Crossing", "callWith")
+callWith : (Bool -> UInt8 -> Array String -> Bool) -> String
+
+
+@externPure(java, "Crossing", "catching")
+catching : (String -> String) -> String
+
+
+@externPure(java, "Crossing", "wrongInt8")
+wrongInt8 : String -> Int8
+
+
+@externPure(java, "Crossing", "wrongUInt8")
+wrongUInt8 : String -> UInt8
+
+
+@externPure(java, "Crossing", "wrongUInt16")
+wrongUInt16 : String -> UInt16
+
+
+@externPure(java, "Crossing", "wrongChar")
+wrongChar : String -> Char
+
+
+@externPure(java, "Crossing", "wrongString")
+wrongString : String -> String
+
+
+@externPure(java, "Crossing", "wrongNull")
+wrongNull : String -> String
+
+
+@externPure(java, "Crossing", "wrongBytes")
+wrongBytes : String -> Bytes
+
+
+@externPure(java, "Crossing", "wrongStrings")
+wrongStrings : String -> Array String
+
+
+@externPure(java, "Crossing", "wrongChars")
+wrongChars : String -> Array Char
+
+
+@externPure(java, "Crossing", "wrongCall")
+wrongCall : (Int -> String) -> String
+
+
+@externPure(java, "Crossing", "wrongCount")
+wrongCount : (Int -> String) -> String
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "Int", value = inspect (int -2147483648) }
+    , { name = "UInt32", value = inspect (uint32 UInt32.maxValue) }
+    , { name = "Int64", value = inspect (int64 Int64.minValue) }
+    , { name = "UInt64", value = inspect (uint64 UInt64.maxValue) }
+    , { name = "Int8", value = inspect (int8 -128) }
+    , { name = "UInt8", value = inspect (uint8 200) }
+    , { name = "Int16", value = inspect (int16 -32768) }
+    , { name = "UInt16", value = inspect (uint16 65535) }
+    , { name = "Float", value = inspect (float 0.1) }
+    , { name = "Float32", value = inspect (float32 0.1) }
+    , { name = "Bool", value = inspect [ bool True, bool False ] }
+    , { name = "Char", value = inspect (char '😀') }
+    , { name = "String", value = inspect (string "a😀b") }
+    , { name = "Bytes", value = inspect (bytes (Bytes.fromString "hi")) }
+    , { name = "Array Int", value = inspect (ints [ 1, -2, 3 ]) }
+    , { name = "a slice of an Array Int", value = inspect (ints (Array.slice 2 9 (Array.range 1 10))) }
+    , { name = "Array UInt8", value = inspect (octets [ 200, 1 ]) }
+    , { name = "Array Int16", value = inspect (shorts [ -5, 5 ]) }
+    , { name = "Array Int64", value = inspect (longs [ 5000000000 ]) }
+    , { name = "Array Float", value = inspect (floats [ 0.5 ]) }
+    , { name = "Array Bool", value = inspect (bools [ True, False ]) }
+    , { name = "Array Char", value = inspect (chars [ 'a', '😀' ]) }
+    , { name = "Array (Array String)", value = inspect (nested [ [ "a" ], [], [ "b", "c" ] ]) }
+    , { name = "Array Bytes", value = inspect (bytesArray [ Bytes.fromString "x", Bytes.empty ]) }
+    , { name = "Array Handle", value = handles [ makeHandle "one", makeHandle "two" ] |> Array.map handleLabel |> String.join ", " }
+    , { name = "a type variable at a record", value = inspect (anything { x = 1, y = "two" }) }
+    , { name = "an Array of a type variable", value = inspect (arrayOf [ 1.5, 2.5 ]) }
+    , { name = "Java sees a Bool", value = seenBool True ++ " " ++ seenBool False }
+    , { name = "Java sees a UInt8", value = seenUInt8 200 }
+    , { name = "Java sees a UInt16", value = seenUInt16 65535 }
+    , { name = "Java sees a long String", value = seenString (String.repeat 100 "abc" ++ String.repeat 100 "def") }
+    , { name = "Java sees an Array Bool", value = seenBools [ True, False ] }
+    , { name = "Java sees an Array String", value = seenStrings [ "a", String.repeat 100 "b" ++ String.repeat 200 "c" ] }
+    , { name = "Java sees a slice of Bytes", value = seenBytes (Bytes.slice 2 20 (Bytes.fromString "0123456789abcdefghijklmnop")) }
+    , { name = "a function passed in", value = callWith (\b n names -> b && n == 200 && names == [ "x", "y" ]) }
+    , { name = "Int8, 200 is wrapped", value = inspect (wrongInt8 "") }
+    , { name = "UInt8, -1 is wrapped", value = inspect (wrongUInt8 "") }
+    , { name = "UInt16, 70000 is wrapped", value = inspect (wrongUInt16 "") }
+    , { name = "Char, 0xD800", value = catching (\_ -> inspect (wrongChar "")) }
+    , { name = "String, a lone surrogate", value = catching (\_ -> inspect (wrongString "")) }
+    , { name = "String, null", value = catching (\_ -> inspect (wrongNull "")) }
+    , { name = "Bytes, null", value = catching (\_ -> inspect (wrongBytes "")) }
+    , { name = "Array String, null in it", value = catching (\_ -> inspect (wrongStrings "")) }
+    , { name = "Array Char, a surrogate in it", value = catching (\_ -> inspect (wrongChars "")) }
+    , { name = "a function called with a String for an Int", value = catching (\_ -> wrongCall (\n -> inspect n)) }
+    , { name = "a function of one called with two", value = catching (\_ -> wrongCount (\n -> inspect n)) }
+    ]

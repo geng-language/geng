@@ -64,10 +64,10 @@ type alias Linked =
     }
 
 
-{-| The link from the roots the program file names, for the `c` extern
-language. -}
-link : Array File -> Result String Linked
-link files =
+{-| The link from the roots the program file names, for an extern language:
+`c`, or `java` for the JVM's backend. -}
+link : Core.ExternLanguage -> Array File -> Result String Linked
+link language files =
     Result.andThen
         (\ms ->
             when Array.findFirst (\f -> f.name == programFile) files is
@@ -76,7 +76,7 @@ link files =
                         |> Result.mapError (\e -> programFile ++ ": " ++ Wire.errorToString e)
                         |> Result.andThen
                             (\p ->
-                                linked ms (Array.map (\r -> { home = { package = r.package, module_ = r.module_ }, name = r.name }) p.roots)
+                                linked language ms (Array.map (\r -> { home = { package = r.package, module_ = r.module_ }, name = r.name }) p.roots)
                                     |> Result.map (\program -> { program = program, library = p.runtime == Core.RuntimeHost })
                             )
 
@@ -90,13 +90,13 @@ link files =
 programs are rooted at a value, since there is no runtime to run a `main`
 with until §NA16's sixth step. The package is whichever holds the module.
 -}
-linkFrom : { module_ : String, name : String } -> Array File -> Result String Linked
-linkFrom root files =
+linkFrom : Core.ExternLanguage -> { module_ : String, name : String } -> Array File -> Result String Linked
+linkFrom language root files =
     Result.andThen
         (\ms ->
             when Array.findFirst (\m -> m.name.module_ == root.module_) ms is
                 Just found ->
-                    linked ms [ { home = found.value.name, name = root.name } ]
+                    linked language ms [ { home = found.value.name, name = root.name } ]
                         |> Result.map (\program -> { program = program, library = False })
 
                 Nothing ->
@@ -105,9 +105,9 @@ linkFrom root files =
         (modules files)
 
 
-linked : Array Core.Module -> Array Core.QualName -> Result String Link.Program
-linked ms roots =
-    Link.link (Link.chooseExterns Core.ExternC False ms) roots
+linked : Core.ExternLanguage -> Array Core.Module -> Array Core.QualName -> Result String Link.Program
+linked language ms roots =
+    Link.link (Link.chooseExterns language False ms) roots
         |> Link.complete
 
 
@@ -138,7 +138,7 @@ generate : Print.Options -> Linked -> Result String Print.Output
 generate options built =
     let
         low =
-            Lower.lower { library = built.library } built.program
+            Lower.lower { library = built.library, language = Core.ExternC } built.program
 
         cannot =
             Reading.cannots low

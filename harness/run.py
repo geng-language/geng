@@ -868,13 +868,15 @@ class GengJs(GrenJsTarget):
         is fetched (`m1b-manifest.md` §MF8). A dependency's range starts at the
         version its checkout's manifest has, which is the version a path source
         builds with. The runtime follows the target: `beam` for a `beam`
-        project (D405), `os` for a `native` one (`m3-native.md` §NA20), `host`
+        project (D405), `jdk` for a `jvm` one, `os` for a `native` one (`m3-native.md` §NA20), `host`
         for a native library (D619), and `node` otherwise."""
         target = (application or {}).get("target")
         if target == "native" and (application or {}).get("runtime") == "host":
             runtime = "host"
         elif target == "beam":
             runtime = "beam"
+        elif target == "jvm":
+            runtime = "jdk"
         elif target == "native":
             runtime = "os"
         else:
@@ -1647,19 +1649,30 @@ class GengC(GengJs):
 class GengJvm(GengC):
     """The JVM, through `internal/jvm-backend` (`docs/m6-jvm.md` §JV15).
 
-    There is no `jvm` target in the front end yet (§JV8 step 4), so a case is
-    staged as `geng-c`'s is, for `native`, and what `geng make` passed on is
-    what `harness/jvm-backend` writes class files from. `core`'s `c` rows are
-    the runtime's own `geng/Core`; a case that reaches any other is skipped,
-    naming it, so the list shortens as rows are written. `harness/jvm.py` runs
-    this target and says which JDK; by itself `run.py` has it only where
-    JAVA21 names one.
+    A case is staged as an application for `jdk` with `target = "jvm"`, and what
+    `geng make` passed on is what `harness/jvm-backend` writes class files
+    from (§JV20). A case that reaches an extern with no `java` row is refused
+    at D320's gate, and one that needs the `os` package at its runtime; both
+    are skipped, naming what is missing, so the list shortens as rows are
+    written. `harness/jvm.py` runs this target and says which JDK; by itself
+    `run.py` has it only where JAVA21 names one.
     """
 
     def __init__(self) -> None:
         super().__init__()
         self.name = "geng-jvm"
-        self.description = "geng-c's Core -> JVM class files by a Geng backend -> a JAR -> Java 21"
+        self.description = "the geng fork built for the JVM: Core -> class files by a Geng backend -> a JAR -> Java 21"
+        # `os` stays: a case whose program imports it is refused, and one that
+        # only runs as an application of the machine's is not.
+        self.features = self.features | {"extern-java"}
+
+    def manifest(
+        self,
+        packages: dict[str, Path] | None = None,
+        dependencies: dict[str, str] | None = None,
+        application: dict[str, str] | None = None,
+    ) -> tuple[str, str]:
+        return super().manifest(packages, dependencies, {**(application or {}), "target": "jvm"})
 
     def available(self) -> str | None:
         return super().available() or (None if os.environ.get("JAVA21") else "JAVA21 names no JDK (harness/jvm.py finds one)")
@@ -1700,16 +1713,10 @@ class GengJvm(GengC):
     def unbuilt(self, built: "Compile") -> str | None:
         gate = super().unbuilt(built)
         if gate is not None:
-            return gate
-        # A row, and the value it answers where its type has a variable. Anything else it cannot write is a failure.
-        text = built.proc.stdout + built.proc.stderr
-        if "the JVM backend cannot write" not in text:
-            return None
-        found = [line.strip() for line in text.split("the JVM backend cannot write", 1)[1].splitlines()[1:] if line.strip()]
-        rows = sorted({line.split(": the c row ", 1)[1] for line in found if ": the c row " in line})
-        if any(": the c row " not in line for line in found):
-            return None
-        return "no Java row: " + ", ".join(rows)
+            return gate.replace("no c row", "no java row", 1)
+        text = " ".join((built.proc.stdout + built.proc.stderr).split())
+        found = re.search(r"INCOMPATIBLE RUNTIME.*?(\S+) works on the (\w+) runtime, and this project is for jdk", text)
+        return f"{found[1]} is for {found[2]}" if found else None
 
 
 class GengCGc(GengC):

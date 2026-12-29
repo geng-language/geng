@@ -1518,7 +1518,7 @@ externChecks env aname impls tipe =
         |> R.andThen (\_ -> checkJsExtern aname impls tipe)
         |> R.andThen (\_ -> checkErlangExtern impls)
         |> R.andThen (\_ -> checkCExtern impls)
-        |> R.andThen (\_ -> checkJavaExtern env.home impls)
+        |> R.andThen (\_ -> checkJavaExtern env.home aname impls tipe)
         |> R.andThen (\_ -> checkVariables env.home aname impls tipe)
 
 
@@ -1711,9 +1711,10 @@ checkCExtern impls =
 own name, and its method (Dnene257). The class is a file's, at that path under
 `src/Ext`, so its own name begins with a capital, as a file of Java's does by
 custom, and a package's part does not. The runtime's are under `geng`, and only
-`core` names them. -}
-checkJavaExtern : Can.ModuleName -> Array Src.ExternImpl -> Res {}
-checkJavaExtern home impls =
+`core` names them. Then whether its type crosses, which is D192's rule for
+JavaScript (Dnene258). -}
+checkJavaExtern : Can.ModuleName -> Can.Located String -> Array Src.ExternImpl -> Can.Type -> Res {}
+checkJavaExtern home aname impls tipe =
     let
         isName first chars =
             firstAndRest chars first (\c -> isAsciiAlphaNum c || c == '_')
@@ -1744,6 +1745,15 @@ checkJavaExtern home impls =
 
                         else
                             R.throw (Error.ExternJavaMethod { region = method.region, name = method.value })
+                    )
+                |> R.andThen
+                    (\_ ->
+                        when Extern.problem (Array.any .pure impls) tipe is
+                            Nothing ->
+                                R.ok {}
+
+                            Just p ->
+                                R.throw (Error.ExternJavaDoesNotCross { region = aname.region, name = aname.value, problem = p })
                     )
 
         _ ->

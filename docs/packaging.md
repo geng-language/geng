@@ -134,6 +134,9 @@ DECLARED`) until it writes `target`, so a manifest that says `runtime = "any"`
 is not read as portable when only JavaScript can build it. `crypto` and
 `stream` were the two in the standard library, and declare `["js", "wasm"]`.*
 
+*2026-12-29 (Dnene253, `m6-jvm.md` §JV20). `any` includes `jvm`, so a package at
+runtime `any` with externs and no `java` row lists its targets.*
+
 ## K4 · The compiled package artifact — **DECIDED**
 
 A `.gengpkg` archive containing, per module:

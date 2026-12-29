@@ -12903,7 +12903,8 @@ encoding for now.
 
 - [x] **`m6-jvm.md` §JV9's questions**, decided 2026-12-28 as Dnene243 to
       Dnene248: before WASM, class files from `Low`, Java shells for plugins,
-      `jvm` over `jdk` and `android`, Java 21 and API 26, Jenkins before Android.
+      `jvm` over `jdk` and `android`, Java 21 and API 26. Ghidra first, then
+      Android, then Jenkins (Dnene259).
 - [x] **Step 1, the spike** (§JV8, §JV11): `internal/jvm-backend` writes class
       files from `Low`, which is shared as it stands. 11 of `harness/native/`'s
       12 programs run on Java 21; in five benchmarks it is never slower than node.
@@ -12917,11 +12918,17 @@ encoding for now.
 - [x] **Step 5's first half, the scheduler and `main`** (§JV15), before step 4:
       244 of the accept corpus's 329 cases pass on `geng-jvm`, 85 are skipped.
 - [ ] **Step 4, `java` rows, the target and the runtimes**: surveyed in §JV17
-      and decided as Dnene253 to Dnene256, in five parts. Two are done: the
-      language and the target (§JV18, Dnene257), and the runtimes (§JV19).
+      and decided as Dnene253 to Dnene256, in five parts. Three are done: the
+      language and the target (§JV18, Dnene257), the runtimes (§JV19), and
+      `core`'s rows and what crosses to a package's Java (§JV20, Dnene258).
 - [ ] **Step 5's second half**: `os`'s rows in Java, from the arguments and the
       exit status on, a loop another thread can wake, and a gate, which needs a
       JDK in devbox. They are `java` rows, so step 4 comes first.
+- [ ] **Symbols in a file beside a native program**, as a `.pdb` is, so that a
+      stripped one can still be read. Gilbert wants it, later (2026-12-29). A
+      stripped binary keeps its functions, strings, closures and arities and no
+      Geng name (`~/prj/ghidra-geng`, `docs/survey.md`). To be designed: the
+      format, what it says of types, and how a program and its file are matched.
 - [ ] **The runtime against `android.jar`** (§JV15): D8 is given the JDK as its
       library, so a class Android lacks passes. `Process.work` uses one.
 - [x] **`bracket` leaked what it acquired when killed at once** (§JV15), on

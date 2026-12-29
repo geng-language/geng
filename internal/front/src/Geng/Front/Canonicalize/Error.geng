@@ -224,6 +224,7 @@ type Error
     | ExternCName { region : Can.Region, name : String }
     | ExternJavaClass { region : Can.Region, name : String }
     | ExternJavaMethod { region : Can.Region, name : String }
+    | ExternJavaDoesNotCross { region : Can.Region, name : String, problem : Extern.Problem }
     | ExternJavaVariable { region : Can.Region, name : String, name2 : String }
     | ExternDoesNotCross { region : Can.Region, name : String, problem : Extern.Problem }
     | ExternNotCompiledYet { region : Can.Region, name : String }
@@ -583,6 +584,9 @@ show error =
 
         ExternJavaMethod x ->
             S.constructor "ExternJavaMethod" [ region x.region, S.haskellString x.name ]
+
+        ExternJavaDoesNotCross x ->
+            S.constructor "ExternJavaDoesNotCross" [ region x.region, S.utf8 x.name, Extern.showProblem x.problem ]
 
         ExternJavaVariable x ->
             S.constructor "ExternJavaVariable" [ region x.region, S.utf8 x.name, S.utf8 x.name2 ]
