@@ -7568,3 +7568,45 @@ Run again, all four pass: `wire` on 1,433 modules, `reports` with 272 refusals,
 counts and no failure, after one run with a reading nothing repeats
 (`m3-scaling.md` §SG16). No recording changed but the two that are new and
 the text around `wire`'s coverage.
+
+## SH95 · One copy of each record alias in the node types (2026-12-29, on gmktec7)
+
+A cold `geng report proofs` of puritty needed 17 to 21 GB. The checker was
+blamed first, and wrongly: letting go of what its trial walk learned, a
+definition at a time, left the live heap as it was. Sampling the process's
+stack every four seconds, under a debugger, showed where the memory was made.
+It grew from 4 GB to 10 in `Solve.Names.toNodeTypes` and to 13 in lowering,
+before the checker began, and the checker added about one.
+
+**The cause.** `toNodeTypes` writes the type of each expression, for the front
+(`CanType`) and for Core, and keeps what each variable came out as (`memo`).
+But a variable is one use's. A call of a function on puritty's tmux `State`
+instantiates its signature, with variables of its own, so the memo never saw
+two calls as on one type, and each wrote the record's 100 fields out again,
+twice, and the types in them.
+
+**The fix.** An alias without arguments that comes out as it did before is the
+one there was, and the copy is garbage at once (`aliasOnce`). It is found by
+the alias's name and the id of its Core type (§SH26), which is one for equal
+types. The name alone would be faster and is wrong: a record keeps which
+refined alias it came from (`Closure`, Dnene68), and two uses of one alias may
+differ in it. Sharing by name could then give one alias's invariant to
+another's values. What a `CanType` says beyond its Core type, the names of the
+aliases in it, is the declaration's.
+
+**Measured.** Puritty's `app/linux`, without its workspace packages, from an
+empty cache, natively, the same report byte for byte:
+
+| | live, at most | process, at most | wall |
+|---|---|---|---|
+| before | 7.5 GB | 17.9 GB | 122 s |
+| after | 2.8 GB | 7.9 GB | 113 s |
+| before, `GC_FREE_SPACE_DIVISOR=3` | 7.5 GB | 14.7 GB | 140 s |
+| after, the same | 2.7 GB | 5.6 GB | 123 s |
+
+The whole of puritty with its packages, cold, peaks at 6.2 GB, in 262 s
+beside another run. The collector's divisor stays 1 (D520): the memory it
+traded for time was large only because what was live was.
+
+No gate holds a process's memory. What this may not change, the types, is held
+by `core-golden`, by `stage0`'s stage 3 being stage 2, and by the reports.

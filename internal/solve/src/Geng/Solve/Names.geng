@@ -997,7 +997,7 @@ toNodeTypes visited annotated types store =
             { store = renamed.store, ns = makeNameState renamed.names }
 
         both =
-            bothAll (Dict.keys types) typeList 0 { can = Dict.empty, core = Dict.empty } { n = start, memo = Dict.empty }
+            bothAll (Dict.keys types) typeList 0 { can = Dict.empty, core = Dict.empty } { n = start, memo = Dict.empty, closed = Dict.empty }
     in
     { store = both.w.n.store
     , nodes =
@@ -1044,12 +1044,44 @@ type alias Both =
     }
 
 
-{-| The name state and the store, and what each variable has been written as,
-by point id. -}
+{-| The name state and the store, what each variable has been written as, by
+point id, and each alias without arguments that has been, by its name and what
+it came out as (`aliasOnce`). -}
 type alias W =
     { n : N
     , memo : Dict Int Both
+    , closed : Dict String Both
     }
+
+
+{-| An alias with its arguments written. A variable is one use's, so `memo`
+does not see that two calls of a function are on one type, and each wrote a
+record of 100 fields again: one without arguments that came out as it did
+before is the one there was, and the copy is dropped. Not by its name alone,
+since the records in it keep which refined alias they came from
+(`Closure`), which is each use's own; that is in the Core type, whose id is
+one for equal types, and what else the alias says is its declaration's
+(geng-lang `m4-self-host.md` §SH95). -}
+aliasOnce : T.ModuleName -> String -> Array T.CanArg -> Both -> (taken w : W) -> { w : W, both : Both }
+aliasOnce home name canArgs real w =
+    let
+        both =
+            aliasOf home name canArgs real
+    in
+    if Array.isEmpty canArgs then
+        let
+            key =
+                String.fromInt (Core.typeId both.core) ++ " " ++ home.package ++ " " ++ home.module_ ++ " " ++ name
+        in
+        when Dict.get key w.closed is
+            Just before ->
+                { w = w, both = before }
+
+            Nothing ->
+                { w = { w | closed = Dict.set key both w.closed }, both = both }
+
+    else
+        { w = w, both = both }
 
 
 bothAll : Array Int -> Array Type -> Int -> { can : Dict Int CanType, core : Dict Int Core.Type } -> (taken w : W) -> { w : W, acc : { can : Dict Int CanType, core : Dict Int Core.Type } }
@@ -1083,7 +1115,7 @@ typeToBoth tipe w =
                 r =
                     typeToBoth real canArgs.w
             in
-            { w = r.w, both = aliasOf home name canArgs.args r.both }
+            aliasOnce home name canArgs.args r.both r.w
 
         AppN { home, name, args } ->
             let
@@ -1259,7 +1291,7 @@ variableToBothOnce var w =
                 r =
                     variableToBoth real done.w
             in
-            { w = r.w, both = aliasOf home name canArgs r.both }
+            aliasOnce home name canArgs r.both r.w
 
         _ ->
             let

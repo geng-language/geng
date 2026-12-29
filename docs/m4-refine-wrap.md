@@ -7155,9 +7155,9 @@ it. A `make` asks none of this and gives what it gave.
 
 **Measured.** On puritty the report lists the survey's 18 sums, and 15 once
 its three bad keys are arrays (`[ order w, pane ]`): the app, with `vt` and the
-other packages it takes by path, in 215 s with 21.4 GB at its peak. That is
-too much, and not this report's alone: a cold `geng report proofs` passes
-16 GB there too (`open-items.md`). `vt` alone took 71 s and
+other packages it takes by path, in 215 s with 21.4 GB at its peak. The
+memory was the type solver's, before any check, and is 6.2 GB since
+`m4-self-host.md` §SH95. `vt` alone took 71 s and
 0.8 GB, and Oh No! Type! 2.4 s.
 
 **Held by.** The `refine` gate's `overflow/` cases, the text and `--json`

@@ -12366,14 +12366,17 @@ the way to build the first Geng-written compiler from source.
       `Builder.update` and `swap`. A fix is an element place with its index
       or a "take out" primitive. Each is large, and the pattern reaches four
       functions in puritty, none hot. Not built until a hot path needs it.
-- [ ] **A cold check of a large module holds 7.5 GB, and its process 17 to
-      21** (2026-12-29, `m4-refine-wrap.md` §WR105): puritty's app with an
-      empty cache, `geng report proofs Main` natively, 122 s. The live heap
-      climbs to 7.5 GB in one stretch and falls to 0.1 GB at once; what
-      holds it is not found, and one module's checking state is the first
-      place to look. The rest is the collector's room, a free-space divisor
-      of 1 (D520): at 3 (`GC_FREE_SPACE_DIVISOR=3`) the same run peaked at
-      14.7 GB rather than 17.9 and took 140 s.
+- [x] **A cold build of a large module held 7.5 GB, and its process 17 to
+      21** (2026-12-29): it was the type solver's node types, a record alias
+      written out again at each use, and not the refinement checker. One copy
+      of each now, and puritty's cold check peaks at 6.2 GB
+      (`m4-self-host.md` §SH95).
+- [ ] **Lowering writes out types the solver already has**
+      (`m4-self-host.md` §SH95): `Lower.Type.lowerType` makes a new Core type
+      for each binder and signature. The table that numbers Core types
+      (`internNode`) could answer the type it has instead of its number, and
+      every type would be one copy. Measure what of the 2.8 GB still live in
+      puritty's `app` is that before building it.
 - [x] **An opt-in to owe every sum** (`m4-refine-wrap.md` §WR99, Dnene74):
       measured, about 2,350 sums in puritty, and not built. In its place
       `geng report overflow` lists the ones that ordinary values overflow,
