@@ -1666,8 +1666,10 @@ setup (no `explore` checkout, no Go, no Playwright, and `scaling` skipped for
 - **`scripts/nightly/status.sh`**, from gmktec7 or nene: the last runs, and
   whether one is going.
 
-The mail goes by SMTP with settings in `~/.config/geng-nightly/mail.ini` on
-that machine, never in the repository.
+The mail goes by Postmark's API (an HTTPS post with a server token, from a
+Postmark server kept for this alone), with its sender, reader and token file
+in `~/.config/geng-nightly/mail.ini` on that machine, never in the
+repository. `nightly.py --mail-test` sends one.
 
 ## Case layout
 

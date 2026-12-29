@@ -18,15 +18,14 @@ gate's log, and `summary.json`, which `scripts/nightly/status.sh` reads from
 another machine. A commit whose gates all pass is tagged `last-green` in the
 checkout here.
 
-The mail is sent by SMTP with the settings in ~/.config/geng-nightly/mail.ini,
-which is the machine's and never the repository's:
+The mail is sent by Postmark's API, by a server of its own for this, with
+the settings in ~/.config/geng-nightly/mail.ini, which is the machine's and
+never the repository's:
 
     [mail]
-    host = smtp.gmail.com
-    port = 587
-    user = <the account>
+    from = <a sender Postmark has confirmed>
     to = <who reads it>
-    password_file = ~/.config/geng-nightly/password     # mode 600
+    token_file = ~/.config/geng-nightly/postmark-token     # mode 600
 """
 
 from __future__ import annotations
@@ -36,12 +35,12 @@ import configparser
 import json
 import os
 import shutil
-import smtplib
 import socket
 import subprocess
 import sys
 import time
-from email.message import EmailMessage
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 HOME = Path.home()
@@ -196,28 +195,26 @@ def finish(summary: dict, run_dir: Path) -> dict:
 
 
 def mail(summary: dict) -> None:
+    """The run's result, sent by Postmark's API (a server of its own for this,
+    whose token is the machine's): an HTTPS post, so nothing but Python."""
     if not MAIL.exists():
         log(f"no {MAIL}: not mailed")
         return
     cfg = configparser.ConfigParser()
     cfg.read(MAIL)
     m = cfg["mail"]
-    secret = Path(os.path.expanduser(m["password_file"]))
+    secret = Path(os.path.expanduser(m["token_file"]))
     if not secret.is_file():
         log(f"no {secret}: not mailed")
         return
     if secret.stat().st_mode & 0o077:
         log(f"{secret} can be read by others (chmod 600 it): not mailed")
         return
-    password = secret.read_text().strip()
+    token = secret.read_text().strip()
     c, r = summary["commit"], summary["result"]
     hours = summary["wall"] / 3600
-    msg = EmailMessage()
-    msg["From"] = m["user"]
-    msg["To"] = m["to"]
     words = {"green": "every gate passes", "red": f"{len(summary.get('failed', []))} gate(s) fail",
              "broken": "it did not build"}  # fmt: skip
-    msg["Subject"] = f"nightly {r}: {c[:10]} {words.get(r, r)}"
     body = [
         f"{summary['subject']}",
         f"commit {c}, main of {summary['source']}",
@@ -231,14 +228,24 @@ def mail(summary: dict) -> None:
         if summary.get("detail"):
             body += ["", summary["detail"]]
     body += ["", f"logs: {summary['machine']}:{summary['dir']}"]
-    msg.set_content("\n".join(body) + "\n")
+    message = {
+        "From": m["from"],
+        "To": m["to"],
+        "Subject": f"nightly {r}: {c[:10]} {words.get(r, r)}",
+        "TextBody": "\n".join(body) + "\n",
+        "MessageStream": m.get("stream", "outbound"),
+    }
+    request = urllib.request.Request(
+        m.get("api", "https://api.postmarkapp.com/email"),
+        data=json.dumps(message).encode(),
+        headers={"Accept": "application/json", "Content-Type": "application/json", "X-Postmark-Server-Token": token},
+    )
     try:
-        with smtplib.SMTP(m.get("host", "smtp.gmail.com"), int(m.get("port", "587")), timeout=60) as smtp:
-            smtp.starttls()
-            smtp.login(m["user"], password)
-            smtp.send_message(msg)
-        log("mailed")
-    except (OSError, smtplib.SMTPException) as err:
+        with urllib.request.urlopen(request, timeout=60) as answer:
+            log(f"mailed: {json.loads(answer.read()).get('Message', '')}")
+    except urllib.error.HTTPError as err:
+        log(f"mail refused ({err.code}): {err.read().decode(errors='replace')[:300]}")
+    except (OSError, ValueError) as err:
         log(f"mail failed: {err}")
 
 
