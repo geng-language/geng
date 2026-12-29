@@ -320,6 +320,85 @@ pending tipe sp w =
                 { node = Core.EGlobal { home = t.name.home, name = pendingPrefix ++ w.key }, type_ = tipe, span = sp }
 
 
+{-| What a copy has where the parameter was. A built witness is the call site's
+code, and its spans were the call site's: in a copy, which lives in the generic
+binding's module, they named the call site's file by its number in the other
+module's table, so a source map credited `Case`'s line 53 to `Helper`
+(`m4-test-gaps.md` §TG6.3). It takes the parameter's span throughout. -}
+canonical : Binder -> Wit -> Expr
+canonical binder w =
+    when w.node is
+        BuiltN b ->
+            spannedAt binder.span b.expr
+
+        _ ->
+            pending binder.type_ binder.span w
+
+
+{-| An expression with every span in it, a binder's too, the one given. -}
+spannedAt : Core.Span -> Expr -> Expr
+spannedAt sp e =
+    let
+        rebuilt =
+            Walk.mapChildren (spannedAt sp) e
+
+        binder b =
+            { b | span = sp }
+
+        bind b =
+            { b | binder = binder b.binder }
+
+        node =
+            when rebuilt.node is
+                Core.ELam l ->
+                    Core.ELam { l | binders = Array.map binder l.binders }
+
+                Core.EWitLam l ->
+                    Core.EWitLam { l | binders = Array.map binder l.binders }
+
+                Core.ELet l ->
+                    Core.ELet { l | binds = Array.map bind l.binds }
+
+                Core.ELetRec l ->
+                    Core.ELetRec { l | binds = Array.map bind l.binds }
+
+                Core.EJoin j ->
+                    Core.EJoin { j | binds = Array.map bind j.binds }
+
+                Core.ECase c ->
+                    Core.ECase { c | alts = Array.map (\alt -> { alt | pattern = patternAt sp alt.pattern }) c.alts }
+
+                other ->
+                    other
+    in
+    { node = node, type_ = e.type_, span = sp }
+
+
+patternAt : Core.Span -> Core.Pattern -> Core.Pattern
+patternAt sp pattern =
+    when pattern is
+        Core.PVar b ->
+            Core.PVar { b | span = sp }
+
+        Core.PAs a ->
+            Core.PAs { binder = { name = a.binder.name, type_ = a.binder.type_, span = sp }, pattern = patternAt sp a.pattern }
+
+        Core.PCtor c ->
+            Core.PCtor { c | args = Array.map (patternAt sp) c.args }
+
+        Core.PRecord r ->
+            Core.PRecord { fields = Array.map (\f -> { f | pattern = patternAt sp f.pattern }) r.fields }
+
+        Core.PArray a ->
+            Core.PArray { items = Array.map (patternAt sp) a.items, tail = Maybe.map (\b -> { b | span = sp }) a.tail }
+
+        Core.PWild ->
+            pattern
+
+        Core.PLit _ ->
+            pattern
+
+
 {-| The witness a `pending` name stands for: its key read back. Only a table
 applied to tables is ever pending. -}
 pendingWit : Known -> QualName -> Maybe Wit
@@ -984,7 +1063,7 @@ substituted gens key =
 
 envOf : Array Binder -> Array Wit -> Dict String Expr
 envOf binders wits =
-    Array.map2 (\b w -> { name = b.name, value = pending b.type_ b.span w }) binders wits
+    Array.map2 (\b w -> { name = b.name, value = canonical b w }) binders wits
         |> Array.foldl (\p acc -> Dict.set p.name p.value acc) Dict.empty
 
 

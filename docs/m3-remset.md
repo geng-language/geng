@@ -1227,3 +1227,100 @@ What the oracle still finds is `remembered-pinned-copies`' 2.6 MB of its
 own remembered set, and `unrooted` words in programs with threads
 (`source-race-shapes` 0.32 MB), whose other threads' stacks are not
 cleared.
+
+## RS21 · The weak objects read only when a target moves, Dnene197, ported for 0.1.1, 2026-12-22
+
+**Dnene197: a weakly remembered old object is listed under each pinned
+object it points at, its targets, and a minor reads it again only when it
+does not pin one of them.** Decided and built on nene for 0.2.0
+(`m4-self-host.md` §SH29 to §SH31 on the branch `compiler`, commit
+`5b8e93606`); the same change to `geng.c` is ported here, at Gilbert's
+request, for 0.1.1. The patch applied to `v0.1.0`'s runtime unchanged
+except for its comments, which pointed at `m4-self-host.md` and point here.
+
+**Why.** D766 (decided in §RS11, built in §RS12) keeps an old object that still points at
+a pinned young object after a minor on a weak list, so that the next minor
+updates the pointer if the young object moves. Every minor read every
+object on that list whole. A deep walk keeps a few young objects pinned for
+a long time (a word of its stack names them), and everything promoted
+meanwhile that points at them joins the list. Measured on nene in the
+self-hosted compiler's `drop` pass, natively: up to 723,652 entries, read on
+each of 11,390 minors, and 99.97% of those reads changed nothing, since a
+pinned object does not move.
+
+**What changed** (`geng.c`, all of it):
+
+- `weak_entry` replaces `weak_object`: its own disappearing link, the
+  object's header, and the minor that last read it (`read`), in chunks of
+  `CELL_CHUNK` that never move, since Boehm holds the links' addresses. The
+  cells stay, for the weak slots only.
+- `scan` collects the young objects an old object still points at
+  (`TARGET`, inside `FORWARD`, a view's block, a string's buffer) into
+  `N.found`; `remember_again` lists the new entry under each in
+  `N.targets`, through `target_list` and an address index `targets_index`
+  makes again each minor.
+- `minor_scan`'s weak-objects loop is replaced: a target still pinned is
+  kept with its entries untouched; a target not pinned has moved, and each
+  entry under it is read once (`weak_read`), then listed again under the
+  pinned objects it still points at, or dropped.
+- `weak_check`, under `GENG_GC_STRESS` only (the `geng-c-gc` target): last
+  in every minor's scan, every entry left unread is read too, and the
+  runtime crashes if a byte of it changes. It runs last because an object
+  left unread may be one a transient's write put on the barrier's
+  whole-object list, which the same minor reads later; nene's first
+  placement, straight after the weak-objects step, crashed `embed`'s
+  `json-test-suite` for that reason.
+- `GENG_NURSERY_STATS` reports `weak_most` (entries at once, at the most)
+  and `weak_read` (entries read again, in all).
+- In passing: a layout field pointing into a young block through an old
+  view (D1014's `at & 4` path) now makes the block a target and answers
+  young. Before, `scan` answered neither, so such an object, unless
+  something else kept it on the list, was not remembered, and its pointer
+  could be left at the block's old place when the block moved. Found on
+  nene by reading the code; no case was seen to fail from it.
+
+**Why skipping is safe.** A pinned object does not move, and a store into an
+old object since the last minor went through the write barrier, onto a list
+the minor reads anyway (the slots, or the whole-object list for
+transients). `weak_check` holds that claim on every minor of every
+`geng-c-gc` run.
+
+**Measured on nene**, natively, on the front end's Core (0.2.0's
+self-hosted passes; 0.1.x's compiler is the Haskell binary and does not run
+them):
+
+| | before | Dnene197 | node |
+|---|---:|---:|---:|
+| `drop` alone | 138.5 s | 5.7 s | 17.2 s |
+| `appends` alone | over 30 min | 48.2 s | 155.9 s |
+| native's whole pass list | 233 s | 67.6 s | 209 s |
+
+Every output byte for byte the same. For 0.1.1 the gain is for users'
+native programs of that shape, a deep walk that allocates while it holds
+pinned objects; a program without one has a short weak list and gains
+nothing.
+
+**Also in this port.** `bench/memory/roots/roots.py` patches `geng.c` by
+the text of its stats line, which Dnene197 changed; its anchor is the new
+line. Its `clear` variant's anchor at `alloc_slow` had already stopped
+matching before this change, since the oracle's `ORACLE(oracle_tick())`
+now comes between the function's first line and the `#ifdef
+GENG_GC_STRESS` it named; it names the first line alone (found on nene).
+Both variants patch this `geng.c` and compile under `-Wall`.
+
+`resolve` failed three cases from this worktree before any of this, and
+not for the runtime: a report header holds the case's work directory,
+which `geng-lang-0.1_fixes`'s path makes ten characters longer than
+`geng-lang`'s, and the front end breaks a long header where the path's
+length puts the break. `harness/resolve.py` compares such a header as one
+line now, as on the branch `terminal` (`m4-terminal.md` §TU16.7 there). `harness/simulation`'s `hello-native` recording holds a native
+binary, and is recorded again with this runtime.
+
+**Gated here**, every gate but `fmt-fuzz` (no syntax changed), then
+`scaling` alone, as nene advised: `run` 8995 pass, 64 diverge (the known
+ones), 0 fail, `remembered-pinned-copies` within its memory bound and
+every `geng-c-gc` case through `weak_check`; `optimize` the 4 known
+divergences; `embed` 195 pass, 0 fail, 8 skip, the stress build in library
+mode among them; `native` 13 of 13; `resolve` 36 of 36; `scaling` 0
+failures. `simulation`'s "each way a run ends" stopped at 697 of 729 paths
+under the full run's load and passed alone, as it has before.

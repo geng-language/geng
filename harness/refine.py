@@ -54,6 +54,9 @@ has a cache of its own, since the package cache keeps a version's clone by its
 number. `old/` and `new/` hold modules only that version has, and `name.txt`
 the package's name when it is not `example.com/refined`: only a first-party
 package may declare a class (`m4-self-host.md` §SH69).
+package may declare a class (`releasing.md` §RL23). `unexposed.txt` names
+modules of `src/`, `old/` or `new/` the package does not expose, one a line
+(`m4-test-gaps.md` §TG6.14, Dgmk138).
 
 **The package cases** (§RF30, D858–D861). Each `corpus/refine/package/<case>/`
 is a package's one module, `Refined.geng`, and an application's `Main.geng`
@@ -70,6 +73,13 @@ is written `<work>` wherever it shows.
 front end's first build through `build_front_end.sh` unchecked, and nothing
 else: `power-bases`, a refused case, is built with it set, to `1` and to the
 fork's own directory, and must be refused both times.
+
+**Each case as a package** (`as_package.py`, `m4-test-gaps.md` §TG6.11). Each
+case is also made a package, `Main` its one exposed module, renamed and
+documented as a package's rules ask, and `geng package validate` there must
+refuse exactly when `geng make` there does, with the same errors, which must
+be the case's `errors.txt`'s headers. A case that uses `Debug` is skipped and
+says so.
 """
 
 from __future__ import annotations
@@ -84,6 +94,8 @@ import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+
+import as_package
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
@@ -285,11 +297,13 @@ def semver(
     package = package.replace('"example.com/refined"', json.dumps(name))
     (repo / "geng.toml").write_text(package)
     (repo / ".gitignore").write_text(".geng/\ngeng.lock\n")
+    # modules the package has and does not expose (Dgmk138)
+    unexposed = set((case / "unexposed.txt").read_text().split()) if (case / "unexposed.txt").exists() else set()
     if (case / "src").is_dir():
         # modules both versions have beside `Refined`, exposed too, since a
         # package compiles only what its exposed modules reach
         shutil.copytree(case / "src", repo / "src", dirs_exist_ok=True)
-        shared = sorted(p.stem for p in (case / "src").glob("*.geng"))
+        shared = sorted(p.stem for p in (case / "src").glob("*.geng") if p.stem not in unexposed)
         package = package.replace('exposed = ["Refined"]', "exposed = " + json.dumps(["Refined", *shared]))
         (repo / "geng.toml").write_text(package)
 
@@ -301,7 +315,7 @@ def semver(
                     stale.unlink()
             if (case / which).is_dir():
                 shutil.copytree(case / which, repo / "src", dirs_exist_ok=True)
-            exposed = sorted({"Refined", *(p.stem for p in (repo / "src").glob("*.geng"))})
+            exposed = sorted({"Refined", *(p.stem for p in (repo / "src").glob("*.geng"))} - unexposed)
             (repo / "geng.toml").write_text(re.sub(r"(?m)^exposed = .*$", lambda _: "exposed = " + json.dumps(exposed), package))
         shutil.copy(case / f"{which}.geng", repo / "src" / "Refined.geng")
 
@@ -678,6 +692,8 @@ def main() -> int:
     # the cases' own builds
     pool = ThreadPoolExecutor(max_workers=4)
     everything = {case: pool.submit(every_module, case) for case in cases}
+    # and each as a package, validate held to make (as_package.py, §TG6.11)
+    packaged = {case: pool.submit(as_package.agrees, case, WORK / "as-package" / case.name, FORK, semver_env(WORK)) for case in cases}
     for case in cases:
         text, errors = report(case)
         if text is None:
@@ -756,12 +772,17 @@ def main() -> int:
                         print(f"  only walking every module: {g}")
                     for g in sorted(extra):
                         print(f"  only by default: {g}")
+        kind, why = packaged[case].result()
+        if kind == "FAIL":
+            differs.append("as a package: " + why.splitlines()[0])
+            if args.verbose:
+                print(why)
         if differs:
             print(f"[ FAIL ] {case.name}: " + ", ".join(differs))
             failed.append(case.name)
         else:
             refused = errors.count("\n-- ") + (1 if errors.startswith("-- ") else 0)
-            print(f"[  ok  ] {case.name}: {len(text.splitlines())} goals, {refused} errors")
+            print(f"[  ok  ] {case.name}: {len(text.splitlines())} goals, {refused} errors" + (f"; as a package, skipped: {why}" if kind == "skip" else ""))
             if (case / "checks-core").exists():
                 recorded = record_core(WORK / case.name / "core-fingerprint")
                 if recorded:

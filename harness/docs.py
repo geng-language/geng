@@ -871,6 +871,68 @@ def help_pages_current() -> list[str]:
     return [] if p.returncode == 0 else [p.stderr.strip()]
 
 
+# Where a message or a page may name a command: the help pages, the front
+# end's sources, the backend's, and the packages a program that reads Geng is
+# built from (m4-test-gaps.md §TG3 P14). `Terminal/Unknown.geng` names
+# misspelled commands on purpose, to suggest the right one.
+COMMAND_SOURCES = ["compiler/help", "compiler/src", "compiler/cli", "compiler/node", "compiler/browse", "compiler/native/src", "internal/front/src", "compiler/terminal", "compiler/builder/src", "compiler/compiler/src", "std/compiler/src", "std/compiler-node/src"]
+COMMAND_EXEMPT = {"compiler/src/Terminal/Unknown.geng"}
+# "geng" followed by a word that is English, not a command: "the geng
+# repository", "Written by geng from", "run geng again"
+NOT_COMMANDS = {"command", "repository", "from", "then", "and", "is", "was", "are", "as", "again", "source", "reads", "takes", "lists", "says"}
+COMMAND_NAMED = re.compile(r"(?<![\w./@-])geng ([a-z][a-z-]*)(?: ([a-z][a-z-]*))?(?: ([a-z][a-z-]*))?")
+LISTED = re.compile(r"^ +geng ([a-z-]+)$", re.M)
+TOPIC = re.compile(r"^  ([a-z][a-z-]*)(?: NAME)? {2,}", re.M)
+
+
+def geng_out(*args: str) -> str:
+    return subprocess.run([str(FORK / "app"), *args], cwd=REPO, env=env(), capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300).stdout
+
+
+def commands_known() -> tuple[dict[str, set[str]], set[str], set[str]]:
+    """The commands `geng --help` lists, each with the subcommands its own
+    `--help` lists (none for most), `geng help`'s topics and `geng help hint`'s
+    pages: read from the command line itself, so the check cannot drift from
+    it."""
+    known = {}
+    for command in LISTED.findall(geng_out("--help")):
+        known[command] = set(re.findall(rf"^ +geng {command} ([a-z][a-z-]*)$", geng_out(command, "--help"), re.M))
+    return known, set(TOPIC.findall(geng_out("help"))), set(TOPIC.findall(geng_out("help", "hint")))
+
+
+def help_commands() -> list[str]:
+    """Every `geng X`, `geng X Y` and `geng help hint Z` a page or a message
+    names is a command, a topic or a page the command line has. 0.1.0's
+    messages named `geng bump` and `geng diff`, which do not exist
+    (releasing.md §RL23 item 9 on 0.1_fixes)."""
+    known, topics, hints = commands_known()
+    if len(known) < 10 or len(topics) < 10 or len(hints) < 10:
+        return [f"read {len(known)} commands, {len(topics)} help topics and {len(hints)} hints: too few for the check to mean anything"]
+    files = subprocess.run(["git", "ls-files", *COMMAND_SOURCES], cwd=REPO, capture_output=True, text=True).stdout.split()
+    problems = []
+    for name in files:
+        if not name.endswith((".md", ".geng", ".hs", ".js")) or name in COMMAND_EXEMPT:
+            continue
+        for n, line in enumerate((REPO / name).read_text(errors="replace").splitlines(), 1):
+            for m in COMMAND_NAMED.finditer(line):
+                first, second, third = m.groups()
+                where = f"{name}:{n}"
+                if first in NOT_COMMANDS:
+                    continue
+                if first not in known:
+                    problems.append(f"{where}: geng {first} is not a command")
+                elif first == "help":
+                    if second is None or second in NOT_COMMANDS:
+                        continue
+                    if second not in topics:
+                        problems.append(f"{where}: geng help {second} is not a topic")
+                    elif second == "hint" and third is not None and third not in hints and third not in NOT_COMMANDS:
+                        problems.append(f"{where}: geng help hint {third} is not a hint page")
+                elif known[first] and second is not None and second not in known[first] and second not in NOT_COMMANDS:
+                    problems.append(f"{where}: geng {first} {second} is not a command; geng {first} has {', '.join(sorted(known[first]))}")
+    return problems
+
+
 # The documentation site's packages (§DC24): the standard ones above, the two
 # that joined the standard library at step 1.2 (`releasing.md` §RL16), and the
 # compiler's own three.
@@ -1349,7 +1411,7 @@ def main() -> None:
 
     if not a.filter or "help" in a.filter:
         known = packages_by_name()
-        for name, check in (("help/pages", help_pages_current), ("help/found", help_found), ("help/examples", help_examples), ("help/width", help_width), ("doc/kept", doc_kept), ("doc/side", doc_side), ("help/llm", lambda: help_budget(known))):
+        for name, check in (("help/pages", help_pages_current), ("help/commands", help_commands), ("help/found", help_found), ("help/examples", help_examples), ("help/width", help_width), ("doc/kept", doc_kept), ("doc/side", doc_side), ("help/llm", lambda: help_budget(known))):
             problems = check()
             if problems:
                 failed += 1

@@ -1,0 +1,286 @@
+module Case exposing (results)
+
+{-| A constructor used as a value, at each type shape, written by
+`scripts/expression-shapes.py` (`docs/m4-test-gaps.md` §TG6.8). Each row
+carries a shape's sample through the form and shows it.
+-}
+
+
+type Box a
+    = Box a
+
+
+unbox : Box a -> a
+unbox (Box x) =
+    x
+
+
+type Tagged a
+    = Tagged { tag : Int, item : a }
+
+
+itemOf : Tagged a -> a
+itemOf (Tagged t) =
+    t.item
+
+
+showRecord : { a : Int, b : String } -> String
+showRecord r =
+    String.fromInt r.a ++ " " ++ r.b
+
+
+showExt : { r | a : Int, b : String } -> String
+showExt r =
+    String.fromInt r.a ++ " " ++ r.b
+
+
+showMaybe : Maybe (Int -> Int) -> String
+showMaybe m =
+    when m is
+        Just f ->
+            String.fromInt (f 3)
+
+        Nothing ->
+            "nothing"
+
+
+showNested : { inner : { v : Int, w : String } } -> String
+showNested n =
+    String.fromInt n.inner.v ++ " " ++ n.inner.w
+
+
+wrapInt : Int -> Box Int
+wrapInt =
+    Box
+
+
+wrapFn1 : (Int -> Int) -> Box (Int -> Int)
+wrapFn1 =
+    Box
+
+
+wrapFn2 : (Int -> Int -> Int) -> Box (Int -> Int -> Int)
+wrapFn2 =
+    Box
+
+
+wrapRecord : { a : Int, b : String } -> Box { a : Int, b : String }
+wrapRecord =
+    Box
+
+
+wrapExt : { r | a : Int, b : String } -> Box { r | a : Int, b : String }
+wrapExt =
+    Box
+
+
+wrapVar : v -> Box v
+wrapVar =
+    Box
+
+
+wrapMaybeFn : (Maybe (Int -> Int)) -> Box (Maybe (Int -> Int))
+wrapMaybeFn =
+    Box
+
+
+wrapNested : { inner : { v : Int, w : String } } -> Box { inner : { v : Int, w : String } }
+wrapNested =
+    Box
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "Int, point-free"
+      , value =
+            String.fromInt (unbox (wrapInt 42))
+      }
+    , { name = "Int, mapped"
+      , value =
+            String.fromInt (unbox (Maybe.withDefault (Box 7) (Array.first (Array.map Box [ 42 ]))))
+      }
+    , { name = "Int, composed"
+      , value =
+            String.fromInt ((Box >> unbox) 42)
+      }
+    , { name = "Int, of a record payload"
+      , value =
+            String.fromInt (itemOf (Tagged { tag = 1, item = 42 }))
+      }
+    , { name = "Int, piped"
+      , value =
+            String.fromInt (42 |> Box |> unbox)
+      }
+    , { name = "Int, passed"
+      , value =
+            String.fromInt (unbox (Array.foldl (\x _ -> x) (Box 7) (Array.map Box [ 42 ])))
+      }
+    , { name = "a function of one argument, point-free"
+      , value =
+            String.fromInt ((unbox (wrapFn1 (\x -> x * 2 + 1))) 3)
+      }
+    , { name = "a function of one argument, mapped"
+      , value =
+            String.fromInt ((unbox (Maybe.withDefault (Box (\x -> x)) (Array.first (Array.map Box [ (\x -> x * 2 + 1) ])))) 3)
+      }
+    , { name = "a function of one argument, composed"
+      , value =
+            String.fromInt (((Box >> unbox) (\x -> x * 2 + 1)) 3)
+      }
+    , { name = "a function of one argument, of a record payload"
+      , value =
+            String.fromInt ((itemOf (Tagged { tag = 1, item = (\x -> x * 2 + 1) })) 3)
+      }
+    , { name = "a function of one argument, piped"
+      , value =
+            String.fromInt (((\x -> x * 2 + 1) |> Box |> unbox) 3)
+      }
+    , { name = "a function of one argument, passed"
+      , value =
+            String.fromInt ((unbox (Array.foldl (\x _ -> x) (Box (\x -> x)) (Array.map Box [ (\x -> x * 2 + 1) ]))) 3)
+      }
+    , { name = "a function of two, point-free"
+      , value =
+            String.fromInt ((unbox (wrapFn2 (\x y -> x * 10 + y))) 3 4)
+      }
+    , { name = "a function of two, mapped"
+      , value =
+            String.fromInt ((unbox (Maybe.withDefault (Box (\x y -> x)) (Array.first (Array.map Box [ (\x y -> x * 10 + y) ])))) 3 4)
+      }
+    , { name = "a function of two, composed"
+      , value =
+            String.fromInt (((Box >> unbox) (\x y -> x * 10 + y)) 3 4)
+      }
+    , { name = "a function of two, of a record payload"
+      , value =
+            String.fromInt ((itemOf (Tagged { tag = 1, item = (\x y -> x * 10 + y) })) 3 4)
+      }
+    , { name = "a function of two, piped"
+      , value =
+            String.fromInt (((\x y -> x * 10 + y) |> Box |> unbox) 3 4)
+      }
+    , { name = "a function of two, passed"
+      , value =
+            String.fromInt ((unbox (Array.foldl (\x _ -> x) (Box (\x y -> x)) (Array.map Box [ (\x y -> x * 10 + y) ]))) 3 4)
+      }
+    , { name = "a record, point-free"
+      , value =
+            showRecord (unbox (wrapRecord { a = 5, b = "five" }))
+      }
+    , { name = "a record, mapped"
+      , value =
+            showRecord (unbox (Maybe.withDefault (Box { a = 0, b = "" }) (Array.first (Array.map Box [ { a = 5, b = "five" } ]))))
+      }
+    , { name = "a record, composed"
+      , value =
+            showRecord ((Box >> unbox) { a = 5, b = "five" })
+      }
+    , { name = "a record, of a record payload"
+      , value =
+            showRecord (itemOf (Tagged { tag = 1, item = { a = 5, b = "five" } }))
+      }
+    , { name = "a record, piped"
+      , value =
+            showRecord ({ a = 5, b = "five" } |> Box |> unbox)
+      }
+    , { name = "a record, passed"
+      , value =
+            showRecord (unbox (Array.foldl (\x _ -> x) (Box { a = 0, b = "" }) (Array.map Box [ { a = 5, b = "five" } ])))
+      }
+    , { name = "an extensible record, point-free"
+      , value =
+            showExt (unbox (wrapExt { a = 6, b = "six", c = True }))
+      }
+    , { name = "an extensible record, mapped"
+      , value =
+            showExt (unbox (Maybe.withDefault (Box { a = 0, b = "", c = False }) (Array.first (Array.map Box [ { a = 6, b = "six", c = True } ]))))
+      }
+    , { name = "an extensible record, composed"
+      , value =
+            showExt ((Box >> unbox) { a = 6, b = "six", c = True })
+      }
+    , { name = "an extensible record, of a record payload"
+      , value =
+            showExt (itemOf (Tagged { tag = 1, item = { a = 6, b = "six", c = True } }))
+      }
+    , { name = "an extensible record, piped"
+      , value =
+            showExt ({ a = 6, b = "six", c = True } |> Box |> unbox)
+      }
+    , { name = "an extensible record, passed"
+      , value =
+            showExt (unbox (Array.foldl (\x _ -> x) (Box { a = 0, b = "", c = False }) (Array.map Box [ { a = 6, b = "six", c = True } ])))
+      }
+    , { name = "a type variable, point-free"
+      , value =
+            String.fromInt (unbox (wrapVar 42))
+      }
+    , { name = "a type variable, mapped"
+      , value =
+            String.fromInt (unbox (Maybe.withDefault (Box 7) (Array.first (Array.map Box [ 42 ]))))
+      }
+    , { name = "a type variable, composed"
+      , value =
+            String.fromInt ((Box >> unbox) 42)
+      }
+    , { name = "a type variable, of a record payload"
+      , value =
+            String.fromInt (itemOf (Tagged { tag = 1, item = 42 }))
+      }
+    , { name = "a type variable, piped"
+      , value =
+            String.fromInt (42 |> Box |> unbox)
+      }
+    , { name = "a type variable, passed"
+      , value =
+            String.fromInt (unbox (Array.foldl (\x _ -> x) (Box 7) (Array.map Box [ 42 ])))
+      }
+    , { name = "Maybe of a function, point-free"
+      , value =
+            showMaybe (unbox (wrapMaybeFn (Just (\x -> x - 1))))
+      }
+    , { name = "Maybe of a function, mapped"
+      , value =
+            showMaybe (unbox (Maybe.withDefault (Box Nothing) (Array.first (Array.map Box [ (Just (\x -> x - 1)) ]))))
+      }
+    , { name = "Maybe of a function, composed"
+      , value =
+            showMaybe ((Box >> unbox) (Just (\x -> x - 1)))
+      }
+    , { name = "Maybe of a function, of a record payload"
+      , value =
+            showMaybe (itemOf (Tagged { tag = 1, item = (Just (\x -> x - 1)) }))
+      }
+    , { name = "Maybe of a function, piped"
+      , value =
+            showMaybe ((Just (\x -> x - 1)) |> Box |> unbox)
+      }
+    , { name = "Maybe of a function, passed"
+      , value =
+            showMaybe (unbox (Array.foldl (\x _ -> x) (Box Nothing) (Array.map Box [ (Just (\x -> x - 1)) ])))
+      }
+    , { name = "a nested record, point-free"
+      , value =
+            showNested (unbox (wrapNested { inner = { v = 9, w = "nine" } }))
+      }
+    , { name = "a nested record, mapped"
+      , value =
+            showNested (unbox (Maybe.withDefault (Box { inner = { v = 0, w = "" } }) (Array.first (Array.map Box [ { inner = { v = 9, w = "nine" } } ]))))
+      }
+    , { name = "a nested record, composed"
+      , value =
+            showNested ((Box >> unbox) { inner = { v = 9, w = "nine" } })
+      }
+    , { name = "a nested record, of a record payload"
+      , value =
+            showNested (itemOf (Tagged { tag = 1, item = { inner = { v = 9, w = "nine" } } }))
+      }
+    , { name = "a nested record, piped"
+      , value =
+            showNested ({ inner = { v = 9, w = "nine" } } |> Box |> unbox)
+      }
+    , { name = "a nested record, passed"
+      , value =
+            showNested (unbox (Array.foldl (\x _ -> x) (Box { inner = { v = 0, w = "" } }) (Array.map Box [ { inner = { v = 9, w = "nine" } } ])))
+      }
+    ]

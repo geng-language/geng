@@ -65,6 +65,7 @@ import Geng.Front.Report.Exit as Exit
 import Geng.Front.Semver as Semver
 import Geng.Front.Target as Target
 import Json.Decode as Decode
+import Set
 
 
 -- A VERSION
@@ -95,7 +96,7 @@ built { root, rule, cores } project outcome =
             Err (BadBuild problem)
 
         Nothing ->
-            Ok { package = project.package, docs = Build.documentation outcome, cores = cores }
+            Ok { package = project.package, docs = Docs.withHiddenInstances (Set.fromArray project.roots) (Build.documentation outcome), cores = cores }
 
 
 {-| A version's documentation with the targets of its modules, given what is

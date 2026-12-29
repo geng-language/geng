@@ -28,6 +28,7 @@ module Geng.Front.Docs exposing
     , typeToDoc
     , typeToString
     , withFacts
+    , withHiddenInstances
     , withTargets
     )
 
@@ -51,6 +52,8 @@ write the same bytes.
 
 @docs Fact, withFacts, factWords
 
+@docs withHiddenInstances
+
 @docs encode, decode, typeToString, typeToDoc
 
 -}
@@ -72,6 +75,7 @@ import Geng.Front.Report.Type as RT
 import Geng.Front.Src as Src
 import Geng.Front.Target as Target
 import Json.Decode as Decode exposing (Decoder)
+import Set exposing (Set)
 import UInt8
 
 
@@ -289,6 +293,110 @@ fromModuleLenient modul =
                     some
     in
     (build True exports docs modul).modul
+
+
+-- HIDDEN TYPES
+
+
+{-| The exposed modules' documentation, each holding as well the instances of
+the types of unexposed modules its signatures name (geng-lang
+`m4-test-gaps.md` §TG6.14, Dgmk138). A consumer cannot name such a type, but it
+has the type's instances, derived and declared: it can compare a value an
+exposed function returns, or make it a `Dict` key. So comparing two versions
+compares those instances too, and a hidden type that stops deriving `Eq` is a
+MAJOR change, as an exposed one is. A type is followed through an unexposed
+module's aliases. Its instances go with the first exposed module, by name,
+whose signatures name it. -}
+withHiddenInstances : Set String -> Documentation -> Documentation
+withHiddenInstances exposed docs =
+    let
+        shown =
+            Dict.keepIf (\name _ -> Set.member name exposed) docs
+
+        hidden =
+            Dict.keepIf (\name _ -> not (Set.member name exposed)) docs
+
+        owner =
+            Dict.foldl
+                (\name modul acc ->
+                    Array.foldl (hiddenIn hidden) Set.empty (typesIn modul)
+                        |> Set.foldl
+                            (\public found ->
+                                if Dict.member public found then
+                                    found
+
+                                else
+                                    Dict.set public name found
+                            )
+                            acc
+                )
+                Dict.empty
+                shown
+
+        hiddenInstances =
+            Dict.values hidden |> Array.mapAndFlatten .instances
+
+        ownedBy name instance =
+            when instance.type_ is
+                Type t ->
+                    Dict.get t.name owner == Just name
+
+                _ ->
+                    False
+    in
+    Dict.map (\name modul -> { modul | instances = modul.instances ++ Array.keepIf (ownedBy name) hiddenInstances }) shown
+
+
+{-| The hidden types a type names, through hidden aliases, added to those
+found. -}
+hiddenIn : Documentation -> Type -> Set String -> Set String
+hiddenIn hidden type_ found =
+    when type_ is
+        Lambda l ->
+            hiddenIn hidden l.argument found |> hiddenIn hidden l.result
+
+        Var _ ->
+            found
+
+        Record r ->
+            Array.foldl (\f acc -> hiddenIn hidden f.type_ acc) found r.fields
+
+        Type t ->
+            let
+                parts =
+                    String.split "." t.name
+
+                home =
+                    Array.dropLast 1 parts |> String.join "."
+
+                here =
+                    when Dict.get home hidden is
+                        Just modul ->
+                            if Set.member t.name found then
+                                found
+
+                            else
+                                when Array.last parts |> Maybe.andThen (\short -> Dict.get short modul.aliases) is
+                                    Just alias_ ->
+                                        hiddenIn hidden alias_.type_ (Set.set t.name found)
+
+                                    Nothing ->
+                                        Set.set t.name found
+
+                        Nothing ->
+                            found
+            in
+            Array.foldl (hiddenIn hidden) here t.args
+
+
+{-| Every type a module's declarations write. -}
+typesIn : Module -> Array Type
+typesIn modul =
+    (Dict.values modul.values |> Array.map .type_)
+        ++ (Dict.values modul.aliases |> Array.map .type_)
+        ++ (Dict.values modul.unions |> Array.mapAndFlatten .cases |> Array.mapAndFlatten .args)
+        ++ (Dict.values modul.binops |> Array.map .type_)
+        ++ (Dict.values modul.classes |> Array.mapAndFlatten .methods |> Array.map .type_)
 
 
 -- THE `@docs` LINES

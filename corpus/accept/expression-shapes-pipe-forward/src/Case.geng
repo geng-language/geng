@@ -1,0 +1,326 @@
+module Case exposing (results)
+
+{-| `|>`, at each type shape, written by
+`scripts/expression-shapes.py` (`docs/m4-test-gaps.md` §TG6.8). Each row
+carries a shape's sample through the form and shows it.
+-}
+
+
+type Box a
+    = Box a
+
+
+unbox : Box a -> a
+unbox (Box x) =
+    x
+
+
+type Tagged a
+    = Tagged { tag : Int, item : a }
+
+
+itemOf : Tagged a -> a
+itemOf (Tagged t) =
+    t.item
+
+
+showRecord : { a : Int, b : String } -> String
+showRecord r =
+    String.fromInt r.a ++ " " ++ r.b
+
+
+showExt : { r | a : Int, b : String } -> String
+showExt r =
+    String.fromInt r.a ++ " " ++ r.b
+
+
+showMaybe : Maybe (Int -> Int) -> String
+showMaybe m =
+    when m is
+        Just f ->
+            String.fromInt (f 3)
+
+        Nothing ->
+            "nothing"
+
+
+showNested : { inner : { v : Int, w : String } } -> String
+showNested n =
+    String.fromInt n.inner.v ++ " " ++ n.inner.w
+
+
+sameInt : Int -> Int
+sameInt x =
+    x
+
+
+pickInt : Int -> Int -> Int -> Int
+pickInt n x y =
+    if n > 0 then
+        y
+
+    else
+        x
+
+
+sameFn1 : (Int -> Int) -> Int -> Int
+sameFn1 x =
+    x
+
+
+pickFn1 : Int -> (Int -> Int) -> (Int -> Int) -> Int -> Int
+pickFn1 n x y =
+    if n > 0 then
+        y
+
+    else
+        x
+
+
+sameFn2 : (Int -> Int -> Int) -> Int -> Int -> Int
+sameFn2 x =
+    x
+
+
+pickFn2 : Int -> (Int -> Int -> Int) -> (Int -> Int -> Int) -> Int -> Int -> Int
+pickFn2 n x y =
+    if n > 0 then
+        y
+
+    else
+        x
+
+
+sameRecord : { a : Int, b : String } -> { a : Int, b : String }
+sameRecord x =
+    x
+
+
+pickRecord : Int -> { a : Int, b : String } -> { a : Int, b : String } -> { a : Int, b : String }
+pickRecord n x y =
+    if n > 0 then
+        y
+
+    else
+        x
+
+
+sameExt : { r | a : Int, b : String } -> { r | a : Int, b : String }
+sameExt x =
+    x
+
+
+pickExt : Int -> { r | a : Int, b : String } -> { r | a : Int, b : String } -> { r | a : Int, b : String }
+pickExt n x y =
+    if n > 0 then
+        y
+
+    else
+        x
+
+
+sameVar : v -> v
+sameVar x =
+    x
+
+
+pickVar : Int -> v -> v -> v
+pickVar n x y =
+    if n > 0 then
+        y
+
+    else
+        x
+
+
+sameMaybeFn : (Maybe (Int -> Int)) -> Maybe (Int -> Int)
+sameMaybeFn x =
+    x
+
+
+pickMaybeFn : Int -> (Maybe (Int -> Int)) -> (Maybe (Int -> Int)) -> Maybe (Int -> Int)
+pickMaybeFn n x y =
+    if n > 0 then
+        y
+
+    else
+        x
+
+
+sameNested : { inner : { v : Int, w : String } } -> { inner : { v : Int, w : String } }
+sameNested x =
+    x
+
+
+pickNested : Int -> { inner : { v : Int, w : String } } -> { inner : { v : Int, w : String } } -> { inner : { v : Int, w : String } }
+pickNested n x y =
+    if n > 0 then
+        y
+
+    else
+        x
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "Int, into a function"
+      , value =
+            String.fromInt (42 |> sameInt)
+      }
+    , { name = "Int, into a partial application"
+      , value =
+            String.fromInt (42 |> pickInt 1 7)
+      }
+    , { name = "Int, into an accessor"
+      , value =
+            String.fromInt ({ held = 42, tag = 1 } |> .held)
+      }
+    , { name = "Int, into a constructor"
+      , value =
+            String.fromInt (42 |> Box |> unbox)
+      }
+    , { name = "Int, into a lambda"
+      , value =
+            String.fromInt (42 |> (\x -> x))
+      }
+    , { name = "a function of one argument, into a function"
+      , value =
+            String.fromInt (((\x -> x * 2 + 1) |> sameFn1) 3)
+      }
+    , { name = "a function of one argument, into a partial application"
+      , value =
+            String.fromInt (((\x -> x * 2 + 1) |> pickFn1 1 (\x -> x)) 3)
+      }
+    , { name = "a function of one argument, into an accessor"
+      , value =
+            String.fromInt (({ held = (\x -> x * 2 + 1), tag = 1 } |> .held) 3)
+      }
+    , { name = "a function of one argument, into a constructor"
+      , value =
+            String.fromInt (((\x -> x * 2 + 1) |> Box |> unbox) 3)
+      }
+    , { name = "a function of one argument, into a lambda"
+      , value =
+            String.fromInt (((\x -> x * 2 + 1) |> (\x -> x)) 3)
+      }
+    , { name = "a function of two, into a function"
+      , value =
+            String.fromInt (((\x y -> x * 10 + y) |> sameFn2) 3 4)
+      }
+    , { name = "a function of two, into a partial application"
+      , value =
+            String.fromInt (((\x y -> x * 10 + y) |> pickFn2 1 (\x y -> x)) 3 4)
+      }
+    , { name = "a function of two, into an accessor"
+      , value =
+            String.fromInt (({ held = (\x y -> x * 10 + y), tag = 1 } |> .held) 3 4)
+      }
+    , { name = "a function of two, into a constructor"
+      , value =
+            String.fromInt (((\x y -> x * 10 + y) |> Box |> unbox) 3 4)
+      }
+    , { name = "a function of two, into a lambda"
+      , value =
+            String.fromInt (((\x y -> x * 10 + y) |> (\x -> x)) 3 4)
+      }
+    , { name = "a record, into a function"
+      , value =
+            showRecord ({ a = 5, b = "five" } |> sameRecord)
+      }
+    , { name = "a record, into a partial application"
+      , value =
+            showRecord ({ a = 5, b = "five" } |> pickRecord 1 { a = 0, b = "" })
+      }
+    , { name = "a record, into an accessor"
+      , value =
+            showRecord ({ held = { a = 5, b = "five" }, tag = 1 } |> .held)
+      }
+    , { name = "a record, into a constructor"
+      , value =
+            showRecord ({ a = 5, b = "five" } |> Box |> unbox)
+      }
+    , { name = "a record, into a lambda"
+      , value =
+            showRecord ({ a = 5, b = "five" } |> (\x -> x))
+      }
+    , { name = "an extensible record, into a function"
+      , value =
+            showExt ({ a = 6, b = "six", c = True } |> sameExt)
+      }
+    , { name = "an extensible record, into a partial application"
+      , value =
+            showExt ({ a = 6, b = "six", c = True } |> pickExt 1 { a = 0, b = "", c = False })
+      }
+    , { name = "an extensible record, into an accessor"
+      , value =
+            showExt ({ held = { a = 6, b = "six", c = True }, tag = 1 } |> .held)
+      }
+    , { name = "an extensible record, into a constructor"
+      , value =
+            showExt ({ a = 6, b = "six", c = True } |> Box |> unbox)
+      }
+    , { name = "an extensible record, into a lambda"
+      , value =
+            showExt ({ a = 6, b = "six", c = True } |> (\x -> x))
+      }
+    , { name = "a type variable, into a function"
+      , value =
+            String.fromInt (42 |> sameVar)
+      }
+    , { name = "a type variable, into a partial application"
+      , value =
+            String.fromInt (42 |> pickVar 1 7)
+      }
+    , { name = "a type variable, into an accessor"
+      , value =
+            String.fromInt ({ held = 42, tag = 1 } |> .held)
+      }
+    , { name = "a type variable, into a constructor"
+      , value =
+            String.fromInt (42 |> Box |> unbox)
+      }
+    , { name = "a type variable, into a lambda"
+      , value =
+            String.fromInt (42 |> (\x -> x))
+      }
+    , { name = "Maybe of a function, into a function"
+      , value =
+            showMaybe ((Just (\x -> x - 1)) |> sameMaybeFn)
+      }
+    , { name = "Maybe of a function, into a partial application"
+      , value =
+            showMaybe ((Just (\x -> x - 1)) |> pickMaybeFn 1 Nothing)
+      }
+    , { name = "Maybe of a function, into an accessor"
+      , value =
+            showMaybe ({ held = (Just (\x -> x - 1)), tag = 1 } |> .held)
+      }
+    , { name = "Maybe of a function, into a constructor"
+      , value =
+            showMaybe ((Just (\x -> x - 1)) |> Box |> unbox)
+      }
+    , { name = "Maybe of a function, into a lambda"
+      , value =
+            showMaybe ((Just (\x -> x - 1)) |> (\x -> x))
+      }
+    , { name = "a nested record, into a function"
+      , value =
+            showNested ({ inner = { v = 9, w = "nine" } } |> sameNested)
+      }
+    , { name = "a nested record, into a partial application"
+      , value =
+            showNested ({ inner = { v = 9, w = "nine" } } |> pickNested 1 { inner = { v = 0, w = "" } })
+      }
+    , { name = "a nested record, into an accessor"
+      , value =
+            showNested ({ held = { inner = { v = 9, w = "nine" } }, tag = 1 } |> .held)
+      }
+    , { name = "a nested record, into a constructor"
+      , value =
+            showNested ({ inner = { v = 9, w = "nine" } } |> Box |> unbox)
+      }
+    , { name = "a nested record, into a lambda"
+      , value =
+            showNested ({ inner = { v = 9, w = "nine" } } |> (\x -> x))
+      }
+    ]

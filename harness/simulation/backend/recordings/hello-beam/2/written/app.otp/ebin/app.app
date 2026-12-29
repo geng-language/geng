@@ -12,4 +12,4 @@
               {mod,{geng_app,[]}},
               {env,[{geng_start,{main,geng_main}},
                     {geng_supervisor,none},
-                    {geng_build,<<"2446379187741711950a8cc81e333b96">>}]}]}.
+                    {geng_build,<<"3bf7e39b06f97bf9ce1cdc60e472115f">>}]}]}.

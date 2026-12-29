@@ -1,0 +1,515 @@
+module Case
+
+-- exports
+  Case.run
+
+-- aliases
+  Case.Gate = { begun : Source.Source {  }, opened : Source.Source {  } }
+
+-- files
+  0 Case
+  1 Source
+
+-- typed
+  run
+  release
+  section
+  slowly
+  ends
+  killedInside
+  succeeded
+  failed
+  around
+  within
+  acquired
+  twice
+  raced
+  itself
+  handler
+  newGate
+  waitAt
+  whenBegun
+
+newGate : Task.Internal.Task x { begun : Source.Source {  }, opened : Source.Source {  } }
+newGate =
+  app
+    Task.map2
+    \begun, opened ->
+      record
+        .begun =
+          begun
+        .opened =
+          opened
+    Source.new
+    Source.new
+
+waitAt : ({ begun : Source.Source {  }, opened : Source.Source {  } } -> Task.Internal.Task x {  })
+waitAt =
+  \gate ->
+    app
+      Task.map
+      \$0 ->
+        record
+      app
+        Task.andThen
+        \$0 ->
+          app
+            Task.map
+            Array.first
+            app
+              Source.nextPrim
+              access .opened
+                gate
+        app
+          Source.emit
+          access .begun
+            gate
+          record
+
+whenBegun : ({ begun : Source.Source {  }, opened : Source.Source {  } }, Task.Internal.Task x a -> Task.Internal.Task x a)
+whenBegun =
+  \gate, task ->
+    app
+      Task.andThen
+      \$0 ->
+        task
+      app
+        Task.andThen
+        \$0 ->
+          app
+            Process.spawn
+            app
+              Task.andThen
+              \$0 ->
+                app
+                  Source.emit
+                  access .opened
+                    gate
+                  record
+              app
+                Process.sleep
+                5.0f64
+        app
+          Task.map
+          Array.first
+          app
+            Source.nextPrim
+            access .begun
+              gate
+
+run : ((String.String -> Task.Internal.Task Basics.Never {  }) -> Task.Internal.Task Basics.Never {  })
+run =
+  \write ->
+    let
+      release =
+        \name ->
+          app
+            write
+            prim str_append
+              "release "
+              name
+    in
+      let
+        section =
+          \name, task ->
+            app
+              Task.andThen
+              task
+              app
+                Task.andThen
+                \$0 ->
+                  Case.newGate
+                app
+                  write
+                  prim str_append
+                    "-- "
+                    name
+      in
+        let
+          slowly =
+            \gate, name ->
+              app
+                Task.andThen
+                \$0 ->
+                  app
+                    release
+                    name
+                app
+                  Case.waitAt
+                  gate
+        in
+          let
+            ends =
+              \gate, name, body ->
+                app
+                  Task.bracket
+                  app
+                    Task.succeed
+                    name
+                  app
+                    slowly
+                    gate
+                  \$0 ->
+                    body
+          in
+            let
+              killedInside =
+                \gate, task ->
+                  app
+                    Task.andThen
+                    \$0 ->
+                      app
+                        write
+                        "killed"
+                    app
+                      Task.andThen
+                      \id ->
+                        app
+                          Case.whenBegun
+                          gate
+                          app
+                            Process.kill
+                            id
+                      app
+                        Process.spawn
+                        app
+                          Task.andThen
+                          \$0 ->
+                            app
+                              Task.onError
+                              Basics.never
+                              app
+                                write
+                                "it went on"
+                          task
+            in
+              let
+                succeeded =
+                  \gate ->
+                    app
+                      killedInside
+                      gate
+                      app
+                        ends
+                        gate
+                        "after a success"
+                        app
+                          Task.succeed
+                          record
+              in
+                let
+                  failed =
+                    \gate ->
+                      app
+                        killedInside
+                        gate
+                        app
+                          ends
+                          gate
+                          "after a failure"
+                          app
+                            Task.fail
+                            "a failure"
+                in
+                  let
+                    around =
+                      \gate ->
+                        app
+                          killedInside
+                          gate
+                          app
+                            Task.bracket
+                            app
+                              Task.succeed
+                              "outer"
+                            release
+                            \$0 ->
+                              app
+                                ends
+                                gate
+                                "inner"
+                                app
+                                  Task.succeed
+                                  record
+                  in
+                    let
+                      within =
+                        \gate ->
+                          app
+                            killedInside
+                            gate
+                            app
+                              Task.bracket
+                              app
+                                Task.succeed
+                                "the handler"
+                              \name ->
+                                app
+                                  Task.andThen
+                                  \$0 ->
+                                    app
+                                      release
+                                      name
+                                  app
+                                    ends
+                                    gate
+                                    "a handler's own"
+                                    app
+                                      Task.succeed
+                                      record
+                              \$0 ->
+                                app
+                                  Task.succeed
+                                  record
+                    in
+                      let
+                        acquired =
+                          \gate ->
+                            app
+                              killedInside
+                              gate
+                              app
+                                Task.bracket
+                                app
+                                  Task.map
+                                  \name ->
+                                    prim str_append
+                                      name
+                                      ", mapped"
+                                  app
+                                    ends
+                                    gate
+                                    "the lock"
+                                    app
+                                      Task.succeed
+                                      "the file"
+                                release
+                                \$0 ->
+                                  app
+                                    Task.onError
+                                    Basics.never
+                                    app
+                                      write
+                                      "a body ran"
+                      in
+                        let
+                          twice =
+                            \gate ->
+                              app
+                                Task.andThen
+                                \$0 ->
+                                  app
+                                    write
+                                    "killed twice"
+                                app
+                                  Task.andThen
+                                  \id ->
+                                    app
+                                      Case.whenBegun
+                                      gate
+                                      app
+                                        Task.andThen
+                                        \$0 ->
+                                          app
+                                            Process.kill
+                                            id
+                                        app
+                                          Task.concurrent
+                                          array
+                                            app
+                                              Process.kill
+                                              id
+                                            app
+                                              Process.kill
+                                              id
+                                  app
+                                    Process.spawn
+                                    app
+                                      Task.bracket
+                                      app
+                                        Task.succeed
+                                        "outer"
+                                      release
+                                      \$0 ->
+                                        app
+                                          ends
+                                          gate
+                                          "once"
+                                          app
+                                            Task.succeed
+                                            record
+                        in
+                          let
+                            raced =
+                              \gate ->
+                                app
+                                  Task.andThen
+                                  write
+                                  app
+                                    Task.onError
+                                    \error ->
+                                      app
+                                        Task.succeed
+                                        prim str_append
+                                          "failed: "
+                                          error
+                                    app
+                                      Task.race
+                                      app
+                                        ends
+                                        gate
+                                        "a race's loser"
+                                        app
+                                          Task.succeed
+                                          "won"
+                                      array
+                                        app
+                                          Case.whenBegun
+                                          gate
+                                          app
+                                            Task.fail
+                                            "lost"
+                          in
+                            let
+                              itself =
+                                \gate ->
+                                  app
+                                    Task.andThen
+                                    \ids ->
+                                      let
+                                        handler =
+                                          \name ->
+                                            app
+                                              Task.andThen
+                                              \$0 ->
+                                                app
+                                                  release
+                                                  name
+                                              app
+                                                Task.andThen
+                                                \id ->
+                                                  case
+                                                    id
+                                                  of
+                                                    Maybe.Nothing#1 ->
+                                                      app
+                                                        write
+                                                        "no id"
+                                                    (Maybe.Just#0 _) ->
+                                                      case
+                                                        id
+                                                      of
+                                                        (Maybe.Just#0 own) ->
+                                                          app
+                                                            Process.kill
+                                                            own
+
+
+                                                app
+                                                  Task.map
+                                                  Array.first
+                                                  app
+                                                    Source.nextPrim
+                                                    ids
+                                      in
+                                        app
+                                          Task.map
+                                          \$0 ->
+                                            record
+                                          app
+                                            Task.andThen
+                                            \$0 ->
+                                              app
+                                                Task.map
+                                                Array.first
+                                                app
+                                                  Source.nextPrim
+                                                  access .begun
+                                                    gate
+                                            let
+                                              $q97 =
+                                                app
+                                                  Process.spawn
+                                                  app
+                                                    Task.andThen
+                                                    \$0 ->
+                                                      app
+                                                        write
+                                                        "it went on"
+                                                    app
+                                                      Task.bracket
+                                                      app
+                                                        Task.succeed
+                                                        "outer"
+                                                      \name ->
+                                                        app
+                                                          Task.andThen
+                                                          \$0 ->
+                                                            app
+                                                              Source.emit
+                                                              access .begun
+                                                                gate
+                                                              record
+                                                          app
+                                                            release
+                                                            name
+                                                      \$0 ->
+                                                        app
+                                                          Task.bracket
+                                                          app
+                                                            Task.succeed
+                                                            "itself"
+                                                          handler
+                                                          \$0 ->
+                                                            app
+                                                              Task.succeed
+                                                              record
+                                            in
+                                              app
+                                                Task.andThen
+                                                app
+                                                  Source.emit
+                                                  ids
+                                                $q97
+                                    Source.new
+                            in
+                              app
+                                Task.map
+                                \$0 ->
+                                  record
+                                app
+                                  Task.sequence
+                                  array
+                                    app
+                                      section
+                                      "a body that succeeded"
+                                      succeeded
+                                    app
+                                      section
+                                      "a body that failed"
+                                      failed
+                                    app
+                                      section
+                                      "a bracket around it"
+                                      around
+                                    app
+                                      section
+                                      "a handler inside a handler"
+                                      within
+                                    app
+                                      section
+                                      "a bracket that acquired"
+                                      acquired
+                                    app
+                                      section
+                                      "killed twice"
+                                      twice
+                                    app
+                                      section
+                                      "a race"
+                                      raced
+                                    app
+                                      section
+                                      "a handler that kills its own process"
+                                      itself
+

@@ -1,6 +1,6 @@
 (function(scope){
 'use strict';
-if (typeof String.prototype.isWellFormed !== 'function') throw new Error('This program was built with Geng and needs Node.js 20 or later, or Chrome 111, Firefox 119, Safari 16.4 or later. This JavaScript runtime is older: it has no String.prototype.isWellFormed.');
+if (typeof String.prototype.isWellFormed !== 'function') throw new Error('This program was built with Geng and needs Node.js 20.12 or later, or Chrome 111, Firefox 119, Safari 16.4 or later. This JavaScript runtime is older: it has no String.prototype.isWellFormed.');
 
 
 /* @__NO_SIDE_EFFECTS__ */
@@ -126,13 +126,15 @@ var $core$$String$Offset = function (a) {
 //   2 BINDING   { callback }               a wait, begun by calling callback
 //   3 AND_THEN  { callback, task }
 //   4 ON_ERROR  { callback, task }
-//   5 BRACKET   { release, task }
+//   5 BRACKET   { release, use, task }     `task` acquires
 //   7 CONTEXT   {}                         the process's context (D449)
 //   8 WITH      { context, task }          `task`, under `context`
 //
 // A process's stack holds frames of kind 0 and 1, which continue a success or a
-// failure, 6 RELEASE { release }, and 7 RESTORE { context }, which puts back
-// the context a WITH replaced when its task ends either way. The tags are numbers because the REPL's
+// failure, 5 ACQUIRING { release, use }, whose task is acquiring what they take,
+// 6 RELEASE { release }, 7 RESTORE { context }, which puts back the context a
+// WITH replaced when its task ends either way, and 9 RELEASING { outcome,
+// context }, whose release handler is running and which goes on with `outcome`. The tags are numbers because the REPL's
 // printer showed any object whose `$` was a number as `<internals>`; D410
 // deleted the REPL, and nothing reads the tags but the scheduler.
 
@@ -196,25 +198,17 @@ function _TaskPrim_onError(callback, task) {
 // implementation would have parked there. So the release handler is a third
 // kind of stack frame, which the interpreter answers to on success, on failure
 // and on cancellation alike.
+//
+// The frame is there from before the acquisition, as ACQUIRING, because a kill
+// can come when the acquisition has been answered and the process has not run
+// since: `rawKill` has to find what to release then as well (Dnene251).
 function _TaskPrim_bracket(acquire, release, use) {
-  return _TaskPrim_andThen(function (resource) {
-    return {
-      $: 5,
-      release: function () {
-        return release(resource);
-      },
-      task: use(resource),
-    };
-  }, acquire);
-}
-
-// Run one release handler, then carry the outcome that reached it on unchanged.
-// The handler is a `Task Never {}`, so the outcome cannot be lost to a second
-// failure on the way out.
-function _TaskPrim_releasing(frame, outcome) {
-  return _TaskPrim_andThen(function (_) {
-    return outcome;
-  }, frame.release());
+  return {
+    $: 5,
+    release: release,
+    use: use,
+    task: acquire,
+  };
 }
 
 // CANCELLATION IS SOMETHING TO WAIT FOR
@@ -225,6 +219,10 @@ function _TaskPrim_releasing(frame, outcome) {
 // than merely starting it. That is what lets `concurrent` keep the promise
 // `portable-core.md` P2 makes for it, and what orders an outer release handler
 // after the inner ones when both are cancelled at once.
+//
+// A release handler that has begun runs to its end, and is waited for as one the
+// kill itself runs is (Dnene252): the process goes on until its RELEASING frame
+// is reached.
 //
 // The steps are thunks, because a release handler builds its task when it runs.
 
@@ -563,6 +561,14 @@ function _TaskPrim_kill(proc) {
       return;
     }
 
+    // A release handler that kills its own process: it cannot wait for its own
+    // end, so the kill takes effect when it gets there.
+    if (proc === _TaskPrim_current) {
+      _TaskPrim_rawSpawn(pending);
+      callback(_TaskPrim_succeed({}));
+      return;
+    }
+
     // `kill` answers when the cancellation is finished rather than when it is
     // started, which is the difference between a release handler being a
     // guarantee and being a hope.
@@ -581,11 +587,31 @@ function _TaskPrim_kill(proc) {
 function _TaskPrim_rawKill(proc) {
   var steps = [];
 
+  // Inside a release handler, the outermost if one is inside another: the
+  // process runs on to its end, wait and all, with nothing after it. What was
+  // after it is done from here, from the outcome the handler was run on.
+  var handler = null;
+  for (var above = proc.stack; above; above = above.rest) {
+    if (above.$ === 9) {
+      handler = above;
+    }
+  }
+  if (handler) {
+    var below = handler.rest;
+    handler.rest = null;
+    steps.push(_TaskPrim_endOf(handler));
+    _TaskPrim_acquired(handler.outcome, below, handler.context, steps);
+    _TaskPrim_releases(below, steps);
+    return _TaskPrim_inOrder(steps);
+  }
+
   // Answered by a source and not yet stepped: the event was never read, so it
   // goes back rather than out with the process (D377). Only a `Source` answer
   // carries `giveBack`; see `_SourcePrim_answer`.
   if (proc.root && proc.root.giveBack && !proc.wait) {
     proc.root.giveBack();
+  } else if (proc.root && !proc.wait) {
+    _TaskPrim_acquired(proc.root, proc.stack, proc.context, steps);
   }
 
   // A process that is waiting stops waiting here, whether or not the wait can
@@ -612,12 +638,7 @@ function _TaskPrim_rawKill(proc) {
   // stack, which is what makes reaching them here possible at all, and the
   // frames are already in innermost-first order. Each is taken as it is found,
   // so that killing an already-killed process releases nothing twice.
-  for (var frame = proc.stack; frame; frame = frame.rest) {
-    if (frame.$ === 6 && frame.release) {
-      steps.push(frame.release);
-      frame.release = null;
-    }
-  }
+  _TaskPrim_releases(proc.stack, steps);
 
   // `root` is the only field a kill may clear. `rawKill` is reachable from
   // inside a callback that `_TaskPrim_step` is part-way through running — a
@@ -628,6 +649,79 @@ function _TaskPrim_rawKill(proc) {
   return _TaskPrim_inOrder(steps);
 }
 
+function _TaskPrim_releases(stack, steps) {
+  for (var frame = stack; frame; frame = frame.rest) {
+    if (frame.$ === 6 && frame.release) {
+      steps.push(frame.release);
+      frame.release = null;
+    }
+  }
+}
+
+// A task that ends when the release handler of a RELEASING frame has.
+function _TaskPrim_endOf(handler) {
+  return _TaskPrim_always(
+    _TaskPrim_binding(function (callback) {
+      if (handler.ended) {
+        callback(_TaskPrim_succeed({}));
+      } else {
+        handler.waiting.push(callback);
+      }
+    }),
+  );
+}
+
+// Dnene251 (geng-lang m1b-bracket.md §E19). A process answered and not stepped
+// since may have acquired what a `bracket` is to release. If it is acquiring,
+// this runs what is pure between the answer and the resource, and adds the
+// resource's release to the steps. A wait is not begun: what needs one had not
+// acquired. The release handlers it passes are innermost, so they go first.
+function _TaskPrim_acquired(root, stack, context, steps) {
+  var acquiring = 0;
+  for (var above = stack; above; above = above.rest) {
+    acquiring += above.$ === 5 ? 1 : 0;
+  }
+
+  while (acquiring > 0) {
+    var tag = root.$;
+    if (tag === 0 || tag === 1) {
+      var frame = stack;
+      stack = frame.rest;
+      if (frame.$ === tag) {
+        root = frame.callback(root.value);
+      } else if (frame.$ === 5) {
+        if (tag === 0) {
+          steps.push(_TaskPrim_releaseOf(frame.release, root.value));
+          return;
+        }
+        acquiring--;
+      } else if (frame.$ === 6 && frame.release) {
+        steps.push(frame.release);
+        frame.release = null;
+      } else if (frame.$ === 7) {
+        context = frame.context;
+      }
+    } else if (tag === 3 || tag === 4) {
+      stack = { $: tag === 3 ? 0 : 1, callback: root.callback, rest: stack };
+      root = root.task;
+    } else if (tag === 7) {
+      root = _TaskPrim_succeed(context);
+    } else if (tag === 8) {
+      stack = { $: 7, context: context, rest: stack };
+      context = root.context;
+      root = root.task;
+    } else {
+      return;
+    }
+  }
+}
+
+function _TaskPrim_releaseOf(release, resource) {
+  return function () {
+    return release(resource);
+  };
+}
+
 /* STEP PROCESSES
 
 type alias Process =
@@ -635,7 +729,9 @@ type alias Process =
   , id : unique_id
   , root : Task
   , stack : null | { $: SUCCEED | FAIL, callback, rest: stack }
+                 | { $: ACQUIRING, release, use, rest: stack }
                  | { $: RELEASE, release: () -> Task Never {}, rest: stack }
+                 | { $: RELEASING, outcome, context, ended, waiting, rest: stack }
   , wait : null | {}               the token of the wait in progress
   , cancel : null | () -> ?Task    that wait's cancel function
   , context : Array { key, value } D449
@@ -717,8 +813,42 @@ function _TaskPrim_stepIn(proc) {
         // A release frame matches neither tag, so it is reached on both, which
         // is the whole of what `bracket` promises about success and failure.
         if (proc.stack.$ === 6) {
-          proc.root = _TaskPrim_releasing(proc.stack, proc.root);
-          proc.stack = proc.stack.rest;
+          var release = proc.stack.release;
+          proc.stack = {
+            $: 9,
+            outcome: proc.root,
+            context: proc.context,
+            ended: false,
+            waiting: [],
+            rest: proc.stack.rest,
+          };
+          proc.root = release();
+          continue stepping;
+        }
+        // The handler is a `Task Never {}`, so the outcome cannot be lost to a
+        // second failure on the way out.
+        if (proc.stack.$ === 9) {
+          var handler = proc.stack;
+          proc.root = handler.outcome;
+          proc.context = handler.context;
+          proc.stack = handler.rest;
+          handler.ended = true;
+          for (const waiter of handler.waiting) {
+            waiter(_TaskPrim_succeed({}));
+          }
+          continue stepping;
+        }
+        // Acquired: the release handler is in place from here on. A failed
+        // acquisition passes the frame, with nothing to release.
+        if (proc.stack.$ === 5 && rootTag === 0) {
+          var acquiring = proc.stack;
+          var resource = proc.root.value;
+          proc.root = acquiring.use(resource);
+          proc.stack = {
+            $: 6,
+            release: _TaskPrim_releaseOf(acquiring.release, resource),
+            rest: acquiring.rest,
+          };
           continue stepping;
         }
         if (proc.stack.$ === 7) {
@@ -759,8 +889,9 @@ function _TaskPrim_stepIn(proc) {
       return;
     } else if (rootTag === 5) {
       proc.stack = {
-        $: 6,
+        $: 5,
         release: proc.root.release,
+        use: proc.root.use,
         rest: proc.stack,
       };
       proc.root = proc.root.task;

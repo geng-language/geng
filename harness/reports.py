@@ -50,6 +50,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+import cache  # noqa: E402
 import package_cases  # noqa: E402
 import refusals  # noqa: E402
 import run  # noqa: E402
@@ -59,6 +60,8 @@ RECORDED = {"refusals": HERE / "reports" / "refusals", "packages": HERE / "repor
 ERRORS = HERE / "reports" / "errors"
 WORK = REPO / ".harness-work" / "reports"
 FORK = REPO / "compiler"
+# The range a manifest gives this compiler's own packages.
+VERSIONS = cache.compiler_range()
 FORMS = {
     "plain": ({"NO_COLOR": "1"}, []),
     "color": ({"FORCE_COLOR": "1"}, []),
@@ -184,7 +187,7 @@ def printed(family: Path) -> str:
     names = ("front", "solve", "core-wire")
     (work / "geng.toml").write_text(
         '[application]\ngeng = "0.1.0 <= v"\nruntime = "node"\n\n[dependencies]\n'
-        + "".join(f'"github.com/geng-language/{n}" = "0.1.0 <= v < 0.2.0"\n' for n in names)
+        + "".join(f'"github.com/geng-language/{n}" = "{VERSIONS}"\n' for n in names)
         + "\n[sources]\n"
         + "".join(f'"github.com/geng-language/{n}" = {{ path = "{REPO / "internal" / n}" }}\n' for n in names)
     )

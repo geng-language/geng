@@ -48,6 +48,7 @@ import Data.OneOrMore qualified as OneOrMore
 import Data.Set qualified as Set
 import Directories qualified as Dirs
 import File qualified
+import Gren.Compiler.Type qualified as Type
 import Gren.Details qualified as Details
 import Gren.Docs qualified as Docs
 import Gren.Fingerprint qualified as FP
@@ -288,7 +289,7 @@ fromMainModules style root details sources reach rootModules =
       _ <-
         case reach of
           FromRoots -> return ()
-          WholeProject -> crawlDeps env smvar sources (gengModules sources) ()
+          WholeProject -> crawlDeps env smvar sources noDocs (gengModules sources) ()
       statuses <- traverse readMVar =<< readMVar smvar
 
       case checkMidpointAndRoots (Details.loadInterfaces details) statuses sroots of
@@ -330,8 +331,10 @@ data Status
   | SForeign Pkg.Name
   | SKernel
 
-crawlDeps :: Env -> MVar StatusDict -> Sources -> [ModuleName.Raw] -> a -> IO a
-crawlDeps env mvar sources deps blockedValue =
+-- | Crawl the modules @deps@ names that are not crawled yet, each with
+-- @depsNeed@'s documentation.
+crawlDeps :: Env -> MVar StatusDict -> Sources -> DocsNeed -> [ModuleName.Raw] -> a -> IO a
+crawlDeps env mvar sources depsNeed deps blockedValue =
   do
     statusDict <- takeMVar mvar
     let depsDict = Map.fromKeys (\_ -> ()) deps
@@ -341,7 +344,7 @@ crawlDeps env mvar sources deps blockedValue =
     mapM_ readMVar statuses
     return blockedValue
   where
-    crawlNew name () = fork (crawlModule env mvar sources noDocs name)
+    crawlNew name () = fork (crawlModule env mvar sources (forImports depsNeed) name)
 
 crawlRootModuleHelp :: Env -> MVar StatusDict -> Sources -> DocsNeed -> ModuleName.Raw -> IO Status
 crawlRootModuleHelp env mvar sources docsNeed name =
@@ -413,7 +416,7 @@ crawlKnown env mvar sources docsNeed name source@(Source _ bytes) =
             case (onDisk, Details._interface local) of
               (Just written, Just recorded)
                 | FP.ofBytes written == recorded ->
-                    crawlDeps env mvar sources (Details._deps local) (SCached local)
+                    crawlDeps env mvar sources docsNeed (Details._deps local) (SCached local)
               _ ->
                 crawlFile env mvar sources docsNeed name source
     _ ->
@@ -450,7 +453,7 @@ crawlFile env@(Env _ _ projectType _ _ buildID locals _) mvar sources docsNeed e
                       previous = Map.lookup expectedName locals
                       lastChange = maybe buildID Details._lastChange previous
                       local = Details.Local path (FP.ofBytes source) deps lastChange buildID (previous >>= Details._interface) (previous >>= Details._core)
-                   in crawlDeps env mvar sources deps (SChanged local source modul docsNeed)
+                   in crawlDeps env mvar sources docsNeed deps (SChanged local source modul docsNeed)
 
 -- CHECK MODULE
 
@@ -933,7 +936,7 @@ finalizeExposed root targets docsGoal exposed results =
       return $ Left $ Exit.BuildProjectProblem (Exit.BP_MissingExposed (NE.List p ps))
     [] ->
       case Map.foldr addErrors [] results of
-        [] -> Right <$> finalizeDocs targets docsGoal results
+        [] -> Right <$> finalizeDocs targets docsGoal (Set.fromList (NE.toList exposed)) results
         e : es -> return $ Left $ Exit.BuildBadModules root e es
 
 addErrors :: Result -> [Error.Module] -> [Error.Module]
@@ -993,6 +996,21 @@ data DocsGoal a where
 data DocsNeed
   = DocsNeed Bool
   | DocsRead
+  | -- | An exposed module's, refused where it has a gap, whose imports the
+    -- package does not expose get 'DocsHidden': comparing two versions reads
+    -- the instances of a hidden type an exposed signature names
+    -- (geng-lang @m4-test-gaps.md@ §TG6.14, Dgmk138).
+    DocsAndHidden
+  | -- | A module the package does not expose, read leniently for its instances.
+    DocsHidden
+
+-- | The documentation the modules a module imports need.
+forImports :: DocsNeed -> DocsNeed
+forImports need =
+  case need of
+    DocsAndHidden -> DocsHidden
+    DocsHidden -> DocsHidden
+    _ -> noDocs
 
 noDocs :: DocsNeed
 noDocs =
@@ -1003,6 +1021,8 @@ needsDocs need =
   case need of
     DocsNeed isNeeded -> isNeeded
     DocsRead -> True
+    DocsAndHidden -> True
+    DocsHidden -> True
 
 toDocsNeed :: DocsGoal a -> DocsNeed
 toDocsNeed goal =
@@ -1010,13 +1030,17 @@ toDocsNeed goal =
     IgnoreDocs -> DocsNeed False
     WriteDocs _ -> DocsNeed True
     KeepDocs -> DocsNeed True
-    KeepDocsAndCore -> DocsNeed True
+    KeepDocsAndCore -> DocsAndHidden
     KeepCore -> DocsNeed False
     KeepReadDocs -> DocsRead
 
 makeDocs :: DocsNeed -> Can.Module -> Either EDocs.Error (Maybe Docs.Module)
 makeDocs DocsRead modul =
   Right (Just (Docs.fromModuleLenient modul))
+makeDocs DocsHidden modul =
+  Right (Just (Docs.fromModuleLenient modul))
+makeDocs DocsAndHidden modul =
+  makeDocs (DocsNeed True) modul
 makeDocs (DocsNeed isNeeded) modul =
   if isNeeded
     then case Docs.fromModule modul of
@@ -1024,21 +1048,81 @@ makeDocs (DocsNeed isNeeded) modul =
       Left err -> Left err
     else Right Nothing
 
-finalizeDocs :: (Docs.Documentation -> Docs.Documentation) -> DocsGoal docs -> Map.Map ModuleName.Raw Result -> IO docs
-finalizeDocs targets goal results =
+finalizeDocs :: (Docs.Documentation -> Docs.Documentation) -> DocsGoal docs -> Set.Set ModuleName.Raw -> Map.Map ModuleName.Raw Result -> IO docs
+finalizeDocs targets goal exposed results =
   case goal of
     KeepDocs ->
       return $ targets $ Map.mapMaybe toDocs results
     KeepReadDocs ->
       return $ targets $ Map.mapMaybe toDocs results
     KeepDocsAndCore ->
-      return (targets (Map.mapMaybe toDocs results), Map.elems (Map.mapMaybe toCore results))
+      return (targets (withHiddenInstances exposed (Map.mapMaybe toDocs results)), Map.elems (Map.mapMaybe toCore results))
     KeepCore ->
       return (Map.elems (Map.mapMaybe toCore results))
     WriteDocs path ->
       E.writeUgly path $ Docs.encode $ targets $ Map.mapMaybe toDocs results
     IgnoreDocs ->
       return ()
+
+-- | The exposed modules' documentation, each holding as well the instances of
+-- the types of unexposed modules its signatures name (geng-lang
+-- @m4-test-gaps.md@ §TG6.14, Dgmk138). A consumer cannot name such a type, but
+-- it has the type's instances, derived and declared: it can compare a value
+-- an exposed function returns, or make it a @Dict@ key. So comparing two
+-- versions compares those instances too, and a hidden type that stops
+-- deriving @Eq@ is a MAJOR change, as an exposed one is. A type is followed
+-- through an unexposed module's aliases. Its instances go with the first
+-- exposed module, by name, whose signatures name it.
+withHiddenInstances :: Set.Set ModuleName.Raw -> Docs.Documentation -> Docs.Documentation
+withHiddenInstances exposed docs =
+  let (shown, hidden) = Map.partitionWithKey (\name _ -> Set.member name exposed) docs
+      homeOf public =
+        let (home, rest) = List.break (== '.') (reverse (Name.toChars public))
+         in if null rest then Nothing else Just (Name.fromChars (reverse (drop 1 rest)), Name.fromChars (reverse home))
+      isHidden public =
+        maybe False (\(home, _) -> Map.member home hidden) (homeOf public)
+      -- the hidden types a type names, through hidden aliases
+      reached seen tipe =
+        foldr (follow seen) Set.empty (typeNames tipe)
+      follow seen public acc
+        | not (isHidden public) || Set.member public seen = acc
+        | otherwise =
+            let through =
+                  case homeOf public of
+                    Just (home, short) ->
+                      case Map.lookup home hidden >>= Map.lookup short . Docs._aliases of
+                        Just (Docs.Alias _ _ aliased _ _) -> reached (Set.insert public seen) aliased
+                        Nothing -> Set.empty
+                    Nothing -> Set.empty
+             in Set.insert public (Set.union through acc)
+      named modul =
+        Set.unions (map (reached Set.empty) (moduleTypes modul))
+      owner =
+        Map.foldrWithKey (\name modul acc -> Map.union (Map.fromSet (const name) (named modul)) acc) Map.empty shown
+      hiddenInstances =
+        concatMap Docs._instances (Map.elems hidden)
+      attach name modul =
+        let extra =
+              [ i
+                | i <- hiddenInstances,
+                  Type.Type public _ <- [Docs._instType i],
+                  Map.lookup public owner == Just name
+              ]
+         in modul {Docs._instances = Docs._instances modul ++ extra}
+   in Map.mapWithKey attach shown
+  where
+    typeNames tipe =
+      case tipe of
+        Type.Lambda a b -> typeNames a ++ typeNames b
+        Type.Var _ -> []
+        Type.Type public args -> public : concatMap typeNames args
+        Type.Record fields _ -> concatMap (typeNames . snd) fields
+    moduleTypes modul =
+      [t | Docs.Value _ t _ _ _ <- Map.elems (Docs._values modul)]
+        ++ [t | Docs.Alias _ _ t _ _ <- Map.elems (Docs._aliases modul)]
+        ++ [t | Docs.Union _ _ ctors _ _ <- Map.elems (Docs._unions modul), (_, ts) <- ctors, t <- ts]
+        ++ [t | Docs.Binop _ t _ _ _ _ <- Map.elems (Docs._binops modul)]
+        ++ [t | Docs.Class _ _ methods <- Map.elems (Docs._classes modul), Docs.Method _ t _ _ <- methods]
 
 toCore :: Result -> Maybe Core.Module
 toCore result =

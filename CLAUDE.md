@@ -139,7 +139,7 @@ rule). The plain `D<N>` numbers up to D1102 stay, and no machine adds more.
 ## The gate
 
 `./harness/run.py` is the criterion: one corpus program, every target, compare
-observable output. Twenty-four gates in all, each with its section in
+observable output. Twenty-six gates, and two more before a release, each with its section in
 `harness/README.md` (which says what it holds and why):
 
 | gate | holds |
@@ -165,9 +165,14 @@ observable output. Twenty-four gates in all, each with its section in
 | `stage0` | the compiler built cold from the pinned release, stage 0, natively and for node, and stage 3 is stage 2 byte for byte |
 | `reports` | what `geng` prints when the builder refuses a project, in color and as JSON too; `geng package diff`, `bump` and `validate`; the wording of every error the front has; the passes' reports |
 | `js` | a few programs' JavaScript and source maps as recorded; the JavaScript backend in Geng writes the binary's JavaScript byte for byte, every shape, dev and `--optimize` |
+| `outputs` | every accept case's source map and every reject case's `--report=json`, parsed strictly and held to the source |
+| `rehearse` | `resolve`, `docs`, `simulation` and `cache` at two versions no release has had, and the version written only where `set-version.py` writes it |
 | `fmt-fuzz` | the formatter's fuzzers, 35 minutes: only when Geng's syntax changed |
+| `gen` | release set: 200 generated programs on geng-hs, geng-beam, geng-c with Core.Lint |
+| `semver-oracle` | release set: `geng package diff` held to a consumer of every exposed thing |
 
-`./harness/gates.py` runs them all (`suites` alone first, since some suites
-time themselves), each into `.harness-work/gates/<gate>.log`; `--remote
+`./harness/gates.py` runs them all but the release set (`suites` alone first,
+since some suites time themselves; `--release` adds `gen` and `semver-oracle`,
+which run before a release, Dgmk139), each into `.harness-work/gates/<gate>.log`; `--remote
 gmktec7` runs them there. A change that moves any of them without an
 explanation in the same commit is not finished.

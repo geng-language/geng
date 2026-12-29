@@ -20,18 +20,27 @@ passed=0
 
 say() { printf '%s\n' "$*"; }
 
+# The warning policy, harness/warning_policy.py's three patterns, which run.py
+# holds these lines to (docs/m4-test-gaps.md §TG6.4): a warning from a build
+# (erlc, the C compiler, the backend) or from Node.js is a defect, never noise,
+# but those an engine gives that WARN_ALLOWED names (§TG6.9).
+WARN_BUILD='[Ww]arning: '
+WARN_RUN='^\(node:[0-9]+\) '
+WARN_ALLOWED='^\(node:[0-9]+\) ExperimentalWarning: The Ed25519 Web Crypto API algorithm is an experimental feature'
+
 # expect LABEL STATUS TEXT CMD...: CMD exits STATUS, and its output (both
-# streams) contains TEXT, if TEXT is not empty.
+# streams) contains TEXT, if TEXT is not empty, and no warning.
 expect() {
     label=$1 want=$2 text=$3
     shift 3
     out=$("$@" 2>&1)
     got=$?
-    if [ "$got" = "$want" ] && { [ -z "$text" ] || printf '%s' "$out" | grep -qF -- "$text"; }; then
+    warned=$(printf '%s\n' "$out" | grep -E -v -e "$WARN_ALLOWED" | grep -E -e "$WARN_BUILD" -e "$WARN_RUN" | head -n 1)
+    if [ "$got" = "$want" ] && [ -z "$warned" ] && { [ -z "$text" ] || printf '%s' "$out" | grep -qF -- "$text"; }; then
         say "ok    $label"
         passed=$((passed + 1))
     else
-        say "FAIL  $label: exit $got, wanted $want${text:+ and \"$text\"}"
+        say "FAIL  $label: exit $got, wanted $want${text:+ and \"$text\"}${warned:+; it warns: $warned}"
         printf '%s\n' "$out" | head -n 15 | sed 's/^/        /'
         failed=$((failed + 1))
     fi

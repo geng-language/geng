@@ -44,6 +44,11 @@ the file is the published specification of the algorithm and nothing is captured
 from a run — and `./scripts/unicode-tables.py --check` is what says the case
 still matches it (`docs/m1b-str.md` §T19.2).
 
+Seven more, `accept/expression-shapes-<form>`, are each expression form at each
+type shape, written by `scripts/expression-shapes.py` with their expectations,
+which the script states rather than captures. `run.py` runs its `--check`
+first, so a case edited by hand fails the gate (`docs/m4-test-gaps.md` §TG6.8).
+
 ## Running it
 
 ```bash
