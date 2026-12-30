@@ -1654,7 +1654,7 @@ var $core$$Bitwise$$i$Bits$Int$shiftRightZfBy$ = function(offset, value) {
 	return (value >>> offset) | 0;
 };
 var $core$$Bitwise$$i$Bits$Int$shiftRightZfBy = F2($core$$Bitwise$$i$Bits$Int$shiftRightZfBy$);
-var $app$$Case$foldlHelp$q101$ = function(acc, array, index, len) {
+var $app$$Case$foldlHelp$q112$ = function(acc, array, index, len) {
 	$t0$0:
 	while (true) {
 		var $m0 = index < len;
@@ -1673,7 +1673,7 @@ var $app$$Case$foldlHelp$q101$ = function(acc, array, index, len) {
 		return acc;
 	}
 };
-var $app$$Case$foldlHelp$q101 = F4($app$$Case$foldlHelp$q101$);
+var $app$$Case$foldlHelp$q112 = F4($app$$Case$foldlHelp$q112$);
 var $app$$Case$$u1DF41$rec = { "x꟝": 1, "𝽁": 'astral' };
 var $core$$Char$$i$Eq$Char$eq$ = function(a, b) {
 	return a === b;
@@ -2012,8 +2012,8 @@ var $app$$Case$results = function () {
 		break fromPattern$9;
 	}
 	return [ { name: 'a top-level value', value: $core$$String$fromInt(3) }, { name: 'a local', value: $core$$String$fromInt(4) }, { name: 'a two-argument function, saturated', value: $core$$String$fromInt(5) }, { name: 'a two-argument function, partly applied', value: $core$$String$fromInt(function () {
-			var $q99 = [ 1, 2, 3 ];
-			return $app$$Case$foldlHelp$q101$(0, $q99, 0, _Arr_len($q99));
+			var $q110 = [ 1, 2, 3 ];
+			return $app$$Case$foldlHelp$q112$(0, $q110, 0, _Arr_len($q110));
 		}()) }, { name: 'a field', value: $core$$String$fromInt($app$$Case$$u1DF41$rec["x꟝"]) + ' ' + $app$$Case$$u1DF41$rec["𝽁"] }, { name: 'a field through an accessor', value: $core$$String$join$(',', $core$$Array$map$(function($r) {
 				return $r["𝽁"];
 			}, [ $app$$Case$$u1DF41$rec, updated ])) }, { name: 'an updated field', value: $core$$String$fromInt(updated["x꟝"]) }, { name: 'a record pattern', value: fromPattern }, { name: 'a constructor and its pattern', value: $app$$Case$describe({ $: '꟝Round', a: 3 }) + ', ' + $app$$Case$describe($app$$Case$Flat) }, { name: 'inspect of the record', value: $core$$Inspect$record([ { name: 'x꟝', value: $core$$Inspect$$i$Inspect$Int$inspect(updated["x꟝"]) }, { name: '𝽁', value: $core$$Inspect$$i$Inspect$String$inspect(updated["𝽁"]) } ]) } ];

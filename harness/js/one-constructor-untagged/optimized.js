@@ -1767,9 +1767,9 @@ var $app$$Main$build$ = function(width, depth, next) {
 		return { d: $fnext, h: $ftree };
 	} else {
 	}
-	var $q361 = { a: [  ], d: (next + 1) | 0 };
-	var $q362 = $core$$Array$repeat$(width, {  });
-	var kids = $app$$Main$foldlHelp$q364$(depth, width, $q361, $q362, 0, _Arr_len($q362));
+	var $q372 = { a: [  ], d: (next + 1) | 0 };
+	var $q373 = $core$$Array$repeat$(width, {  });
+	var kids = $app$$Main$foldlHelp$q375$(depth, width, $q372, $q373, 0, _Arr_len($q373));
 	var $ftree = function () {
 		var $fvalue$1 = next;
 		var $fkids$1 = kids.a;
@@ -1779,23 +1779,23 @@ var $app$$Main$build$ = function(width, depth, next) {
 	return { d: $fnext, h: $ftree };
 };
 var $app$$Main$build = F3($app$$Main$build$);
-var $app$$Main$foldlHelp$q364$ = function($q365, $q366, acc, array, index, len) {
+var $app$$Main$foldlHelp$q375$ = function($q376, $q377, acc, array, index, len) {
 	$t0$0:
 	while (true) {
 		var $m0 = index < len;
 		if ($m0) {
-			var $q371 = acc;
-			var $q372 = $app$$Main$build$($q366, ($q365 - 1) | 0, $q371.d);
-			var $q373 = { a: $core$$Array$pushLast$($q372.h, $q371.a), d: $q372.d };
-			var $q374 = (index + 1) | 0;
-			var $temp$$q365 = $q365,
-			$temp$$q366 = $q366,
-			$temp$acc = $q373,
+			var $q382 = acc;
+			var $q383 = $app$$Main$build$($q377, ($q376 - 1) | 0, $q382.d);
+			var $q384 = { a: $core$$Array$pushLast$($q383.h, $q382.a), d: $q383.d };
+			var $q385 = (index + 1) | 0;
+			var $temp$$q376 = $q376,
+			$temp$$q377 = $q377,
+			$temp$acc = $q384,
 			$temp$array = array,
-			$temp$index = $q374,
+			$temp$index = $q385,
 			$temp$len = len;
-			$q365 = $temp$$q365;
-			$q366 = $temp$$q366;
+			$q376 = $temp$$q376;
+			$q377 = $temp$$q377;
 			acc = $temp$acc;
 			array = $temp$array;
 			index = $temp$index;
@@ -1806,7 +1806,7 @@ var $app$$Main$foldlHelp$q364$ = function($q365, $q366, acc, array, index, len) 
 		return acc;
 	}
 };
-var $app$$Main$foldlHelp$q364 = F6($app$$Main$foldlHelp$q364$);
+var $app$$Main$foldlHelp$q375 = F6($app$$Main$foldlHelp$q375$);
 var $app$$Main$bump = function($0) {
 	var m = $0;
 	return { ...m, c: (m.c + 1) | 0, e: !m.e };
@@ -1823,19 +1823,19 @@ var $app$$Main$flag = function($0) {
 	}
 	return 'False';
 };
-var $app$$Main$foldlHelp$q393$ = function(acc, array, index, len) {
+var $app$$Main$foldlHelp$q404$ = function(acc, array, index, len) {
 	$t0$0:
 	while (true) {
 		var $m0 = index < len;
 		if ($m0) {
-			var $q397 = _Arr_get(array, index);
-			var $q398 = acc;
-			var $q399 = $app$$Main$sizeAndSum($q397);
-			var $q400 = { f: ($q398.f + $q399.f) | 0, g: ($q398.g + $q399.g) | 0 };
-			var $q401 = (index + 1) | 0;
-			var $temp$acc = $q400,
+			var $q408 = _Arr_get(array, index);
+			var $q409 = acc;
+			var $q410 = $app$$Main$sizeAndSum($q408);
+			var $q411 = { f: ($q409.f + $q410.f) | 0, g: ($q409.g + $q410.g) | 0 };
+			var $q412 = (index + 1) | 0;
+			var $temp$acc = $q411,
 			$temp$array = array,
-			$temp$index = $q401,
+			$temp$index = $q412,
 			$temp$len = len;
 			acc = $temp$acc;
 			array = $temp$array;
@@ -1847,12 +1847,12 @@ var $app$$Main$foldlHelp$q393$ = function(acc, array, index, len) {
 		return acc;
 	}
 };
-var $app$$Main$foldlHelp$q393 = F4($app$$Main$foldlHelp$q393$);
+var $app$$Main$foldlHelp$q404 = F4($app$$Main$foldlHelp$q404$);
 var $app$$Main$sizeAndSum = function($0) {
 	var t = $0;
-	var $q390 = { f: 1, g: $core$$Basics$$i$Integral$Int$modBy$(1000, t.i) };
-	var $q391 = t.a;
-	return $app$$Main$foldlHelp$q393$($q390, $q391, 0, _Arr_len($q391));
+	var $q401 = { f: 1, g: $core$$Basics$$i$Integral$Int$modBy$(1000, t.i) };
+	var $q402 = t.a;
+	return $app$$Main$foldlHelp$q404$($q401, $q402, 0, _Arr_len($q402));
 };
 var $app$$Main$name = function($0) {
 	var s = $0;
@@ -2227,23 +2227,23 @@ var $core$$Task$andThen$ = function($0, $1) {
 	return _TaskPrim_andThen($0, $1);
 };
 var $core$$Task$andThen = F2($core$$Task$andThen$);
-var $app$$Main$foldlHelp$q380$ = function(acc, array, index, len) {
-	var $t0$mk0 = function ($q384) {
-		return function($q386) {
-			return $core$$Console$write($q384 + '\n');
+var $app$$Main$foldlHelp$q391$ = function(acc, array, index, len) {
+	var $t0$mk0 = function ($q395) {
+		return function($q397) {
+			return $core$$Console$write($q395 + '\n');
 		};
 	};
 	$t0$0:
 	while (true) {
 		var $m0 = index < len;
 		if ($m0) {
-			var $q384 = _Arr_get(array, index);
-			var $q385 = acc;
-			var $q387 = _TaskPrim_andThen($t0$mk0($q384), $q385);
-			var $q388 = (index + 1) | 0;
-			var $temp$acc = $q387,
+			var $q395 = _Arr_get(array, index);
+			var $q396 = acc;
+			var $q398 = _TaskPrim_andThen($t0$mk0($q395), $q396);
+			var $q399 = (index + 1) | 0;
+			var $temp$acc = $q398,
 			$temp$array = array,
-			$temp$index = $q388,
+			$temp$index = $q399,
 			$temp$len = len;
 			acc = $temp$acc;
 			array = $temp$array;
@@ -2255,7 +2255,7 @@ var $app$$Main$foldlHelp$q380$ = function(acc, array, index, len) {
 		return acc;
 	}
 };
-var $app$$Main$foldlHelp$q380 = F4($app$$Main$foldlHelp$q380$);
+var $app$$Main$foldlHelp$q391 = F4($app$$Main$foldlHelp$q391$);
 var $core$$Task$succeed = function($0) {
 	return _TaskPrim_succeed($0);
 };
@@ -2263,7 +2263,7 @@ var $app$$Main$main = function () {
 	var built = $app$$Main$build$(10, 5, 0);
 	var tree = $app$$Main$sizeAndSum(built.h);
 	var m = { b: 'm', c: 41, e: true, j: 0.5 };
-	var $q375 = [ 'fields: ' + $app$$Main$flag(true) + ' ' + $core$$String$fromInt($app$$Main$count(-7)) + ' ' + $core$$String$fromFloat($app$$Main$ratio(2.25)) + ' ' + $app$$Main$name('geng'), 'record payload: ' + $app$$Main$mixed(m) + '; bumped: ' + $app$$Main$mixed($app$$Main$bump(m)), 'equal to one built alike: ' + function () {
+	var $q386 = [ 'fields: ' + $app$$Main$flag(true) + ' ' + $core$$String$fromInt($app$$Main$count(-7)) + ' ' + $core$$String$fromFloat($app$$Main$ratio(2.25)) + ' ' + $app$$Main$name('geng'), 'record payload: ' + $app$$Main$mixed(m) + '; bumped: ' + $app$$Main$mixed($app$$Main$bump(m)), 'equal to one built alike: ' + function () {
 		var $m0 = $app$$Main$$i$Eq$Mixed$eq$({ b: 'm', c: 41, e: true, j: 0.5 }, m);
 		if ($m0) {
 			return 'yes';
@@ -2287,7 +2287,7 @@ var $app$$Main$main = function () {
 	}() + ' ' + $core$$String$fromInt($app$$Main$unbox(3)) + ' ' + $core$$String$fromFloat($app$$Main$unbox(1.5)) + ' ' + $app$$Main$unbox('s'), 'literal pattern: ' + $app$$Main$zero(0) + ', ' + $app$$Main$zero(5), 'function field: ' + $core$$String$fromInt($app$$Main$apply$(function(n) {
 				return (Math.imul(n, 3) + 1) | 0;
 			}, 4)), 'tree: ' + $core$$String$fromInt(tree.f) + ' nodes, values modulo 1,000 summing to ' + $core$$String$fromInt(tree.g), 'in a Maybe: ' + $core$$String$fromInt($core$$Maybe$withDefault$(0, $core$$Maybe$map$($app$$Main$count, { $: 0, a: 9 }))), 'in an Array: ' + $core$$String$join$('', $core$$Array$map$($app$$Main$name, [ 'a', 'b', 'c' ])) ];
-	var $q377 = _TaskPrim_succeed({  });
-	return $app$$Main$foldlHelp$q380$($q377, $q375, 0, _Arr_len($q375));
+	var $q388 = _TaskPrim_succeed({  });
+	return $app$$Main$foldlHelp$q391$($q388, $q386, 0, _Arr_len($q386));
 }();
 _Program_export({'Main':{'init':_TaskPrim_runMain($app$$Main$main)}});}(this.module ? this.module.exports : this));

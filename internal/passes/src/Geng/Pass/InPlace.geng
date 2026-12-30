@@ -858,7 +858,11 @@ substituteT sub t =
             Core.tFun { args = Array.map (substituteT sub) f.args, result = substituteT sub f.result }
 
         Core.TRecord r ->
-            Core.tRecord { fields = Array.map (\f -> { f | type_ = substituteT sub f.type_ }) r.fields, row = r.row, alias = r.alias }
+            let
+                more =
+                    Core.extended (\v -> Array.findFirst (\s -> s.var == v) sub |> Maybe.map (\found -> found.value.type_)) { fields = Array.map (\f -> { f | type_ = substituteT sub f.type_ }) r.fields, row = r.row }
+            in
+            Core.tRecord { fields = more.fields, row = more.row, alias = r.alias }
 
         Core.TCon c ->
             Core.tCon { name = c.name, args = Array.map (substituteT sub) c.args }

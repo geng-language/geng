@@ -1,0 +1,139 @@
+module Case exposing (results)
+
+{-| One name bound inside two sibling `let` values and by a pattern after them.
+`Float` moves both out, where the later shadows the earlier
+(`docs/pre-m3-js.md` §JS2, `docs/m4-self-host.md` §SH102): neither may be read,
+or written in place, for the other. `label`'s `fresh` may not be moved into the
+branch whose pattern has the name it reads.
+-}
+
+import Dict
+
+
+type alias St =
+    { xs : Array Int, d : Dict.Dict Int Int, n : Int }
+
+
+step : Int -> St -> { st : St, out : Array Int }
+step k st =
+    let
+        a =
+            let
+                next =
+                    { st | xs = Array.pushLast k st.xs }
+            in
+            { len = Array.length next.xs, next = next }
+
+        b =
+            let
+                next =
+                    { st | xs = Array.set 0 (k * 100) st.xs, n = st.n + 1 }
+            in
+            { len = Array.length next.xs, next = next }
+
+        c =
+            when Array.first a.next.xs is
+                Just next ->
+                    next + b.len
+
+                Nothing ->
+                    a.len
+    in
+    { st = { xs = a.next.xs, d = Dict.set k c b.next.d, n = b.next.n }, out = b.next.xs ++ [ c, a.len, b.len ] }
+
+
+loop : Int -> St -> Array Int -> { st : St, out : Array Int }
+loop k st out =
+    if k > 5 then
+        { st = st, out = out }
+
+    else
+        let
+            r =
+                step k st
+        in
+        loop (k + 1) r.st (out ++ r.out)
+
+
+show : Array Int -> String
+show xs =
+    String.join "," (Array.map String.fromInt xs)
+
+
+type Shape
+    = Named String
+    | Sized Int
+    | Plain
+
+
+label : (String -> Bool) -> Int -> Shape -> String
+label known n shape =
+    let
+        made =
+            when shape is
+                Named name ->
+                    if known name then
+                        "known " ++ name
+
+                    else
+                        fresh.text
+
+                Sized _ ->
+                    fresh.text ++ "!"
+
+                Plain ->
+                    "plain"
+
+        fresh =
+            let
+                name =
+                    "made" ++ String.fromInt n
+            in
+            { text = name ++ "/" ++ name, size = n }
+    in
+    made
+
+
+label2 : (String -> Bool) -> Int -> Shape -> String
+label2 known n shape =
+    let
+        fresh =
+            let
+                name =
+                    "made" ++ String.fromInt n
+            in
+            name ++ "/" ++ name
+    in
+    when shape is
+        Named name ->
+            if known name then
+                "known " ++ name
+
+            else
+                name ++ " " ++ fresh
+
+        Sized _ ->
+            "sized"
+
+        Plain ->
+            "plain"
+
+
+results : Array { name : String, value : String }
+results =
+    let
+        r =
+            loop 1 { xs = [], d = Dict.empty, n = 0 } []
+
+        known s =
+            s == "yes"
+    in
+    [ { name = "out", value = show r.out }
+    , { name = "xs", value = show r.st.xs }
+    , { name = "d", value = show (Dict.values r.st.d) }
+    , { name = "label, known", value = label known 5 (Named "yes") }
+    , { name = "label, not", value = label known 5 (Named "no") }
+    , { name = "label, sized", value = label known 5 (Sized 3) }
+    , { name = "label2, known", value = label2 known 5 (Named "yes") }
+    , { name = "label2, not", value = label2 known 5 (Named "no") }
+    ]

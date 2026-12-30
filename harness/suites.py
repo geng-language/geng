@@ -388,7 +388,7 @@ SUITES = [
     # (review-2026-11-21 §8.5), and every primitive's code pinned (core.md
     # C13). The compiler in Haskell held both in its own tests, which no gate
     # ran (m4-self-host.md §SH94).
-    Suite("passes", "internal/passes/tests", [Run("Main", {"passed": 27, "failed": 0})]),
+    Suite("passes", "internal/passes/tests", [Run("Main", {"passed": 38, "failed": 0})]),
     # The BEAM backend's own (review-2026-11-21 E6): `Geng.Beam.Range`, which
     # the corpus reaches only through whole programs.
     Suite("beam-backend", "internal/beam-backend/tests", [Run("Main", {"passed": 15, "failed": 0})], beam=True, native=True),

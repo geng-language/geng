@@ -83,8 +83,8 @@ driver =
       "text = ''.join(l for l in out.decode('utf-8', 'replace').splitlines(True) if not l.startswith('    at '))"
       "sys.stdout.write(text + 'status ' + str(128 - status if status < 0 else status) + ', after: ' + after)"
 
-foldlHelp$q410 : (Task.Internal.Task Basics.Never {  }, Array.Array (Task.Internal.Task Basics.Never {  }), Basics.Int, Basics.Int -> Task.Internal.Task Basics.Never {  })
-foldlHelp$q410 =
+foldlHelp$q421 : (Task.Internal.Task Basics.Never {  }, Array.Array (Task.Internal.Task Basics.Never {  }), Basics.Int, Basics.Int -> Task.Internal.Task Basics.Never {  })
+foldlHelp$q421 =
   \acc, array, index, len ->
     join
       $t0 =
@@ -100,27 +100,27 @@ foldlHelp$q410 =
             of
               Basics.True#0 ->
                 let
-                  $q414 =
+                  $q425 =
                     prim arr_get
                       array
                       index
-                  $q415 =
+                  $q426 =
                     acc
-                  $q417 =
+                  $q428 =
                     app
                       Task.andThen$kUUP
-                      \$q416 ->
-                        $q414
-                      $q415
-                  $q418 =
+                      \$q427 ->
+                        $q425
+                      $q426
+                  $q429 =
                     prim i32_add
                       index
                       1i32
                 in
                   jump $t0
-                    $q417
+                    $q428
                     array
-                    $q418
+                    $q429
                     len
               Basics.False#1 ->
                 acc
@@ -278,7 +278,7 @@ rows : ({ applicationPath : { directory : Array.Array String.String, extension :
 rows =
   \env, cp ->
     let
-      $q405 =
+      $q416 =
         array
           app
             Main.row
@@ -433,18 +433,18 @@ rows =
               cp
     in
       let
-        $q407 =
+        $q418 =
           app
             Task.succeed$kUP
             record
       in
         app
-          Main.foldlHelp$q410
-          $q407
-          $q405
+          Main.foldlHelp$q421
+          $q418
+          $q416
           0i32
           prim arr_length
-            $q405
+            $q416
 
 say : (String.String -> Task.Internal.Task x {  })
 say =

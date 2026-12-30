@@ -3643,7 +3643,7 @@ var $core$$Json$Value$codeAt$ = function(s, i) {
 	return s.codePointAt(i);
 };
 var $core$$Json$Value$codeAt = F2($core$$Json$Value$codeAt$);
-var $core$$Json$Value$foldrHelp$q330$ = function($q331, $q332, acc, array, index) {
+var $core$$Json$Value$foldrHelp$q341$ = function($q342, $q343, acc, array, index) {
 	$t0$0:
 	while (true) {
 		var $m0 = index < 0;
@@ -3651,35 +3651,35 @@ var $core$$Json$Value$foldrHelp$q330$ = function($q331, $q332, acc, array, index
 			return acc;
 		} else {
 		}
-		var $q340 = _Arr_get(array, index);
-		var $q341 = acc;
-		var $q342 = ',' + $q332;
-		var $q343 = $q340;
-		var $q344 = ($q331 + 1) | 0;
-		var $q345 = $q341;
-		var $q347 = { depth: $q344, rest: $q345, value: $q343 };
-		var $q346 = function (record) {
+		var $q351 = _Arr_get(array, index);
+		var $q352 = acc;
+		var $q353 = ',' + $q343;
+		var $q354 = $q351;
+		var $q355 = ($q342 + 1) | 0;
+		var $q356 = $q352;
+		var $q358 = { depth: $q355, rest: $q356, value: $q354 };
+		var $q357 = function (record) {
 			return { $: 'Emit', depth: record.depth, rest: record.rest, value: record.value };
-		}($q347);
-		var $q348 = { rest: $q346, text: $q342 };
-		var $q349 = function (record) {
+		}($q358);
+		var $q359 = { rest: $q357, text: $q353 };
+		var $q360 = function (record) {
 			return { $: 'Write', rest: record.rest, text: record.text };
-		}($q348);
-		var $q350 = (index + -1) | 0;
-		var $temp$$q331 = $q331,
-		$temp$$q332 = $q332,
-		$temp$acc = $q349,
+		}($q359);
+		var $q361 = (index + -1) | 0;
+		var $temp$$q342 = $q342,
+		$temp$$q343 = $q343,
+		$temp$acc = $q360,
 		$temp$array = array,
-		$temp$index = $q350;
-		$q331 = $temp$$q331;
-		$q332 = $temp$$q332;
+		$temp$index = $q361;
+		$q342 = $temp$$q342;
+		$q343 = $temp$$q343;
 		acc = $temp$acc;
 		array = $temp$array;
 		index = $temp$index;
 		continue $t0$0;
 	}
 };
-var $core$$Json$Value$foldrHelp$q330 = F5($core$$Json$Value$foldrHelp$q330$);
+var $core$$Json$Value$foldrHelp$q341 = F5($core$$Json$Value$foldrHelp$q341$);
 var $core$$Json$Value$hexChar = function(n) {
 	return '0123456789abcdef'.slice(n, (n + 1) | 0);
 };
@@ -3778,7 +3778,7 @@ var $core$$Json$Value$escapeString$ = function(str, acc) {
 	return $core$$Json$Value$escapeRun$(str, str.length, acc + '"', 0, 0) + '"';
 };
 var $core$$Json$Value$escapeString = F2($core$$Json$Value$escapeString$);
-var $core$$Json$Value$foldrHelp$q355$ = function($q356, $q357, $q358, acc, array, index) {
+var $core$$Json$Value$foldrHelp$q366$ = function($q367, $q368, $q369, acc, array, index) {
 	$t0$0:
 	while (true) {
 		var $m0 = index < 0;
@@ -3786,37 +3786,37 @@ var $core$$Json$Value$foldrHelp$q355$ = function($q356, $q357, $q358, acc, array
 			return acc;
 		} else {
 		}
-		var $q366 = _Arr_get(array, index);
-		var $q367 = acc;
-		var $q368 = $core$$Json$Value$escapeString$($q366.key, ',' + $q358) + $q356;
-		var $q369 = $q366.value;
-		var $q370 = ($q357 + 1) | 0;
-		var $q371 = $q367;
-		var $q373 = { depth: $q370, rest: $q371, value: $q369 };
-		var $q372 = function (record) {
+		var $q377 = _Arr_get(array, index);
+		var $q378 = acc;
+		var $q379 = $core$$Json$Value$escapeString$($q377.key, ',' + $q369) + $q367;
+		var $q380 = $q377.value;
+		var $q381 = ($q368 + 1) | 0;
+		var $q382 = $q378;
+		var $q384 = { depth: $q381, rest: $q382, value: $q380 };
+		var $q383 = function (record) {
 			return { $: 'Emit', depth: record.depth, rest: record.rest, value: record.value };
-		}($q373);
-		var $q374 = { rest: $q372, text: $q368 };
-		var $q375 = function (record) {
+		}($q384);
+		var $q385 = { rest: $q383, text: $q379 };
+		var $q386 = function (record) {
 			return { $: 'Write', rest: record.rest, text: record.text };
-		}($q374);
-		var $q376 = (index + -1) | 0;
-		var $temp$$q356 = $q356,
-		$temp$$q357 = $q357,
-		$temp$$q358 = $q358,
-		$temp$acc = $q375,
+		}($q385);
+		var $q387 = (index + -1) | 0;
+		var $temp$$q367 = $q367,
+		$temp$$q368 = $q368,
+		$temp$$q369 = $q369,
+		$temp$acc = $q386,
 		$temp$array = array,
-		$temp$index = $q376;
-		$q356 = $temp$$q356;
-		$q357 = $temp$$q357;
-		$q358 = $temp$$q358;
+		$temp$index = $q387;
+		$q367 = $temp$$q367;
+		$q368 = $temp$$q368;
+		$q369 = $temp$$q369;
 		acc = $temp$acc;
 		array = $temp$array;
 		index = $temp$index;
 		continue $t0$0;
 	}
 };
-var $core$$Json$Value$foldrHelp$q355 = F6($core$$Json$Value$foldrHelp$q355$);
+var $core$$Json$Value$foldrHelp$q366 = F6($core$$Json$Value$foldrHelp$q366$);
 _Extern_arity('Json.Value.shortestDigits', 'src/Ext/String.js', 'shortestDigits', 1, $core$$Ext$String$$.shortestDigits);
 var $core$$Json$Value$shortestDigits = function (p0) {
 return _Extern_String('Json.Value.shortestDigits', $core$$Ext$String$$.shortestDigits(p0));
@@ -4252,7 +4252,7 @@ var $core$$Json$Value$encodeLoop$ = function(gap, acc, work) {
 					var $frest = rest;
 					return { rest: $frest, text: $ftext };
 				}());
-			var queuedItems = $core$$Json$Value$foldrHelp$q330$(depth, inner, close, others, (_Arr_len(others) + -1) | 0);
+			var queuedItems = $core$$Json$Value$foldrHelp$q341$(depth, inner, close, others, (_Arr_len(others) + -1) | 0);
 			var $temp$gap = gap,
 			$temp$acc = acc + '[' + inner,
 			$temp$work = function (record) {
@@ -4301,7 +4301,7 @@ var $core$$Json$Value$encodeLoop$ = function(gap, acc, work) {
 				var $frest = rest;
 				return { rest: $frest, text: $ftext };
 			}());
-		var queuedPairs = $core$$Json$Value$foldrHelp$q355$(colon, depth, inner, close, others, (_Arr_len(others) + -1) | 0);
+		var queuedPairs = $core$$Json$Value$foldrHelp$q366$(colon, depth, inner, close, others, (_Arr_len(others) + -1) | 0);
 		var $temp$gap = gap,
 		$temp$acc = $core$$Json$Value$escapeString$(first.key, acc + '{' + inner) + colon,
 		$temp$work = function (record) {

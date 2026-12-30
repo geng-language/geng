@@ -1743,7 +1743,11 @@ substitute bindings tipe =
                     Core.tRecord { fields = fs, row = Nothing, alias = r.alias }
 
                 Just _ ->
-                    Core.tRecord { fields = fs, row = r.row, alias = Nothing }
+                    let
+                        more =
+                            Core.extended (\v -> Dict.get v bindings) { fields = fs, row = r.row }
+                    in
+                    Core.tRecord { fields = more.fields, row = more.row, alias = Nothing }
 
         Core.TForall f ->
             Core.tForall { vars = f.vars, constraints = f.constraints, body = substitute (Array.foldl Dict.remove bindings f.vars) f.body }

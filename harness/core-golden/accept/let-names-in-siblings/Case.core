@@ -1,0 +1,603 @@
+module Case
+
+-- exports
+  Case.results
+
+-- aliases
+  Case.St = { d : Dict.Dict Basics.Int Basics.Int, n : Basics.Int, xs : Array.Array Basics.Int }
+
+-- files
+  0 Case
+
+-- typed
+  step
+  loop
+  show
+  label
+  label2
+  results
+
+data Case.Shape
+  | 0 Case.Named String.String
+  | 1 Case.Sized Basics.Int
+  | 2 Case.Plain
+
+
+derived instance Basics.Eq Case.Shape
+  eq =
+    Case.$i$Eq$Shape$eq
+
+derived instance Basics.Ord Case.Shape
+  compare =
+    Case.$i$Ord$Shape$compare
+
+derived instance Inspect.Inspect Case.Shape
+  inspect =
+    Case.$i$Inspect$Shape$inspect
+  inspectAnnotation =
+    Case.$i$Inspect$Shape$inspectAnnotation
+
+
+$i$Eq$Shape$eq : (Case.Shape, Case.Shape -> Basics.Bool)
+$i$Eq$Shape$eq =
+  \$0, $1 ->
+    case
+      $0
+    of
+      (Case.Named#0 $l0) ->
+        case
+          $1
+        of
+          (Case.Named#0 $r0) ->
+            app
+              String.$i$Eq$String$eq
+              $l0
+              $r0
+          _ ->
+            Basics.False#1
+
+      (Case.Sized#1 $l0) ->
+        case
+          $1
+        of
+          (Case.Sized#1 $r0) ->
+            app
+              Basics.$i$Eq$Int$eq
+              $l0
+              $r0
+          _ ->
+            Basics.False#1
+
+      Case.Plain#2 ->
+        case
+          $1
+        of
+          Case.Plain#2 ->
+            Basics.True#0
+          _ ->
+            Basics.False#1
+
+
+
+$i$Eq$Shape : { eq : (Case.Shape, Case.Shape -> Basics.Bool) }
+$i$Eq$Shape =
+  record
+    .eq =
+      Case.$i$Eq$Shape$eq
+
+$i$Inspect$Shape$inspect : (Case.Shape -> String.String)
+$i$Inspect$Shape$inspect =
+  \$0 ->
+    case
+      $0
+    of
+      (Case.Named#0 $c0) ->
+        app
+          Inspect.ctor
+          "Named"
+          array
+            app
+              Inspect.arg
+              app
+                Inspect.$i$Inspect$String$inspect
+                $c0
+      (Case.Sized#1 $c0) ->
+        app
+          Inspect.ctor
+          "Sized"
+          array
+            app
+              Inspect.arg
+              app
+                Inspect.$i$Inspect$Int$inspect
+                $c0
+      Case.Plain#2 ->
+        app
+          Inspect.ctor
+          "Plain"
+          array
+
+
+$i$Inspect$Shape$inspectAnnotation : (Inspect.Proxy Case.Shape -> Maybe.Maybe String.String)
+$i$Inspect$Shape$inspectAnnotation =
+  \$0 ->
+    Inspect.none
+
+$i$Inspect$Shape : { inspect : (Case.Shape -> String.String), inspectAnnotation : (Inspect.Proxy Case.Shape -> Maybe.Maybe String.String) }
+$i$Inspect$Shape =
+  record
+    .inspect =
+      Case.$i$Inspect$Shape$inspect
+    .inspectAnnotation =
+      Case.$i$Inspect$Shape$inspectAnnotation
+
+$i$Ord$Shape$compare : (Case.Shape, Case.Shape -> Basics.Order)
+$i$Ord$Shape$compare =
+  \$0, $1 ->
+    case
+      $0
+    of
+      (Case.Named#0 $l0) ->
+        case
+          $1
+        of
+          (Case.Named#0 $r0) ->
+            app
+              String.$i$Ord$String$compare
+              $l0
+              $r0
+          _ ->
+            Basics.LT#0
+
+      (Case.Sized#1 $l0) ->
+        case
+          $1
+        of
+          (Case.Sized#1 $r0) ->
+            app
+              Basics.$i$Ord$Int$compare
+              $l0
+              $r0
+          (Case.Named#0 $_0) ->
+            Basics.GT#2
+          _ ->
+            Basics.LT#0
+
+      Case.Plain#2 ->
+        case
+          $1
+        of
+          Case.Plain#2 ->
+            Basics.EQ#1
+          (Case.Named#0 $_0) ->
+            Basics.GT#2
+          (Case.Sized#1 $_0) ->
+            Basics.GT#2
+
+
+
+$i$Ord$Shape : { compare : (Case.Shape, Case.Shape -> Basics.Order) }
+$i$Ord$Shape =
+  record
+    .compare =
+      Case.$i$Ord$Shape$compare
+
+label : ((String.String -> Basics.Bool), Basics.Int, Case.Shape -> String.String)
+label =
+  \known, n, shape ->
+    let
+      fresh =
+        let
+          name =
+            app
+              String.$i$Appendable$String$append
+              "made"
+              app
+                String.fromInt
+                n
+        in
+          let
+            $ftext =
+              app
+                String.$i$Appendable$String$append
+                name
+                app
+                  String.$i$Appendable$String$append
+                  "/"
+                  name
+          in
+            let
+              $fsize =
+                n
+            in
+              record
+                .size =
+                  $fsize
+                .text =
+                  $ftext
+    in
+      let
+        made =
+          case
+            shape
+          of
+            (Case.Named#0 name) ->
+              case
+                app
+                  known
+                  name
+              of
+                Basics.True#0 ->
+                  app
+                    String.$i$Appendable$String$append
+                    "known "
+                    name
+                Basics.False#1 ->
+                  access .text
+                    fresh
+
+            (Case.Sized#1 _) ->
+              app
+                String.$i$Appendable$String$append
+                access .text
+                  fresh
+                "!"
+            Case.Plain#2 ->
+              "plain"
+
+      in
+        made
+
+label2 : ((String.String -> Basics.Bool), Basics.Int, Case.Shape -> String.String)
+label2 =
+  \known, n, shape ->
+    let
+      fresh =
+        let
+          name =
+            app
+              String.$i$Appendable$String$append
+              "made"
+              app
+                String.fromInt
+                n
+        in
+          app
+            String.$i$Appendable$String$append
+            name
+            app
+              String.$i$Appendable$String$append
+              "/"
+              name
+    in
+      case
+        shape
+      of
+        (Case.Named#0 name) ->
+          case
+            app
+              known
+              name
+          of
+            Basics.True#0 ->
+              app
+                String.$i$Appendable$String$append
+                "known "
+                name
+            Basics.False#1 ->
+              app
+                String.$i$Appendable$String$append
+                name
+                app
+                  String.$i$Appendable$String$append
+                  " "
+                  fresh
+
+        (Case.Sized#1 _) ->
+          "sized"
+        Case.Plain#2 ->
+          "plain"
+
+
+show : (Array.Array Basics.Int -> String.String)
+show =
+  \xs ->
+    app
+      String.join
+      ","
+      app
+        Array.map
+        String.fromInt
+        xs
+
+step : (Basics.Int, { d : Dict.Dict Basics.Int Basics.Int, n : Basics.Int, xs : Array.Array Basics.Int } as Case.St -> { out : Array.Array Basics.Int, st : { d : Dict.Dict Basics.Int Basics.Int, n : Basics.Int, xs : Array.Array Basics.Int } as Case.St })
+step =
+  \k, st ->
+    let
+      a =
+        let
+          next =
+            update
+              st
+              .xs =
+                app
+                  Array.pushLast
+                  k
+                  access .xs
+                    st
+        in
+          record
+            .len =
+              app
+                Array.length
+                access .xs
+                  next
+            .next =
+              next
+    in
+      let
+        b =
+          let
+            next =
+              let
+                $fxs =
+                  app
+                    Array.set
+                    0i32
+                    app
+                      Basics.$i$Num$Int$mul
+                      k
+                      100i32
+                    access .xs
+                      st
+              in
+                let
+                  $fn =
+                    app
+                      Basics.$i$Num$Int$add
+                      access .n
+                        st
+                      1i32
+                in
+                  update
+                    st
+                    .n =
+                      $fn
+                    .xs =
+                      $fxs
+          in
+            record
+              .len =
+                app
+                  Array.length
+                  access .xs
+                    next
+              .next =
+                next
+      in
+        let
+          c =
+            case
+              app
+                Array.first
+                access .xs
+                  access .next
+                    a
+            of
+              (Maybe.Just#0 next) ->
+                app
+                  Basics.$i$Num$Int$add
+                  next
+                  access .len
+                    b
+              Maybe.Nothing#1 ->
+                access .len
+                  a
+
+        in
+          let
+            $fst =
+              let
+                $fxs$1 =
+                  access .xs
+                    access .next
+                      a
+              in
+                let
+                  $fd$1 =
+                    app
+                      witapp
+                        Dict.set
+                        Basics.$i$Ord$Int
+                      k
+                      c
+                      access .d
+                        access .next
+                          b
+                in
+                  let
+                    $fn$1 =
+                      access .n
+                        access .next
+                          b
+                  in
+                    record
+                      .d =
+                        $fd$1
+                      .n =
+                        $fn$1
+                      .xs =
+                        $fxs$1
+          in
+            let
+              $fout =
+                app
+                  Array.$i$Appendable$Array$append
+                  access .xs
+                    access .next
+                      b
+                  array
+                    c
+                    access .len
+                      a
+                    access .len
+                      b
+            in
+              record
+                .out =
+                  $fout
+                .st =
+                  $fst
+
+loop : (Basics.Int, { d : Dict.Dict Basics.Int Basics.Int, n : Basics.Int, xs : Array.Array Basics.Int } as Case.St, Array.Array Basics.Int -> { out : Array.Array Basics.Int, st : { d : Dict.Dict Basics.Int Basics.Int, n : Basics.Int, xs : Array.Array Basics.Int } as Case.St })
+loop =
+  \k, st, out ->
+    case
+      app
+        witapp
+          Basics.gt
+          Basics.$i$Ord$Int
+        k
+        5i32
+    of
+      Basics.True#0 ->
+        let
+          $fst =
+            st
+        in
+          let
+            $fout =
+              out
+          in
+            record
+              .out =
+                $fout
+              .st =
+                $fst
+      Basics.False#1 ->
+        let
+          r =
+            app
+              Case.step
+              k
+              st
+        in
+          app
+            Case.loop
+            app
+              Basics.$i$Num$Int$add
+              k
+              1i32
+            access .st
+              r
+            app
+              Array.$i$Appendable$Array$append
+              out
+              access .out
+                r
+
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  let
+    r =
+      app
+        Case.loop
+        1i32
+        record
+          .d =
+            Dict.empty
+          .n =
+            0i32
+          .xs =
+            array
+        array
+  in
+    let
+      known =
+        \s ->
+          app
+            String.$i$Eq$String$eq
+            s
+            "yes"
+    in
+      array
+        record
+          .name =
+            "out"
+          .value =
+            app
+              Case.show
+              access .out
+                r
+        record
+          .name =
+            "xs"
+          .value =
+            app
+              Case.show
+              access .xs
+                access .st
+                  r
+        record
+          .name =
+            "d"
+          .value =
+            app
+              Case.show
+              app
+                Dict.values
+                access .d
+                  access .st
+                    r
+        record
+          .name =
+            "label, known"
+          .value =
+            app
+              Case.label
+              known
+              5i32
+              Case.Named#0
+                "yes"
+        record
+          .name =
+            "label, not"
+          .value =
+            app
+              Case.label
+              known
+              5i32
+              Case.Named#0
+                "no"
+        record
+          .name =
+            "label, sized"
+          .value =
+            app
+              Case.label
+              known
+              5i32
+              Case.Sized#1
+                3i32
+        record
+          .name =
+            "label2, known"
+          .value =
+            app
+              Case.label2
+              known
+              5i32
+              Case.Named#0
+                "yes"
+        record
+          .name =
+            "label2, not"
+          .value =
+            app
+              Case.label2
+              known
+              5i32
+              Case.Named#0
+                "no"
+

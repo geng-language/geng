@@ -1,4 +1,4 @@
-module Geng.Pass.Mono exposing (run)
+module Geng.Pass.Mono exposing (Shape(..), enumsOf, hosted, rowParams, run, shapeOf)
 
 {-| Monomorphization by shape: `Core/Pass/Mono.hs` (`docs/m3-native.md` §NA3,
 §NA19; D491–D493; `m4-self-host.md` §SH21). The Haskell's comments give the
@@ -137,6 +137,22 @@ isHome a b =
     a.package == b.package && a.module_ == b.module_
 
 
+{-| The datatypes of constructors with no fields, each a number at run time. -}
+enumsOf : Array Core.DataDecl -> Set String
+enumsOf decls =
+    Array.foldl
+        (\d acc ->
+            if Basics.not (Set.member (Walk.qualKey d.name) provided) && Basics.not (Array.isEmpty d.ctors) && Array.all (\c -> Array.isEmpty c.fields) d.ctors then
+                Set.set (Walk.qualKey d.name) acc
+
+            else
+                acc
+        )
+        Set.empty
+        decls
+
+
+{-| A type's shape, given `enumsOf` the program's datatypes. -}
 shapeOf : Set String -> Type -> Shape
 shapeOf enums tipe =
     when tipe is
@@ -277,7 +293,35 @@ compareKey a b =
 
 
 type alias Program =
-    { enums : Set String, generics : Dict String Generic }
+    { enums : Set String
+    , rows : Dict String (Array Bool)
+    , generics : Dict String Generic
+    }
+
+
+{-| The externs that are the backend's own code at this language: their Geng
+bodies are left as they were, and nothing compiles them. None when `bodies`. -}
+hosted : Core.ExternLanguage -> Bool -> Array Core.Module -> Set String
+hosted language bodies modules =
+    if bodies then
+        Set.empty
+
+    else
+        Array.foldl
+            (\m acc ->
+                Array.foldl
+                    (\x inner ->
+                        if Array.any (\impl -> impl.language == language) x.impls then
+                            Set.set (Walk.qualKey { home = m.name, name = x.binder.name }) inner
+
+                        else
+                            inner
+                    )
+                    acc
+                    m.externs
+            )
+            Set.empty
+            modules
 
 
 {-| The pass, at the target's extern language: a declaration the backend has
@@ -290,25 +334,7 @@ run language bodies given =
             Array.sortWith (\a b -> Specialize.compareQual { home = a.name, name = "" } { home = b.name, name = "" }) given
 
         taken =
-            if bodies then
-                Set.empty
-
-            else
-                Array.foldl
-                    (\m acc ->
-                        Array.foldl
-                            (\x inner ->
-                                if Array.any (\impl -> impl.language == language) x.impls then
-                                    Set.set (Walk.qualKey { home = m.name, name = x.binder.name }) inner
-
-                                else
-                                    inner
-                            )
-                            acc
-                            m.externs
-                    )
-                    Set.empty
-                    sorted
+            hosted language bodies sorted
 
         defs =
             Array.foldl
@@ -335,21 +361,7 @@ run language bodies given =
             Dict.values defs |> Array.sortWith (\a b -> Specialize.compareQual a.name b.name)
 
         enums =
-            Array.foldl
-                (\m acc ->
-                    Array.foldl
-                        (\d inner ->
-                            if Basics.not (Set.member (Walk.qualKey d.name) provided) && Basics.not (Array.isEmpty d.ctors) && Array.all (\c -> Array.isEmpty c.fields) d.ctors then
-                                Set.set (Walk.qualKey d.name) inner
-
-                            else
-                                inner
-                        )
-                        acc
-                        m.dataDecls
-                )
-                Set.empty
-                sorted
+            enumsOf (Array.mapAndFlatten .dataDecls sorted)
 
         mains =
             Array.foldl
@@ -383,7 +395,7 @@ run language bodies given =
                 byName
 
         prog =
-            { enums = enums, generics = generics }
+            { enums = enums, rows = rowParams (Array.mapAndFlatten .dataDecls sorted), generics = generics }
 
         seeds =
             Array.mapAndKeepJust
@@ -714,7 +726,7 @@ useLocal prog ctx field name l st e =
             instantiate prog l.vars l.type_ ty
 
         open =
-            openVars l.vars l.type_ (FoldSpec.rowSubst ctx.sub e.type_)
+            openVars prog l.vars l.type_ (FoldSpec.rowSubst ctx.sub e.type_)
     in
     { st =
         if Set.isEmpty open || Basics.not (mergeable l field open) then
@@ -763,6 +775,11 @@ scope prog ctx st recursive binds body tipe sp =
 
         isGeneric b =
             Basics.not (Set.isEmpty (FoldSpec.tyVars (localType b)))
+
+        -- a quantifier may name a variable that the definition around it has
+        -- a type for: the local is then not generic, and of that type
+        settled b =
+            { b | type_ = closeT (localType { binder = b }) }
 
         numbered =
             Array.indexedMap (\k b -> { id = first + k, bind = b }) binds
@@ -819,7 +836,7 @@ scope prog ctx st recursive binds body tipe sp =
                             o =
                                 walk prog { ctx | env = envOf k } acc.st n.bind.value
                         in
-                        { st = o.st, out = Array.pushLast { id = n.id, bind = Just { binder = fixBinder sub n.bind.binder, value = o.expr } } acc.out }
+                        { st = o.st, out = Array.pushLast { id = n.id, bind = Just { binder = settled n.bind.binder, value = o.expr } } acc.out }
                 )
                 { st = { st | nextId = first + Array.length binds, locals = locals }, out = [] }
                 numbered
@@ -1112,14 +1129,14 @@ fieldType f tipe =
 {-| The variables a use leaves open: those the match binds to a variable, or
 not at all. A row variable is never open here, since its record's fields are
 its key. -}
-openVars : Array String -> Type -> Type -> Set String
-openVars vars declared used =
+openVars : Program -> Array String -> Type -> Type -> Set String
+openVars prog vars declared used =
     let
         bound =
             match (Set.fromArray vars) declared used Dict.empty
 
         rows =
-            rowVars declared
+            rowVars prog.rows declared
     in
     Array.keepIf
         (\v ->
@@ -1226,7 +1243,7 @@ instantiate prog vars declared used =
             match (Set.fromArray vars) declared used Dict.empty
 
         rows =
-            rowVars declared
+            rowVars prog.rows declared
     in
     Array.map
         (\v ->
@@ -1378,23 +1395,82 @@ closeT tipe =
                 closeT f.body
 
 
-rowVars : Type -> Set String
-rowVars tipe =
+{-| The variables of a type that are the rest of a record: a record's own
+row, and an argument of a datatype whose parameter is one, as `r` is of
+`type Box r = Box { r | n : Int }`. Taken for any other variable, `r` would be
+keyed by the shape of a pointer, and the record in the box laid out by `n`
+alone (`m4-self-host.md` §SH101). -}
+rowVars : Dict String (Array Bool) -> Type -> Set String
+rowVars rows tipe =
     when tipe is
         Core.TVar _ ->
             Set.empty
 
         Core.TCon c ->
-            Array.foldl (\a acc -> Set.union (rowVars a) acc) Set.empty c.args
+            let
+                params =
+                    Maybe.withDefault [] (Dict.get (Walk.qualKey c.name) rows)
+            in
+            Array.indexedFoldl
+                (\i a acc ->
+                    when a is
+                        Core.TVar v ->
+                            if Array.get i params == Just True then
+                                Set.set v.name acc
+
+                            else
+                                acc
+
+                        _ ->
+                            Set.union (rowVars rows a) acc
+                )
+                Set.empty
+                c.args
 
         Core.TFun f ->
-            Array.foldl (\a acc -> Set.union (rowVars a) acc) (rowVars f.result) f.args
+            Array.foldl (\a acc -> Set.union (rowVars rows a) acc) (rowVars rows f.result) f.args
 
         Core.TRecord r ->
-            Array.foldl (\f acc -> Set.union (rowVars f.type_) acc) (Maybe.withDefault Set.empty (Maybe.map Set.singleton r.row)) r.fields
+            Array.foldl (\f acc -> Set.union (rowVars rows f.type_) acc) (Maybe.withDefault Set.empty (Maybe.map Set.singleton r.row)) r.fields
 
         Core.TForall f ->
-            rowVars f.body
+            rowVars rows f.body
+
+
+{-| Which parameters of each datatype are the rest of a record, by `rowVars` of
+its constructors' fields. One may be so through another datatype, or through
+itself, so the declarations are read until none tells more. -}
+rowParams : Array Core.DataDecl -> Dict String (Array Bool)
+rowParams decls =
+    let
+        generic =
+            Array.keepIf (\d -> Basics.not (Array.isEmpty d.params)) decls
+
+        go known =
+            let
+                read =
+                    Array.foldl
+                        (\d acc ->
+                            let
+                                vars =
+                                    Array.foldl (\c inner -> Array.foldl (\t most -> Set.union (rowVars known t) most) inner c.fields) Set.empty d.ctors
+                            in
+                            if Set.isEmpty vars then
+                                acc
+
+                            else
+                                Dict.set (Walk.qualKey d.name) (Array.map (\param -> Set.member param vars) d.params) acc
+                        )
+                        Dict.empty
+                        generic
+            in
+            if read == known then
+                known
+
+            else
+                go read
+    in
+    go Dict.empty
 
 
 fixBinder : Dict String Type -> Binder -> Binder

@@ -1230,7 +1230,11 @@ substituteT sub t =
                     t
 
                 else
-                    Core.tRecord { fields = Array.map (\fld -> { field = fld.field, type_ = substituteT sub fld.type_ }) r.fields, row = r.row, alias = Nothing }
+                    let
+                        more =
+                            Core.extended (\v -> Dict.get v sub) { fields = Array.map (\fld -> { field = fld.field, type_ = substituteT sub fld.type_ }) r.fields, row = r.row }
+                    in
+                    Core.tRecord { fields = more.fields, row = more.row, alias = Nothing }
 
             Core.TForall f ->
                 let

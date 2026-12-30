@@ -8,7 +8,9 @@ and to be found when it does not.
 import Expect exposing (Expectation)
 import Geng.Core as Core
 import Geng.Core.Prim as Prim
+import Geng.Pass.Layout as Layout
 import Geng.Pass.Lint as Lint
+import Set
 import Test exposing (Test)
 import UInt32
 
@@ -21,7 +23,7 @@ suite =
         , tearDownSuite = Test.noTearDown
         , setUp = Test.noFixture
         , tearDown = Test.noTearDown
-        , tests = Array.flatten [ wellFormed, broken, readsAfterWrites ]
+        , tests = Array.flatten [ wellFormed, broken, laidOut, readsAfterWrites ]
         }
 
 
@@ -55,6 +57,90 @@ broken =
     , finds "a jump to no join" "no join" [ bind "f" (lam [ "n" ] (jump "nowhere" [])) ]
     , finds "a primitive short of an argument" "i32_add" [ bind "f" (lam [ "n" ] (prim "i32_add" [ var "n" ])) ]
     ]
+
+
+{-| Layouts, `docs/m4-self-host.md` §SH102: `take` has a parameter of one type
+and `f` hands it a value of another. -}
+laidOut =
+    [ wrong "a record of more fields than its place has" "an argument is" (record [ "m", "n" ]) (record [ "n" ])
+    , wrong "one inside an array" "an argument is" (arrayOf (record [ "m", "n" ])) (arrayOf (record [ "n" ]))
+    , wrong "a Float where an Int goes" "an argument is" floatT intT
+    , right "a record of its place's fields" (record [ "m", "n" ]) (record [ "m", "n" ])
+    , right "an array of what nothing determines" (arrayOf (record [])) (arrayOf (record [ "n" ]))
+    , wrong "one that has elements where nothing says so" "an argument is" (arrayOf (record [ "n" ])) (arrayOf (record []))
+    , right "a copy made for any pointer, given nothing's" (arrayOf (Core.tVar "a")) (arrayOf (record []))
+    , wrong "a box whose record is not written out" "an argument is" (boxOf (record [ "m" ])) (boxOf (Core.tVar "k"))
+    , right "a box of the record it holds" (boxOf (record [ "m" ])) (boxOf (record [ "m" ]))
+    , right "a type and the shape it has" intT (basic "$I4")
+    , Test.pure "finds a field its record's type has not" <| \_ ->
+        saying "the field k is read from" (layouts [ bind "f" { one | node = Core.ELam { binders = [ typed "x" (record [ "n" ]) ], body = { one | node = Core.EAccess { base = { one | node = Core.EVar "x", type_ = record [ "n" ] }, field = "k" } } }, type_ = fun [ record [ "n" ] ] } ])
+    ]
+
+
+wrong name words from to =
+    Test.pure ("finds " ++ name) <| \_ -> saying words (layouts (handing from to))
+
+
+right name from to =
+    Test.pure ("says nothing of " ++ name) <| \_ -> Expect.equal [] (layouts (handing from to))
+
+
+saying words found =
+    if Array.any (String.contains words) found then
+        Expect.pass
+
+    else
+        Expect.fail ("found: " ++ String.join "\n" found)
+
+
+handing : Core.Type -> Core.Type -> Array Core.Bind
+handing from to =
+    [ { binder = { name = "take", type_ = fun [ to ], span = span }
+      , value = { one | node = Core.ELam { binders = [ typed "x" to ], body = one }, type_ = fun [ to ] }
+      }
+    , { binder = { name = "f", type_ = fun [ from ], span = span }
+      , value =
+            { one
+                | node = Core.ELam { binders = [ typed "y" from ], body = call (globalOf [ to ] "take") [ { one | node = Core.EVar "y", type_ = from } ] }
+                , type_ = fun [ from ]
+            }
+      }
+    ]
+
+
+typed : String -> Core.Type -> Core.Binder
+typed name type_ =
+    { name = name, type_ = type_, span = span }
+
+
+{-| `type Box r = Box { r | n : Int }`, whose parameter is the rest of a record. -}
+box : Core.DataDecl
+box =
+    { name = { home = home, name = "Box" }
+    , params = [ "r" ]
+    , transparency = Core.Transparent
+    , ctors =
+        [ { name = { home = home, name = "Box" }
+          , tag = UInt32.fromIntWrap 0
+          , fields = [ Core.tRecord { fields = [ { field = "n", type_ = intT } ], row = Just "r", alias = Nothing } ]
+          , refinement = Nothing
+          , doc = ""
+          , elements = []
+          }
+        ]
+    , classes = []
+    , affine = False
+    }
+
+
+boxOf : Core.Type -> Core.Type
+boxOf rest =
+    Core.tCon { name = box.name, args = [ rest ] }
+
+
+record : Array String -> Core.Type
+record names =
+    Core.tRecord { fields = Array.map (\n -> { field = n, type_ = intT }) names, row = Nothing, alias = Nothing }
 
 
 {-| `g`, whose parameter has the type, given a `Float`. -}
@@ -143,29 +229,38 @@ finds name said defs =
 
 lint : Array Core.Bind -> Array String
 lint defs =
-    Lint.check
-        [ { name = home
-          , files = [ { id = 0, name = home } ]
-          , dataDecls = []
-          , classes = []
-          , instances = []
-          , defs = defs
-          , defsRec = []
-          , exports = []
-          , main = Nothing
-          , externs = []
-          , inline = []
-          , aliases = []
-          , signatures = []
-          , typed = []
-          , measures = []
-          , marks = []
-          , candidates = []
-          , trusted = []
-          , lemmas = []
-          , proofBudgets = []
-          }
-        ]
+    Lint.check [ moduleOf defs ]
+
+
+{-| What `Geng.Pass.Layout` finds, each type a layout as `Mono` leaves it. -}
+layouts : Array Core.Bind -> Array String
+layouts defs =
+    Layout.check Set.empty [ moduleOf defs ]
+
+
+moduleOf : Array Core.Bind -> Core.Module
+moduleOf defs =
+    { name = home
+    , files = [ { id = 0, name = home } ]
+    , dataDecls = [ box ]
+    , classes = []
+    , instances = []
+    , defs = defs
+    , defsRec = []
+    , exports = []
+    , main = Nothing
+    , externs = []
+    , inline = []
+    , aliases = []
+    , signatures = []
+    , typed = []
+    , measures = []
+    , marks = []
+    , candidates = []
+    , trusted = []
+    , lemmas = []
+    , proofBudgets = []
+    }
 
 
 -- CORE BY HAND

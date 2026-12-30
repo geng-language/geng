@@ -27,6 +27,15 @@ Each release's notes, with what it adds and what it breaks, are in
   2147483642 else 0`, was taken to be in `Int`'s range outside that branch as
   well, which says there that `a <= 5`. A build that relied on such a claim is
   refused now, with values that break it.
+- Fixed: natively, a record that extends a variable, `type alias Tables a = {
+  a | zed : Int }`, was read wrongly where the alias is used at another name,
+  `Tables c`, or at an open record, `Tables { b | code : Int }`, and so was
+  one held by a type, `type Box r = Box { r | zed : Int }` used at `Box k`. The
+  program gave a wrong answer, with no error, in 0.1.0 and 0.1.1 too.
+- Fixed: natively, a function defined in a `let` and used at two types, an `Int`
+  and a `Float` say, inside the function handed to `Array.foldl`, `Dict.foldl`
+  or another loop crashed the program or gave a wrong answer, in 0.1.0
+  and 0.1.1 too.
 - The refinement checker knows that a `@measure` which adds up sizes, such as
   the bytes in a list of `Bytes`, is at least 0.
 - `Bytes.slice`, `Bytes.empty` and `Bytes.flatten` promise how long their

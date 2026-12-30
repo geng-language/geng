@@ -7755,3 +7755,134 @@ the compiler:
   beelink1's is that run's.
 - **`wire`**: the generated codec reads 1,433 modules in one process, and
   passed its 900 s. It has an hour.
+
+## SH101 · A record that extends a variable extends what it becomes (2026-12-30, on gmktec7)
+
+**Native programs computed wrong answers**, in 0.1.0, 0.1.1 and on `main`. Of
+`type alias Tables a = { a | beans : Array Int, zed : Int }`, a function that
+takes a `Tables c`, or a `Tables { b | code : Int }`, read the wrong memory:
+`-673185779` for `8,107,10`. node and the BEAM find a field by its name and are
+right, and nene saw the JVM, whose backend is on its own branch, stop with a
+`ClassCastException`. nene found it. It is no fault of the compiler in Geng:
+the one in Haskell had it.
+
+**The cause.** Putting types for variables replaced a variable, and left a
+record's row, the `a` of `{ a | ... }`, as it was. The annotation's type then
+names a row that its quantifier does not bind. `Mono`, which copies a function
+for each layout of its records, finds nothing for the row and closes the record
+at the fields it can see, so the record is laid out as `{ beans, zed }` and
+handed one of five fields.
+
+**Dgmk150: one rule, `Core.extended`, for a record's row in every substitution.**
+A row that is one of the variables is renamed, or is the fields and the row of
+the record it stands for. The same omission was in three places of the front
+end (an alias expanded for lowering, for canonical types and for the solver's
+errors; the first and the last were copies and are one function now) and in
+seven of Core's: lowering's patterns, `Specialize`, `Case`, `InPlace`, the
+ownership checker, and both backends' lookups. `FoldSpec`'s, which `Mono` uses,
+was right, and is the rule.
+
+**A second cause, in `Mono`.** `type Box r = Box { r | beans : Array Int, zed :
+Int }` at `Box k` was wrong after the first fix. `Mono` keys a variable by the
+record's layout when it is a row, and it was one only where a record in the
+type extends it; in `Box k -> String` none does, so `k` was a pointer like any
+other. A datatype's parameter that is the rest of a record in one of its
+constructors is one now (`rowParams`), through other datatypes and through
+itself.
+
+**What would have shown it** is §SH102. `GENG_MONO_STRICT` holds `Mono` to
+leaving no variable, and a row closed too early is no variable.
+
+**Held by** `corpus/accept/extensible-aliases`, whose records have fields on both
+sides of the alias's own: an alias at its own name, another's, an open record,
+a closed one, an alias of an alias, two at once, a datatype, one inside another
+that is recursive, and an update.
+
+## SH102 · A value's layout is checked after `Mono`, and random programs look for more (2026-12-30, on gmktec7)
+
+§SH101's defect is one of a class. From `Mono` on a type is a layout: the C
+backend reads a field at the offset the type gives and passes a value in the
+register it asks for. A type that is wrong there is a wrong answer with no
+error, and node and the BEAM, which nearly every test runs on, are right. Two
+things look for the class now.
+
+**Dgmk152: `Geng.Pass.Layout`, under `GENG_CORE_LINT`.** After `Mono` and each
+pass that follows it, a value's type must have the layout of the place it goes
+to: an argument and its parameter, a definition and its uses, a branch and its
+`when`, a constructor's argument and its field, a pattern and what it matches, a
+jump and its join; and a field read, written or matched must be one its record
+has. Only definitions that something calls are read, since `Mono` leaves the ones
+it copied as they were. `core-golden` runs it on every accept case.
+
+- A type variable that is left is a pointer: a definition whose variables all
+  are is its own copy.
+- `{}` inside a type may be what nothing determines, as in `[]`. It goes to a
+  place of anything, and only a `{}`, or a copy made for any pointer, comes to a
+  place of it. A first version let it agree with everything both ways.
+- A datatype's parameter that is the rest of a record must be a record written
+  out. Without this one of eight random programs passed the check and printed a
+  wrong answer, with the second fix of §SH101 taken out.
+- An extern whose type has variables is not compared with it: it has no copies.
+
+**A rule that was tried and dropped:** that a definition's body names no row
+variable that its type, or one around it, does not. It refused the first cause of
+§SH101 as lowered, and it refused the compiler's own `asked Nothing`, a `Maybe`
+of a record of which nothing says what else it has, and no value either.
+
+**The lint had never been run on a program the size of the compiler.** Its
+older rule, that no binder shadows one in scope, refused two definitions there
+after `Float`, which lets a name it moves out shadow one that is read no more
+(`pre-m3-js.md` §JS2). The rule is asked up to `Float` now, and
+`corpus/accept/let-names-in-siblings` holds what the later passes do with such
+names.
+
+**Random programs, `fuzz.py`'s part `layout`** (`fuzz_layout.py`, Dgmk152). A
+program declares aliases and types that extend a variable, aliases of aliases
+and types inside types, and functions that take one at any name or at an open
+record and hand it on: through a closure, `Maybe`, `Array`, `Dict`, a recursive
+type, an update, a local function, another of the program's. Its fields are of
+eleven types of every width. It must print natively what it prints on node, and
+is built with the check on.
+
+**Measured.** Eight programs of twelve functions, each function called three
+times: with 0.1.1, two did not compile and six printed something else or
+crashed; with either fix of §SH101 taken out, the check refuses all eight; with
+§SH103's taken out, four. With all of them in, 55 programs of 24 functions, in
+120 s with five jobs, print the same. The check says nothing of the 290 cases of
+`core-golden`, of the compiler built by itself, or of puritty's application, 96
+modules, and says nothing of that one without §SH103's fix either, so that
+defect was never in it.
+
+## SH103 · A generic function a loop's callback captures is captured once for each type (2026-12-30, on gmktec7)
+
+**A crash, or a wrong answer, from ordinary code**, in 0.1.0, 0.1.1 and on
+`main`, only natively:
+
+```elm
+let
+    choose a b = if flip then b else a
+in
+Array.foldl (\n acc -> { i = choose (acc.i + n) acc.i, f = choose (acc.f + 0.5) acc.f }) start items
+```
+
+`FoldSpec` copies a loop for the function it is handed, and what that function
+captures becomes a parameter of the copy. `choose` is one name and is used at
+`Int` and at `Float`; a parameter has one type, and was given the first. `Mono`
+then made the copy of `choose` for an `Int` and called it with a `Float`, which is
+handed over in another register. One that reads a field of two kinds of record
+reads both at the first's offset. Where every type is a pointer nothing went
+wrong, so the compiler's own code, which does it in `Geng.Own.Check`, was right.
+
+**Dgmk153: a capture is a name at a type.** `FoldSpec.apart` gives a name used
+at several types a name for each before the copy is made, and the caller hands
+it over once for each. One used at one type is as it was.
+
+**`Geng.Pass.Layout` found it** (§SH102), in the compiler's own code and once its
+rule for `{}` was made one way only. It found one more wrong type, which no
+program is known to read: a local whose quantifier names a variable that the
+definition around it has a type for (`corpus/accept/let-rec-generalize`) was
+typed as returning `{}` where it returns an `Int`. `Mono` types it as it judges
+it now.
+
+**Held by** `corpus/accept/captured-generic`, and by `fuzz_layout.py`, whose
+programs do this too.

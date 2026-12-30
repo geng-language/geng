@@ -38,7 +38,27 @@ dealiasHelp table tipe =
             Dict.get x table |> Maybe.withDefault tipe
 
         Can.TRecord r ->
-            Can.TRecord { fields = Array.map (\f -> { key = f.key, value = { order = f.value.order, type_ = dealiasHelp table f.value.type_ } }) r.fields, extension = r.extension }
+            let
+                own =
+                    Array.map (\f -> { key = f.key, value = { order = f.value.order, type_ = dealiasHelp table f.value.type_ } }) r.fields
+            in
+            -- a record that extends a variable the table names extends what it
+            -- became, as `Geng.Solve.Type.substitute` has it
+            when Maybe.map iteratedDealias (Maybe.andThen (\x -> Dict.get x table) r.extension) is
+                Just (Can.TRecord more) ->
+                    Can.TRecord
+                        { fields =
+                            Array.keepIf (\f -> not (Array.any (\m -> m.key == f.key) more.fields)) own
+                                ++ Array.map (\f -> { key = f.key, value = { order = f.value.order + Array.length own, type_ = f.value.type_ } }) more.fields
+                                |> Array.sortBy .key
+                        , extension = more.extension
+                        }
+
+                Just (Can.TVar x) ->
+                    Can.TRecord { fields = own, extension = Just x }
+
+                _ ->
+                    Can.TRecord { fields = own, extension = r.extension }
 
         Can.TAlias a ->
             Can.TAlias { home = a.home, name = a.name, args = Array.map (\arg -> { name = arg.name, type_ = dealiasHelp table arg.type_ }) a.args, aliasType = a.aliasType }

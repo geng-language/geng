@@ -31,8 +31,8 @@ module Case
   nested
   raced
 
-foldlHelp$q101$tr : (Basics.Int, Dict.Dict String.String Basics.Int, Array.Array Basics.Int, Basics.Int, Basics.Int -> Dict.Dict String.String Basics.Int)
-foldlHelp$q101$tr =
+foldlHelp$q112$tr : (Basics.Int, Dict.Dict String.String Basics.Int, Array.Array Basics.Int, Basics.Int, Basics.Int -> Dict.Dict String.String Basics.Int)
+foldlHelp$q112$tr =
   \$owner, acc, array, index, len ->
     join
       $t0 =
@@ -48,17 +48,17 @@ foldlHelp$q101$tr =
             of
               Basics.True#0 ->
                 let
-                  $q104 =
+                  $q115 =
                     prim arr_get
                       array
                       index
-                  $q105 =
+                  $q116 =
                     acc
                   $n1 =
                     let
                       $m0 =
                         prim i32_lt
-                          $q104
+                          $q115
                           0i32
                     in
                       case
@@ -69,7 +69,7 @@ foldlHelp$q101$tr =
                             $n0 =
                               app
                                 String.intDigits
-                                $q104
+                                $q115
                           in
                             prim str_append_uu
                               "-"
@@ -78,7 +78,7 @@ foldlHelp$q101$tr =
                           app
                             String.intDigits
                             prim i32_neg
-                              $q104
+                              $q115
 
                   $n2 =
                     prim str_append_uu
@@ -86,16 +86,16 @@ foldlHelp$q101$tr =
                       $n1
                   $n3 =
                     prim i32_mul
-                      $q104
-                      $q104
+                      $q115
+                      $q115
                   $n4 =
                     app
                       Dict.setHelpT$sc3f66a44$kI4
                       $owner
                       $n2
                       $n3
-                      $q105
-                  $q106 =
+                      $q116
+                  $q117 =
                     join
                       $j1 =
                         $n4
@@ -130,16 +130,16 @@ foldlHelp$q101$tr =
                         _ ->
                           jump $j1
 
-                  $q107 =
+                  $q118 =
                     prim i32_add
                       index
                       1i32
                 in
                   jump $t0
                     $owner
-                    $q106
+                    $q117
                     array
-                    $q107
+                    $q118
                     len
               Basics.False#1 ->
                 acc
@@ -152,11 +152,11 @@ foldlHelp$q101$tr =
         index
         len
 
-foldlHelp$q101 : (Dict.Dict String.String Basics.Int, Array.Array Basics.Int, Basics.Int, Basics.Int -> Dict.Dict String.String Basics.Int)
-foldlHelp$q101 =
+foldlHelp$q112 : (Dict.Dict String.String Basics.Int, Array.Array Basics.Int, Basics.Int, Basics.Int -> Dict.Dict String.String Basics.Int)
+foldlHelp$q112 =
   \acc, array, index, len ->
     app
-      Case.foldlHelp$q101$tr
+      Case.foldlHelp$q112$tr
       prim dict_owner
         record
       acc
@@ -164,8 +164,8 @@ foldlHelp$q101 =
       index
       len
 
-foldlHelp$q112 : (Basics.Int, Array.Array Basics.Int, Basics.Int, Basics.Int -> Basics.Int)
-foldlHelp$q112 =
+foldlHelp$q123 : (Basics.Int, Array.Array Basics.Int, Basics.Int, Basics.Int -> Basics.Int)
+foldlHelp$q123 =
   \acc, array, index, len ->
     join
       $t0 =
@@ -412,21 +412,21 @@ run =
                                         gate
                     in
                       let
-                        $q99 =
+                        $q110 =
                           app
                             Array.range
                             1i32
                             1000i32
                         $n4 =
                           prim arr_length
-                            $q99
+                            $q110
                         table =
                           app
-                            Case.foldlHelp$q101$tr
+                            Case.foldlHelp$q112$tr
                             prim dict_owner
                               record
                             Dict.RBEmpty_gren_builtin#1
-                            $q99
+                            $q110
                             0i32
                             $n4
                         look =
@@ -477,17 +477,17 @@ run =
                                       $n8
                                       prim tr_new
                                         $n8
-                                  $q110 =
+                                  $q121 =
                                     prim tr_to_array
                                       $n9
                                   $ftotal =
                                     app
-                                      Case.foldlHelp$q112
+                                      Case.foldlHelp$q123
                                       0i32
-                                      $q110
+                                      $q121
                                       0i32
                                       prim arr_length
-                                        $q110
+                                        $q121
                                 in
                                   let
                                     $ffound =

@@ -487,7 +487,11 @@ substitute subst type_ =
             Core.tFun { args = Array.map (substitute subst) f.args, result = substitute subst f.result }
 
         Core.TRecord r ->
-            Core.tRecord { fields = Array.map (\f -> { f | type_ = substitute subst f.type_ }) r.fields, row = r.row, alias = r.alias }
+            let
+                more =
+                    Core.extended (\v -> Dict.get v subst) { fields = Array.map (\f -> { f | type_ = substitute subst f.type_ }) r.fields, row = r.row }
+            in
+            Core.tRecord { fields = more.fields, row = more.row, alias = r.alias }
 
         Core.TForall f ->
             Core.tForall { vars = f.vars, constraints = f.constraints, body = substitute subst f.body }
