@@ -10,7 +10,8 @@ loser's piece goes back to the handle, and the next read answers it.
   - Three reads raced: two losers' pieces go back in the order they were
     read.
   - A read raced against a timer of 0 ms, which may win.
-  - Two reads of a terminal raced while `cat` writes 300,000 bytes to it.
+  - Two reads of a child's pipe raced while `cat` writes the file to it. The
+    same on a terminal is `os-race-give-back-terminal`.
   - A seek from where the handle is, after a race in which both reads took
     a piece: it counts from the end of the piece the program has, not from
     where the descriptor is.
@@ -70,7 +71,7 @@ rows fs cp dir =
                 [ row "two reads raced" (fromFile fs path (\h -> [ read h ]))
                 , row "three reads raced" (fromFile fs path (\h -> [ read h, read h ]))
                 , row "a read raced against a timer" (fromFile fs path (\_ -> [ Sleep.sleep 0 |> Task.map (\_ -> Timer) ]))
-                , row "two reads of a terminal raced" (fromTerminal cp path)
+                , row "two reads of a child's pipe raced" (fromChild cp path)
                 , row "a seek after a race" (seekAfter fs path)
                 ]
                     |> Task.sequence
@@ -134,27 +135,18 @@ fromFile fs path others =
     File.withHandle fs ForRead path (\h -> raceToEnd h others content)
 
 
-{-| `cat` writes the file to a terminal; the terminal writes each `\n` as
-`\r\n`, so that is what arrives. -}
-fromTerminal : Process.Permission -> Path -> Task Error String
-fromTerminal cp path =
-    Process.spawn cp "cat" [ Path.toString path ] (Process.defaultSpawnOptions (Terminal { columns = 80, rows = 24, widthInPixels = 0, heightInPixels = 0, utf8 = True }))
+fromChild : Process.Permission -> Path -> Task Error String
+fromChild cp path =
+    Process.spawn cp "cat" [ Path.toString path ] (Process.defaultSpawnOptions External)
         |> Task.andThen
             (\child ->
-                when Process.terminal child is
+                when Process.pipes child is
                     Nothing ->
-                        Task.succeed "no terminal"
+                        Task.succeed "no pipes"
 
-                    Just terminal ->
-                        raceToEnd (Process.terminalHandle terminal) (\h -> [ read h ]) onTerminal
+                    Just io ->
+                        raceToEnd io.output (\h -> [ read h ]) content
             )
-
-
-onTerminal : Bytes
-onTerminal =
-    Array.initialize 36364 0 (\i -> "row " ++ String.padLeft 6 '0' (String.fromInt i) ++ "\r\n")
-        |> String.join ""
-        |> Bytes.fromString
 
 
 {-| Both reads take a piece of 65,536 bytes; one is the program's, the

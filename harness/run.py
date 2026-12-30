@@ -1603,7 +1603,9 @@ class GengC(GengJs):
             # `deep-stack`: D489's 1 GiB stack holds D331's floor for a
             # recursion without a tail call, ten million deep, which node's
             # does not (`accept/recursion-ten-million`).
-        } | {"os", "deep-stack", "posix"}
+            # `signal-masks`: D895's two threads and what each blocks, which
+            # Java's runtime has not (`accept/os-signal-masks`).
+        } | {"os", "deep-stack", "posix", "signal-masks"}
 
     def manifest(
         self,
@@ -1673,7 +1675,7 @@ class GengJvm(GengC):
         self.description = "the geng fork, Core written as class files by a Geng backend -> a JAR -> Java 21"
         # `os` stays: a case whose program imports it is refused, and one that
         # only runs as an application of the machine's is not.
-        self.features = self.features | {"extern-java"}
+        self.features = self.features - {"signal-masks"} | {"extern-java"}
 
     def manifest(
         self,

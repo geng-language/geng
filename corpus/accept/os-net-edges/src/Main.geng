@@ -1,0 +1,185 @@
+module Main exposing (main)
+
+{-| What a connection does at its edges: a peer that does not read, one that is
+gone, closes under what waits, accepts that lose, ports that are taken. The
+numbers of a full connection are the system's, so it says only what holds.
+What a name that is not one gives is the machine's resolver's, and is not here.
+-}
+
+import Bytes exposing (Bytes)
+import Console
+import Os.Error exposing (Error)
+import Os.Net as Net
+import Process
+import Task exposing (Task)
+
+
+line : String -> Task x {}
+line s =
+    Console.write (s ++ "\n")
+
+
+kind : Task Error String -> Task x String
+kind task =
+    task |> Task.onError (\e -> Task.succeed (Os.Error.kindToString e.kind ++ ", " ++ e.detail))
+
+
+row : String -> Task Error String -> Task x {}
+row name task =
+    kind task |> Task.andThen (\s -> line (name ++ ": " ++ s))
+
+
+block : Bytes
+block =
+    Bytes.fromString (String.repeat 100000 "x")
+
+
+pair : Net.Permission -> Net.Listener -> Int -> Task Error { server : Net.Socket, client : Net.Socket }
+pair perm listener port =
+    Net.connect perm { host = "127.0.0.1", port = port }
+        |> Task.andThen (\client -> Net.accept listener |> Task.map (\server -> { server = server, client = client }))
+
+
+{-| Until the connection takes no more. -}
+fill : Net.Socket -> Int -> Task Error Int
+fill socket sent =
+    Net.writeSome block socket
+        |> Task.andThen
+            (\n ->
+                if n == 0 then
+                    Task.succeed sent
+
+                else
+                    fill socket (sent + n)
+            )
+
+
+drain : Net.Socket -> Int -> Task Error Int
+drain socket left =
+    if left <= 0 then
+        Task.succeed left
+
+    else
+        Net.read socket |> Task.andThen (\b -> drain socket (left - Bytes.length b))
+
+
+within : Float -> Task Error String -> Task Error String
+within ms task =
+    Task.race task [ Process.sleep ms |> Task.map (\_ -> "waits") ]
+
+
+full : { server : Net.Socket, client : Net.Socket } -> Task Error String
+full p =
+    fill p.client 0
+        |> Task.andThen
+            (\sent ->
+                within 50 (Net.writable p.client |> Task.map (\_ -> "writable"))
+                    |> Task.andThen
+                        (\before ->
+                            within 50 (Net.write (Bytes.fromString "y") p.client |> Task.map (\_ -> "written"))
+                                |> Task.andThen
+                                    (\write ->
+                                        Task.concurrent
+                                            [ drain p.server sent |> Task.map (\left -> "left " ++ String.fromInt left)
+                                            , Net.writable p.client |> Task.map (\_ -> "then writable")
+                                            ]
+                                            |> Task.map (\r -> String.join ", " ([ before, write ] ++ r))
+                                    )
+                        )
+            )
+
+
+main : Task Never {}
+main =
+    Net.initialize
+        |> Task.andThen
+            (\perm ->
+                Net.listen perm { host = "127.0.0.1", port = 0 }
+                    |> Task.andThen (\l -> Net.listenerPort l |> Task.map (\port -> { l = l, port = port }))
+                    |> Task.andThen
+                        (\at ->
+                            let
+                                paired f =
+                                    pair perm at.l at.port |> Task.andThen f
+
+                                failing name task =
+                                    row name (task |> Task.map (\_ -> "worked"))
+                            in
+                            row "a full connection" (paired full)
+                                |> Task.andThen
+                                    (\_ ->
+                                        row "closed under a read and a write"
+                                            (paired
+                                                (\p ->
+                                                    fill p.client 0
+                                                        |> Task.andThen
+                                                            (\_ ->
+                                                                Task.concurrent
+                                                                    [ kind (Net.read p.client |> Task.map (\_ -> "read"))
+                                                                    , kind (Net.write block p.client |> Task.map (\_ -> "written"))
+                                                                    , kind (Net.writable p.client |> Task.map (\_ -> "writable"))
+                                                                    , Process.sleep 20 |> Task.andThen (\_ -> kind (Net.close p.client |> Task.map (\_ -> "closed")))
+                                                                    ]
+                                                            )
+                                                        |> Task.map (String.join "; ")
+                                                )
+                                            )
+                                    )
+                                |> Task.andThen (\_ -> failing "closed twice" (paired (\p -> Net.close p.client |> Task.andThen (\_ -> Net.close p.client))))
+                                |> Task.andThen
+                                    (\_ ->
+                                        row "a peer that closed with bytes unread"
+                                            (paired
+                                                (\p ->
+                                                    Net.write block p.client
+                                                        |> Task.andThen (\_ -> Process.sleep 20)
+                                                        |> Task.andThen (\_ -> Net.close p.server)
+                                                        |> Task.andThen (\_ -> Process.sleep 20)
+                                                        |> Task.andThen (\_ -> kind (Net.read p.client |> Task.map (\b -> String.fromInt (Bytes.length b))))
+                                                        |> Task.andThen (\r -> kind (Net.write block p.client |> Task.map (\_ -> "written")) |> Task.map (\w -> r ++ "; " ++ w))
+                                                )
+                                            )
+                                    )
+                                |> Task.andThen
+                                    (\_ ->
+                                        row "an accept that lost, then one that did not"
+                                            (within 20 (Net.accept at.l |> Task.map (\_ -> "accepted"))
+                                                |> Task.andThen (\r -> paired (\p -> Net.write (Bytes.fromString "hi") p.client |> Task.andThen (\_ -> Net.read p.server)) |> Task.map (\b -> r ++ ", " ++ Bytes.toStringLossy b))
+                                            )
+                                    )
+                                |> Task.andThen
+                                    (\_ ->
+                                        row "two hundred at once"
+                                            (Task.concurrent
+                                                (Array.initialize 200 0
+                                                    (\k ->
+                                                        Task.concurrent
+                                                            [ Net.accept at.l |> Task.andThen (\s -> Net.read s |> Task.andThen (\b -> Net.write b s) |> Task.andThen (\_ -> Net.close s) |> Task.map (\_ -> 0))
+                                                            , Net.connect perm { host = "127.0.0.1", port = at.port }
+                                                                |> Task.andThen (\c -> Net.write (Bytes.fromString (String.fromInt k)) c |> Task.andThen (\_ -> Net.read c) |> Task.andThen (\b -> Net.close c |> Task.map (\_ -> if Bytes.toStringLossy b == String.fromInt k then 1 else 0)))
+                                                            ]
+                                                            |> Task.map (Array.foldl (+) 0)
+                                                    )
+                                                )
+                                                |> Task.map (\all -> String.fromInt (Array.foldl (+) 0 all) ++ " answered")
+                                            )
+                                    )
+                                |> Task.andThen (\_ -> failing "a port that is taken" (Net.listen perm { host = "127.0.0.1", port = at.port }))
+                                |> Task.andThen (\_ -> failing "an address of another machine" (Net.listen perm { host = "192.0.2.1", port = 0 }))
+                                |> Task.andThen (\_ -> failing "a name with a NUL" (Net.connect perm { host = "a\u{0000}b", port = 1 }))
+                                |> Task.andThen (\_ -> failing "refused" (Net.connect perm { host = "::1", port = 1 }))
+                                |> Task.andThen
+                                    (\_ ->
+                                        row "a listener closed under an accept, and its port again"
+                                            (Task.concurrent
+                                                [ kind (Net.accept at.l |> Task.map (\_ -> "accepted"))
+                                                , Process.sleep 20 |> Task.andThen (\_ -> kind (Net.closeListener at.l |> Task.andThen (\_ -> Net.listen perm { host = "127.0.0.1", port = at.port }) |> Task.andThen Net.closeListener |> Task.map (\_ -> "listens again")))
+                                                ]
+                                                |> Task.map (String.join "; ")
+                                            )
+                                    )
+                                |> Task.andThen (\_ -> failing "an accept after the close" (Net.accept at.l))
+                                |> Task.andThen (\_ -> failing "its port after the close" (Net.listenerPort at.l))
+                        )
+                    |> Task.onError (\e -> line ("failed: " ++ Os.Error.toString e))
+            )

@@ -4,12 +4,17 @@ import geng.Task;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
+import java.net.ConnectException;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.NoRouteToHostException;
 import java.net.URI;
 import java.nio.ByteBuffer;
 import java.nio.channels.ClosedChannelException;
 import java.nio.channels.FileChannel;
 import java.nio.channels.NonReadableChannelException;
 import java.nio.channels.NonWritableChannelException;
+import java.nio.channels.SocketChannel;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
@@ -34,7 +39,7 @@ public final class Row {
 
   // Os.Error.ErrorKind's constructors, in order.
   static final int NOT_FOUND = 0, PERMISSION_DENIED = 1, ALREADY_EXISTS = 2, NOT_A_DIRECTORY = 3, IS_A_DIRECTORY = 4, DIRECTORY_NOT_EMPTY = 5,
-    STORAGE_FULL = 6, INVALID_PATH = 7, OTHER = 12;
+    STORAGE_FULL = 6, INVALID_PATH = 7, CONNECTION_REFUSED = 8, CONNECTION_RESET = 9, TIMED_OUT = 10, UNREACHABLE = 11, OTHER = 12;
   /** Left to a handle, which waits without holding the program: Os.File.streamCode. */
   static final int STREAM = -6;
   /** Added to a code about the second of two paths. */
@@ -83,7 +88,13 @@ public final class Row {
     if (e instanceof ClosedChannelException || e instanceof NonReadableChannelException || e instanceof NonWritableChannelException) return badHandle();
     String text = e instanceof FileSystemException ? ((FileSystemException) e).getReason() : e.getMessage();
     if (text == null) return new Failed(OTHER, e.getClass().getSimpleName());
-    return new Failed(Words.kind(text), text);
+    // Java's own words for what a read says.
+    if (text.equals("Connection reset")) text = "Connection reset by peer";
+    int kind = Words.kind(text);
+    if (kind == OTHER && e instanceof NoRouteToHostException) kind = UNREACHABLE;
+    // A connect's failures of this class are a refusal, which another language's words were asked for, and the end of the wait.
+    if (kind == OTHER && e instanceof ConnectException && !Words.known(text)) kind = TIMED_OUT;
+    return new Failed(kind, text);
   }
 
   /** The kinds Java says only in the C library's words. English is known; another language's are asked for, by failing on purpose. */
@@ -100,9 +111,17 @@ public final class Row {
       KNOWN.put("Disk quota exceeded", STORAGE_FULL);
       KNOWN.put("File name too long", INVALID_PATH);
       KNOWN.put("Too many levels of symbolic links", INVALID_PATH);
+      KNOWN.put("Connection refused", CONNECTION_REFUSED);
+      KNOWN.put("Connection reset by peer", CONNECTION_RESET);
+      KNOWN.put("Software caused connection abort", CONNECTION_RESET);
+      KNOWN.put("Connection timed out", TIMED_OUT);
+      KNOWN.put("No route to host", UNREACHABLE);
+      KNOWN.put("Network is unreachable", UNREACHABLE);
+      KNOWN.put("Network is down", UNREACHABLE);
       for (String other : OTHERS) KNOWN.put(other, OTHER);
     }
     private static boolean asked;
+    static synchronized boolean known(String text) { return KNOWN.containsKey(text); }
     static synchronized int kind(String text) {
       // Java's own addition to ELOOP's words.
       if (text.contains("or unable to access attributes of symbolic link")) return INVALID_PATH;
@@ -113,9 +132,21 @@ public final class Row {
         ask(IS_A_DIRECTORY, "/", false);
         ask(INVALID_PATH, "/" + "x".repeat(5000), false);
         ask(STORAGE_FULL, "/dev/full", true);
+        refusal();
         known = KNOWN.get(text);
       }
       return known == null ? OTHER : known;
+    }
+    /** A port that is taken and not listened at refuses. */
+    private static void refusal() {
+      try (SocketChannel taken = SocketChannel.open(); SocketChannel c = SocketChannel.open()) {
+        taken.bind(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0));
+        c.connect(taken.getLocalAddress());
+      } catch (ConnectException e) {
+        if (e.getMessage() != null) KNOWN.putIfAbsent(e.getMessage(), CONNECTION_REFUSED);
+      } catch (IOException e) {
+        // No loopback to ask.
+      }
     }
     private static void ask(int kind, String path, boolean write) {
       try (FileChannel c = FileChannel.open(Path.of(path), StandardOpenOption.WRITE)) {

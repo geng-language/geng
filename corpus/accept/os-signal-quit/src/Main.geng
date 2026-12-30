@@ -1,0 +1,42 @@
+module Main exposing (main)
+
+{-| `Os.Signal` and `Quit`, which Java keeps for itself (`m6-jvm.md` §JV26). A
+listen that fails takes nothing: `Terminate`, asked for with it, still ends
+the program there, where natively it arrives.
+-}
+
+import Console
+import Os.Error
+import Os.Process as Process
+import Os.Signal as Signal exposing (Signal(..))
+import Source
+import Task exposing (Task)
+
+
+line : String -> Task x {}
+line s =
+    Console.write (s ++ "\n")
+
+
+main : Task Never {}
+main =
+    Task.map3 (\p s events -> { process = p, signal = s, events = events }) Process.initialize Signal.initialize Source.new
+        |> Task.andThen
+            (\r ->
+                let
+                    send name =
+                        Process.run r.process "sh" [ "-c", "kill -" ++ name ++ " $PPID" ] Process.defaultRunOptions
+                            |> Task.map (\_ -> {})
+                            |> Task.onError (\_ -> line "the shell failed")
+                in
+                Signal.listen r.signal [ Terminate, Quit ] r.events identity
+                    |> Task.map (\_ -> "listening")
+                    |> Task.onError (\e -> Task.succeed (Os.Error.kindToString e.kind ++ ": " ++ e.detail))
+                    |> Task.andThen line
+                    |> Task.andThen (\_ -> send "TERM")
+                    |> Task.andThen (\_ -> Source.next r.events)
+                    |> Task.andThen (\_ -> line "SIGTERM arrived")
+                    |> Task.andThen (\_ -> send "QUIT")
+                    |> Task.andThen (\_ -> Source.next r.events)
+                    |> Task.andThen (\_ -> line "SIGQUIT arrived")
+            )

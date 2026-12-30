@@ -1,0 +1,70 @@
+module Main exposing (main)
+
+{-| `Os.Signal`'s threads (`m4-puritty.md` §VA5, D895, D896): the program's two,
+`geng_main`'s and the program's, both block `SIGUSR1` while it is listened for,
+and only `geng_main`'s after. They are native's, so the case needs
+`signal-masks`; `os-signal` has what a signal does.
+-}
+
+import Bytes exposing (Bytes)
+import Console
+import Os.Error
+import Os.Process as Process
+import Os.Signal as Signal exposing (Signal(..))
+import Source
+import Task exposing (Task)
+
+
+text : Bytes -> String
+text bytes =
+    Bytes.toString bytes |> Maybe.withDefault "<not UTF-8>" |> String.trim
+
+
+shell : Process.Permission -> String -> Task Never String
+shell permission script =
+    Process.run permission "sh" [ "-c", script ] Process.defaultRunOptions
+        |> Task.map (\ok -> text ok.stdout)
+        |> Task.onError (\_ -> Task.succeed "the shell failed")
+
+
+line : String -> Task Never {}
+line s =
+    Console.write (s ++ "\n")
+
+
+{-| How many of the program's threads block `SIGUSR1`, bit 9 of each
+thread's `SigBlk`.
+
+Read once the program's thread is out of `posix_spawn`, which blocks every
+signal around its clone and restores the mask only after this shell has
+`exec`'d: under load the shell can read that mask, `SIGUSR1` with the rest
+(`m4-puritty.md` §VA5.5). A thread in that window blocks `SIGSEGV`, bit 10,
+which neither of the program's threads otherwise does, so the shell waits
+for no thread to block it.
+
+Only the mask's last four hex digits, signals 1 to 16, are read: `dash`
+reads a whole mask past `7fffffffffffffff` as `7fffffffffffffff`, every bit
+set.
+-}
+blockingUsr1 : String
+blockingUsr1 =
+    "while :; do n=0; b=0; s=0; for t in /proc/$PPID/task/*; do m=$(awk '/^SigBlk/ {print substr($2, 13)}' $t/status); n=$((n + 1)); b=$((b + (0x$m >> 9 & 1))); s=$((s + (0x$m >> 10 & 1))); done; [ $s = 0 ] && break; sleep 0.01; done; echo \"$b of $n\""
+
+
+main : Task Never {}
+main =
+    Task.map3 (\p s events -> { process = p, signal = s, events = events }) Process.initialize Signal.initialize Source.new
+        |> Task.andThen
+            (\r ->
+                Signal.listen r.signal [ User1 ] r.events identity
+                    |> Task.andThen
+                        (\listener ->
+                            shell r.process blockingUsr1
+                                |> Task.andThen (\got -> line ("threads blocking SIGUSR1 while listening: " ++ got))
+                                |> Task.andThen (\_ -> Signal.stop listener)
+                                |> Task.andThen (\_ -> shell r.process blockingUsr1)
+                                |> Task.andThen (\got -> line ("threads blocking SIGUSR1 after stop: " ++ got))
+                                |> Task.mapError never
+                        )
+            )
+        |> Task.onError (\e -> line ("failed: " ++ Os.Error.toString e))

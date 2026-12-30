@@ -156,7 +156,7 @@ plugin, each a Java shell over a Geng-shaped class, and Ghidra's own
   both, from builds that need not agree. It is `m3-embed.md` §EM8's two
   libraries in one process. *Leaning: a library build puts every class it
   writes, the runtime's included, under a package named for the library.* An
-  application does not need to. Open, for step 6; Jenkins would never show it.
+  application does not need to. *Dnene276, §JV27.* Jenkins would never show it.
 - **An analyzer may look absent and be switched off.** Ghidra disables every
   analyzer but its own on a Java class file, which was the probe's first input.
 - **A project's path may hold no directory starting with a dot**, so a gate
@@ -295,7 +295,7 @@ Gilbert agreed with the survey's leanings.
 
 **Still open:** the Android SDK, for `android.jar` and an emulator, needs its
 license accepted by Gilbert, before step 7; and the class names of a library
-build (§JV4.1), before step 6.
+build (§JV4.1), before step 6: *answered by Dnene276, §JV27*.
 
 ## JV10 · Not measured
 
@@ -1129,7 +1129,126 @@ encoding has, each failed start with them, late output, sixty children at once. 
 found two mistakes in the `sh` route, a word that begins with a dash and a file that
 cannot be executed. **Not run**: Windows and macOS.
 
-**Next**: connections, then signals.
+## JV25 · `os` on Java: connections
+
+`Os.Net`'s rows. `Os.Net` itself is unchanged: it still races the addresses of a
+name (Happy Eyeballs) over the same small rows.
+
+- **Dnene273: connections never block, and one thread with one selector says when
+  they are ready.** The program's thread reads, writes and accepts, as native's does
+  with `poll`, so `writeSome` answers what the connection takes and a read that lost
+  gives its bytes back. A thread for each connection, as a pipe has (Dnene268), would
+  have made both an approximation.
+- **Dnene274: a close answers when the system has closed.** A channel a selector
+  knows is closed only at the selector's next turn: a listener's port was still taken
+  just after `close`. The selector's thread closes it and then answers.
+- Names are asked for on a thread. `os` tells Java to keep the system's order of a
+  name's addresses, where Java puts IPv4 first, and not to keep answers, where Java
+  keeps one for 30 s and a failure for 10. Java reads those once, so in a host that
+  has looked a name up already they are the host's.
+
+| on loopback, nene | native | Java |
+|---|---|---|
+| a round trip of a byte, of 10,000 | 3.5 µs | 14 µs |
+| 1 GB in writes of 1 MB | 108 ms | 186 ms |
+
+**Differs from native**: `limitUnsent` does nothing, as on Windows, since Java has no
+`TCP_NOTSENT_LOWAT`. What a failed lookup was is read from the C library's words, so
+in another language than English every one is `NotFound`. An address in brackets, and
+an empty name, which Java would take, are `NotFound` as natively.
+
+**Held by** `os-net`, `os-net-local`, and `os-net-edges`, new: a full connection, a
+close under what waits, a reset, a lost accept, two hundred at once, a port free
+again. By hand: a Unix socket's exchange with a server in Python. **Not held**: a
+connection timing out or unreachable, whose kinds are by Java's class and words.
+
+## JV26 · `os` on Java: signals
+
+`Os.Signal`'s rows, over `sun.misc.Signal` (Dnene261), called by reflection, since
+`javac` warns of its name and `geng make` would have shown nine warnings to every
+program with `os`. The handler, on a thread of Java's, posts the number.
+
+- **Dnene275: a signal Java keeps makes `listen` fail, naming it, as on Windows**, and
+  nothing is taken. `SIGQUIT` always is, since Java prints its threads for it, and
+  `SIGHUP`, `SIGINT` and `SIGTERM` are under `java -Xrs`. `Quit` is not marked
+  `@targets(native)`: what can be listened for depends on how `java` was started too,
+  so a program has that failure to handle anyway.
+
+**Differs from native**: a `SIGUSR2` nobody listens for does not end the program, as
+Java uses it for itself. Java starts a thread for each signal, so two different ones
+sent close together may arrive in either order.
+
+**Held by** `os-signal`, whose rows about native's two threads moved to
+`os-signal-masks`, and `os-signal-quit`, new, with a `divergence.txt`.
+`os-race-give-back` runs on Java too now, with a child's pipe where it had a terminal,
+which moved to `os-race-give-back-terminal`.
+
+`os` is complete on Java but for what it leaves out by marks, 19 of them: terminals,
+and §JV23's `tryLock`, `owner`, `handleMetadata` and `executable`.
+
+**Next**: step 6, plugins.
+
+## JV27 · Step 6 surveyed: a library for a Java host
+
+*Status: designed 2026-12-30, and 2 and 4 agreed by Gilbert the same day. Nothing is
+built.* `ghidra-geng` is the first user (Dnene259): Ghidra finds a Java class ending in `Analyzer`, and that class, a
+shell of a page (Dnene245), calls Geng for the work.
+
+### What was measured
+
+A program's JAR, `os-net-edges`'s, and small Java programs, on JDK 21, nene.
+
+| question | answer |
+|---|---|
+| can the runtime move to another package? | yes: the names in each class's constants were rewritten, 1,299 of them in 34 ms, and the program ran under `my.lib` with `-Xverify:all` |
+| what does a 1 GiB stack cost? | a new thread with one, started and joined, 26 µs, as one with 1 MB; work handed to one kept thread, 3.4 µs |
+| how deep does a host's thread go? | 18,000 to 59,000 small frames, against millions on Geng's own |
+| may several threads call in? | ropes and arrays are written for it (§JV12, §JV13), top-level values are **not**: `done_` is a plain field, so a thread could see it set and the value still null |
+
+### The design
+
+1. **A library is `runtime = "host"` with `target = "jvm"`**, D619's row for
+   another target: one module, no `main`, what it exposes is what Java calls, each
+   of one type, and the same refusals (D622, D623). `geng make Lib
+   --output=lib.jar`.
+2. **Dnene276: every class goes under a package the manifest has to name**,
+   `java-package = "org.example.lib"`: the module is `org.example.lib.Lib`, with a static method for
+   each export, and the runtime and the program's own classes are under
+   `org.example.lib.geng`. It answers §JV4.1's two extensions in one loader. A
+   package's own Java that names `geng.Task` is rewritten with the rest. No default:
+   a library with no name of its own is the fault to avoid.
+3. **Values cross as Dnene258 has them**, both ways and checked: numbers, `String`,
+   `byte[]`, arrays of those, functions. A record, a `Maybe` or a custom type is a
+   class of the library's with a method for each field and one that says which
+   constructor, as `m3-embed.md` §EM18 has in C. An analyzer's answer is an array of
+   records, so this is needed and not a refinement.
+4. **Dnene277: a call runs on a thread of Geng's with the 1 GiB stack, and the caller waits**,
+   as D615 has it on a stack of its own. Recursion that works in a program works in
+   a library. Several calls run at once, each on a thread, kept for the next. The
+   price is some microseconds a call, so a shell hands over a whole function's bytes
+   and not one byte at a time.
+5. **A crash is an exception the caller gets**, `GengException`, unchecked, with the
+   crash's text, and the library goes on. An exhausted stack or heap is one too.
+   Nothing calls `System.exit`.
+6. **No `Task` in an export**, as D620, so no scheduler runs in a host yet, and `os`
+   is not for a library. An analyzer needs none: Java reads the program and Geng
+   answers. Jenkins's build steps will want them.
+7. **The shell is the application's own Java**, `src/Ext/**/*.java`, compiled with
+   the library against `java-libraries = [ … ]`, a list of jars and directories, as
+   `erlang-libraries` is. For Ghidra those are its `lib` directories.
+
+The order: 1, 2 and 5 with scalars; 3's records; 7; then `ghidra-geng`'s first
+analyzer, on `/bin/true`'s place in the probe, headless, and a gate that calls the
+pure corpus from Java as `embed.py` does from C.
+
+The other way for 4 was the caller's own thread: nothing to pay for a small call, and
+a deep recursion throwing at a depth the host chose. A call from Geng back into Java,
+through a function an export was given, is then on Geng's thread and not the
+caller's, which a shell has to know: Swing, and a host that keeps things by thread,
+will notice.
+
+**To fix first**: `done_` becomes volatile, so that a top-level value one thread made
+is whole for another.
 
 Sources: [Ghidra 12.2](https://github.com/NationalSecurityAgency/ghidra/releases/tag/Ghidra_12.2_build),
 [Jenkins 2.555.1 changelog](https://www.jenkins.io/changelog/2.555.1/),

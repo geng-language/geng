@@ -81,7 +81,6 @@ with `ConnectionRefused`; one that cannot be reached with `Unreachable` or,
 after the system's own wait, `TimedOut`. When every address fails, the
 error is the last one's.
 -}
-@targets(native)
 connect : Permission -> { host : String, port : Int } -> Task Error Socket
 connect _ target =
     let
@@ -119,7 +118,6 @@ Only on POSIX: on Windows it fails with `Other`, since an agent or a
 server there listens on a named pipe, which [`Os.File.open`](Os.File#open)
 opens.
 -}
-@targets(native)
 connectLocal : Permission -> Path -> Task Error Socket
 connectLocal _ path =
     connectLocalExtern (Path.toBytes path)
@@ -131,7 +129,6 @@ connectLocal _ path =
 come; none once it has closed its side. A read that loses a race keeps
 what it had taken for the next, as a pipe's does.
 -}
-@targets(native)
 read : Socket -> Task Error Bytes
 read (Socket s) =
     readExtern s.handle
@@ -140,7 +137,6 @@ read (Socket s) =
 
 {-| Send every byte, waiting while the connection takes no more.
 -}
-@targets(native)
 write : Bytes -> Socket -> Task Error {}
 write bytes (Socket s) =
     writeExtern s.handle bytes
@@ -151,7 +147,6 @@ write bytes (Socket s) =
 0 when it takes none. It never waits: a loop keeps the rest and races
 [`writable`](#writable) beside its read.
 -}
-@targets(native)
 writeSome : Bytes -> Socket -> Task Error Int
 writeSome bytes (Socket s) =
     writeSomeExtern s.handle bytes
@@ -161,7 +156,6 @@ writeSome bytes (Socket s) =
 {-| Wait until the connection takes bytes again, at once if it does now. It
 takes nothing, so a race may cancel it and lose nothing.
 -}
-@targets(native)
 writable : Socket -> Task Error {}
 writable (Socket s) =
     writableExtern s.handle
@@ -176,9 +170,9 @@ beside a file, keeps the urgent ones from waiting behind the whole buffer,
 which on a busy link is tens of milliseconds.
 
 On Linux it is `TCP_NOTSENT_LOWAT`. On Windows it does nothing yet: the
-socket's writes wait as before (the register's item).
+socket's writes wait as before (the register's item). On Java it does nothing,
+since Java does not offer it.
 -}
-@targets(native)
 limitUnsent : Int -> Socket -> Task Error {}
 limitUnsent bytes (Socket s) =
     limitUnsentExtern s.handle bytes
@@ -187,7 +181,6 @@ limitUnsent bytes (Socket s) =
 
 {-| Close the connection. A read or a write after it fails.
 -}
-@targets(native)
 close : Socket -> Task Error {}
 close (Socket s) =
     closeExtern s.handle
@@ -209,7 +202,6 @@ the system chooses, which [`listenerPort`](#listenerPort) answers.
 `"127.0.0.1"` takes connections from this machine only, `"0.0.0.0"` from
 anywhere.
 -}
-@targets(native)
 listen : Permission -> { host : String, port : Int } -> Task Error Listener
 listen _ target =
     let
@@ -239,7 +231,6 @@ listen _ target =
 
 {-| The port the listener is at.
 -}
-@targets(native)
 listenerPort : Listener -> Task Error Int
 listenerPort (Listener l) =
     listenerPortExtern l.handle
@@ -249,7 +240,6 @@ listenerPort (Listener l) =
 {-| The next connection made to the listener, waiting until one is. An
 accept that loses a race keeps the connection it took for the next.
 -}
-@targets(native)
 accept : Listener -> Task Error Socket
 accept (Listener l) =
     acceptExtern l.handle
@@ -259,7 +249,6 @@ accept (Listener l) =
 
 {-| Stop listening. Connections already accepted stay open.
 -}
-@targets(native)
 closeListener : Listener -> Task Error {}
 closeListener (Listener l) =
     listenerCloseExtern l.handle
@@ -447,64 +436,80 @@ alternate these those done =
 
 
 @extern(c, "geng_os_net_connectLocal")
+@extern(java, "org.geng_lang.os.Net", "connectLocal")
 connectLocalExtern : Bytes -> Task Int Extern.Handle
 
 
 @extern(c, "geng_os_net_lookup")
+@extern(java, "org.geng_lang.os.Net", "lookup")
 lookupExtern : Bytes -> Task Int Bytes
 
 
 @extern(c, "geng_os_net_attempt")
+@extern(java, "org.geng_lang.os.Net", "attempt")
 attemptExtern : Bytes -> Int -> Task Int Extern.Handle
 
 
 @extern(c, "geng_os_net_attemptDone")
+@extern(java, "org.geng_lang.os.Net", "attemptDone")
 attemptDoneExtern : Extern.Handle -> Task Int {}
 
 
 @extern(c, "geng_os_net_attemptTake")
+@extern(java, "org.geng_lang.os.Net", "attemptTake")
 attemptTakeExtern : Extern.Handle -> Task Int Extern.Handle
 
 
 @extern(c, "geng_os_net_attemptClose")
+@extern(java, "org.geng_lang.os.Net", "attemptClose")
 attemptCloseExtern : Extern.Handle -> Task x {}
 
 
 @extern(c, "geng_os_net_listen")
+@extern(java, "org.geng_lang.os.Net", "listen")
 listenExtern : Bytes -> Int -> Task Int Extern.Handle
 
 
 @extern(c, "geng_os_net_listenerPort")
+@extern(java, "org.geng_lang.os.Net", "listenerPort")
 listenerPortExtern : Extern.Handle -> Task Int Int
 
 
 @extern(c, "geng_os_net_accept")
+@extern(java, "org.geng_lang.os.Net", "accept")
 acceptExtern : Extern.Handle -> Task Int Extern.Handle
 
 
 @extern(c, "geng_os_net_listenerClose")
+@extern(java, "org.geng_lang.os.Net", "listenerClose")
 listenerCloseExtern : Extern.Handle -> Task Int {}
 
 
 @extern(c, "geng_os_file_read")
+@extern(java, "org.geng_lang.os.Net", "read")
 readExtern : Extern.Handle -> Task Int Bytes
 
 
 @extern(c, "geng_os_file_write")
+@extern(java, "org.geng_lang.os.Net", "write")
 writeExtern : Extern.Handle -> Bytes -> Task Int {}
 
 
 @extern(c, "geng_os_file_writeSome")
+@extern(java, "org.geng_lang.os.Net", "writeSome")
 writeSomeExtern : Extern.Handle -> Bytes -> Task Int Int
 
 
 @extern(c, "geng_os_file_writable")
+@extern(java, "org.geng_lang.os.Net", "writable")
 writableExtern : Extern.Handle -> Task Int {}
 
 
 @extern(c, "geng_os_net_limitUnsent")
+@extern(java, "org.geng_lang.os.Net", "limitUnsent")
 limitUnsentExtern : Extern.Handle -> Int -> Task Int {}
 
 
 @extern(c, "geng_os_file_close")
+@extern(java, "org.geng_lang.os.Net", "close")
 closeExtern : Extern.Handle -> Task Int {}

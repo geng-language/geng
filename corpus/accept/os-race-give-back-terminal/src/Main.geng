@@ -1,0 +1,131 @@
+module Main exposing (main)
+
+{-| `os-race-give-back`'s row on a terminal, which Java has none of: two reads
+raced while `cat` writes 300,000 bytes to it, every byte once and in order
+(`m3-os.md` §OS28, D1045).
+-}
+
+import Bytes exposing (Bytes)
+import Console
+import Os.Directory
+import Os.Error exposing (Error)
+import Os.File as File
+import Os.Path as Path exposing (Path)
+import Os.Process as Process exposing (Connection(..))
+import Task exposing (Task)
+
+
+main : Task Never {}
+main =
+    File.initialize
+        |> Task.andThen
+            (\fs ->
+                Process.initialize
+                    |> Task.andThen
+                        (\cp ->
+                            Os.Directory.makeTemporary fs "geng-case-"
+                                |> Task.andThen (\dir -> rows fs cp dir |> Task.andThen (\_ -> Os.Directory.removeAll fs dir))
+                                |> Task.onError (\e -> Console.write ("could not set up: " ++ describe e ++ "\n"))
+                        )
+            )
+
+
+describe : Error -> String
+describe e =
+    Os.Error.kindToString e.kind ++ " in " ++ e.operation
+
+
+{-| 36,364 numbered lines of 11 bytes, so that a piece out of order or
+missing shows. -}
+content : Bytes
+content =
+    Array.initialize 36364 0 (\i -> "row " ++ String.padLeft 6 '0' (String.fromInt i) ++ "\n")
+        |> String.join ""
+        |> Bytes.fromString
+
+
+rows : File.Permission -> Process.Permission -> Path -> Task Error {}
+rows fs cp dir =
+    let
+        path =
+            Path.append (Path.fromString "rows.txt") dir
+    in
+    File.writeFile fs content path
+        |> Task.andThen
+            (\_ ->
+                row "two reads of a terminal raced" (fromTerminal cp path)
+            )
+
+
+row : String -> Task Error String -> Task Error {}
+row name task =
+    task
+        |> Task.onError (\e -> Task.succeed ("failed: " ++ describe e))
+        |> Task.andThen (\value -> Console.write (name ++ ": " ++ value ++ "\n"))
+
+
+{-| What a branch of a race answers: a piece read, or the timer. -}
+type Turn
+    = Piece Bytes
+    | Timer
+
+
+read : File.Handle -> Task Error Turn
+read h =
+    File.read h |> Task.map Piece
+
+
+{-| Races a read of `h` against `others h` until a read answers the end,
+and says whether the pieces make `expected`. -}
+raceToEnd : File.Handle -> (File.Handle -> Array (Task Error Turn)) -> Bytes -> Task Error String
+raceToEnd h others expected =
+    let
+        go pieces =
+            Task.race (read h) (others h)
+                |> Task.andThen
+                    (\turn ->
+                        when turn is
+                            Timer ->
+                                go pieces
+
+                            Piece piece ->
+                                if Bytes.length piece == 0 then
+                                    Task.succeed (verdict (Bytes.flatten pieces) expected)
+
+                                else
+                                    go (Array.pushLast piece pieces)
+                    )
+    in
+    go []
+
+
+verdict : Bytes -> Bytes -> String
+verdict got expected =
+    if got == expected then
+        "every byte once, in order (" ++ String.fromInt (Bytes.length got) ++ " bytes)"
+
+    else
+        "got " ++ String.fromInt (Bytes.length got) ++ " bytes of " ++ String.fromInt (Bytes.length expected) ++ ", not the same"
+
+
+{-| `cat` writes the file to a terminal; the terminal writes each `\n` as
+`\r\n`, so that is what arrives. -}
+fromTerminal : Process.Permission -> Path -> Task Error String
+fromTerminal cp path =
+    Process.spawn cp "cat" [ Path.toString path ] (Process.defaultSpawnOptions (Terminal { columns = 80, rows = 24, widthInPixels = 0, heightInPixels = 0, utf8 = True }))
+        |> Task.andThen
+            (\child ->
+                when Process.terminal child is
+                    Nothing ->
+                        Task.succeed "no terminal"
+
+                    Just terminal ->
+                        raceToEnd (Process.terminalHandle terminal) (\h -> [ read h ]) onTerminal
+            )
+
+
+onTerminal : Bytes
+onTerminal =
+    Array.initialize 36364 0 (\i -> "row " ++ String.padLeft 6 '0' (String.fromInt i) ++ "\r\n")
+        |> String.join ""
+        |> Bytes.fromString

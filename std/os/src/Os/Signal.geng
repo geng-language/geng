@@ -40,6 +40,12 @@ is `Hangup`. `Quit`, `User1`, `User2`, `WindowChange`, `Suspend` and
 closes, or after it is told of a shut-down or a log-off, whatever it does, so a
 program listening for `Terminate` or `Hangup` has that long to finish.
 
+On Java, `Quit` is Java's own, which prints every thread's stack for it, and
+listening for it fails, naming it, as it does for `Hangup`, `Interrupt` and
+`Terminate` when `java` was run with `-Xrs`. A `User2` nobody listens for does not
+end the program, since Java uses that signal itself. Two different signals sent
+close together may arrive in either order.
+
 @docs Permission, initialize, Signal, Listener, listen, stop
 
 -}
@@ -113,13 +119,12 @@ the listener is stopped or the source is closed. Several listeners may listen
 for the same signal, and each is handed it.
 
 It fails when the system will not open the descriptor signals are read
-from, as when the program has as many files open as it may, and on Windows
-for a signal it has no event for; nothing is then listened for.
+from, as when the program has as many files open as it may, and on Windows or
+Java for a signal it cannot listen for there; nothing is then listened for.
 
 It costs a few system calls, and while anything listens the scheduler waits
 on one more descriptor.
 -}
-@targets(native)
 listen : Permission -> Array Signal -> Source msg -> (Signal -> msg) -> Task Error Listener
 listen _ signals events toMsg =
     listenWith (Array.foldl (\signal set -> Bitwise.or set (Bitwise.shiftLeftBy (number signal) 1)) 0 signals) events (\n -> toMsg (fromNumber n))
@@ -132,7 +137,6 @@ before the program listened for it, from when this answers. One that arrived
 before and was not yet delivered is dropped. Stopping a listener twice is not
 an error.
 -}
-@targets(native)
 stop : Listener -> Task x {}
 stop (Listener handle) =
     stopWith handle
@@ -202,8 +206,10 @@ fromNumber n =
 
 
 @extern(c, "geng_os_signal_listen")
+@extern(java, "org.geng_lang.os.Signals", "listen")
 listenWith : Int -> Source msg -> (Int -> msg) -> Task Int Extern.Handle
 
 
 @extern(c, "geng_os_signal_stop")
+@extern(java, "org.geng_lang.os.Signals", "stop")
 stopWith : Extern.Handle -> Task x {}
