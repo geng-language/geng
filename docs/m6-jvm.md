@@ -1527,3 +1527,17 @@ whether it is a terminal. Elsewhere `System.console()` does for standard output,
 and standard error is said to be none. With them **`test-runner-os` and
 `argparse-os` serve `jdk`**, so a test program runs on Java unchanged. (`geng test` does
 not build one yet.)
+
+**What Android lacks of what we call**, 2026-12-30: every reference in the class
+files of the runtime, `os`, `log`, `test` and puritty's ssh crypto, 636 of them,
+looked up in the SDK's `api-versions.xml`, for those newer than API 26.
+
+| what | Android | |
+|---|---|---|
+| `Path.of` | 14 | now `Paths.get`, which every version has |
+| `ProcessHandle`, `Process.onExit`, `Redirect.DISCARD` | not listed | `Os.Process` only |
+| `UnixDomainSocketAddress`, `SocketChannel.open(ProtocolFamily)` | not listed | `Os.Net`'s Unix sockets only |
+| `OperatingSystemMXBean` | not listed | `geng/Core` |
+| lambdas, string `+`, records, `List.of`, `String.repeat` | D8's to rewrite | the timing app and the vectors ran on 13 |
+
+This reads names, not behavior: a call that is there may still do otherwise.

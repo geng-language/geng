@@ -100,7 +100,7 @@ public final class Directory {
       if (is.isDirectory()) {
         Path last = path.getFileName(), parent = path.getParent();
         boolean plain = last != null && !last.toString().equals("..") && !last.toString().equals(".");
-        try (DirectoryStream<Path> above = Files.newDirectoryStream(!plain ? path : parent == null ? Path.of("") : parent)) {
+        try (DirectoryStream<Path> above = Files.newDirectoryStream(!plain ? path : parent == null ? Paths.get("") : parent)) {
           if (!(above instanceof SecureDirectoryStream<Path> held)) emptyByPath(path);
           else if (!plain) empty(held);
           else try (SecureDirectoryStream<Path> inside = held.newDirectoryStream(last, NOFOLLOW)) { empty(inside); }

@@ -149,7 +149,7 @@ public final class Row {
       }
     }
     private static void ask(int kind, String path, boolean write) {
-      try (FileChannel c = FileChannel.open(Path.of(path), StandardOpenOption.WRITE)) {
+      try (FileChannel c = FileChannel.open(Paths.get(path), StandardOpenOption.WRITE)) {
         if (write) c.write(ByteBuffer.allocate(1));
       } catch (FileSystemException e) {
         if (e.getReason() != null) KNOWN.putIfAbsent(e.getReason(), kind);
@@ -174,8 +174,8 @@ public final class Row {
     }
     if (n == 0) throw new Failed(NOT_FOUND, "No such file or directory");
     try {
-      if (WINDOWS) return Path.of(StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString());
-      if (plain) return Path.of(new String(bytes, StandardCharsets.US_ASCII));
+      if (WINDOWS) return Paths.get(StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString());
+      if (plain) return Paths.get(new String(bytes, StandardCharsets.US_ASCII));
     } catch (CharacterCodingException | InvalidPathException e) {
       throw new Failed(INVALID_PATH, "the platform cannot have this path");
     }
@@ -184,7 +184,7 @@ public final class Row {
       if (b != '/') uri.append('%').append(Character.forDigit(b >> 4 & 15, 16)).append(Character.forDigit(b & 15, 16));
       else if (uri.charAt(uri.length() - 1) != '/') uri.append('/');
     }
-    Path whole = Path.of(URI.create(uri.toString()));
+    Path whole = Paths.get(URI.create(uri.toString()));
     return bytes[0] == '/' ? whole : whole.subpath(0, whole.getNameCount());
   }
 
@@ -201,7 +201,7 @@ public final class Row {
     String text = path.toString();
     if (WINDOWS || text.chars().allMatch(c -> c < 128)) return text.getBytes(StandardCharsets.UTF_8);
     boolean absolute = path.isAbsolute();
-    String uri = (absolute ? path : Path.of("/").resolve(path)).toUri().getRawPath();
+    String uri = (absolute ? path : Paths.get("/").resolve(path)).toUri().getRawPath();
     // A directory's ends in a separator.
     int end = uri.endsWith("/") ? uri.length() - 1 : uri.length();
     ByteArrayOutputStream out = new ByteArrayOutputStream();

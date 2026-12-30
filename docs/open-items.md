@@ -13033,9 +13033,11 @@ encoding for now.
 - [x] **`argparse-os` on `jdk`** (§JV29), and `Os.Env.standardOutputTerminal` and
       `standardErrorTerminal` in Java. *Done 2026-12-30, Dnene290 (§JV31), and
       `test-runner-os` with it.*
-- [ ] **What `os` and the JVM runtime call that Android lacks.** `Path.of` is only in
-      Android 14 and later, and puritty's Chromebook has 13. Look for the rest against an
-      old `android.jar`, and hold it by a gate.
+- [ ] **What `os` and the JVM runtime call that Android lacks** (§JV31). `Path.of`,
+      Android 14's, is `Paths.get` since 2026-12-30. Left: `ProcessHandle`,
+      `Process.onExit`, `Redirect.DISCARD` and Java's Unix sockets (an ssh agent's),
+      which Android has not or only since 14. A gate should hold the list, and it
+      needs the SDK's `api-versions.xml`.
 
 ### Standing constraint — keeping the JVM reachable (D173)
 

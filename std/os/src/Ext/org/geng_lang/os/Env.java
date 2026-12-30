@@ -7,6 +7,7 @@ import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -25,7 +26,7 @@ public final class Env {
   /** The strings of a file whose strings each end in a NUL, or null where it cannot be read. */
   private static List<byte[]> strings(String file) {
     byte[] all;
-    try { all = Files.readAllBytes(Path.of(file)); } catch (IOException e) { return null; }
+    try { all = Files.readAllBytes(Paths.get(file)); } catch (IOException e) { return null; }
     List<byte[]> each = new ArrayList<>();
     for (int from = 0, k = 0; k < all.length; k++) {
       if (all[k] != 0) continue;
@@ -78,7 +79,7 @@ public final class Env {
   private static Task terminal(int fd) {
     return Row.now(() -> {
       try {
-        String at = Files.readSymbolicLink(Path.of("/proc/self/fd/" + fd)).toString();
+        String at = Files.readSymbolicLink(Paths.get("/proc/self/fd/" + fd)).toString();
         return at.startsWith("/dev/pts/") || at.startsWith("/dev/tty") || at.equals("/dev/console") ? 0 : -1;
       } catch (IOException | RuntimeException e) {
         return fd == 1 && System.console() != null && isTerminal(System.console()) ? 0 : -1;
@@ -97,7 +98,7 @@ public final class Env {
 
   public static Task workingDirectory() {
     return Row.now(() -> {
-      Path link = Path.of("/proc/self/cwd");
+      Path link = Paths.get("/proc/self/cwd");
       if (!Files.isSymbolicLink(link)) return System.getProperty("user.dir").getBytes(StandardCharsets.UTF_8);
       if (!Files.exists(link)) throw new Row.Failed(Row.NOT_FOUND, "No such file or directory");
       return Row.bytes(Files.readSymbolicLink(link));
