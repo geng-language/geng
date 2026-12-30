@@ -2,7 +2,8 @@
 
 *Status: designed 2026-12-30, and all of §NS10 agreed by Gilbert the same day, after
 a file of our own in protobuf. §NS9's step 1 is built,
-and Windows with it (§NS11). `ghidra-geng` reads the file, step 2.*
+and Windows with it (§NS11, §NS14). `ghidra-geng` reads the file, step 2, and
+`docs/user/symbols.md` is the guide. macOS is left.*
 
 `geng make --symbols` writes a file beside a native program that says what each
 address in it is, in Geng's terms: a function's name and type, a type's
@@ -193,7 +194,7 @@ their arguments, which giving every function one should mend.
 3. Windows, then Mach-O. **The compiler's part for Windows is done**, since its reader
    is small.
 4. `geng help native` (done, with step 1), and a guide in `docs/user/` once the analyzer
-   reads the file.
+   reads the file. **Done**, `docs/user/symbols.md`.
 
 ## NS10 · What the review asked, each agreed
 
@@ -230,8 +231,8 @@ function has a closure, and has to look at the rest or say the type in a comment
 is how it looks.
 
 **A Windows program** built from `test/hello` has the same functions and types; its
-addresses are from the image's base, as its symbols are read. Not checked against
-DWARF, and not in a gate yet. **A library** gets a file too. No Mac was tried, and a
+addresses are from the image's base, as its symbols are read. §NS14 is how it is
+checked. **A library** gets a file too. No Mac was tried, and a
 Mach-O program is refused as neither.
 
 **What `-s` does**: the linker leaves no symbols, so the build refuses with
@@ -317,3 +318,20 @@ In `ghidra-geng`, `param_2` in `Shapes.describe` is `shape`.
 Of the 25,088 parameters in the compiler's 16,537 signatures, 19,897 (79%) have a name, and
 each is the one its C name was made from, as clang's IR has it. The file is 7.5 MB, 1.2%
 larger. `native.py` holds each name to the kept C's.
+
+## NS14 · Windows, held by a gate, 2026-12-30
+
+`native.py` asks of `harness/native-symbols` built with `--platform=windows` all it asks of the
+Linux one, by the same code: each layout as DWARF has it, each address as the program's symbols
+have it, the hash before `strip` and after, the types, and the parameters against the kept C.
+mingw's clang builds the program here, and nothing runs it, since the file is about
+what is in it. It takes 13 s.
+
+What differs is the program's format: its symbols say no size, so an entry has 0; its
+addresses are from the image's base; and its code section ends before the file's padding.
+Two builds of one program differ in when they were linked and in the checksum over that,
+two fields of the header, which the check leaves out of "the same program".
+
+Each was seen to fail, with an offset, an address, the hash or a parameter's name changed.
+Not in a gate: Ghidra's reading of a Windows program, which `ghidra-geng`'s
+`test/run.py --windows` holds.

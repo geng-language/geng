@@ -623,7 +623,8 @@ def read_symbols(file: Path) -> dict:
 
 def dwarf_structs(exe: Path) -> dict[str, dict]:
     """Each named struct of `exe`'s DWARF: its size and its members' offsets."""
-    dump = subprocess.run([readelf(), "--debug-dump=info", str(exe)], capture_output=True, text=True, check=True).stdout
+    # `objdump` and not `readelf`, for a Windows program's too
+    dump = subprocess.run([str(run.devbox_bin() / "objdump"), "--dwarf=info", str(exe)], capture_output=True, text=True, check=True).stdout
     structs: dict[str, dict] = {}
     current: dict | None = None
     tag = member = ""
@@ -648,7 +649,18 @@ def dwarf_structs(exe: Path) -> dict[str, dict]:
 
 
 def text_of(exe: Path) -> bytes:
-    """The bytes of an ELF file's `.text`."""
+    """The bytes of a program's `.text`: a Windows one's to where its section
+    ends in memory, since the file pads it."""
+    raw = exe.read_bytes()
+    if raw[:2] == b"MZ":
+        pe = int.from_bytes(raw[60:64], "little")
+        count, optional = int.from_bytes(raw[pe + 6 : pe + 8], "little"), int.from_bytes(raw[pe + 20 : pe + 22], "little")
+        for k in range(count):
+            header = raw[pe + 24 + optional + 40 * k :][:40]
+            if header[:8].rstrip(b"\0") == b".text":
+                size, start = int.from_bytes(header[8:12], "little"), int.from_bytes(header[20:24], "little")
+                return raw[start : start + size]
+        raise ValueError(f"{exe.name} has no .text")
     for line in subprocess.run([readelf(), "-SW", str(exe)], capture_output=True, text=True, check=True).stdout.splitlines():
         if at := re.search(r"\] \.text\s+\S+\s+\w+\s+(\w+)\s+(\w+)", line):
             start, size = int(at[1], 16), int(at[2], 16)
@@ -656,39 +668,64 @@ def text_of(exe: Path) -> bytes:
     raise ValueError(f"{exe.name} has no .text")
 
 
-def check_symbols() -> str | None:
+def timeless(exe: Path) -> bytes:
+    """The program without when it was linked, which a Windows one's header
+    says, and without the checksum that covers that."""
+    raw = bytearray(exe.read_bytes())
+    if raw[:2] == b"MZ":
+        pe = int.from_bytes(raw[60:64], "little")
+        raw[pe + 8 : pe + 12] = raw[pe + 88 : pe + 92] = bytes(4)
+    return bytes(raw)
+
+
+def symbols_of(exe: Path) -> dict[str, set[tuple[int, int]]]:
+    """Each symbol's address, from the image's base, and its size, which a
+    Windows program's symbols do not say and is 0."""
+    raw = exe.read_bytes()
+    pe = int.from_bytes(raw[60:64], "little") if raw[:2] == b"MZ" else None
+    base = int.from_bytes(raw[pe + 48 : pe + 56], "little") if pe else 0
+    table: dict[str, set[tuple[int, int]]] = {}
+    for line in subprocess.run([str(run.devbox_bin() / "nm"), "-S", str(exe)], capture_output=True, text=True, check=True).stdout.splitlines():
+        parts = line.split()
+        if len(parts) == 4:
+            table.setdefault(parts[3], set()).add((int(parts[0], 16) - base, int(parts[1], 16)))
+        elif len(parts) == 3 and pe:
+            table.setdefault(parts[2], set()).add((int(parts[0], 16) - base, 0))
+    return table
+
+
+def check_symbols(windows: bool = False) -> str | None:
     """`geng make --symbols` (`docs/native-symbols.md` §NS8): the program is the
     same with it and without; each constructor's and record's layout is the one
     DWARF has; every entry's address and size are its name's in the symbol
     table; the hash is of the code, before `strip` and after; the types read as
     `native-symbols/src/Main.geng` writes them; each signature says the
     parameters the C function's body names, and no other (§NS12), and what the
-    source calls each; and another target refuses it.
+    source calls each; and another target refuses it. With `windows`, the same
+    of the program built for Windows, which is read here and not run.
     Returns the failure, or None."""
-    target = run.TARGETS["geng-c"]
-    project = WORK / "symbols"
+    target = run.TARGETS["geng-c-windows" if windows else "geng-c"]
+    make = target.gren() + ["make", "Main"] + (["--platform=windows"] if windows else [])
+    suffix = ".exe" if windows else ""
+    project = WORK / f"symbols{'-windows' if windows else ''}"
     shutil.rmtree(project, ignore_errors=True)
     shutil.copytree(SYMBOLS / "src", project / "src")
     target.write_manifest(project)
     env = {**target.env(), "GENG_CFLAGS": ""}
-    for args in (["--output=plain"], ["--symbols", "--output=app"], ["--symbols", "--debug-info", "--output=debug"]):
-        made = sh(target.gren() + ["make", "Main"] + args, project, env)
+    for args in ([f"--output=plain{suffix}"], ["--symbols", f"--output=app{suffix}"], ["--symbols", "--debug-info", f"--output=debug{suffix}"]):
+        made = sh(make + args, project, env)
         if made.returncode != 0:
             return f"geng make {' '.join(args)} refused it:\n" + indent(made.stdout + made.stderr)
-    if (project / "plain").read_bytes() != (project / "app").read_bytes():
+    if timeless(project / f"plain{suffix}") != timeless(project / f"app{suffix}"):
         return "the program is another with --symbols"
-    if (project / "plain.gengsym").exists():
+    if (project / f"plain{suffix}.gengsym").exists():
         return "a build without --symbols wrote a symbol file"
 
     wrong: list[str] = []
     for name in ("app", "debug"):
-        exe = project / name
-        read = read_symbols(project / f"{name}.gengsym")
-        table = {}
-        for line in subprocess.run([str(run.devbox_bin() / "nm"), "-S", str(exe)], capture_output=True, text=True, check=True).stdout.splitlines():
-            parts = line.split()
-            if len(parts) == 4:
-                table.setdefault(parts[3], set()).add((int(parts[0], 16), int(parts[1], 16)))
+        exe = project / f"{name}{suffix}"
+        read = read_symbols(project / f"{name}{suffix}.gengsym")
+        table = symbols_of(exe)
         for entry in read["entries"]:
             symbol = read["strings"][entry["symbol"]]
             if (entry["address"], entry["size"]) not in table.get(symbol, set()):
@@ -719,7 +756,7 @@ def check_symbols() -> str | None:
 
     # -- the layouts, against DWARF: an application's constructors by the name
     # the C gives each struct, and records by the set of their offsets
-    structs = dwarf_structs(project / "debug")
+    structs = dwarf_structs(project / f"debug{suffix}")
     held = 0
     constructors = {}
     for type_ in types:
@@ -767,7 +804,7 @@ def check_symbols() -> str | None:
     }
     # -- each parameter's name: what the C calls it, which is from the source's
     # too, and none for one the compiler made
-    program = (project / "debug.native-build" / "program.c").read_text()
+    program = (project / f"debug{suffix}.native-build" / "program.c").read_text()
     named = {
         strings[e["symbol"]]: [strings[n] if n else None for n in e["signature"]["names"]]
         for e in read["entries"] if e["signature"]
@@ -801,9 +838,11 @@ def check_symbols() -> str | None:
         wrong.append(f"points is {slots.get('geng_slot_g_app__Main__points')}")
 
     # -- what has no file
-    made = sh(target.gren() + ["make", "Main", "--symbols", "--output=gone"], project, {**env, "GENG_CFLAGS": "-s"})
-    if made.returncode == 0 or "NO SYMBOL FILE" not in made.stdout + made.stderr or (project / "gone.gengsym").exists():
+    made = sh(make + ["--symbols", f"--output=gone{suffix}"], project, {**env, "GENG_CFLAGS": "-s"})
+    if made.returncode == 0 or "NO SYMBOL FILE" not in made.stdout + made.stderr or (project / f"gone{suffix}.gengsym").exists():
         wrong.append("a program linked with -s was not refused:\n" + indent(made.stdout + made.stderr))
+    if windows:
+        return "\n".join(wrong) or None
     node = WORK / "symbols-node"
     shutil.rmtree(node, ignore_errors=True)
     shutil.copytree(SYMBOLS / "src", node / "src")
@@ -1228,13 +1267,18 @@ def main() -> int:
             print(indent(failure))
         else:
             print(f"[  ok  ] --debug-info: every file the line table names is there, and Main.geng rows {sorted(LINE_ROWS)} have code")
-        failure = check_symbols()
-        if failure:
-            failures += 1
-            print("[ FAIL ] --symbols")
-            print(indent(failure))
-        else:
-            print("[  ok  ] --symbols: the same program, each layout as DWARF has it, each address as the symbol table does")
+        for windows in (False, True):
+            name = "--symbols" + (" --platform=windows" if windows else "")
+            absent = run.TARGETS["geng-c-windows"].available() if windows else None
+            failure = None if absent else check_symbols(windows)
+            if absent:
+                print(f"[ skip ] {name}: {absent}")
+            elif failure:
+                failures += 1
+                print(f"[ FAIL ] {name}")
+                print(indent(failure))
+            else:
+                print(f"[  ok  ] {name}: the same program, each layout as DWARF has it, each address as the symbol table does")
     print()
     print(f"{len(programs)} programs, {len(CONFIGS)} compiles each: {len(programs) - program_failures} pass, {program_failures} fail"
           + ("" if failures == program_failures else "; the primitives, the loop or geng run FAIL"))

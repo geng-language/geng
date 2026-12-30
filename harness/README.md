@@ -176,7 +176,11 @@ to run the first and only it; with no compiler the build has to be refused as
 And `geng make --symbols` (`docs/native-symbols.md` §NS8): the program is the
 same with it and without, and its symbol file, read here from the schema alone,
 has each layout as DWARF does, each address as the program's symbol table does,
-and the hash of its code, stripped or not.
+and the hash of its code, stripped or not. The same is asked of the program
+built for Windows, which is read here and not run: its symbols have no sizes,
+its addresses are from the image's base, and when it was linked is left out of
+what has to be the same. It is skipped, and says so, with no toolchain for
+Windows (`scripts/windows-toolchain.sh`).
 
 It also runs `compiler/host-tests/run.py`: the modules the native command line
 has in place of node's, each asked the same on both (`docs/m4-self-host.md`
