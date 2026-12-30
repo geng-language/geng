@@ -82,6 +82,7 @@ type Permission
 terminal, and `Nothing` otherwise, as when either is redirected to a file or
 a pipe. Only the application may call this, not a package it depends on.
 -}
+@targets(native)
 @capability
 initialize : Task x (Maybe Permission)
 initialize =
@@ -106,6 +107,7 @@ type alias Size =
 
 {-| The terminal's size now. A terminal that does not say its size is 0 by 0.
 -}
+@targets(native)
 size : Permission -> Task x Size
 size _ =
     sizeExtern |> Task.map unpack
@@ -123,6 +125,7 @@ signals. Output is written as it is, so a new line is `"\r\n"`.
 The first call keeps the terminal's modes as they are, which is what every
 ending puts back; calling it again changes nothing.
 -}
+@targets(native)
 makeRaw : Permission -> Task Error {}
 makeRaw _ =
     makeRawExtern
@@ -133,6 +136,7 @@ makeRaw _ =
 restore bytes are not written: the program writes what it wants then. A
 terminal that is not raw is left as it is.
 -}
+@targets(native)
 restore : Permission -> Task x {}
 restore _ =
     restoreExtern
@@ -142,6 +146,7 @@ restore _ =
 turned on, in place of what was given before. `Bytes.empty` writes nothing.
 It is written at every ending, raw or not.
 -}
+@targets(native)
 setRestoreBytes : Permission -> Bytes -> Task x {}
 setRestoreBytes _ bytes =
     setRestoreBytesExtern bytes
@@ -164,6 +169,7 @@ It fails when the system will not open the descriptor signals are read from,
 as when the program has as many files open as it may. On Windows, a size
 is the console's window, not its buffer.
 -}
+@targets(native)
 onResize : Permission -> Source msg -> (Size -> msg) -> Task Error Listener
 onResize _ events toMsg =
     onResizeExtern events (\packed -> toMsg (unpack packed))
@@ -173,6 +179,7 @@ onResize _ events toMsg =
 
 {-| Stop a listener. Stopping one twice is not an error.
 -}
+@targets(native)
 stop : Listener -> Task x {}
 stop (Listener handle) =
     stopExtern handle
@@ -190,6 +197,7 @@ told when it is continued.
 
 Windows has no stopping a program: this answers at once, with nothing done.
 -}
+@targets(native)
 suspend : Permission -> Task x {}
 suspend _ =
     suspendExtern

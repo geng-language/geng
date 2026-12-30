@@ -1,0 +1,52 @@
+module Main exposing (main)
+
+{-| Standard input through more than one handle (`m6-jvm.md` §JV23). On Java a
+read is made by a thread, which goes on reading when the task that asked has been
+cancelled, so what it reads has to reach whoever asks next, by whichever handle.
+Windows' reads are a thread's too, and there the bytes are lost: `open-items.md`
+has it, and this case is POSIX's until that is fixed.
+-}
+
+import Bytes exposing (Bytes)
+import Console
+import Os.Error exposing (Error)
+import Os.File as File
+import Task exposing (Task)
+
+
+main : Task Never {}
+main =
+    File.initialize
+        |> Task.andThen
+            (\fs ->
+                Task.map2 (\a b -> { a = a, b = b }) (File.standardInput fs) (File.standardInput fs)
+                    |> Task.andThen
+                        (\h ->
+                            Task.race (File.read h.a |> Task.map (\_ -> {})) [ Task.succeed {} ]
+                                |> Task.andThen (\_ -> File.close h.a)
+                                |> Task.andThen (\_ -> toEnd [] h.b)
+                                |> Task.andThen
+                                    (\found ->
+                                        File.read h.b
+                                            |> Task.map (\again -> { found = found, again = again })
+                                    )
+                                |> Task.andThen (\r -> File.close h.b |> Task.map (\_ -> r))
+                                |> Task.andThen (\r -> File.standardInput fs |> Task.andThen File.read |> Task.map (\last -> { found = r.found, again = Bytes.length r.again + Bytes.length last }))
+                        )
+            )
+        |> Task.map (\r -> Bytes.toStringLossy r.found ++ "and " ++ String.fromInt r.again ++ " bytes after the end\n")
+        |> Task.onError (\e -> Task.succeed ("failed " ++ Os.Error.toString e ++ "\n"))
+        |> Task.andThen Console.write
+
+
+toEnd : Array Bytes -> File.Handle -> Task Error Bytes
+toEnd found h =
+    File.read h
+        |> Task.andThen
+            (\piece ->
+                if Bytes.isEmpty piece then
+                    Task.succeed (Bytes.flatten found)
+
+                else
+                    toEnd (Array.pushLast piece found) h
+            )

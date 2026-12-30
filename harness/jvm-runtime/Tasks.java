@@ -87,6 +87,37 @@ final class Tasks {
       seq(Task.sourceEmit(src, "e"), Task.race(seq(Task.sourceNext(src), sleep(4), say("inner")), tasks(seq(sleep(1), say("sibling")))), say("end")), 0, "inner", "end");
     if (new Task.Timer(5, null).compareTo(new Task.Timer(5, null)) >= 0) throw new AssertionError("timers due together");
 
+    // Posts (JV23): another thread's answer, after native's `harness/c-runtime/loop.c`.
+    Task elsewhere = Task.binding(w -> { Task.Post post = Task.start(() -> { pause(20); return () -> w.succeed("answered"); }); return () -> { post.close(); return null; }; });
+    check("another thread's answer, beside a timer", then(Task.concurrent(tasks(then(elsewhere, v -> say((String) v)), seq(sleep(2), say("timer"))), "U"), v -> say("end")), 0, "timer", "answered", "end");
+    check("nothing but a thread to wait for", then(elsewhere, v -> say((String) v)), 0, "answered");
+    check("a late answer to a closed post", then(Task.race(elsewhere, tasks(seq(sleep(1), Task.succeed("timeout")))), v -> seq(say((String) v), sleep(40), say("end"))), 0, "timeout", "end");
+    check("a closed post is not waited for", then(Task.race(elsewhere, tasks(Task.succeed("at once"))), v -> seq(say((String) v), park)), 1, "at once");
+    check("a thread that ends without its answer is a stall", Task.binding(w -> { Task.start(() -> () -> said.add("nothing")); return null; }), 1, "nothing");
+    Task.Post[] quiet = new Task.Post[1];
+    check("a quiet post is a stall", Task.binding(w -> { quiet[0] = new Task.Post(); quiet[0].quiet(true); return null; }), 1);
+    check("and counts again when it is asked to", Task.binding(w -> { quiet[0].quiet(false); new Thread(() -> { pause(5); quiet[0].send(() -> w.succeed(Task.UNIT)); quiet[0].done(); }).start(); return null; }), 0);
+    int[] turns = {0};
+    check("a flood of posts does not hold a timer", Task.race(sleep(20), tasks(Task.binding(w -> { Task.Post p = new Task.Post(); Runnable[] again = new Runnable[1]; again[0] = () -> { turns[0]++; p.send(again[0]); }; p.send(again[0]); return () -> { p.close(); return null; }; }))), 0);
+    if (turns[0] < 100) throw new AssertionError("the flood ran " + turns[0] + " times");
+    check("many threads, each message once and in its thread's order", Task.binding(w -> {
+      int[] left = {8}, due = new int[8];
+      for (int t = 0; t < 8; t++) {
+        int me = t;
+        Task.Post p = new Task.Post();
+        new Thread(() -> {
+          for (int k = 0; k < 10_000; k++) { int n = k; p.send(() -> { if (due[me]++ != n) said.add("out of order"); if (n == 9_999 && --left[0] == 0) w.succeed(Task.UNIT); }); }
+          p.done();
+        }).start();
+      }
+      return null;
+    }), 0);
+    Task taken = Task.binding(w -> { w.succeed("it", back -> said.add("given back " + back)); return null; });
+    check("a row's answer nobody reads goes back", then(Task.spawning(then(taken, v -> say("read"))), p -> seq(Task.killing(p), say("end"))), 0, "given back it", "end");
+    check("one that is read does not", then(taken, v -> say("read " + v)), 0, "read it");
+    try { Task.run(Task.binding(w -> { Task.start(() -> { throw new Crash("a row's fault"); }); return null; })); throw new AssertionError("a thread's fault was passed over"); }
+    catch (Crash e) { if (!e.getMessage().equals("a row's fault")) throw e; }
+
     // A million deep either way, on this thread's ordinary stack.
     Task deep = Task.succeed(0);
     for (int k = 0; k < 1_000_000; k++) deep = Task.andThen(fn(v -> Task.succeed((Integer) v + 1)), deep);
@@ -94,5 +125,6 @@ final class Tasks {
     check("a long loop", then(count(0), v -> say("" + v)), 0, "1000000");
     System.out.println("ok");
   }
+  static void pause(int ms) { try { Thread.sleep(ms); } catch (InterruptedException e) { throw new AssertionError(e); } }
   static Task count(int n) { return n == 1_000_000 ? Task.succeed(n) : Task.andThen(fn(v -> count(n + 1)), Task.succeed(0)); }
 }

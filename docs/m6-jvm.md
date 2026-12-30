@@ -1005,6 +1005,93 @@ each minor collection scanning a deep stack (`m3-scaling.md` §SG10.3). The rest
 the front end's own: its bytes grow 5.8 and 8.9 times, which was not looked into
 and is in the register. The series is in `harness/scaling/expected.tsv`.
 
+## JV23 · `os` on Java, surveyed, and its files
+
+2026-12-30, the first part of `os`'s `java` rows (Dnene261). Files, directories,
+arguments, variables, the exit status, random bytes and paths work on Java, and
+the scheduler can be woken by another thread. Children, connections and signals
+are marked `@targets(native)` until their rows are written.
+
+### What was measured, on JDK 21 on Linux
+
+| asked | Java 21 |
+|---|---|
+| a path that is not text in the locale | `Path.of` refuses it, and under `LC_ALL=C` refuses `é`. A `file:` URI's `%FF` is the byte, in any locale, both ways |
+| a listed name that is not UTF-8 | the `Path` holds the bytes, `toString` shows U+FFFD |
+| an argument or a variable that is not | U+FFFD, and under `LC_ALL=C` for each byte of `é` too. `/proc/self/cmdline` and `environ` have the bytes |
+| an argument to a child under `LC_ALL=C` | `é` is sent as `?`, with nothing said |
+| what failed | five exceptions of their own; the rest is `strerror`'s text, **in the user's language**. No `errno` |
+| a pipe | no way to ask whether it is ready |
+| a FIFO | the open waits for the other end |
+| a time before 1970 with a fraction of a second | **sets 1970**, with nothing said |
+| a file made longer | no call for it |
+| a lock | the process's (`fcntl`), where native's is the handle's (`flock`): neither sees the other's, and closing any handle on the file lets it go |
+| an open file's owner, or its metadata | by its path alone |
+| a working directory that was removed | Java does not start |
+
+### The decisions
+
+- **Dnene266 · A failure's code on Java is the program's own.** Java has no `errno`,
+  so a code is a kind and which of the texts met so far. The kind is the
+  exception's class, or its text's. A text that is not one of the English ones
+  known is asked about once, by failing on purpose in the four ways that say which
+  words this machine uses for `NotADirectory`, `IsADirectory`, `InvalidPath` and
+  `StorageFull`. Under a Slovak locale those are told apart. What cannot be
+  provoked, `EPERM` and a disk quota, is then `Other`.
+- **Dnene267 · A path crosses as its bytes, by a `file:` URI** where it is not
+  ASCII. The arguments and the variables are read from `/proc`. On a system without
+  it they are Java's text in UTF-8.
+- **Dnene268 · What may wait is a thread's.** A regular file is read and written in
+  place, as natively (D527). A FIFO, a device, standard input and later a child's pipe
+  have at most one read and one write under way, each on a daemon thread. A read
+  that is given up goes on, and what it reads is kept for the next one (D1045); on
+  standard input for the next one by any handle. A pipe takes a whole `writeSome` or
+  none, as Windows' does (D1049).
+- **Dnene269 · Left out of `os` on Java**, by marks, beyond what Dnene261 named:
+  `Os.File.tryLock`, `owner` and `handleMetadata`, and `Os.Env.executable`. Java's
+  lock would be lost when another handle on the file is closed. `owner` is asked
+  of a handle so that what is checked is what is read, and a path's answer is not
+  that. A JAR is not a program another can start. Each can come back by a row and
+  one line less.
+
+A time Java would set to 1970 is refused with `Other`.
+
+### The loop
+
+`geng.Task.Post` is native's `geng_post` (D897): any thread sends it what the
+program's thread is to do, in order. One that is not done or closed is a wait, so
+the program has not stalled; a quiet one is not (D774). `Task.start` runs a row's
+work on a thread and hands back what it answers. A fault there ends the program,
+as one in a row does. A turn of the loop is the first timer due and what had been
+sent by then, so neither can hold the other.
+
+### Held by
+
+- `os-env`, `os-exit`, `os-exit-status`, `os-filesystem`, `os-non-utf8-name`,
+  `os-no-file-leak`, `os-path`, `os-stack-crash` and both `os-directory-watch`
+  cases, natively and on Java, with the same expected output. The rows of two of
+  them that only native has moved to `os-handle-native` and `os-env-terminal`.
+- `os-file-edges`, new: 34 answers where Java's own calls smooth something over, a
+  separator after a file's name, the empty path, a lengthened file. Native gave
+  them first; Java differed on one, the time before 1970.
+- `os-standard-input`, new: a read that lost a race, and another handle after it.
+  Windows' native `os` fails it and is in the register; the case is POSIX's.
+- `harness/jvm-runtime/Tasks.java`: posts from eight threads in order, a flood of
+  them beside a timer, a late answer, a stall.
+- By hand, since a case needs a child to make them: a FIFO read and written with the
+  other end late, a write given up, a reader gone, a stall beside an abandoned read,
+  `LC_ALL=C` and Slovak. `os-fifo` holds the first of those once children work.
+
+These are the first marks in the standard library, 42 of them, and the first
+package with two runtimes.
+
+**Differs from native**: a watched directory that is moved away is `Gone` within a
+second, since Java does not say so and its path is asked. `setTimes` needs the
+right to read the file, since Java opens it. **Not run**: Windows, for which the
+rows have their branches (paths as WTF-8, no `/proc`), and macOS.
+
+**Next**: children, then connections, then signals.
+
 Sources: [Ghidra 12.2](https://github.com/NationalSecurityAgency/ghidra/releases/tag/Ghidra_12.2_build),
 [Jenkins 2.555.1 changelog](https://www.jenkins.io/changelog/2.555.1/),
 [Play's target API levels](https://support.google.com/googleplay/android-developer/answer/11926878),

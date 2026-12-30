@@ -3,8 +3,8 @@
 Status: **a design, agreed by Gilbert 2026-12-29, and built: the mark's syntax
 (§AV4.1), the rule for programs and packages with what a `when` has to cover
 (§AV7.1), more than one runtime (§AV8.1), and the documentation and `geng
-package diff` (§AV9.1). Every gate passes with them (§AV10). `os`'s marks come
-with its `java` rows.** Written
+package diff` (§AV9.1). Every gate passes with them (§AV10). `os` is
+the first package with marks (m6-jvm.md §JV23).** Written
 2026-12-29 on nene, on the branch `jvm`. The direction was agreed the same day:
 an export is marked with the targets it works on, and a package may name more
 than one runtime. Dnene261 to Dnene265 are its decisions.
@@ -360,8 +360,8 @@ had `runtime`, and `Compiler.Runtime` has what is asked of several: `serves`,
 
 Held by eleven projects in `harness/refusals.py`, three of which build, and four
 tests in `std/compiler`. Run by hand: an application for `jdk` and one for `os` over
-one package for both, and `geng test` of that package. No package in the
-repository has two yet; `os` is the first, with its `java` rows.
+one package for both, and `geng test` of that package. `os` is the
+repository's first with two (m6-jvm.md §JV23).
 
 ## AV9 · Documentation and versions
 

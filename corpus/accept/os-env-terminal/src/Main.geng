@@ -1,0 +1,46 @@
+module Main exposing (main)
+
+{-| `Os.Env.standardOutputTerminal` and `standardErrorTerminal`, which are
+native's alone (`m6-jvm.md` §JV23): Java can say neither. A terminal's size is
+`os-process-terminal`'s and `os-terminal`'s.
+-}
+
+import Console
+import Os.Env
+import Task exposing (Task)
+
+
+main : Task Never {}
+main =
+    Os.Env.standardOutputTerminal
+        |> Task.andThen
+            (\terminal ->
+                -- The harness reads standard output through a pipe.
+                Console.write
+                    ("standard output is a terminal: "
+                        ++ (when terminal is
+                                Just _ ->
+                                    "True"
+
+                                Nothing ->
+                                    "False"
+                           )
+                        ++ "\n"
+                    )
+            )
+        |> Task.andThen (\_ -> Os.Env.standardErrorTerminal)
+        |> Task.andThen
+            (\terminal ->
+                -- and standard error through another (§OS54)
+                Console.write
+                    ("standard error is a terminal: "
+                        ++ (when terminal is
+                                Just _ ->
+                                    "True"
+
+                                Nothing ->
+                                    "False"
+                           )
+                        ++ "\n"
+                    )
+            )

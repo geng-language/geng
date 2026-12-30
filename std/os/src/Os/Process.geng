@@ -330,6 +330,7 @@ error is the answer.
     run permission "git" [ "status", "--short" ] defaultRunOptions
 
 -}
+@targets(native)
 run : Permission -> String -> Array String -> RunOptions -> Task FailedRun SuccessfulRun
 run permission program arguments options =
     runAsBytes permission (Bytes.fromString program) (Array.map Bytes.fromString arguments) options
@@ -338,6 +339,7 @@ run permission program arguments options =
 {-| [`run`](#run), with the program's name and its arguments given as their
 bytes.
 -}
+@targets(native)
 runAsBytes : Permission -> Bytes -> Array Bytes -> RunOptions -> Task FailedRun SuccessfulRun
 runAsBytes _ program arguments options =
     start "run" program arguments options.workingDirectory options.environmentVariables captured Nothing
@@ -606,7 +608,7 @@ type Connection
     = Integrated
     | External
     | Ignored
-    | Terminal TerminalOptions
+    | @targets(native) Terminal TerminalOptions
 
 
 {-| A program that was started, running or ended.
@@ -644,6 +646,7 @@ A program that could not be started fails with an error whose path is the
 program's, or the working directory's when that was the trouble.
 
 -}
+@targets(native)
 spawn : Permission -> String -> Array String -> SpawnOptions -> Task Error Child
 spawn permission program arguments options =
     spawnAsBytes permission (Bytes.fromString program) (Array.map Bytes.fromString arguments) options
@@ -652,6 +655,7 @@ spawn permission program arguments options =
 {-| [`spawn`](#spawn), with the program's name and its arguments given as their
 bytes.
 -}
+@targets(native)
 spawnAsBytes : Permission -> Bytes -> Array Bytes -> SpawnOptions -> Task Error Child
 spawnAsBytes _ program arguments options =
     let
@@ -705,6 +709,7 @@ by itself if it caught that signal; on Windows, `KilledBy
 Until a child's end has been waited for, the platform keeps a record of it.
 
 -}
+@targets(native)
 waitForExit : Child -> Task x ProgramEnding
 waitForExit (Child child) =
     waitForEnding child.handle
@@ -721,6 +726,7 @@ take its time over. A child that has ended is left alone. On Windows a
 child is ended at once (`TerminateProcess`), as
 [`killForcibly`](#killForcibly) ends one.
 -}
+@targets(native)
 kill : Child -> Task x {}
 kill (Child child) =
     killExtern child.handle
@@ -731,6 +737,7 @@ Windows what [`kill`](#kill) does. A child that has ended is left alone, so a
 call after its end does not reach another process that has its id.
 [`run`](#run) asks first and forces a second later.
 -}
+@targets(native)
 killForcibly : Child -> Task x {}
 killForcibly (Child child) =
     killForciblyExtern child.handle
@@ -815,6 +822,7 @@ terminalHandle (TerminalOf handle) =
 {-| Make the terminal this size. The program on it is told (`SIGWINCH`); a
 program that has ended is not, and the resize does nothing.
 -}
+@targets(native)
 resize : Terminal -> TerminalSize -> Task Error {}
 resize (TerminalOf (Handle.Handle handle)) size =
     sizeChecked "resize" Nothing size
@@ -834,6 +842,7 @@ be read. On Windows a console has no foreground group: the newest program
 the started one started and still running stands for one, and its name is
 its executable's. A program that has ended has `Nothing` in front.
 -}
+@targets(native)
 foreground : Terminal -> Task Error (Maybe String)
 foreground given =
     foregroundAsBytes given |> Task.map (Maybe.map Bytes.toStringLossy)
@@ -841,6 +850,7 @@ foreground given =
 
 {-| [`foreground`](#foreground), the name as the system's bytes.
 -}
+@targets(native)
 foregroundAsBytes : Terminal -> Task Error (Maybe Bytes)
 foregroundAsBytes (TerminalOf (Handle.Handle handle)) =
     foregroundExtern handle.handle
@@ -858,6 +868,7 @@ is the process's current directory, read from it, which `cmd`'s `cd` moves
 and PowerShell's `Set-Location` does not: a PowerShell's is where it
 started. A 32-bit Windows build answers `Nothing`.
 -}
+@targets(native)
 directory : Terminal -> Task Error (Maybe Path)
 directory (TerminalOf (Handle.Handle handle)) =
     directoryExtern handle.handle
@@ -1050,6 +1061,7 @@ toChild onTerm handles =
 
 
 {-| This process's id, as the system numbers processes. -}
+@targets(native)
 currentId : Task x Int
 currentId =
     currentIdExtern
@@ -1062,6 +1074,7 @@ tells its own apart too, or accepts that.
 
 Linux asks `kill(id, 0)`, a process another user owns counting as running;
 Windows opens the process and asks whether it has an exit code yet. -}
+@targets(native)
 isRunning : Int -> Task x Bool
 isRunning id =
     runningExtern id |> Task.map (\n -> n /= 0)

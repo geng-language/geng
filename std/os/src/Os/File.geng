@@ -42,7 +42,8 @@ Each call on a file is made in place: while the platform reads a regular file,
 nothing else in the program runs. For a file on a local disk that is well under
 a millisecond; a whole file of a hundred megabytes not yet in memory takes tens
 of them. A read or a write on a pipe to a child waits instead, and the rest of
-the program runs meanwhile.
+the program runs meanwhile. On Java it is a thread that waits, and a write there
+that is given up may still write a few thousand bytes more.
 
 Every call that touches the file system takes a [`Permission`](#Permission),
 which only the application can get. The same one serves
@@ -327,7 +328,7 @@ the time it was changed elsewhere and still show when it was read here:
 
 On Linux it is `utimensat`'s, on Windows `SetFileTime`'s, where a directory
 can be given too. Windows has no time before 1601, and refuses one with
-`Other`.
+`Other`; Java, one before 1970 that is not a whole second.
 -}
 setTimes : Permission -> { modified : Maybe Time.Posix, accessed : Maybe Time.Posix } -> Path -> Task Error {}
 setTimes _ times path =
@@ -499,6 +500,11 @@ write bytes (Internal.Handle h) =
 many bytes that was: all of them on a regular file, and on a pipe or a
 terminal as many as fit, 0 when it is full.
 
+On Windows and on Java a pipe with no write under way takes all of them, and
+one that is still being written to takes none. What a pipe took and its reader
+has not read yet is lost if the program ends, and on Windows if the handle is
+closed: wait with [`writable`](#writable) first.
+
 It never waits, so it is not one to race. A loop that must keep reading
 while a pipe is full keeps what is left, writes it again each turn, and races
 [`writable`](#writable) beside its read. A pipe whose child has closed its
@@ -571,6 +577,7 @@ On Linux it is `flock`'s, which only other locks heed. On Windows it is
 `LockFileEx`'s, which also keeps other handles from reading or writing the
 file, so take it on a file kept for the lock, not one with data in it.
 -}
+@targets(native)
 tryLock : Handle -> Task Error Bool
 tryLock (Internal.Handle h) =
     tryLockExtern h.handle
@@ -580,6 +587,7 @@ tryLock (Internal.Handle h) =
 
 {-| The metadata of the file a handle has open.
 -}
+@targets(native)
 handleMetadata : Handle -> Task Error Metadata
 handleMetadata (Internal.Handle h) =
     handleMetadataExtern h.handle
@@ -598,6 +606,7 @@ checked is what is read and written.
   - `Administrators`: Windows' Administrators group. Linux has none.
   - `AnotherAccount`: anyone else.
 -}
+@targets(native)
 owner : Handle -> Task Error Owner
 owner (Internal.Handle h) =
     ownerExtern h.handle
@@ -690,70 +699,87 @@ standard which =
 
 
 @extern(c, "geng_os_file_standard")
+@extern(java, "org.geng_lang.os.File", "standard")
 standardExtern : Int -> Task x Extern.Handle
 
 
 @extern(c, "geng_os_file_readFile")
+@extern(java, "org.geng_lang.os.File", "readFile")
 readFileExtern : Bytes -> Task Int Bytes
 
 
 @extern(c, "geng_os_file_writeFile")
+@extern(java, "org.geng_lang.os.File", "writeFile")
 writeFileExtern : Bytes -> Bytes -> Int -> Task Int {}
 
 
 @extern(c, "geng_os_file_copy")
+@extern(java, "org.geng_lang.os.File", "copy")
 copyExtern : Bytes -> Bytes -> Task Int {}
 
 
 @extern(c, "geng_os_file_move")
+@extern(java, "org.geng_lang.os.File", "move")
 moveExtern : Bytes -> Bytes -> Task Int {}
 
 
 @extern(c, "geng_os_file_remove")
+@extern(java, "org.geng_lang.os.File", "remove")
 removeExtern : Bytes -> Task Int {}
 
 
 @extern(c, "geng_os_file_exists")
+@extern(java, "org.geng_lang.os.File", "exists")
 existsExtern : Bytes -> Task Int Int
 
 
 @extern(c, "geng_os_file_realPath")
+@extern(java, "org.geng_lang.os.File", "realPath")
 realPathExtern : Bytes -> Task Int Bytes
 
 
 @extern(c, "geng_os_file_metadata")
+@extern(java, "org.geng_lang.os.File", "metadata")
 metadataExtern : Bytes -> Int -> Task Int (Array Int64)
 
 
 @extern(c, "geng_os_file_setTimes")
+@extern(java, "org.geng_lang.os.File", "setTimes")
 setTimesExtern : Bytes -> Int64 -> Int64 -> Int -> Task Int {}
 
 
 @extern(c, "geng_os_file_open")
+@extern(java, "org.geng_lang.os.File", "open")
 openExtern : Bytes -> Int -> Int -> Task Int Extern.Handle
 
 
 @extern(c, "geng_os_file_read")
+@extern(java, "org.geng_lang.os.File", "read")
 readExtern : Extern.Handle -> Task Int Bytes
 
 
 @extern(c, "geng_os_file_write")
+@extern(java, "org.geng_lang.os.File", "write")
 writeExtern : Extern.Handle -> Bytes -> Task Int {}
 
 
 @extern(c, "geng_os_file_writeSome")
+@extern(java, "org.geng_lang.os.File", "writeSome")
 writeSomeExtern : Extern.Handle -> Bytes -> Task Int Int
 
 
 @extern(c, "geng_os_file_writable")
+@extern(java, "org.geng_lang.os.File", "writable")
 writableExtern : Extern.Handle -> Task Int {}
 
 
 @extern(c, "geng_os_file_seek")
+@extern(java, "org.geng_lang.os.File", "seek")
 seekExtern : Extern.Handle -> Int -> Int64 -> Task Int Int64
 
 
 @extern(c, "geng_os_file_setLength")
+@extern(java, "org.geng_lang.os.File", "setLength")
 setLengthExtern : Extern.Handle -> Int64 -> Task Int {}
 
 
@@ -770,4 +796,5 @@ ownerExtern : Extern.Handle -> Task Int Int
 
 
 @extern(c, "geng_os_file_close")
+@extern(java, "org.geng_lang.os.File", "close")
 closeExtern : Extern.Handle -> Task Int {}

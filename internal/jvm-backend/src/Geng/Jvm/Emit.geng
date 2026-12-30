@@ -2282,10 +2282,12 @@ mainClass name c =
                 |> add (Invoke { kind = Static, owner = "geng/Rt", name = "print", desc = "(" ++ descOf c.shape ++ ")V" }) 1 []
                 |> void
                 |> finished 1 "run" "()V"
-            , add (OfClass { op = 187, name = "geng/Main" }) 0 [ this ] (start [ TObject "[Ljava/lang/String;" ])
+            , start [ TObject "[Ljava/lang/String;" ]
+                |> load (TObject "[Ljava/lang/String;") 0
+                |> add (OfClass { op = 187, name = "geng/Main" }) 0 [ this ]
                 |> add (Op 89) 0 [ this ]
                 |> invokeSpecial "geng/Main" "()V" 0
-                |> add (Invoke { kind = Static, owner = "geng/Rt", name = "start", desc = "(Ljava/lang/Runnable;)V" }) 1 []
+                |> add (Invoke { kind = Static, owner = "geng/Rt", name = "start", desc = "([Ljava/lang/String;Ljava/lang/Runnable;)V" }) 2 []
                 |> void
                 |> finished 9 "main" "([Ljava/lang/String;)V"
             ]

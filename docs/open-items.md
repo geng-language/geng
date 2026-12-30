@@ -13020,6 +13020,17 @@ encoding for now.
 - [x] **`fold`'s memory on the JVM** (§JV12): the runtime boxed a callback's
       arguments, half of what was allocated, and no longer does; the rest is how
       large a heap Java starts with. It runs in 32 MB as fast.
+- [ ] **On Windows, a read of standard input that is given up loses its bytes to
+      every other handle** (§JV23). `Os.File.standardInput` answers a new handle
+      each time, the read's thread goes on, and what it reads is kept on the
+      handle that asked. Another handle's read then misses it: of `one`, `two` and
+      `three` on standard input `os-standard-input` read nothing under Wine. The
+      kept bytes and the read under way belong to the input and not to a handle, as
+      Java's rows have them. The case then loses its `posix`.
+- [ ] **On Windows, closing a pipe loses what `writeSome` said was written** and
+      the reader has not read yet (§JV23): `geng_os_file_close` cancels the write
+      in flight, and Linux's bytes are in the pipe by then. Found by reading, not
+      by a case. `Os.File.writeSome` says so now. Java's close waits.
 - [ ] **Why native's `fold` takes over twice the JVM's time** (`bench/jvm/run.py`,
       §JV12: 2.48 s against 1.06 s). Not looked at.
 - [ ] **A library build's class names** (§JV4.1): Ghidra loads every extension

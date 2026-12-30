@@ -18,7 +18,8 @@ public final class Rt {
   // ENTRY
 
   /** Runs the program on a thread with a 1 GiB stack, as native has (D489). */
-  public static void start(Runnable program) throws InterruptedException {
+  public static void start(String[] args, Runnable program) throws InterruptedException {
+    given = args;
     int[] status = {0};
     Thread t = new Thread(null, () -> {
       try { program.run(); }
@@ -34,10 +35,20 @@ public final class Rt {
     // The program is over, whatever a host still holds open (D257).
     System.exit(status[0]);
   }
+  private static String[] given = {};
+  /** The arguments after the program's name, as Java read them. */
+  public static String[] args() { return given; }
+  private static int ending;
+  /** What the program ends with once its main completes (os's setExitCode). A crash ends it with 1. */
+  public static void setStatus(int status) { ending = status; }
+  /** To be thrown, on the program's thread, to end it at once. */
+  public static RuntimeException ended(int status) { return new Ended(status); }
+
   /** The root of a program: a main, which is run, or a value, which is printed. */
   public static void print(Object v) {
     if (!(v instanceof Task)) { Core.write(1, v + "\n"); return; }
     int status = Task.run((Task) v);
+    if (status == 0) status = ending;
     if (status != 0) throw new Ended(status);
   }
   /** Ends the program with a status of its own. */

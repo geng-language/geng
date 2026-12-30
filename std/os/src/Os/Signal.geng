@@ -119,6 +119,7 @@ for a signal it has no event for; nothing is then listened for.
 It costs a few system calls, and while anything listens the scheduler waits
 on one more descriptor.
 -}
+@targets(native)
 listen : Permission -> Array Signal -> Source msg -> (Signal -> msg) -> Task Error Listener
 listen _ signals events toMsg =
     listenWith (Array.foldl (\signal set -> Bitwise.or set (Bitwise.shiftLeftBy (number signal) 1)) 0 signals) events (\n -> toMsg (fromNumber n))
@@ -131,6 +132,7 @@ before the program listened for it, from when this answers. One that arrived
 before and was not yet delivered is dropped. Stopping a listener twice is not
 an error.
 -}
+@targets(native)
 stop : Listener -> Task x {}
 stop (Listener handle) =
     stopWith handle

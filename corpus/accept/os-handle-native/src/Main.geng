@@ -1,0 +1,102 @@
+module Main exposing (main)
+
+{-| `Os.File.tryLock`, `owner` and `handleMetadata`, which Java has no way to
+ask of a file that is open and which are marked `@targets(native)`
+(`m6-jvm.md` §JV23). `node-filehandle-metadata`'s twin on `os`.
+
+A second handle's `tryLock` is refused while the first holds the lock (§OS35),
+and taken once the first is closed. A file the program made is owned by its
+user (§OS40). A handle's metadata is of what is open: after its file is moved
+and another put at its path, it is still the first one's.
+-}
+
+import Bytes
+import Console
+import Int64
+import Os.Directory
+import Os.Error exposing (Error)
+import Os.File as File exposing (Access(..), Creation(..))
+import Os.Path as Path exposing (Path)
+import Task exposing (Task)
+
+
+yesNo : Bool -> String
+yesNo b =
+    if b then
+        "True"
+
+    else
+        "False"
+
+
+main : Task Never {}
+main =
+    File.initialize
+        |> Task.andThen
+            (\fs ->
+                Os.Directory.makeTemporary fs "geng-case-"
+                    |> Task.andThen (\dir -> rows fs dir |> Task.andThen (\_ -> Os.Directory.removeAll fs dir))
+                    |> Task.onError (\e -> Console.write ("could not set up: " ++ Os.Error.kindToString e.kind ++ " in " ++ e.operation ++ "\n"))
+            )
+
+
+rows : File.Permission -> Path -> Task Error {}
+rows fs dir =
+    let
+        at name =
+            Path.append (Path.fromString name) dir
+
+        row name task =
+            task
+                |> Task.onError (\e -> Task.succeed ("failed " ++ Os.Error.kindToString e.kind ++ " in " ++ e.operation))
+                |> Task.andThen (\answer -> Console.write (name ++ ": " ++ answer ++ "\n"))
+    in
+    row "a lock"
+        (Task.map2 (\a b -> { a = a, b = b })
+            (File.open fs (ForWrite CreateIfMissing) (at "g.lock"))
+            (File.open fs (ForWrite CreateIfMissing) (at "g.lock"))
+            |> Task.andThen
+                (\h ->
+                    File.tryLock h.a
+                        |> Task.andThen (\first -> File.tryLock h.b |> Task.map (\second -> "first " ++ yesNo first ++ ", second " ++ yesNo second))
+                        |> Task.andThen (\answer -> File.close h.a |> Task.map (\_ -> answer))
+                        |> Task.andThen (\answer -> File.tryLock h.b |> Task.map (\again -> answer ++ ", second after the first closed " ++ yesNo again))
+                        |> Task.andThen (\answer -> File.close h.b |> Task.map (\_ -> answer))
+                )
+        )
+        |> Task.andThen
+            (\_ ->
+                row "the owner"
+                    (File.withHandle fs ForRead (at "g.lock") File.owner
+                        |> Task.map
+                            (\who ->
+                                when who is
+                                    File.ThisUser ->
+                                        "this user"
+
+                                    File.TheSystem ->
+                                        "the system"
+
+                                    File.Administrators ->
+                                        "administrators"
+
+                                    File.AnotherAccount ->
+                                        "another account"
+                            )
+                    )
+            )
+        |> Task.andThen (\_ -> File.writeFile fs (Bytes.fromString "hello") (at "a.txt"))
+        |> Task.andThen
+            (\_ ->
+                row "metadata, the name another file's since"
+                    (File.withHandle fs
+                        ForRead
+                        (at "a.txt")
+                        (\handle ->
+                            File.move fs { from = at "a.txt", to = at "b.txt" }
+                                |> Task.andThen (\_ -> File.writeFile fs (Bytes.fromString "longer than it was") (at "a.txt"))
+                                |> Task.andThen (\_ -> File.handleMetadata handle)
+                                |> Task.map (\m -> "a file " ++ yesNo (m.kind == File.File) ++ ", of 5 bytes " ++ yesNo (m.size == Int64.fromInt 5))
+                        )
+                    )
+            )

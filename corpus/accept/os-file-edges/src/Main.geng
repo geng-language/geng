@@ -1,0 +1,207 @@
+module Main exposing (main)
+
+{-| What `os-filesystem` does not ask, and a library over the system's calls may
+answer differently (`m6-jvm.md` §JV23). Java's paths drop a separator at the end,
+take the empty path for the working directory, and are text; its files are cut
+and not lengthened; its delete takes a file or an empty directory.
+-}
+
+import Bytes exposing (Bytes)
+import Console
+import Int64
+import Os.Directory
+import Os.Error exposing (Error)
+import Os.File as File exposing (Access(..), Creation(..), Kind(..), Position(..))
+import Os.Path as Path exposing (Path)
+import Task exposing (Task)
+import Time
+import UInt8
+
+
+main : Task Never {}
+main =
+    File.initialize
+        |> Task.andThen
+            (\fs ->
+                Os.Directory.makeTemporary fs "geng-case-"
+                    |> Task.andThen (\dir -> rows fs dir |> Task.andThen (\_ -> Os.Directory.removeAll fs dir))
+                    |> Task.onError (\e -> Console.write ("could not set up: " ++ failure e ++ "\n"))
+            )
+
+
+failure : Error -> String
+failure e =
+    "failed " ++ Os.Error.kindToString e.kind ++ " in " ++ e.operation
+
+
+text : Bytes -> String
+text bytes =
+    Bytes.toString bytes |> Maybe.withDefault "<not UTF-8>"
+
+
+yesNo : Bool -> String
+yesNo b =
+    if b then
+        "True"
+
+    else
+        "False"
+
+
+bytesOf : Array Int -> Bytes
+bytesOf octets =
+    Bytes.fromUInt8s (Array.map UInt8.fromInt octets)
+
+
+row : String -> Task Error String -> Task Error {}
+row name task =
+    task
+        |> Task.onError (\e -> Task.succeed (failure e))
+        |> Task.andThen (\answer -> Console.write (name ++ ": " ++ answer ++ "\n"))
+
+
+rows : File.Permission -> Path -> Task Error {}
+rows fs dir =
+    let
+        -- The bytes as they are, where `Path.append` would write them its way.
+        raw name =
+            Path.fromBytes (Bytes.flatten [ Path.toBytes dir, Bytes.fromString "/", name ])
+
+        at name =
+            raw (Bytes.fromString name)
+
+        int n =
+            Int64.fromInt n
+
+        hello =
+            Bytes.fromString "hello"
+
+        done task =
+            Task.map (\_ -> "done") task
+
+        whole path =
+            File.readFile fs path
+
+        odd =
+            bytesOf [ 255, 32, 176, 161, 37 ]
+
+        megabytes =
+            Bytes.flatten (Array.repeat 3000 (Bytes.fromString (String.repeat 100 "0123456789")))
+    in
+    [ File.writeFile fs hello (at "a.txt")
+    , Os.Directory.create fs (at "sub/")
+    , row "a file, with a separator after it, read" (whole (at "a.txt/") |> Task.map text)
+    , row "removed" (done (File.remove fs (at "a.txt/")))
+    , row "asked for" (File.exists fs (at "a.txt/") |> Task.map yesNo)
+    , row "described" (File.linkMetadata fs (at "a.txt/") |> Task.map (\_ -> "there"))
+    , row "removed with what is in it" (done (Os.Directory.removeAll fs (at "a.txt/")))
+    , row "a new file, with a separator after it, written" (done (File.writeFile fs hello (at "new/")))
+    , row "a directory, with a separator after it" (File.metadata fs (at "sub/") |> Task.map (\m -> yesNo (m.kind == Directory)))
+    , row "listed" (Os.Directory.list fs (at "sub/") |> Task.map (\found -> String.fromInt (Array.length found)))
+    , row "removed as a file" (done (File.remove fs (at "sub/")))
+    , row "a file removed as a directory" (done (Os.Directory.remove fs (at "a.txt")))
+    , row "a directory moved onto a file" (done (File.move fs { from = at "sub", to = at "a.txt" }))
+    , row "a file moved onto a directory" (done (File.move fs { from = at "a.txt", to = at "sub" }))
+    , row "a file copied onto a directory" (done (File.copy fs { from = at "a.txt", to = at "sub" }))
+    , row "a directory copied" (done (File.copy fs { from = at "sub", to = at "b.txt" }))
+    , row "the empty path read" (whole (Path.fromBytes Bytes.empty) |> Task.map text)
+    , row "listed" (Os.Directory.list fs (Path.fromBytes Bytes.empty) |> Task.map (\_ -> "listed"))
+    , row "described" (File.metadata fs (Path.fromBytes Bytes.empty) |> Task.map (\_ -> "there"))
+    , row "made" (done (Os.Directory.create fs (Path.fromBytes Bytes.empty)))
+    , row "a name of 300 bytes" (done (File.writeFile fs hello (at (String.repeat 300 "x"))))
+    , row "bytes that are not text"
+        (File.writeFile fs hello (raw odd)
+            |> Task.andThen (\_ -> File.copy fs { from = raw odd, to = raw (Bytes.flatten [ odd, odd ]) })
+            |> Task.andThen (\_ -> File.setTimes fs { modified = Just (Time.millisToPosix (int -2000)), accessed = Nothing } (raw odd))
+            |> Task.andThen (\_ -> File.move fs { from = raw odd, to = raw (bytesOf [ 254 ]) })
+            |> Task.andThen (\_ -> File.metadata fs (raw (bytesOf [ 254 ])))
+            |> Task.andThen
+                (\m ->
+                    File.realPath fs (raw (Bytes.flatten [ odd, odd ]))
+                        |> Task.map (\real -> "changed at " ++ String.fromInt64 (Time.posixToMillis m.modified) ++ ", its name kept " ++ yesNo (Path.filenameAsBytes real == Bytes.flatten [ odd, odd ]))
+                )
+        )
+    , row "directories made under one"
+        (Os.Directory.createAll fs (raw (Bytes.flatten [ odd, odd, Bytes.fromString "/x/y" ]))
+            |> Task.onError (\e -> Task.succeed {})
+            |> Task.andThen (\_ -> Os.Directory.createAll fs (raw (Bytes.flatten [ bytesOf [ 200 ], Bytes.fromString "/x/y" ])))
+            |> Task.andThen (\_ -> Os.Directory.list fs dir)
+            |> Task.map (\found -> String.join ", " (Array.map (\e -> hexed (Path.filenameAsBytes e.path)) found))
+        )
+    , row "a file lengthened"
+        (File.withHandle fs
+            (ForReadAndWrite ExpectExisting)
+            (at "a.txt")
+            (\h ->
+                File.seek (FromStart (int 2)) h
+                    |> Task.andThen (\_ -> File.setLength (int 8) h)
+                    |> Task.andThen (\_ -> File.read h)
+                    |> Task.andThen (\rest -> File.seek (FromCurrent (int 0)) h |> Task.map (\end -> hexed rest ++ ", then at " ++ String.fromInt64 end))
+                    |> Task.andThen (\answer -> File.setLength (int 3) h |> Task.andThen (\_ -> File.seek (FromCurrent (int 0)) h) |> Task.map (\end -> answer ++ ", and still at " ++ String.fromInt64 end ++ " once cut"))
+            )
+        )
+    , row "a write past the end"
+        (File.withHandle fs (ForWrite ExpectExisting) (at "a.txt") (\h -> File.seek (FromEnd (int 2)) h |> Task.andThen (\_ -> File.write (Bytes.fromString "!") h))
+            |> Task.andThen (\_ -> whole (at "a.txt"))
+            |> Task.map hexed
+        )
+    , row "a seek before the start" (File.withHandle fs ForRead (at "a.txt") (File.seek (FromCurrent (int -1))) |> Task.map String.fromInt64)
+    , row "a length below none" (done (File.withHandle fs (ForWrite ExpectExisting) (at "a.txt") (File.setLength (int -1))))
+    , row "a write to a handle for reading" (done (File.withHandle fs ForRead (at "a.txt") (File.write hello)))
+    , row "a read of a handle for writing" (File.withHandle fs (ForWrite ExpectExisting) (at "a.txt") File.read |> Task.map text)
+    , row "a directory opened and read" (File.withHandle fs ForRead (at "sub") File.read |> Task.map text)
+    , row "three megabytes, written, copied and read in pieces"
+        (File.withHandle fs (ForWrite CreateOrEmpty) (at "big") (File.write megabytes)
+            |> Task.andThen (\_ -> File.copy fs { from = at "big", to = at "big2" })
+            |> Task.andThen (\_ -> File.withHandle fs ForRead (at "big2") (pieces []))
+            |> Task.andThen (\found -> whole (at "big") |> Task.map (\all -> yesNo (found == megabytes && all == megabytes)))
+        )
+    , row "two reads raced to the end, every byte once and in order"
+        (File.withHandle fs ForRead (at "big") (raced []) |> Task.map (\found -> yesNo (found == megabytes)))
+    , row "a seek from where a race left the handle"
+        (File.withHandle fs
+            ForRead
+            (at "big")
+            (\h -> Task.race (File.read h) [ File.read h, File.read h ] |> Task.andThen (\piece -> File.seek (FromCurrent (int 0)) h |> Task.map (\place -> yesNo (place == int (Bytes.length piece)))))
+        )
+    , row "a device that never ends, and one that holds nothing"
+        (Task.map2 (\zeros none -> yesNo (Bytes.length zeros > 0) ++ " and " ++ String.fromInt (Bytes.length none))
+            (File.withHandle fs ForRead (Path.fromString "/dev/zero") File.read)
+            (whole (Path.fromString "/dev/null"))
+        )
+    , row "a full device" (done (File.writeFile fs hello (Path.fromString "/dev/full")))
+    , row "a file said to be empty that is not" (whole (Path.fromString "/proc/self/status") |> Task.map (\all -> yesNo (Bytes.length all > 0)))
+    ]
+        |> Task.sequence
+        |> Task.map (\_ -> {})
+
+
+pieces : Array Bytes -> File.Handle -> Task Error Bytes
+pieces found h =
+    File.read h
+        |> Task.andThen
+            (\piece ->
+                if Bytes.isEmpty piece then
+                    Task.succeed (Bytes.flatten found)
+
+                else
+                    pieces (Array.pushLast piece found) h
+            )
+
+
+raced : Array Bytes -> File.Handle -> Task Error Bytes
+raced found h =
+    Task.race (File.read h) [ File.read h ]
+        |> Task.andThen
+            (\piece ->
+                if Bytes.isEmpty piece then
+                    Task.succeed (Bytes.flatten found)
+
+                else
+                    raced (Array.pushLast piece found) h
+            )
+
+
+hexed : Bytes -> String
+hexed bytes =
+    String.takeFirst 40 (Bytes.toHexString { padding = True } bytes)

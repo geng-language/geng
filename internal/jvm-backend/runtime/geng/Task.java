@@ -4,6 +4,8 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.PriorityQueue;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
 
 /**
  * A task, and the scheduler that runs one: docs/m1b-bracket.md E18 on one thread, after native's
@@ -86,6 +88,13 @@ public abstract class Task {
     final Process process;
     Wait(Process process) { this.process = process; }
     public void succeed(Object value) { answer(Task.succeed(value)); }
+    /** What a row took to answer with, and how it goes back if a race or a kill leaves the answer unread (D1045). */
+    public void succeed(Object value, java.util.function.Consumer<Object> giveBack) {
+      Done it = new Done(true, value);
+      it.giveBack = given -> { giveBack.accept(given); return null; };
+      it.given = value;
+      answer(it);
+    }
     public void fail(Object error) { answer(Task.fail(error)); }
     void answer(Task task) {
       Process p = process;
@@ -427,7 +436,7 @@ public abstract class Task {
 
   // SOURCES (D71, E18.8)
 
-  /** What a row emits into, from a call Geng made or a timer: the runtime is one thread, and not yet to be entered from another. */
+  /** What a row emits into, on the program's own thread: another thread sends a Post one that does. */
   public static class Source {
     final String shape;
     private final ArrayDeque<Object> queue = new ArrayDeque<>();
@@ -497,6 +506,53 @@ public abstract class Task {
     return t;
   }
 
+  // POSTS
+
+  /**
+   * How a thread that is not the program's hands the loop something to do, as native's geng_post does
+   * (D897). Only the program's thread may touch a wait, a source or a process. It opens a post; any thread
+   * sends it what to run, which the program's thread runs in the order sent, and is done once, after its
+   * last. After a close nothing of the post's runs. One that is neither done nor closed is a wait: the
+   * program has not stalled while there is one, unless it is quiet (D774).
+   */
+  public static final class Post {
+    private boolean open = true, counted = true;
+    public Post() { waits++; }
+    /** From any thread. */
+    public void send(Runnable run) { posted.add(() -> { if (open) run.run(); }); }
+    /** From any thread: nothing more is sent. */
+    public void done() { posted.add(this::close); }
+    public void close() { open = false; quiet(true); }
+    /** Whether the stall rule passes it over. A closed one is not counted again. */
+    public void quiet(boolean quiet) {
+      boolean count = open && !quiet;
+      if (count != counted) waits += count ? 1 : -1;
+      counted = count;
+    }
+  }
+  private static final LinkedBlockingQueue<Runnable> posted = new LinkedBlockingQueue<>();
+  private static int waits;
+
+  /** Work a thread of its own does, since it may wait. It answers what the program's thread then does. */
+  public interface Work { Runnable run(); }
+  private static final java.util.concurrent.ExecutorService THREADS = java.util.concurrent.Executors.newCachedThreadPool(run -> {
+    Thread t = new Thread(run, "geng-row");
+    t.setDaemon(true);
+    return t;
+  });
+  /** Starts it, and answers its post, to close if what it answers is no longer wanted. A fault in it ends the program, as one in a row does. */
+  public static Post start(Work work) {
+    Post post = new Post();
+    THREADS.execute(() -> {
+      Runnable then;
+      try { then = work.run(); }
+      catch (RuntimeException | Error e) { then = () -> { throw e; }; }
+      post.send(then);
+      post.done();
+    });
+    return post;
+  }
+
   // MAIN (E18.7)
 
   private static boolean mainDone;
@@ -507,16 +563,23 @@ public abstract class Task {
     spawn(new AndThen(true, v -> { mainDone = true; return succeed(v); }, main));
     while (!mainDone) {
       while (!timers.isEmpty() && timers.peek().cancelled) timers.remove();
-      if (timers.isEmpty()) {
+      // A turn is the first timer that is due and what was sent by then, so neither keeps the other waiting.
+      double wait = timers.isEmpty() ? Double.POSITIVE_INFINITY : timers.peek().deadline - now();
+      if (wait <= 0) timers.remove().fire.run();
+      int sent = posted.size();
+      for (int k = 0; k < sent && !mainDone; k++) posted.remove().run();
+      if (mainDone || wait <= 0 || sent > 0) continue;
+      if (timers.isEmpty() && waits == 0) {
+        // A post's senders are done by a message of its own, so what was sent has been run.
         Core.write(2, "main cannot complete: it is waiting for an event that nothing still running can deliver\n");
         return 1;
       }
-      double wait = timers.peek().deadline - now();
-      if (wait > 0) {
-        // Nothing but a timer can wake the loop until a row answers from a thread of its own.
-        try { Thread.sleep((long) Math.min(wait, 1e9), (int) (wait % 1 * 999_999)); } catch (InterruptedException e) { Thread.currentThread().interrupt(); return 1; }
-      } else {
-        timers.remove().fire.run();
+      try {
+        Runnable next = timers.isEmpty() ? posted.take() : posted.poll((long) (Math.min(wait, 1e9) * 1e6), TimeUnit.NANOSECONDS);
+        if (next != null) next.run();
+      } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
+        return 1;
       }
     }
     return 0;
