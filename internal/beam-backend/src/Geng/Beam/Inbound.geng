@@ -1102,7 +1102,11 @@ substitute bound type_ =
             Core.TFun { args = Array.map (substitute bound) f.args, result = substitute bound f.result }
 
         Core.TRecord r ->
-            Core.TRecord { r | fields = Array.map (\f -> { f | type_ = substitute bound f.type_ }) r.fields }
+            let
+                more =
+                    Core.extended (\v -> Dict.get v bound) { fields = Array.map (\f -> { f | type_ = substitute bound f.type_ }) r.fields, row = r.row }
+            in
+            Core.TRecord { fields = more.fields, row = more.row, alias = r.alias }
 
         Core.TForall f ->
             Core.TForall { f | body = substitute (Array.foldl Dict.remove bound f.vars) f.body }

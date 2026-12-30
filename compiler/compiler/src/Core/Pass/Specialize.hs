@@ -790,7 +790,7 @@ substituteT sub tipe
         Core.TVar n -> Map.findWithDefault tipe n sub
         Core.TCon q args -> Core.TCon q (map (substituteT sub) args)
         Core.TFun args result -> Core.TFun (map (substituteT sub) args) (substituteT sub result)
-        Core.TRecord fields row -> Core.TRecord [(f, substituteT sub t) | (f, t) <- fields] row
+        Core.TRecord fields row -> Core.extendedRecord (`Map.lookup` sub) [(f, substituteT sub t) | (f, t) <- fields] row
         Core.TForall vars constraints body ->
           let inner = foldr Map.delete sub vars
            in Core.TForall

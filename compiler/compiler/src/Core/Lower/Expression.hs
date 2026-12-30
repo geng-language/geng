@@ -1404,7 +1404,7 @@ substitute bindings tipe =
             -- as it does of an argument (geng-lang m4-refine-t1.md TO31,
             -- Dnene67; the ohnotype wishlist's item 10).
             (Just alias, Nothing) -> Core.namedRecord alias substituted
-            _ -> Core.TRecord substituted ext
+            _ -> Core.extendedRecord (`Map.lookup` bindings) substituted ext
     Core.TForall vars constraints body ->
       -- Not produced by this pass, but a substitution that ignored shadowing
       -- would be a trap for whoever adds one.

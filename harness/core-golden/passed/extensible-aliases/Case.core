@@ -1,0 +1,554 @@
+module Case
+
+-- exports
+  Case.results
+
+-- aliases
+  Case.Whole = { apples : String.String, beans : Array.Array Basics.Int, code : Basics.Int, geng : String.String, zed : Basics.Int }
+
+-- files
+  0 Case
+  1 Array
+  2 Basics
+  3 String
+
+-- typed
+  whole
+  sameName
+  otherName
+  openRecord
+  closedRecord
+  aliasOfAlias
+  swapped
+  boxed
+  crated
+  look
+  each
+  moved
+  results
+
+data Case.Box r
+  | 0 Case.Box { r | beans : Array.Array Basics.Int, zed : Basics.Int }
+
+data Case.Crate a r
+  | 0 Case.Empty
+  | 1 Case.Crate { box : Case.Box r, first : a, more : Case.Crate a r }
+
+
+each : (Array.Array Basics.Int, (Basics.Int -> Basics.Int) -> String.String)
+each =
+  \items, f ->
+    app
+      String.join
+      ","
+      let
+        $n2 =
+          prim arr_length
+            items
+      in
+        let
+          $n3 =
+            app
+              Array.mapHelp
+              \n ->
+                let
+                  $n0 =
+                    app
+                      f
+                      n
+                in
+                  let
+                    $m0 =
+                      prim i32_lt
+                        $n0
+                        0i32
+                  in
+                    case
+                      $m0
+                    of
+                      Basics.True#0 ->
+                        let
+                          $n1 =
+                            app
+                              String.intDigits
+                              $n0
+                        in
+                          prim str_append
+                            "-"
+                            $n1
+                      Basics.False#1 ->
+                        app
+                          String.intDigits
+                          prim i32_neg
+                            $n0
+
+              items
+              0i32
+              $n2
+              prim tr_new
+                $n2
+        in
+          prim tr_to_array
+            $n3
+
+look : ({ a | beans : Array.Array Basics.Int, zed : Basics.Int }, Basics.Int -> Basics.Int)
+look =
+  \file, n ->
+    join
+      $t0 =
+        \file, n ->
+          let
+            $m0 =
+              prim i32_lt
+                100i32
+                n
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                jump $t0
+                  file
+                  prim i32_sub
+                    n
+                    100i32
+              Basics.False#1 ->
+                prim i32_add
+                  n
+                  access .zed
+                    file
+
+    in
+      jump $t0
+        file
+        n
+
+aliasOfAlias : ({ z | beans : Array.Array Basics.Int, code : Basics.Int, zed : Basics.Int } -> String.String)
+aliasOfAlias =
+  \file ->
+    app
+      Case.each
+      access .beans
+        file
+      \n ->
+        let
+          $n0 =
+            app
+              Case.look
+              file
+              n
+        in
+          prim i32_sub
+            $n0
+            access .code
+              file
+
+boxed : (Case.Box k -> String.String)
+boxed =
+  \box ->
+    case
+      box
+    of
+      (Case.Box#0 file) ->
+        app
+          Case.each
+          access .beans
+            file
+          app
+            Case.look
+            file
+
+
+closedRecord : ({ apples : String.String, beans : Array.Array Basics.Int, code : Basics.Int, geng : String.String, zed : Basics.Int } -> String.String)
+closedRecord =
+  \file ->
+    app
+      Case.each
+      access .beans
+        file
+      \n ->
+        let
+          $n0 =
+            app
+              Case.look
+              file
+              n
+          $n1 =
+            prim i32_add
+              $n0
+              access .code
+                file
+        in
+          let
+            $n2 =
+              app
+                String.count
+                access .geng
+                  file
+          in
+            prim i32_add
+              $n1
+              $n2
+
+crated : (Case.Crate Basics.Int k -> String.String)
+crated =
+  \crate ->
+    case
+      crate
+    of
+      Case.Empty#0 ->
+        "."
+      (Case.Crate#1 _) ->
+        case
+          crate
+        of
+          (Case.Crate#1 { box = box, first = first, more = more }) ->
+            let
+              $n6 =
+                let
+                  $m0 =
+                    prim i32_lt
+                      first
+                      0i32
+                in
+                  case
+                    $m0
+                  of
+                    Basics.True#0 ->
+                      let
+                        $n0 =
+                          app
+                            String.intDigits
+                            first
+                      in
+                        prim str_append
+                          "-"
+                          $n0
+                    Basics.False#1 ->
+                      app
+                        String.intDigits
+                        prim i32_neg
+                          first
+
+            in
+              let
+                $n3 =
+                  case
+                    box
+                  of
+                    (Case.Box#0 $n1) ->
+                      app
+                        Case.each
+                        access .beans
+                          $n1
+                        app
+                          Case.look
+                          $n1
+
+                $n2 =
+                  app
+                    Case.crated
+                    more
+                $n4 =
+                  prim str_append
+                    " "
+                    $n2
+                $n5 =
+                  prim str_append
+                    $n3
+                    $n4
+                $n7 =
+                  prim str_append
+                    ":"
+                    $n5
+              in
+                prim str_append
+                  $n6
+                  $n7
+
+
+
+moved : ({ c | beans : Array.Array Basics.Int, zed : Basics.Int } -> { c | beans : Array.Array Basics.Int, zed : Basics.Int })
+moved =
+  \file ->
+    update
+      file
+      .zed =
+        prim i32_add
+          access .zed
+            file
+          1i32
+
+openRecord : ({ b | beans : Array.Array Basics.Int, code : Basics.Int, zed : Basics.Int } -> String.String)
+openRecord =
+  \file ->
+    app
+      Case.each
+      access .beans
+        file
+      \n ->
+        let
+          $n0 =
+            app
+              Case.look
+              file
+              n
+        in
+          prim i32_add
+            $n0
+            access .code
+              file
+
+otherName : ({ c | beans : Array.Array Basics.Int, zed : Basics.Int } -> String.String)
+otherName =
+  \file ->
+    app
+      Case.each
+      access .beans
+        file
+      app
+        Case.look
+        file
+
+sameName : ({ a | beans : Array.Array Basics.Int, zed : Basics.Int } -> String.String)
+sameName =
+  \file ->
+    app
+      Case.each
+      access .beans
+        file
+      app
+        Case.look
+        file
+
+swapped : ({ left : { b | beans : Array.Array Basics.Int, zed : Basics.Int }, right : { a | beans : Array.Array Basics.Int, zed : Basics.Int } } -> String.String)
+swapped =
+  \sides ->
+    let
+      $n1 =
+        app
+          Case.each
+          access .beans
+            access .right
+              sides
+          app
+            Case.look
+            access .right
+              sides
+    in
+      let
+        $n0 =
+          app
+            Case.each
+            access .beans
+              access .left
+                sides
+            app
+              Case.look
+              access .left
+                sides
+        $n2 =
+          prim str_append
+            "/"
+            $n0
+      in
+        prim str_append
+          $n1
+          $n2
+
+whole : { apples : String.String, beans : Array.Array Basics.Int, code : Basics.Int, geng : String.String, zed : Basics.Int }
+whole =
+  record
+    .apples =
+      "a"
+    .beans =
+      array
+        1i32
+        200i32
+        3i32
+    .code =
+      1000i32
+    .geng =
+      "g"
+    .zed =
+      7i32
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "the alias's own name"
+      .value =
+        let
+          $n0 =
+            Case.whole
+        in
+          app
+            Case.each
+            access .beans
+              $n0
+            app
+              Case.look
+              $n0
+    record
+      .name =
+        "another name"
+      .value =
+        let
+          $n1 =
+            Case.whole
+        in
+          app
+            Case.each
+            access .beans
+              $n1
+            app
+              Case.look
+              $n1
+    record
+      .name =
+        "an open record"
+      .value =
+        app
+          Case.openRecord
+          Case.whole
+    record
+      .name =
+        "a closed record"
+      .value =
+        app
+          Case.closedRecord
+          Case.whole
+    record
+      .name =
+        "an alias of an alias"
+      .value =
+        app
+          Case.aliasOfAlias
+          Case.whole
+    record
+      .name =
+        "two at once"
+      .value =
+        app
+          Case.swapped
+          record
+            .left =
+              Case.whole
+            .right =
+              record
+                .beans =
+                  array
+                    5i32
+                .y =
+                  2.5f64
+                .zed =
+                  1i32
+    record
+      .name =
+        "a type"
+      .value =
+        let
+          $n4 =
+            Case.whole
+        in
+          app
+            Case.each
+            access .beans
+              $n4
+            app
+              Case.look
+              $n4
+    record
+      .name =
+        "a type, another record"
+      .value =
+        let
+          $n7 =
+            record
+              .beans =
+                array
+                  5i32
+              .y =
+                2.5f64
+              .zed =
+                1i32
+        in
+          app
+            Case.each
+            access .beans
+              $n7
+            app
+              Case.look
+              $n7
+    record
+      .name =
+        "a type through another"
+      .value =
+        app
+          Case.crated
+          Case.Crate#1
+            record
+              .box =
+                Case.Box#0
+                  Case.whole
+              .first =
+                1i32
+              .more =
+                Case.Crate#1
+                  record
+                    .box =
+                      Case.Box#0
+                        Case.whole
+                    .first =
+                      2i32
+                    .more =
+                      Case.Empty#0
+    record
+      .name =
+        "an update"
+      .value =
+        let
+          $n8 =
+            Case.whole
+          $n9 =
+            update
+              $n8
+              .zed =
+                prim i32_add
+                  access .zed
+                    $n8
+                  1i32
+          $n12 =
+            app
+              Case.each
+              access .beans
+                $n9
+              app
+                Case.look
+                $n9
+        in
+          let
+            $n11 =
+              access .geng
+                let
+                  $n10 =
+                    Case.whole
+                in
+                  update
+                    $n10
+                    .zed =
+                      prim i32_add
+                        access .zed
+                          $n10
+                        1i32
+            $n13 =
+              prim str_append
+                " "
+                $n11
+          in
+            prim str_append
+              $n12
+              $n13
+

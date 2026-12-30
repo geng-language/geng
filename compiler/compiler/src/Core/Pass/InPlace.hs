@@ -687,7 +687,7 @@ substitute_ sub t =
   case t of
     Core.TVar v -> Maybe.fromMaybe t (lookup v sub)
     Core.TFun args result -> Core.TFun (map (substitute_ sub) args) (substitute_ sub result)
-    Core.TRecord fields row -> Core.TRecord [(f, substitute_ sub ft) | (f, ft) <- fields] row
+    Core.TRecord fields row -> Core.extendedRecord (`lookup` sub) [(f, substitute_ sub ft) | (f, ft) <- fields] row
     Core.TCon q args -> Core.TCon q (map (substitute_ sub) args)
     Core.TForall vs cs body -> Core.TForall vs cs (substitute_ [(v, x) | (v, x) <- sub, v `notElem` vs] body)
 

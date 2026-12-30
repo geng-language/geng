@@ -10,6 +10,14 @@ Each release's notes, with what it adds and what it breaks, are in
   taken to be in `Int`'s range outside that branch as well, which says there
   that `a <= 5`. A build that relied on such a claim is refused now, with
   values that break it.
+- Fixed: natively, a record that extends a variable, `type alias Tables a = {
+  a | zed : Int }`, was read wrongly where the alias is used at another name,
+  `Tables c`, or at an open record, `Tables { b | code : Int }`, and so was
+  one held by a type, `type Box r = Box { r | zed : Int }` used at `Box k`. The
+  program gave a wrong answer, with no error, or did not compile.
+- Fixed: natively, a function defined in a `let` and used at two types, an `Int`
+  and a `Float` say, inside the function handed to `Array.foldl`, `Dict.foldl`
+  or another loop crashed the program or gave a wrong answer.
 - Fixed: `Bytes.toStringLossy` of many bytes that are not UTF-8, such as a
   binary file read as text, no longer runs out of stack on node.
 - Fixed: a JWK exported by `crypto` is the same text on every engine, its

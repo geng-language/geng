@@ -540,11 +540,7 @@ rowSubst sub tipe
         Core.TCon q args -> Core.TCon q (map (rowSubst sub) args)
         Core.TFun args result -> Core.TFun (map (rowSubst sub) args) (rowSubst sub result)
         Core.TRecord fields row ->
-          let fields' = [(f, rowSubst sub t) | (f, t) <- fields]
-           in case row >>= (`Map.lookup` sub) of
-                Just (Core.TRecord more row') -> Core.TRecord (List.sortOn fst (fields' ++ more)) row'
-                Just (Core.TVar r) -> Core.TRecord fields' (Just r)
-                _ -> Core.TRecord fields' row
+          Core.extendedRecord (`Map.lookup` sub) [(f, rowSubst sub t) | (f, t) <- fields] row
         Core.TForall vars constraints body ->
           let inner = foldr Map.delete sub vars
            in Core.TForall vars [Core.CClass c (rowSubst inner t) | Core.CClass c t <- constraints] (rowSubst inner body)
@@ -633,8 +629,11 @@ specialise ::
   [(Int, Core.Expr)] ->
   Core.Span ->
   M (Maybe (Core.QualName, [(Name, Core.Type)], Bool))
-specialise env ctx g info known sp =
-  let capNames = Set.toAscList (Set.unions [freeIn a | (_, a) <- known])
+specialise env ctx g info given sp =
+  let (known, vars) = apart given
+      -- what the caller calls each capture
+      handed = [(Map.findWithDefault n n vars, t) | (n, t) <- caps]
+      capNames = Set.toAscList (Set.unions [freeIn a | (_, a) <- known])
       capTypes = Map.unions [varTypes a | (_, a) <- known]
       caps = [(n, capTypes Map.! n) | n <- capNames]
       remaining = [p | (j, p) <- zip [0 ..] (_params info), j `notElem` map fst known]
@@ -648,7 +647,7 @@ specialise env ctx g info known sp =
         else do
           existing <- gets (Map.lookup (_home ctx, key) . _copies)
           case existing of
-            Just q -> return (Just (q, caps, False))
+            Just q -> return (Just (q, handed, False))
             Nothing -> do
               n <- freshN
               let q = Core.QualName (_home ctx) (Name.fromChars (Name.toChars (Core._qnName g) ++ "$q" ++ show n))
@@ -676,7 +675,47 @@ specialise env ctx g info known sp =
               body3 <- walk env (Ctx (_home ctx) q (_depth ctx + 1) Map.empty Set.empty) body2
               let v = Core.Expr (Core.ELam allParams body3) copyType sp
               modify' (\s -> s {_made = (q, v, size body3) : _made s})
-              return (Just (q, caps, True))
+              return (Just (q, handed, True))
+
+-- | The functions with each name they capture at several types called by a
+-- name for each, and what the new names are. A generic function of the
+-- caller's own, @choose@ in
+--
+-- > Array.foldl (\\_ acc -> { i = choose acc.i 1, f = choose acc.f 0.5 }) start items
+--
+-- is one name in the caller, and a parameter has one type: natively a function
+-- of an @Int@ and one of a @Float@ are called differently, so the copy takes
+-- one of each (geng-lang @m4-refine-wrap.md@ §WR108).
+apart :: [(Int, Core.Expr)] -> ([(Int, Core.Expr)], Map Name Name)
+apart known
+  | Map.null several = (known, Map.empty)
+  | otherwise =
+      ( [(i, named a) | (i, a) <- known],
+        Map.fromList [(nameAt n i, n) | (n, ts) <- Map.toList several, i <- [0 .. length ts - 1]]
+      )
+  where
+    free = Set.unions [freeIn a | (_, a) <- known]
+    several = Map.filter ((> 1) . length) (List.foldl' (\acc (_, a) -> typesOf acc a) Map.empty known)
+
+    nameAt n i
+      | i == 0 = n
+      | otherwise = Name.fromChars (Name.toChars n ++ "$v" ++ show (i :: Int))
+
+    typesOf acc e =
+      case Core._exprValue e of
+        Core.EVar n
+          | Set.member n free,
+            Core.typeOf e `notElem` Map.findWithDefault [] n acc ->
+              Map.insertWith (flip (++)) n [Core.typeOf e] acc
+        Core.EVar _ -> acc
+        _ -> List.foldl' typesOf acc (Specialize.children_ (: []) e)
+
+    named e =
+      case Core._exprValue e of
+        Core.EVar n
+          | Just ts <- Map.lookup n several ->
+              e {Core._exprValue = Core.EVar (nameAt n (Maybe.fromMaybe 0 (List.elemIndex (Core.typeOf e) ts)))}
+        _ -> runIdentity (Specialize.childrenA (Identity . named) e)
 
 resultOf :: Core.Type -> Core.Type
 resultOf t = case Specialize.unquantified t of

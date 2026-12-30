@@ -204,6 +204,7 @@ type Key = (Core.QualName, [Shape])
 
 data Program = Program
   { _enums :: !(Set Core.QualName),
+    _rows :: !(Map Core.QualName [Bool]),
     _generics :: !(Map Core.QualName Generic)
   }
 
@@ -255,7 +256,7 @@ run language bodies cores =
             let vars = freeVars tipe,
             not (Set.null vars)
           ]
-      prog = Program enums generics
+      prog = Program enums (rowParams (concatMap Core._moduleData (Map.elems cores))) generics
       seeds = [(q, []) | q <- Map.keys defs, not (Map.member q generics)]
       built = close prog defs Map.empty seeds
       copies =
@@ -420,7 +421,7 @@ useLocal prog ctx field name local (Core.Expr _ tipe sp) =
   do
     let ty = fixT (_sub ctx) tipe
         shapes = instantiate prog (_localVars local) (_localType local) ty
-        open = openVars (_localVars local) (_localType local) (substT (_sub ctx) tipe)
+        open = openVars prog (_localVars local) (_localType local) (substT (_sub ctx) tipe)
         partial = zipWith (\v s -> if Set.member v open then Nothing else Just s) (_localVars local) shapes
     if Set.null open || not (mergeable local field open)
       then modify' (\s -> s {_localAsked = Map.insertWith Set.union (_localId local) (Set.singleton shapes) (_localAsked s)})
@@ -460,7 +461,9 @@ scope prog ctx recursive binds body tipe sp =
         ( \((_, bind@(Core.Bind b v)), env) ->
             if isGeneric bind
               then return Nothing
-              else Just . Core.Bind (fixBinder sub b) <$> walk prog ctx {_env = if recursive then final else env} v
+              else -- a quantifier may name a variable that the definition around it has
+                -- a type for: the local is then not generic, and of that type
+                Just . Core.Bind (fixBinder sub b {Core._binderType = Specialize.unquantified (Core._binderType b)}) <$> walk prog ctx {_env = if recursive then final else env} v
         )
         (zip numbered envs)
     body' <- walk prog ctx {_env = final} body
@@ -581,10 +584,10 @@ mergeable local field open =
 -- | The variables a use leaves open: those the match binds to a variable, or
 -- not at all. A row variable is never open here, since its record's fields
 -- are its key.
-openVars :: [Name] -> Core.Type -> Core.Type -> Set Name
-openVars vars declared used =
+openVars :: Program -> [Name] -> Core.Type -> Core.Type -> Set Name
+openVars prog vars declared used =
   let bound = match (Set.fromList vars) declared used Map.empty
-      rows = rowVars declared
+      rows = rowVars (_rows prog) declared
       isOpen v =
         not (Set.member v rows)
           && case Map.lookup v bound of
@@ -646,7 +649,7 @@ copyLocal prog locals (i, shapes) =
 instantiate :: Program -> [Name] -> Core.Type -> Core.Type -> [Shape]
 instantiate prog vars declared used =
   let bound = match (Set.fromList vars) declared used Map.empty
-      rows = rowVars declared
+      rows = rowVars (_rows prog) declared
       shapeFor v
         | Set.member v rows =
             Row
@@ -743,11 +746,7 @@ substT sub tipe
         Core.TCon q args -> Core.TCon q (map (substT sub) args)
         Core.TFun args result -> Core.TFun (map (substT sub) args) (substT sub result)
         Core.TRecord fields row ->
-          let fields' = [(f, substT sub t) | (f, t) <- fields]
-           in case row >>= (`Map.lookup` sub) of
-                Just (Core.TRecord more row') -> Core.TRecord (List.sortOn fst (fields' ++ more)) row'
-                Just (Core.TVar r) -> Core.TRecord fields' (Just r)
-                _ -> Core.TRecord fields' row
+          Core.extendedRecord (`Map.lookup` sub) [(f, substT sub t) | (f, t) <- fields] row
         Core.TForall vars constraints body ->
           let inner = foldr Map.delete sub vars
            in Core.TForall vars [Core.CClass c (substT inner t) | Core.CClass c t <- constraints] (substT inner body)
@@ -761,14 +760,41 @@ freeVars tipe =
     Core.TRecord fields row -> Set.unions (maybe Set.empty Set.singleton row : map (freeVars . snd) fields)
     Core.TForall vars _ body -> foldr Set.delete (freeVars body) vars
 
-rowVars :: Core.Type -> Set Name
-rowVars tipe =
+-- | The variables of a type that are the rest of a record: a record's own
+-- row, and an argument of a datatype whose parameter is one, as @r@ is of
+-- @type Box r = Box { r | n : Int }@. Taken for any other variable, @r@ would
+-- be keyed by the shape of a pointer, and the record in the box laid out by
+-- @n@ alone (geng-lang @m4-refine-wrap.md@ §WR107).
+rowVars :: Map Core.QualName [Bool] -> Core.Type -> Set Name
+rowVars known tipe =
   case tipe of
     Core.TVar _ -> Set.empty
-    Core.TCon _ args -> Set.unions (map rowVars args)
-    Core.TFun args result -> Set.unions (map rowVars (result : args))
-    Core.TRecord fields row -> Set.unions (maybe Set.empty Set.singleton row : map (rowVars . snd) fields)
-    Core.TForall _ _ body -> rowVars body
+    Core.TCon q args ->
+      Set.unions
+        [ case arg of
+            Core.TVar v | isRow -> Set.singleton v
+            _ -> rowVars known arg
+        | (arg, isRow) <- zip args (Map.findWithDefault [] q known ++ repeat False)
+        ]
+    Core.TFun args result -> Set.unions (map (rowVars known) (result : args))
+    Core.TRecord fields row -> Set.unions (maybe Set.empty Set.singleton row : map (rowVars known . snd) fields)
+    Core.TForall _ _ body -> rowVars known body
+
+-- | Which parameters of each datatype are the rest of a record, by 'rowVars'
+-- of its constructors' fields. One may be so through another datatype, or
+-- through itself, so the declarations are read until none tells more.
+rowParams :: [Core.DataDecl] -> Map Core.QualName [Bool]
+rowParams decls = go Map.empty
+  where
+    go known =
+      let next =
+            Map.fromList
+              [ (Core._dataName d, map (`Set.member` vars) (Core._dataParams d))
+              | d <- decls,
+                let vars = Set.unions (map (rowVars known) (concatMap Core._ctorFields (Core._dataCtors d))),
+                not (Set.null vars)
+              ]
+       in if next == known then known else go next
 
 fixBinder :: Map Name Core.Type -> Core.Binder -> Core.Binder
 fixBinder sub b = b {Core._binderType = fixT sub (Core._binderType b)}

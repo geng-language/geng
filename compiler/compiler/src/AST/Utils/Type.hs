@@ -55,7 +55,15 @@ dealiasHelp typeTable tipe =
     TVar x ->
       Map.findWithDefault tipe x typeTable
     TRecord fields ext ->
-      TRecord (Map.map (dealiasField typeTable) fields) ext
+      -- a record that extends a variable the table names extends what it
+      -- became: another variable, or a record, whose fields it then has
+      -- (geng-lang @m4-refine-wrap.md@ §WR107)
+      let own = Map.map (dealiasField typeTable) fields
+          after (FieldType index t) = FieldType (index + fromIntegral (Map.size own)) t
+       in case iteratedDealias <$> (ext >>= (`Map.lookup` typeTable)) of
+            Just (TRecord more ext') -> TRecord (Map.union (Map.map after more) own) ext'
+            Just (TVar x) -> TRecord own (Just x)
+            _ -> TRecord own ext
     TAlias home name args t' ->
       TAlias home name (map (fmap (dealiasHelp typeTable)) args) t'
     TType home name args ->

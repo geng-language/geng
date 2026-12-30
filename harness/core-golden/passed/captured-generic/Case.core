@@ -1,0 +1,876 @@
+module Case
+
+-- exports
+  Case.results
+
+-- aliases
+  Case.Sums = { c : Char.Char, f : Basics.Float, i : Basics.Int, s : String.String }
+
+-- files
+  0 Case
+  1 Array
+  2 Dict
+  3 String
+
+-- typed
+  sums
+  shown
+  fields
+  nested
+  both
+  results
+
+foldlHelp$q122 : (({ a : Basics.Float, zed : Basics.Int } -> Basics.Int), ({ able : String.String, beta : Basics.Int, zed : Basics.Int } -> Basics.Int), String.String, Array.Array Basics.Int, Basics.Int, Basics.Int -> String.String)
+foldlHelp$q122 =
+  \$q123, $q124, acc, array, index, len ->
+    join
+      $t0 =
+        \$q123, $q124, acc, array, index, len ->
+          let
+            $m2 =
+              prim i32_lt
+                index
+                len
+          in
+            case
+              $m2
+            of
+              Basics.True#0 ->
+                let
+                  $q127 =
+                    prim arr_get
+                      array
+                      index
+                  $q128 =
+                    acc
+                  $n0 =
+                    app
+                      $q123
+                      record
+                        .a =
+                          1.5f64
+                        .zed =
+                          $q127
+                  $n6 =
+                    let
+                      $m0 =
+                        prim i32_lt
+                          $n0
+                          0i32
+                    in
+                      case
+                        $m0
+                      of
+                        Basics.True#0 ->
+                          let
+                            $n1 =
+                              app
+                                String.intDigits
+                                $n0
+                          in
+                            prim str_append
+                              "-"
+                              $n1
+                        Basics.False#1 ->
+                          app
+                            String.intDigits
+                            prim i32_neg
+                              $n0
+
+                  $n2 =
+                    app
+                      $q124
+                      record
+                        .able =
+                          "x"
+                        .beta =
+                          $q127
+                        .zed =
+                          7i32
+                  $n4 =
+                    let
+                      $m1 =
+                        prim i32_lt
+                          $n2
+                          0i32
+                    in
+                      case
+                        $m1
+                      of
+                        Basics.True#0 ->
+                          let
+                            $n3 =
+                              app
+                                String.intDigits
+                                $n2
+                          in
+                            prim str_append
+                              "-"
+                              $n3
+                        Basics.False#1 ->
+                          app
+                            String.intDigits
+                            prim i32_neg
+                              $n2
+
+                  $n5 =
+                    prim str_append
+                      $n4
+                      ";"
+                  $n7 =
+                    prim str_append
+                      ","
+                      $n5
+                  $n8 =
+                    prim str_append
+                      $n6
+                      $n7
+                  $q129 =
+                    prim str_append
+                      $q128
+                      $n8
+                  $q130 =
+                    prim i32_add
+                      index
+                      1i32
+                in
+                  jump $t0
+                    $q123
+                    $q124
+                    $q129
+                    array
+                    $q130
+                    len
+              Basics.False#1 ->
+                acc
+
+    in
+      jump $t0
+        $q123
+        $q124
+        acc
+        array
+        index
+        len
+
+fields : (Basics.Bool, Array.Array Basics.Int -> String.String)
+fields =
+  \flip, items ->
+    let
+      zed$s0 =
+        \r ->
+          case
+            flip
+          of
+            Basics.True#0 ->
+              access .zed
+                r
+            Basics.False#1 ->
+              prim i32_add
+                access .zed
+                  r
+                1i32
+
+    in
+      app
+        Case.foldlHelp$q122
+        zed$s0
+        zed$s0
+        ""
+        items
+        0i32
+        prim arr_length
+          items
+
+foldlHelp$q135 : (Basics.Int, (Basics.Float, Basics.Int -> Basics.Int), (Basics.Int, Basics.Float -> Basics.Float), Basics.Float, String.String, Array.Array Basics.Int, Basics.Int, Basics.Int -> String.String)
+foldlHelp$q135 =
+  \$q136, $q137, $q138, $q139, acc, array, index, len ->
+    join
+      $t0 =
+        \$q136, $q137, $q138, $q139, acc, array, index, len ->
+          let
+            $m1 =
+              prim i32_lt
+                index
+                len
+          in
+            case
+              $m1
+            of
+              Basics.True#0 ->
+                let
+                  $q142 =
+                    prim arr_get
+                      array
+                      index
+                  $q143 =
+                    acc
+                  $n0 =
+                    app
+                      $q137
+                      $q139
+                      prim i32_add
+                        $q136
+                        $q142
+                  $n4 =
+                    let
+                      $m0 =
+                        prim i32_lt
+                          $n0
+                          0i32
+                    in
+                      case
+                        $m0
+                      of
+                        Basics.True#0 ->
+                          let
+                            $n1 =
+                              app
+                                String.intDigits
+                                $n0
+                          in
+                            prim str_append
+                              "-"
+                              $n1
+                        Basics.False#1 ->
+                          app
+                            String.intDigits
+                            prim i32_neg
+                              $n0
+
+                  $n2 =
+                    app
+                      String.fromFloat
+                      app
+                        $q138
+                        $q142
+                        $q139
+                  $n3 =
+                    prim str_append
+                      $n2
+                      " "
+                  $n5 =
+                    prim str_append
+                      ":"
+                      $n3
+                  $n6 =
+                    prim str_append
+                      $n4
+                      $n5
+                  $q144 =
+                    prim str_append
+                      $q143
+                      $n6
+                  $q145 =
+                    prim i32_add
+                      index
+                      1i32
+                in
+                  jump $t0
+                    $q136
+                    $q137
+                    $q138
+                    $q139
+                    $q144
+                    array
+                    $q145
+                    len
+              Basics.False#1 ->
+                acc
+
+    in
+      jump $t0
+        $q136
+        $q137
+        $q138
+        $q139
+        acc
+        array
+        index
+        len
+
+foldl$q146 : ((Basics.Float, Basics.Int -> Basics.Int), (Basics.Int, Basics.Float -> Basics.Float), String.String, Dict.Dict Basics.Int Basics.Float -> String.String)
+foldl$q146 =
+  \$q147, $q148, acc, dict ->
+    join
+      $t0 =
+        \$q147, $q148, acc, dict ->
+          case
+            dict
+          of
+            Dict.RBEmpty_gren_builtin#1 ->
+              acc
+            (Dict.RBNode_gren_builtin#0 _) ->
+              case
+                dict
+              of
+                (Dict.RBNode_gren_builtin#0 { key = key, left = left, right = right, value = value }) ->
+                  let
+                    $q153 =
+                      key
+                    $q154 =
+                      value
+                    $q155 =
+                      app
+                        Case.foldl$q146
+                        $q147
+                        $q148
+                        acc
+                        left
+                    $q156 =
+                      array
+                        10i32
+                        20i32
+                    $q161 =
+                      app
+                        Case.foldlHelp$q135
+                        $q153
+                        $q147
+                        $q148
+                        $q154
+                        $q155
+                        $q156
+                        0i32
+                        prim arr_length
+                          $q156
+                  in
+                    jump $t0
+                      $q147
+                      $q148
+                      $q161
+                      right
+
+
+    in
+      jump $t0
+        $q147
+        $q148
+        acc
+        dict
+
+foldlHelp$q166 : ((Basics.Int, Basics.Int -> Basics.Int), (Basics.Float, Basics.Float -> Basics.Float), (String.String, String.String -> String.String), (Char.Char, Char.Char -> Char.Char), { c : Char.Char, f : Basics.Float, i : Basics.Int, s : String.String }, Array.Array Basics.Int, Basics.Int, Basics.Int -> { c : Char.Char, f : Basics.Float, i : Basics.Int, s : String.String })
+foldlHelp$q166 =
+  \$q167, $q168, $q169, $q170, acc, array, index, len ->
+    join
+      $t0 =
+        \$q167, $q168, $q169, $q170, acc, array, index, len ->
+          let
+            $m0 =
+              prim i32_lt
+                index
+                len
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                let
+                  $q177 =
+                    prim arr_get
+                      array
+                      index
+                  $q178 =
+                    acc
+                  $q179 =
+                    app
+                      $q167
+                      prim i32_add
+                        access .i
+                          $q178
+                        $q177
+                      access .i
+                        $q178
+                  $q180 =
+                    app
+                      $q168
+                      prim f64_add
+                        access .f
+                          $q178
+                        0.5f64
+                      access .f
+                        $q178
+                  $q181 =
+                    app
+                      $q169
+                      prim str_append
+                        access .s
+                          $q178
+                        "x"
+                      access .s
+                        $q178
+                  $q182 =
+                    app
+                      $q170
+                      char#98
+                      access .c
+                        $q178
+                  $q183 =
+                    record
+                      .c =
+                        $q182
+                      .f =
+                        $q180
+                      .i =
+                        $q179
+                      .s =
+                        $q181
+                  $q184 =
+                    prim i32_add
+                      index
+                      1i32
+                in
+                  jump $t0
+                    $q167
+                    $q168
+                    $q169
+                    $q170
+                    $q183
+                    array
+                    $q184
+                    len
+              Basics.False#1 ->
+                acc
+
+    in
+      jump $t0
+        $q167
+        $q168
+        $q169
+        $q170
+        acc
+        array
+        index
+        len
+
+indexedFoldlHelp$q101 : ((Basics.Int -> Basics.Int), (Basics.Float -> Basics.Float), (Basics.Int, Basics.Float -> { a : Basics.Int, b : Basics.Float }), (Basics.Float, Basics.Int -> { a : Basics.Float, b : Basics.Int }), String.String, Array.Array Basics.Float, Basics.Int, Basics.Int -> String.String)
+indexedFoldlHelp$q101 =
+  \$q102, $q103, $q104, $q105, acc, array, index, len ->
+    join
+      $t0 =
+        \$q102, $q103, $q104, $q105, acc, array, index, len ->
+          let
+            $m1 =
+              prim i32_lt
+                index
+                len
+          in
+            case
+              $m1
+            of
+              Basics.True#0 ->
+                let
+                  $q111 =
+                    index
+                  $q112 =
+                    prim arr_get
+                      array
+                      index
+                  $q113 =
+                    acc
+                  $q114 =
+                    app
+                      $q104
+                      app
+                        $q102
+                        $q111
+                      app
+                        $q103
+                        $q112
+                  $q115 =
+                    app
+                      $q105
+                      app
+                        $q103
+                        $q112
+                      app
+                        $q102
+                        $q111
+                  $n0 =
+                    prim i32_add
+                      access .a
+                        $q114
+                      access .b
+                        $q115
+                  $n4 =
+                    let
+                      $m0 =
+                        prim i32_lt
+                          $n0
+                          0i32
+                    in
+                      case
+                        $m0
+                      of
+                        Basics.True#0 ->
+                          let
+                            $n1 =
+                              app
+                                String.intDigits
+                                $n0
+                          in
+                            prim str_append
+                              "-"
+                              $n1
+                        Basics.False#1 ->
+                          app
+                            String.intDigits
+                            prim i32_neg
+                              $n0
+
+                  $n2 =
+                    app
+                      String.fromFloat
+                      prim f64_add
+                        access .b
+                          $q114
+                        access .a
+                          $q115
+                  $n3 =
+                    prim str_append
+                      $n2
+                      " "
+                  $n5 =
+                    prim str_append
+                      "/"
+                      $n3
+                  $n6 =
+                    prim str_append
+                      $n4
+                      $n5
+                  $q116 =
+                    prim str_append
+                      $q113
+                      $n6
+                  $q117 =
+                    prim i32_add
+                      index
+                      1i32
+                in
+                  jump $t0
+                    $q102
+                    $q103
+                    $q104
+                    $q105
+                    $q116
+                    array
+                    $q117
+                    len
+              Basics.False#1 ->
+                acc
+
+    in
+      jump $t0
+        $q102
+        $q103
+        $q104
+        $q105
+        acc
+        array
+        index
+        len
+
+both : (Array.Array Basics.Float -> String.String)
+both =
+  \items ->
+    let
+      keep =
+        \x ->
+          x
+    in
+      let
+        pair =
+          \a, b ->
+            record
+              .a =
+                a
+              .b =
+                b
+      in
+        app
+          Case.indexedFoldlHelp$q101
+          keep
+          keep
+          pair
+          pair
+          ""
+          items
+          0i32
+          prim arr_length
+            items
+
+nested : (Dict.Dict Basics.Int Basics.Float -> String.String)
+nested =
+  \dict ->
+    let
+      second =
+        \$0, b ->
+          b
+    in
+      app
+        Case.foldl$q146
+        second
+        second
+        ""
+        dict
+
+shown : ({ c : Char.Char, f : Basics.Float, i : Basics.Int, s : String.String } -> String.String)
+shown =
+  \r ->
+    let
+      $n8 =
+        let
+          $m0 =
+            prim i32_lt
+              access .i
+                r
+              0i32
+        in
+          case
+            $m0
+          of
+            Basics.True#0 ->
+              let
+                $n0 =
+                  app
+                    String.intDigits
+                    access .i
+                      r
+              in
+                prim str_append
+                  "-"
+                  $n0
+            Basics.False#1 ->
+              app
+                String.intDigits
+                prim i32_neg
+                  access .i
+                    r
+
+    in
+      let
+        $n5 =
+          app
+            String.fromFloat
+            access .f
+              r
+        $n1 =
+          array
+            access .c
+              r
+        $n2 =
+          prim str_from_codepoints
+            $n1
+        $n3 =
+          prim str_append
+            $n2
+            ""
+        $n4 =
+          prim str_append
+            access .s
+              r
+            $n3
+        $n6 =
+          prim str_append
+            " "
+            $n4
+        $n7 =
+          prim str_append
+            $n5
+            $n6
+        $n9 =
+          prim str_append
+            " "
+            $n7
+      in
+        prim str_append
+          $n8
+          $n9
+
+sums : (Basics.Bool, Array.Array Basics.Int -> { c : Char.Char, f : Basics.Float, i : Basics.Int, s : String.String })
+sums =
+  \flip, items ->
+    let
+      choose =
+        \a, b ->
+          case
+            flip
+          of
+            Basics.True#0 ->
+              b
+            Basics.False#1 ->
+              a
+
+    in
+      let
+        $q163 =
+          record
+            .c =
+              char#97
+            .f =
+              0.25f64
+            .i =
+              0i32
+            .s =
+              ""
+      in
+        app
+          Case.foldlHelp$q166
+          choose
+          choose
+          choose
+          choose
+          $q163
+          items
+          0i32
+          prim arr_length
+            items
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "sums, the first"
+      .value =
+        app
+          Case.shown
+          app
+            Case.sums
+            Basics.False#1
+            array
+              1i32
+              2i32
+              3i32
+    record
+      .name =
+        "sums, the second"
+      .value =
+        app
+          Case.shown
+          app
+            Case.sums
+            Basics.True#0
+            array
+              1i32
+              2i32
+              3i32
+    record
+      .name =
+        "fields, one more"
+      .value =
+        app
+          Case.fields
+          Basics.False#1
+          array
+            1i32
+            2i32
+    record
+      .name =
+        "fields"
+      .value =
+        app
+          Case.fields
+          Basics.True#0
+          array
+            1i32
+            2i32
+    record
+      .name =
+        "nested"
+      .value =
+        app
+          Case.nested
+          let
+            $n2 =
+              Dict.RBNode_gren_builtin#0
+                record
+                  .color =
+                    Dict.Black#1
+                  .key =
+                    1i32
+                  .left =
+                    Dict.RBEmpty_gren_builtin#1
+                  .right =
+                    Dict.RBEmpty_gren_builtin#1
+                  .value =
+                    1.5f64
+          in
+            let
+              $m0 =
+                app
+                  Dict.setHelp$s62f97623
+                  2i32
+                  2.5f64
+                  $n2
+            in
+              join
+                $j1 =
+                  case
+                    $m0
+                  of
+                    $n11 ->
+                      $n11
+
+              in
+                case
+                  $m0
+                of
+                  (Dict.RBNode_gren_builtin#0 $m2) ->
+                    case
+                      $m2
+                    of
+                      { color = $m3, key = $m4, left = $m5, right = $m6, value = $m7 } ->
+                        case
+                          $m3
+                        of
+                          Dict.Red#0 ->
+                            case
+                              $m0
+                            of
+                              (Dict.RBNode_gren_builtin#0 { key = $n3, left = $n4, right = $n5, value = $n6 }) ->
+                                Dict.RBNode_gren_builtin#0
+                                  let
+                                    $n7 =
+                                      $n3
+                                  in
+                                    let
+                                      $n8 =
+                                        $n6
+                                    in
+                                      let
+                                        $n9 =
+                                          $n4
+                                      in
+                                        let
+                                          $n10 =
+                                            $n5
+                                        in
+                                          record
+                                            .color =
+                                              Dict.Black#1
+                                            .key =
+                                              $n7
+                                            .left =
+                                              $n9
+                                            .right =
+                                              $n10
+                                            .value =
+                                              $n8
+
+                          _ ->
+                            jump $j1
+
+
+                  _ ->
+                    jump $j1
+
+    record
+      .name =
+        "both"
+      .value =
+        app
+          Case.both
+          array
+            0.75f64
+            1.25f64
+

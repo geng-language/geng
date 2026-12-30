@@ -7118,6 +7118,57 @@ sum's definition it says `a <= 5` of every `a`.
 **Held by** `corpus/refine/branch-sums`: eight false shapes refused and two
 true claims proved.
 
+## WR107 · A record that extends a variable extends what it becomes (2026-12-30)
+
+Not the checker's, but the second fix of the same day, so it is written here.
+**Native programs computed wrong answers**, in 0.1.0 and 0.1.1. Of `type alias
+Tables a = { a | beans : Array Int, zed : Int }`, a function that takes a `Tables
+c`, or a `Tables { b | code : Int }`, read the wrong memory: `-673185779` for
+`8,107,10`. node and the BEAM find a field by its name and are right.
+
+**Two causes.** Putting types for variables left a record's row, the `a` of `{ a
+| ... }`, as it was, in the front end's aliases (`AST.Utils.Type`), in lowering, in
+`Case`, `Specialize` and `InPlace`, and in the Geng packages' ownership checker
+and two backends. `Core.Pass.Mono` finds nothing for that row and closes the
+record at the fields it can see. There is one rule now, `Core.extendedRecord`
+and in Geng `Core.extended`: a row that is one of the variables is renamed, or is
+the fields and the row of the record it stands for. And `Mono` did not know that
+the `k` of `Box k` is a row, when it is `type Box r = Box { r | zed : Int }`, and
+laid the record out without it; `rowParams` finds such parameters.
+
+**Held by** `corpus/accept/extensible-aliases`, whose records have fields on both
+sides of the alias's own, and which is wrong only natively. And once by `main`'s
+random programs (`fuzz_layout.py` there): the first eight were all wrong or did
+not compile with 0.1.1, and twelve of twelve print natively what they print on
+node with this. `main` also checks each value's layout after `Mono`
+(`Geng.Pass.Layout`); that is not brought here.
+
+## WR108 · A generic function a loop's callback captures is captured once for each type (2026-12-30)
+
+**A crash, or a wrong answer, from ordinary code**, in 0.1.0 and 0.1.1,
+only natively:
+
+```elm
+let
+    choose a b = if flip then b else a
+in
+Array.foldl (\n acc -> { i = choose (acc.i + n) acc.i, f = choose (acc.f + 0.5) acc.f }) start items
+```
+
+`FoldSpec` copies a loop for the function it is handed, and what that function
+captures becomes a parameter of the copy. `choose` is one name and is used at
+`Int` and at `Float`; a parameter has one type, and was given the first. `Mono`
+then made the copy of `choose` for an `Int` and called it with a `Float`, which is
+handed over in another register. One that reads a field of two kinds of record
+reads both at the first's offset. Where every type is a pointer nothing went
+wrong.
+
+`FoldSpec.apart` gives a name used at several types a name for each before the
+copy is made, and the caller hands it over once for each. One used at one type
+is as it was. And `Mono` types a local whose quantifier names a variable that the
+definition around it has a type for as it judges it, where it wrote `{}`.
+**Held by** `corpus/accept/captured-generic`.
+
 ## Decisions
 
 - **Dgmk5** — the plan and its answers (above).

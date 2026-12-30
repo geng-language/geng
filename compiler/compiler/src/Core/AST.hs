@@ -59,6 +59,7 @@ module Core.AST
     Type (TVar, TCon, TFun, TRecord, TForall),
     namedRecord,
     recordAlias,
+    extendedRecord,
     typeHasAlias,
     typeId,
     typeHeight,
@@ -91,6 +92,7 @@ where
 import Core.Prim (PrimOp)
 import Data.IORef (IORef, atomicModifyIORef', newIORef)
 import Data.Int (Int32, Int64)
+import Data.List qualified as List
 import Data.Map qualified as Map
 import Data.Name (Name)
 import Data.Utf8 qualified as Utf8
@@ -321,6 +323,20 @@ typeTable = unsafePerformIO (newIORef Map.empty)
 -- 'atomicModifyIORef'' leaves a thunk in the reference while it evaluates the
 -- function, and a child built lazily would intern itself against that thunk,
 -- which is the parent's own update: @<<loop>>@.
+-- | A record when variables become types: a row that is one of them is
+-- renamed, or is the fields and the row of the record it stands for. The
+-- fields given are substituted already. A row left as it was would name a
+-- variable that nothing binds, and "Core.Pass.Mono" lay the record out by the
+-- fields it can see (geng-lang @m4-refine-wrap.md@ §WR107). On a name in both,
+-- the row's own is kept, as the solver has it.
+extendedRecord :: (Name -> Maybe Type) -> [(Field, Type)] -> Maybe Name -> Type
+extendedRecord typeOf_ fields row =
+  case row >>= typeOf_ of
+    Just (TRecord more row') ->
+      TRecord (List.sortOn fst ([f | f <- fields, fst f `notElem` map fst more] ++ more)) row'
+    Just (TVar v) -> TRecord fields (Just v)
+    _ -> TRecord fields row
+
 intern :: TypeNode -> Type
 intern node =
   forceKey key `seq`

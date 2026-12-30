@@ -676,7 +676,7 @@ substitute subst tipe =
     Core.TVar n -> Maybe.fromMaybe tipe (Map.lookup n subst)
     Core.TCon q args -> Core.TCon q (map (substitute subst) args)
     Core.TFun args result -> Core.TFun (map (substitute subst) args) (substitute subst result)
-    Core.TRecord fields row -> Core.TRecord [(f, substitute subst t) | (f, t) <- fields] row
+    Core.TRecord fields row -> Core.extendedRecord (`Map.lookup` subst) [(f, substitute subst t) | (f, t) <- fields] row
     Core.TForall vars constraints body ->
       let inner = foldr Map.delete subst vars
        in Core.TForall

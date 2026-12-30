@@ -1,0 +1,112 @@
+module Case exposing (results)
+
+{-| A `let`'s generic function that a loop's callback uses at several types. The
+loop is copied with what its callback captures as parameters, and a parameter
+has one type, so the copy takes the function once for each
+(`docs/m4-refine-wrap.md` §WR108). Only a native program calls a function of an
+`Int` and one of a `Float` differently.
+-}
+
+import Dict
+
+
+type alias Sums =
+    { i : Int, f : Float, s : String, c : Char }
+
+
+sums : Bool -> Array Int -> Sums
+sums flip items =
+    let
+        choose a b =
+            if flip then
+                b
+
+            else
+                a
+    in
+    Array.foldl
+        (\n acc ->
+            { i = choose (acc.i + n) acc.i
+            , f = choose (acc.f + 0.5) acc.f
+            , s = choose (acc.s ++ "x") acc.s
+            , c = choose 'b' acc.c
+            }
+        )
+        { i = 0, f = 0.25, s = "", c = 'a' }
+        items
+
+
+shown : Sums -> String
+shown r =
+    String.fromInt r.i ++ " " ++ String.fromFloat r.f ++ " " ++ r.s ++ String.fromChar r.c
+
+
+{-| One that reads a field, of records that have it in different places. -}
+fields : Bool -> Array Int -> String
+fields flip items =
+    let
+        zed r =
+            if flip then
+                r.zed
+
+            else
+                r.zed + 1
+    in
+    Array.foldl
+        (\n acc -> acc ++ String.fromInt (zed { zed = n, a = 1.5 }) ++ "," ++ String.fromInt (zed { able = "x", beta = n, zed = 7 }) ++ ";")
+        ""
+        items
+
+
+{-| In a loop inside a loop, and in a `Dict`'s. -}
+nested : Dict.Dict Int Float -> String
+nested dict =
+    let
+        second _ b =
+            b
+    in
+    Dict.foldl
+        (\k v acc ->
+            Array.foldl
+                (\n inner -> inner ++ String.fromInt (second v (k + n)) ++ ":" ++ String.fromFloat (second n v) ++ " ")
+                acc
+                [ 10, 20 ]
+        )
+        ""
+        dict
+
+
+{-| Two functions handed to one loop's copy, each at two types. -}
+both : Array Float -> String
+both items =
+    let
+        keep x =
+            x
+
+        pair a b =
+            { a = a, b = b }
+    in
+    Array.indexedFoldl
+        (\i x acc ->
+            let
+                p =
+                    pair (keep i) (keep x)
+
+                q =
+                    pair (keep x) (keep i)
+            in
+            acc ++ String.fromInt (p.a + q.b) ++ "/" ++ String.fromFloat (p.b + q.a) ++ " "
+        )
+        ""
+        items
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "sums, the first", value = shown (sums False [ 1, 2, 3 ]) }
+    , { name = "sums, the second", value = shown (sums True [ 1, 2, 3 ]) }
+    , { name = "fields, one more", value = fields False [ 1, 2 ] }
+    , { name = "fields", value = fields True [ 1, 2 ] }
+    , { name = "nested", value = nested (Dict.set 2 2.5 (Dict.singleton 1 1.5)) }
+    , { name = "both", value = both [ 0.75, 1.25 ] }
+    ]
