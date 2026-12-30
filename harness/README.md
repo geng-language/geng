@@ -1679,7 +1679,7 @@ scheduler was already at its floor, so the only lever left was what runs.
 | tier | what | where, when |
 |---|---|---|
 | commit | `./harness/gates.py --changed`: the gates, targets and cases the change's paths can move | the machine the work is on, before each commit |
-| nightly | `./harness/gates.py`: every gate but the release set | `scripts/nightly/` on beelink1, on each new `main` |
+| nightly | `./harness/gates.py`: every gate but the release set | `geng-nightly` on beelink1, on each new `main` |
 | release | `./harness/gates.py --release`: and `gen`, `semver-oracle`, `suites-optimize` | before a release (Dgmk139) |
 
 **The commit tier** is `harness/tiers.py`'s table, read path by path, the
@@ -1759,33 +1759,21 @@ where WSL's default was half the memory: `core-golden` and `fmt` peak near
 setup (no `explore` checkout, no Go, no Playwright, and `scaling` skipped for
 `suites`), which `setup.sh` now does.
 
-- **`scripts/nightly/setup.sh`**, run there once: clones this repository from
-  gmktec7 by ssh, with gmktec7 and nene as remotes, not from GitHub, so what is
-  tested is what was committed, pushed or not. It copies `vendor/` and Go
-  from gmktec7, downloads the pinned stage 0 from its GitHub release
-  (`scripts/stage0.sh fetch`, into `~/opt`, which `GENG_STAGE0` names), installs the devbox, builds the compiler, the Windows cross
-  toolchain and Playwright's browsers.
-- **`scripts/nightly/inputs.sh`**, which `setup.sh` and every pass run: the
-  submodules, two suites' npm packages, toml-test's runner, and puritty moved
-  forward when nothing in it is changed, from its origin and then from gmktec7
-  and nene. It says when there is no gcc.
-- **`scripts/nightly/loop.sh`**, started at logon by a scheduled task,
-  runs `nightly.py` again and again, from a copy outside the checkout.
-- **`scripts/nightly/nightly.py`**, one pass: fetch both `main`s; pick a
-  head not tested yet (a head another one contains is not tested on its
-  own); check it out, copy `vendor/` from that head's machine, download
-  stage 0 if its pin is not installed yet, build, run `gates.py --local` with the devbox's Python (the machine's own
-  is 3.10, which has no `tomllib`: on 2026-12-29 fifteen gates failed so); keep the logs in `~/nightly/runs/<when>-<commit>/`
-  with `summary.json`; tag a green commit `last-green`; and mail the result
-  and each failed gate's last lines. A pass with nothing new waits half an
-  hour.
-- **`scripts/nightly/status.sh`**, from gmktec7 or nene: the last runs, and
-  whether one is going.
+**What runs it is a repository of its own**, `geng-nightly` (`~/prj/geng-nightly`,
+private), since 2026-12-30: `setup.sh`, `loop.sh`, `nightly.py`, `status.sh` and the
+mail, which its README describes. They were `scripts/nightly/` here. A runner in
+the checkout it moves had to be copied out of it before each pass, and a
+change to a mail's wording was a commit of the compiler's, with a whole
+nightly run of its own.
 
-The mail goes by Postmark's API (an HTTPS post with a server token, from a
-Postmark server kept for this alone), with its sender, reader and token file
-in `~/.config/geng-nightly/mail.ini` on that machine, never in the
-repository. `nightly.py --mail-test` sends one.
+**What a commit's gates need stays here**, since it changes with them:
+`gates.py`, `tiers.py`, a machine's own limits, and
+**`scripts/nightly/inputs.sh`**, which the setup and every pass run from the
+commit they test: the submodules, two suites' npm packages, toml-test's
+runner, and puritty moved forward when nothing in it is changed, from its
+origin and then from gmktec7 and nene. It says when there is no gcc.
+`geng-nightly` reads the lines `gates.py` prints, `[  ok  ] <gate> <seconds>s`
+and the closing `<n>/<m> gates pass in`, so a change to those is a change there.
 
 ## Case layout
 

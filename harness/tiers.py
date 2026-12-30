@@ -4,7 +4,7 @@ tiers", Dgmk143).
 The whole gate set is about 37 core-hours, a floor of 2 h 20 min on gmktec7's
 16 cores however it is scheduled, so a commit cannot wait for it. A commit
 runs what its paths can move; the nightly machine runs everything
-(`scripts/nightly/`), and a release adds the release set.
+(the repository geng-nightly), and a release adds the release set.
 
 `select(paths)` reads each changed path against `RULES`, the first rule that
 matches it, and gives each job it names with the reasons:

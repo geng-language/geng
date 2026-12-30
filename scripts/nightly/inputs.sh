@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # What the gates read that a checkout does not hold, brought up to date on the
-# machine that runs them (harness/README.md, "The nightly machine"). setup.sh
-# and every nightly run call it; each step does nothing when it is done.
+# machine that runs them (harness/README.md, "The nightly machine").
+# geng-nightly's setup.sh and its every run call it; each step does nothing when it is done.
 #
 #   scripts/nightly/inputs.sh
 set -euo pipefail

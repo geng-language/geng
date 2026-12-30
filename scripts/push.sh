@@ -41,7 +41,7 @@ backup_remote="gilramir"
 # scratch branch never goes out by accident.
 branches=("0.1_fixes")
 
-siblings=("$HOME/prj/puritty" "$HOME/prj/story-point-saloon" "$HOME/prj/ohnotype" "$HOME/prj/geng-language.github.io" "$HOME/prj/packages.geng-lang.org")
+siblings=("$HOME/prj/puritty" "$HOME/prj/story-point-saloon" "$HOME/prj/ohnotype" "$HOME/prj/geng-language.github.io" "$HOME/prj/packages.geng-lang.org" "$HOME/prj/geng-nightly")
 
 dry_run=0
 do_siblings=1

@@ -12875,7 +12875,8 @@ below, as D439 put it, stays the bar for a release past alpha.
 
 `harness/README.md`'s "Three tiers" and "The nightly machine". Built:
 `gates.py --changed` over `harness/tiers.py`, the quiet jobs, and
-`scripts/nightly/` set up on beelink1. Left:
+the nightly run set up on beelink1, by the repository `geng-nightly` since
+2026-12-30. Left:
 
 - [x] **Playwright's system libraries on beelink1.** Installed by Gilbert
       2026-12-29 with `setup.sh`'s command (root); Chromium 156, Firefox 157

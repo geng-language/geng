@@ -198,7 +198,8 @@ explanation in the same commit is not finished.
   set for one. Add `--plan` to see the jobs without running them.
 - **The nightly run, on beelink1**, every gate but the release set, on each
   new `main` of gmktec7 and nene, pushed or not, mailed to Gilbert.
-  `scripts/nightly/status.sh` shows its last runs: **read it at the start of
+  `~/prj/geng-nightly/status.sh` (the repository `geng-nightly`, which runs it)
+  shows what it is doing and its last runs: **read it at the start of
   a session**, and a red run is the first work, before anything new.
 - **Before a release: `./harness/gates.py --release`**, on a commit the nightly
   run found green (`last-green` on beelink1).
