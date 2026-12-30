@@ -721,6 +721,17 @@ def main() -> int:
     if args.filter:
         items = [i for i in items if any(f in i.id for f in args.filter)]
     if not items:
+        # A case that needs what geng-hs lacks, such as `os`, has no golden, and
+        # `gates.py --changed` names it all the same. A name no case has is a
+        # mistake.
+        named = sorted(
+            d.name
+            for d in (REPO / "corpus" / "accept").iterdir()
+            if any(f in f"accept/{d.name}" for f in args.filter or [])
+        )
+        if named:
+            print(f"nothing to compare: geng-hs does not build {', '.join(named)}")
+            return 0
         print("no items selected", file=sys.stderr)
         return 2
 

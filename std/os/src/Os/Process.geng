@@ -53,6 +53,9 @@ environment variable.
 
 Starting a program costs the same however much memory this one holds.
 
+On Java a child keeps ignoring the signals this program was started ignoring, as
+under `nohup`, where natively each is set back to its default.
+
 What the operating system takes as bytes, a program's name, its arguments and
 its environment variables, can be given as text, which is handed over as its
 UTF-8, or as the bytes themselves with [`runAsBytes`](#runAsBytes),
@@ -121,7 +124,8 @@ directories; otherwise in this program's `PATH`.
 The `…AsBytes` variables are given as bytes, in the shape
 [`Os.Env.getEnvironmentVariablesAsBytes`](Os.Env#getEnvironmentVariablesAsBytes)
 answers, and are handed over as they are, in order: a name given twice is there
-twice, and a program reading it, as `getenv` does, finds the first.
+twice, and a program reading it, as `getenv` does, finds the first. On Java
+only the first is there.
 -}
 type EnvironmentVariables
     = InheritEnvironmentVariables
@@ -217,6 +221,10 @@ type FailedRun
     `run` stopped it; what it wrote is cut at the limit.
   - `EndingUnknown`: it ended, and the system kept no record of how. Linux
     does that when this program ignores `SIGCHLD`.
+
+On Java a child a signal ended is `ExitedWith` 128 and the signal's number, 137
+for `SIGKILL`, as a shell says it, and never `KilledBy`: Java does not tell it
+from a child that ended with that status.
 
 A spawned child that its `runDuration` stopped is not `TimedOut`, since only
 `run` keeps track of that. It ended by the `SIGTERM` it was sent, or by itself
@@ -330,7 +338,6 @@ error is the answer.
     run permission "git" [ "status", "--short" ] defaultRunOptions
 
 -}
-@targets(native)
 run : Permission -> String -> Array String -> RunOptions -> Task FailedRun SuccessfulRun
 run permission program arguments options =
     runAsBytes permission (Bytes.fromString program) (Array.map Bytes.fromString arguments) options
@@ -339,7 +346,6 @@ run permission program arguments options =
 {-| [`run`](#run), with the program's name and its arguments given as their
 bytes.
 -}
-@targets(native)
 runAsBytes : Permission -> Bytes -> Array Bytes -> RunOptions -> Task FailedRun SuccessfulRun
 runAsBytes _ program arguments options =
     start "run" program arguments options.workingDirectory options.environmentVariables captured Nothing
@@ -646,7 +652,6 @@ A program that could not be started fails with an error whose path is the
 program's, or the working directory's when that was the trouble.
 
 -}
-@targets(native)
 spawn : Permission -> String -> Array String -> SpawnOptions -> Task Error Child
 spawn permission program arguments options =
     spawnAsBytes permission (Bytes.fromString program) (Array.map Bytes.fromString arguments) options
@@ -655,7 +660,6 @@ spawn permission program arguments options =
 {-| [`spawn`](#spawn), with the program's name and its arguments given as their
 bytes.
 -}
-@targets(native)
 spawnAsBytes : Permission -> Bytes -> Array Bytes -> SpawnOptions -> Task Error Child
 spawnAsBytes _ program arguments options =
     let
@@ -709,7 +713,6 @@ by itself if it caught that signal; on Windows, `KilledBy
 Until a child's end has been waited for, the platform keeps a record of it.
 
 -}
-@targets(native)
 waitForExit : Child -> Task x ProgramEnding
 waitForExit (Child child) =
     waitForEnding child.handle
@@ -726,7 +729,6 @@ take its time over. A child that has ended is left alone. On Windows a
 child is ended at once (`TerminateProcess`), as
 [`killForcibly`](#killForcibly) ends one.
 -}
-@targets(native)
 kill : Child -> Task x {}
 kill (Child child) =
     killExtern child.handle
@@ -737,7 +739,6 @@ Windows what [`kill`](#kill) does. A child that has ended is left alone, so a
 call after its end does not reach another process that has its id.
 [`run`](#run) asks first and forces a second later.
 -}
-@targets(native)
 killForcibly : Child -> Task x {}
 killForcibly (Child child) =
     killForciblyExtern child.handle
@@ -1061,7 +1062,6 @@ toChild onTerm handles =
 
 
 {-| This process's id, as the system numbers processes. -}
-@targets(native)
 currentId : Task x Int
 currentId =
     currentIdExtern
@@ -1074,7 +1074,6 @@ tells its own apart too, or accepts that.
 
 Linux asks `kill(id, 0)`, a process another user owns counting as running;
 Windows opens the process and asks whether it has an exit code yet. -}
-@targets(native)
 isRunning : Int -> Task x Bool
 isRunning id =
     runningExtern id |> Task.map (\n -> n /= 0)
@@ -1084,30 +1083,37 @@ isRunning id =
 
 
 @extern(c, "geng_os_process_current_id")
+@extern(java, "org.geng_lang.os.Process", "currentId")
 currentIdExtern : Task x Int
 
 
 @extern(c, "geng_os_process_running")
+@extern(java, "org.geng_lang.os.Process", "running")
 runningExtern : Int -> Task x Int
 
 
 @extern(c, "geng_os_process_spawn")
+@extern(java, "org.geng_lang.os.Process", "spawn")
 spawnExtern : Bytes -> Array Bytes -> Int -> Bytes -> Int -> Array Bytes -> Array Bytes -> Int -> Int -> Int -> Int -> Int -> Int -> Task Int (Array Extern.Handle)
 
 
 @extern(c, "geng_os_process_wait")
+@extern(java, "org.geng_lang.os.Process", "waitFor")
 waitExtern : Extern.Handle -> Task x Int
 
 
 @extern(c, "geng_os_process_ending")
+@extern(java, "org.geng_lang.os.Process", "ending")
 endingExtern : Extern.Handle -> Task x Int
 
 
 @extern(c, "geng_os_process_kill")
+@extern(java, "org.geng_lang.os.Process", "kill")
 killExtern : Extern.Handle -> Task x {}
 
 
 @extern(c, "geng_os_process_killForcibly")
+@extern(java, "org.geng_lang.os.Process", "killForcibly")
 killForciblyExtern : Extern.Handle -> Task x {}
 
 

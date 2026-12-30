@@ -12,7 +12,7 @@ Each release's notes, with what it adds and what it breaks, are in
   reaches (`docs/user/targets.md`).
 - A package may work on more than one runtime: `runtime = ["browser", "node"]`.
 - Programs for Java 21: `runtime = "jdk"`, `target = "jvm"`, and `geng make`
-  writes a JAR. The package `os` works there too, but for terminals, children,
+  writes a JAR. The package `os` works there too, but for terminals,
   connections and signals so far.
 - `geng package diff` compares the targets each function and constructor works
   on, and the package's runtimes. `docs.json` has a value's targets where they

@@ -29,6 +29,25 @@ final class Handle {
     void shut() throws IOException;
   }
 
+  /** A child's pipe, or none. */
+  static final class Channel implements Pipe {
+    private final FileChannel channel;
+    Channel(FileChannel channel) { this.channel = channel; }
+    @Override public int read(byte[] into) throws IOException { return channel.read(ByteBuffer.wrap(into)); }
+    @Override public void write(byte[] from, int at, int count) throws IOException { for (ByteBuffer piece = ByteBuffer.wrap(from, at, count); piece.hasRemaining();) channel.write(piece); }
+    @Override public void shut() throws IOException { channel.close(); }
+  }
+
+  /** One of Java's own pipes to a child, where there are no named ones. */
+  static final class Stream implements Pipe {
+    private final java.io.InputStream in;
+    private final java.io.OutputStream out;
+    Stream(java.io.InputStream in, java.io.OutputStream out) { this.in = in; this.out = out; }
+    @Override public int read(byte[] into) throws IOException { return in.read(into); }
+    @Override public void write(byte[] from, int at, int count) throws IOException { out.write(from, at, count); out.flush(); }
+    @Override public void shut() throws IOException { if (in != null) in.close(); if (out != null) out.close(); }
+  }
+
   /** Called in place: a regular file's, or the program's own output's. */
   final FileChannel file;
   final Pipe pipe;

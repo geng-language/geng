@@ -1,0 +1,72 @@
+module Main exposing (main)
+
+{-| A child's words as bytes that are text in no encoding, with every character
+a shell reads as its own among them and newlines at the end. Java's own calls
+lose such bytes, and its rows have `sh` write them (`m6-jvm.md` §JV24), so each
+way a start fails is here with such an argument too: what `sh` would end with is
+to be an error. Then what a child of the child writes after the child has ended,
+and sixty children at once.
+-}
+
+import Bytes exposing (Bytes)
+import Bytes.Encode as Encode
+import Console
+import Os.Error
+import Os.Path as Path
+import Os.Process as P
+import Task exposing (Task)
+import UInt8
+
+
+b : String -> Bytes
+b =
+    Bytes.fromString
+
+
+odd : Bytes
+odd =
+    Encode.encode (Encode.sequence (Array.map (\o -> Encode.unsignedInt8 (UInt8.fromInt o)) [ 0xFF, 0x25, 0x5C, 0x27, 0x24, 0x22, 0x0A, 0x2D, 0x0A, 0x0A ]))
+
+
+main : Task Never {}
+main =
+    P.initialize
+        |> Task.andThen
+            (\p ->
+                let
+                    d =
+                        P.defaultRunOptions
+
+                    row name program args options =
+                        P.runAsBytes p program args options
+                            |> Task.map (\r -> "ok [" ++ Bytes.toHexString { padding = True } r.stdout ++ "] err [" ++ (Bytes.toString r.stderr |> Maybe.withDefault "?") ++ "]")
+                            |> Task.onError
+                                (\e ->
+                                    when e is
+                                        P.InitError i ->
+                                            Task.succeed ("init " ++ Os.Error.kindToString i.kind ++ " " ++ i.detail)
+
+                                        P.ProgramError q ->
+                                            Task.succeed (P.describeEnding q.ending ++ " err " ++ (Bytes.toString q.stderr |> Maybe.withDefault "?"))
+                                )
+                            |> Task.andThen (\s -> Console.write (name ++ ": " ++ s ++ "\n"))
+
+                    dir q =
+                        { d | workingDirectory = Just (Path.fromString q) }
+
+                    merged =
+                        { d | environmentVariables = P.MergeWithEnvironmentVariablesAsBytes [ { name = b "ODD", value = odd } ] }
+                in
+                row "odd argument" (b "printf") [ b "%s|", odd, b "", b "-n", odd ] d
+                    |> Task.andThen (\_ -> row "odd, a dir" (b "sh") [ b "-c", b "printf %s \"$1$PWD\"", b "x", odd ] (dir "/usr"))
+                    |> Task.andThen (\_ -> row "odd variable" (b "sh") [ b "-c", b "printf %s \"$ODD\"; test -n \"$PATH\" && echo and the rest" ] merged)
+                    |> Task.andThen (\_ -> row "odd, no program" (b "./none") [ odd ] d)
+                    |> Task.andThen (\_ -> row "odd, a directory" (b "/usr") [ odd ] d)
+                    |> Task.andThen (\_ -> row "odd, not executable" (b "/etc/passwd") [ odd ] d)
+                    |> Task.andThen (\_ -> row "plain, not executable" (b "/etc/passwd") [] d)
+                    |> Task.andThen (\_ -> row "odd, no dir" (b "true") [ odd ] (dir "/none"))
+                    |> Task.andThen (\_ -> row "no program" (b "") [] d)
+                    |> Task.andThen (\_ -> row "late" (b "sh") [ b "-c", b "(sleep 0.3; echo late) & echo now" ] d)
+                    |> Task.andThen (\_ -> Task.concurrent (Array.initialize 60 0 (\k -> P.runAsBytes p (b "echo") [ b (String.fromInt k) ] d)) |> Task.map (\all -> String.fromInt (Array.length all) ++ " at once\n") |> Task.onError (\_ -> Task.succeed "at once failed\n") |> Task.andThen Console.write)
+            )
+        |> Task.onError (\_ -> Task.succeed {})

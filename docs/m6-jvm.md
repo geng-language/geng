@@ -1090,7 +1090,46 @@ second, since Java does not say so and its path is asked. `setTimes` needs the
 right to read the file, since Java opens it. **Not run**: Windows, for which the
 rows have their branches (paths as WTF-8, no `/proc`), and macOS.
 
-**Next**: children, then connections, then signals.
+## JV24 · `os` on Java: children
+
+`Os.Process`'s rows, over `ProcessBuilder`. What was measured, JDK 21 on Linux:
+
+| Java | so |
+|---|---|
+| takes the program, arguments and variables as text in the locale's encoding, and sends `?` for what is not in it | Dnene270 |
+| stops reading a child's output when the child ends: a child of the child that wrote later was lost | Dnene271 |
+| a child `SIGKILL` ended and one that ended with 137 both answer 137 | Dnene272 |
+| `error=2`, `13` or `20` is in a failed start's message, whatever the language | the failure's kind |
+| starting `true` and waiting: 0.34 ms with its own pipes, 0.70 ms with one named pipe; `mkfifo` of 32: 7.5 ms, once | |
+
+- **Dnene270: words that are not text in the locale go through `sh`.** The program
+  is `/bin/sh -c` and a script of ASCII, in which `printf` makes each word from
+  octal and `exec` runs the program with them, by `env -i` when variables are given.
+  The child is the program itself, with the same id. Whether the file is there and
+  can be executed is asked first, or `sh` would start and end with 126 or 127 where
+  native fails to start. Words that are text go as they are.
+- **Dnene271: a child's pipes are named pipes**, made 24 at a time by `mkfifo` in a
+  temporary directory only this user reads, and each deleted once both ends are
+  open. A read then ends when every writer has closed, as native's does, and closing
+  a handle ends a read under way. Windows has its own pipes from Java.
+- **Dnene272: a signal's end is `ExitedWith` 128 and its number.** `KilledBy` never
+  happens on Java. To answer it for 137 would be a guess.
+
+A child's end is a quiet post until something waits for it (D774).
+
+**Differs from native**: the above; a name given twice among the variables is there
+once, with the first value, since Java's are a map and `env` keeps one; a signal the
+program was started ignoring stays ignored in the child; no terminal. The first two
+are `divergence.txt` in `os-process-run`, `os-process-spawn` and `os-euc-kr`.
+**Needs** `/bin/sh`, `env` and `mkfifo`, which POSIX has.
+
+**Held by** those cases, `os-process-many-arguments`, `os-process-reaped`, `os-fifo`,
+`os-file-fifo-write`, `os-stalled-beside-child`, and `os-process-words`, new: bytes no
+encoding has, each failed start with them, late output, sixty children at once. It
+found two mistakes in the `sh` route, a word that begins with a dash and a file that
+cannot be executed. **Not run**: Windows and macOS.
+
+**Next**: connections, then signals.
 
 Sources: [Ghidra 12.2](https://github.com/NationalSecurityAgency/ghidra/releases/tag/Ghidra_12.2_build),
 [Jenkins 2.555.1 changelog](https://www.jenkins.io/changelog/2.555.1/),
