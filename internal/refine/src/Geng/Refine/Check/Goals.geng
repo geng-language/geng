@@ -1631,7 +1631,7 @@ scopesPast outer inner =
 {-| The range of each atom a question holds, but a far sum's. -}
 boundsOf : State -> { p | atoms : Array String, far : Dict String {} } -> Array Formula
 boundsOf state problem =
-    atomBounds (exactMeasure state) (Array.keepIf (\a -> Basics.not (Dict.member a problem.far)) problem.atoms)
+    atomBounds (measureBounds state) (Array.keepIf (\a -> Basics.not (Dict.member a problem.far)) problem.atoms)
 
 
 {-| Whether `goal` follows from its problem, every atom in `Int`'s range and
@@ -2309,7 +2309,7 @@ length of a sequence a predicate or a fold measure makes. -}
 exactAtom : State -> String -> Bool
 exactAtom state a =
     Atom.classify a == Atom.UserMeasure
-        || (callParts a |> Maybe.andThen (\c -> exactMeasure state c.function) |> (/=) Nothing)
+        || (callParts a |> Maybe.map (\c -> (measureBounds state).exact c.function) |> Maybe.withDefault False)
         || Atom.lengthSequence a /= Nothing
 
 
@@ -3164,21 +3164,17 @@ owePowerAt sum base exponent top unindexed =
     }
 
 
-{-| Whether a call atom's function is a recursive measure, whose atom is its
-exact value and held to no range (`m4-lemmas.md` §LM50, Dbee36), and whether
-its answers are at least 0 (§LM51). -}
-exactMeasure : State -> String -> Maybe { nonNegative : Bool }
-exactMeasure state function =
-    when Dict.get function state.measureDefs is
-        Just def ->
-            if def.atomic then
-                Just { nonNegative = def.nonNegative }
-
-            else
-                Nothing
-
-        Nothing ->
-            Nothing
+{-| What a measure's own atom is held to, by its qualified key: `exact`,
+whether a call's function is a recursive measure, whose atom is its exact
+value and held to no range (`m4-lemmas.md` §LM50, Dbee36), and `nonNegative`,
+whether its answers are at least 0 (§LM51, §LM54). -}
+measureBounds : State -> { exact : String -> Bool, nonNegative : String -> Bool }
+measureBounds state =
+    let
+        says what function =
+            Dict.get function state.measureDefs |> Maybe.map what |> Maybe.withDefault False
+    in
+    { exact = says .atomic, nonNegative = says .nonNegative }
 
 
 {-| For an obligation that is one product, `x * y`, values of its factors the

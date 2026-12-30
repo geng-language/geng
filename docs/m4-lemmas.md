@@ -3978,6 +3978,30 @@ untaken branch's `2147483647 * 10`, whose range contradicted its value. Five
 minutes of the `sound` part here, 569 programs with 6 workers, reach none of
 the three, so the gate's own time on this machine would not have found it.
 
+## LM54 · A measure that adds up sizes is at least 0 (2026-12-30, on gmktec7)
+
+A survey of puritty for a first use of `@lemma` found one, that its outbox's
+count of bytes never goes below 0, and Gilbert asked whether the checker
+could not know that itself. It could: §LM51 holds a measure at least 0 whose
+every arm is a constant at least 0, a call of itself, or a sum or product of
+those. It left out `core`'s sizes, so `1 + length rest` was at least 0 and
+`Bytes.length head + total tail` was not.
+
+- **Dgmk148 · A size counts, and so does a fold** (`Check.nonNegatives`).
+  - A call of one of `core`'s sizes (`Values.measureTable`) is at least 0.
+  - A fold measure (§LM43) is when what it starts from is, and its step is
+    whenever what it has made so far is: by induction on the array. Its atom
+    is then held to at least 0 (`Predicate.atomBounds`), where it was held to
+    nothing.
+  - One that adds elements, takes a size away or starts below 0 is still held
+    to nothing.
+
+**Held by** `corpus/refine/measure-sizes`: a list's bytes, a sum and product of
+four of `core`'s sizes, a fold, and a queue of two lists whose count bounds
+each, all with no lemma; and five claims that are not so, refused.
+`Test.Width` holds the bound itself. `corpus/refine/fold-measures` refuses
+`packWrong` with other values, as `size` is known to be at least 0.
+
 ## Dbee1 · Beelink1's work is on `proofs`, its decisions `Dbee<N>`
 
 **Dbee1** — 2026-12-23, Gilbert. Beelink1, the Windows machine, is a third

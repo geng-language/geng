@@ -27,6 +27,8 @@ Each release's notes, with what it adds and what it breaks, are in
   2147483642 else 0`, was taken to be in `Int`'s range outside that branch as
   well, which says there that `a <= 5`. A build that relied on such a claim is
   refused now, with values that break it.
+- The refinement checker knows that a `@measure` which adds up sizes, such as
+  the bytes in a list of `Bytes`, is at least 0.
 - Fixed: the errors for numbers out of range, and the warnings about what a
   definition meant, come in the order of their lines past line 32,767 too.
 - Fixed: a name with a letter newer than the JavaScript engine's Unicode no

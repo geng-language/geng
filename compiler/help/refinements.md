@@ -172,9 +172,10 @@ arithmetic, `length xs`, must be shown to stay within `Int` wherever a
 goal relies on it, as any of the program's sums must: `counted xs =
 length xs` promising `r == length xs` is refused, since on a list of
 2147483648 elements code's `length` wraps, and it is proved once the
-argument says `length xs <= 100`. A measure that only counts, whose every
-answer is `0`, `1 + length rest` or `size l + size r + 1`, is known to be
-at least 0, so a bound on the top is all it needs.
+argument says `length xs <= 100`. A measure that only adds up counts and
+sizes, whose every answer is `0`, `1 + length rest`, `size l + size r + 1`
+or `Bytes.length piece + total rest`, is known to be at least 0, and so is
+a fold that does, so a bound on the top is all it needs.
 
 Code's call of a recursive measure is the measure's only where each value
 its body tests, or passes on to a call, stays within `Int` under the body's

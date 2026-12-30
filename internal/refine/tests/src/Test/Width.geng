@@ -6,7 +6,7 @@ carries its type and gives it back, an `Int`'s name is unchanged, the
 bounds `atomBounds` takes from a name hold at the type's ends and nowhere
 past them, and a `BigInt`'s hold everywhere. A measure's own atom is exact
 (`m4-lemmas.md` §LM50, Dbee36): a fold measure's and a recursive one's are
-held to no range, a made sequence's length only at least 0, and another
+held to no range, or at least 0 where its body says so (§LM54), a made sequence's length only at least 0, and another
 call's still to `Int`'s.
 -}
 
@@ -110,8 +110,19 @@ suites =
                     |> Array.map (\a -> (Width.ofAtom a).name)
                     |> Expect.equal [ "UInt64" ]
             , pure "a fold measure's atom is held to no range" <| \_ ->
-                Check.atomBounds (\_ -> Nothing) [ Atom.foldAtom "app:Main.total" "xs" ]
+                Check.atomBounds noMeasure [ Atom.foldAtom "app:Main.total" "xs" ]
                     |> Expect.equal []
+            , pure "a non-negative fold measure's atom is held at least 0, and to no top" <| \_ ->
+                let
+                    key =
+                        Atom.foldAtom "app:Main.waiting" "xs"
+                in
+                [ boundsHoldAt (measureNamed "app:Main.waiting" True) key Width.intHi 1
+                , boundsHoldAt (measureNamed "app:Main.waiting" True) key 0 0
+                , boundsHoldAt (measureNamed "app:Main.waiting" True) key -1 0
+                , boundsHoldAt (measureNamed "app:Main.waiting" False) key -1 0
+                ]
+                    |> Expect.equal [ True, True, False, True ]
             , pure "a recursive measure's call is held to no range, and another call to Int's" <| \_ ->
                 let
                     key =
@@ -119,8 +130,8 @@ suites =
                 in
                 [ boundsHoldAt (measureNamed "app:Main.size" False) key Width.intHi 1
                 , boundsHoldAt (measureNamed "app:Main.size" False) key -1 -2147483647
-                , boundsHoldAt (\_ -> Nothing) key Width.intHi 1
-                , boundsHoldAt (\_ -> Nothing) key Width.intHi 0
+                , boundsHoldAt noMeasure key Width.intHi 1
+                , boundsHoldAt noMeasure key Width.intHi 0
                 ]
                     |> Expect.equal [ True, True, False, True ]
             , pure "a non-negative measure's call is held at least 0, and to no top" <| \_ ->
@@ -138,9 +149,9 @@ suites =
                     key =
                         "len[" ++ Atom.escapeAtom "s[a/xs]" ++ "]"
                 in
-                [ boundsHoldAt (\_ -> Nothing) key Width.intHi 1
-                , boundsHoldAt (\_ -> Nothing) key -1 0
-                , boundsHoldAt (\_ -> Nothing) "Array.length xs" Width.intHi 1
+                [ boundsHoldAt noMeasure key Width.intHi 1
+                , boundsHoldAt noMeasure key -1 0
+                , boundsHoldAt noMeasure "Array.length xs" Width.intHi 1
                 ]
                     |> Expect.equal [ True, False, False ]
             ]
@@ -150,20 +161,22 @@ suites =
 
 {-| Whether every bound `atomBounds` gives `atom` holds at `n`, past `Int`'s
 top by `over`: `Width.intHi + 1` would wrap. -}
-boundsHoldAt : (String -> Maybe { nonNegative : Bool }) -> String -> Int -> Int -> Bool
+boundsHoldAt : { exact : String -> Bool, nonNegative : String -> Bool } -> String -> Int -> Int -> Bool
 boundsHoldAt exact atom n over =
     Array.all (F.holdsAt (Dict.set atom (BigInt.add (BigInt.fromInt n) (BigInt.fromInt over)) Dict.empty)) (Check.atomBounds exact [ atom ])
 
 
+{-| No measure is known of. -}
+noMeasure : { exact : String -> Bool, nonNegative : String -> Bool }
+noMeasure =
+    { exact = \_ -> False, nonNegative = \_ -> False }
+
+
 {-| The one recursive measure `function`, non-negative or not, as
 `atomBounds` is told of it. -}
-measureNamed : String -> Bool -> String -> Maybe { nonNegative : Bool }
-measureNamed function nonNegative f =
-    if f == function then
-        Just { nonNegative = nonNegative }
-
-    else
-        Nothing
+measureNamed : String -> Bool -> { exact : String -> Bool, nonNegative : String -> Bool }
+measureNamed function nonNegative =
+    { exact = \f -> f == function, nonNegative = \f -> nonNegative && f == function }
 
 
 byName : String -> Width
