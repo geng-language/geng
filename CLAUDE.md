@@ -143,7 +143,7 @@ work is committed to the branch `proofs`, not `main`. The plain `D<N>` numbers u
 ## The gate
 
 `./harness/run.py` is the criterion: one corpus program, every target, compare
-observable output. Twenty-seven gates, and three more before a release, each with its section in
+observable output. Thirty gates, and three more before a release, each with its section in
 `harness/README.md` (which says what it holds and why):
 
 | gate | holds |
@@ -172,6 +172,9 @@ observable output. Twenty-seven gates, and three more before a release, each wit
 | `js` | a few programs' JavaScript and source maps as recorded, every shape, dev and `--optimize` |
 | `outputs` | every accept case's source map and every reject case's `--report=json`, parsed strictly and held to the source |
 | `rehearse` | `resolve`, `docs`, `simulation` and `cache` at two versions no release has had, and the version written only where `set-version.py` writes it |
+| `self` | the compiler's own proofs and overflow reports held to lists, and its memory and time on large programs and on itself |
+| `self-faults` | the compiler built under UBSan and with its collector stressed, answering as the plain one does |
+| `fuzz` | random programs, new each day: damaged sources, edits built from a cache and without, and proofs tried at the edges of `Int` |
 | `fmt-fuzz` | the formatter's fuzzers, 35 minutes: only when Geng's syntax changed |
 | `gen` | release set: 200 generated programs on geng-hs, geng-beam, geng-c with Core.Lint |
 | `semver-oracle` | release set: `geng package diff` held to a consumer of every exposed thing |

@@ -27,6 +27,7 @@ import sys
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import ClassVar
 
 import warning_policy
 
@@ -361,6 +362,8 @@ class Target:
     # `.geng` on disk, and a workspace names each copied source for its target
     # (D301, `m1b-manifest.md` §MF10).
     extension: str = "geng"
+    # How many times `--timeout` a program built here may take.
+    patience: ClassVar[int] = 1
 
     def available(self) -> str | None:
         """None if runnable, else why not."""
@@ -1763,6 +1766,10 @@ class GengCGc(GengC):
         e["GENG_CFLAGS"] += " -DGENG_GC_STRESS=1000"
         return e
 
+    # accept/string-promoted runs 195 s on gmktec7 beside the other gates, and
+    # beelink1 is slower (m4-self-host.md §SH99).
+    patience = 3
+
     def skipped(self, case: "Case") -> str | None:
         return self.SLOW.get(f"{case.kind}/{case.name}")
 
@@ -3032,7 +3039,7 @@ def main() -> int:
         def work(case: Case) -> Result:
             ws = free.pop()
             try:
-                return run_case(ws, case, args.timeout)
+                return run_case(ws, case, args.timeout * ws.target.patience)
             finally:
                 free.append(ws)
 

@@ -22,6 +22,8 @@ Each release's notes, with what it adds and what it breaks, are in
 - `geng doc --browse [NAME]` reads the documentation in the terminal, with
   vi's `j`, `k`, Ctrl-F and Ctrl-B, a popup of a page's entries, and the
   index narrowed by a search or a platform.
+- Fixed: the errors for numbers out of range, and the warnings about what a
+  definition meant, come in the order of their lines past line 32,767 too.
 - Fixed: a name with a letter newer than the JavaScript engine's Unicode no
   longer stops the program loading.
 - Fixed: natively, a `let` whose value writes in place, such as a record

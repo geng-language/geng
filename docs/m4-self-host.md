@@ -7611,3 +7611,124 @@ traded for time was large only because what was live was.
 
 No gate holds a process's memory. What this may not change, the types, is held
 by `core-golden`, by `stage0`'s stage 3 being stage 2, and by the reports.
+
+## SH96 · The compiler as the program under test: `self` (2026-12-29, on gmktec7)
+
+The gates look at what the compiler answers. Two faults this week were in the
+compiler as a program (the checker's loop sums, §WR105, and the solver's
+memory, §SH95), and no gate would have shown the second at all. No
+record says the proofs report was ever run on the compiler either.
+
+**What the reports say of it.** `geng report proofs` on `compiler/native`
+(135 s, 0.9 GB): 279 checks hold, 87 fallbacks never run, 3,864 can, 163 open.
+`geng report overflow`: 24 results do not fit.
+
+- **Four sort keys packed two numbers into one.** `meants` and
+  `Nitpick.order` sorted reports by `row * 65536 + column`, which wraps at
+  row 32,768: of two numbers out of range, at lines 6 and 40,010, the second
+  was reported first. `Recursion.strongest` and `Check.nub`'s lends packed
+  theirs alike. All four sort by an array of the two now;
+  `harness/reports/refusals/late-lines.txt` holds the order, and the compiler
+  before it fails that.
+- **The 163** were listed and judged by definition and sum, not each read. By
+  those, most count or index characters, bytes or nodes, and wrap only at two
+  thousand million of them. The code was read for the ones that take a value
+  from a program or a file by an escape's digits, a wire index, a varint's
+  size or a printed float's exponent: each is capped or tested before it can
+  matter. `\u{100000041}`, `0x100000001` and `1.0e4294967297` were put to the
+  compiler, which refuses the first two and makes the last Infinity. None is
+  rewritten.
+
+**Dgmk145 · `./harness/self.py` holds the compiler to its own reports, to
+limits, and to itself built to catch faults.**
+
+- **`proofs`**: what is open, and each result that does not fit, held to
+  `harness/self/open.txt` and `overflow.txt`, a line each, by definition and
+  without rows. A new line fails. The fallbacks that can run are not listed:
+  there are thousands, and each is a `Nothing` somebody handles.
+- **`limits`**: CPU time and peak memory on nine shapes of large program, each
+  at a size and at four times it, and on `report overflow` of itself. A run
+  fails at 1.3 times the memory recorded, at 2.5 times the CPU time, or when
+  four times the size takes more than eight times as long. `record-uses` is
+  §SH95's fault: at 400 functions the compiler before it peaked at 3,161 MB
+  and this one at 1,609 MB. A first shape, a chain of calls in one definition,
+  showed no difference between the two and was replaced.
+- **`ubsan`** and **`gc`**, the gate `self-faults`: the compiler built under
+  UBSan, and with `GENG_GC_STRESS`, each building 80 accept cases and 40
+  reject ones as the plain compiler does, byte for byte. At the corpus's 1,000
+  allocations between collections the compiler did not finish 24 of 25 cases
+  in 50 s; it is 1,000,000 here, the nursery every 250,000. UBSan's compiler
+  also gave the same overflow report of the compiler itself.
+
+`self` is in the commit tier of any change to the compiler; `self-faults`,
+which builds the compiler twice, is the C runtime's and the nightly run's.
+
+## SH97 · Random programs every night: `fuzz` (2026-12-29, on gmktec7)
+
+**Dgmk146 · `./harness/fuzz.py` puts random programs to the compiler, new ones
+each day, five minutes a part.** The seed is the date, and is printed; a
+failure is written out whole and is to be kept as a case with its fix.
+
+- **`damage`**: corpus sources with tokens taken out, moved and made up. The
+  answer is a report or a program, never a signal, a hang or silence; and one
+  in eight is put to `app-node` too, which must say and write the same.
+- **`edits`**: a program of several modules edited eight times over, each time
+  built from the cache the last build left and from none, held to the same
+  words and bytes. `cache` holds each case's second build; this holds the
+  builds after a refusal, an undone edit or a changed interface.
+- **`sound`**: 40 functions a module with refined results, over arithmetic,
+  tests and loops. The predicates are true of small arguments and mostly
+  false of others. A function the compiler accepts is proved, so it is
+  evaluated here, wrapping as `Int` does, at 29 values by 29 and 200 pairs
+  more, and an answer its refinement refuses is a proof of something false.
+  `oracle` holds the solver to Z3 over the questions it is asked; nothing
+  held that the questions are the program's.
+
+**Measured.** The first runs, a minute or less each: 494 damaged programs and
+24 edited ones, no failure, and in 287 modules 2,273 functions proved, none
+false. With the checker off (`--unchecked`) `sound` found a false one in every
+module, 9 of 9. An earlier script of the same kind had put 1,705 damaged
+programs to it with no crash and no hang.
+
+## SH98 · Suites for `front` and `solve` (2026-12-29, on gmktec7)
+
+The two packages, 81,000 lines, had no suite: the corpus holds them, through
+whole programs. `internal/solve/tests` holds the union-find to a model that has
+no trees, after random runs of up to 60 steps, and the occurs check to five
+types. `internal/front/tests` holds SHA-256 to Python's at the lengths where its
+padding changes, the numbers' parser, the escapes, and the distance between
+names. It is a start, on the pieces with an answer known from outside; the
+unifier and the exhaustiveness check are next (`open-items.md`).
+
+## SH99 · The nightly run's first five reds with the compiler in Geng (2026-12-29, on gmktec7)
+
+beelink1's run of `692eaa79a` failed five gates of 26, none by a fault of the
+compiler:
+
+- **`wire`** read 71 authored files that nothing wrote. The function that
+  wrote each one also put it to the Haskell reader, and went with it (§SH94).
+  It passed on machines where an earlier run had left them in `/tmp`. The gate
+  writes them itself now, into a directory it empties first.
+- **`simulation`** held a recorded native program byte for byte, and the linker
+  writes the machine's own library directories into its run path where the
+  machine has C's development files. A native program is compared by name, as
+  a BEAM one is; its arguments and output are still held.
+- **`run`**: `accept/string-promoted` passed 180 s under `geng-c-gc`. It takes
+  195 s on gmktec7 beside the gates. That target's programs may take three
+  times the limit.
+- **`native`** wants a gcc on the machine, which had none.
+- **`suites`**: npm packages, toml-test's corpus and its runner were not
+  there, and puritty was a day old, from before its recursions were seen to
+  end. `scripts/nightly/inputs.sh` brings all of it, at setup and before each
+  run; puritty only forward, and only with nothing changed in it. One bound on
+  time, a million concurrent sleeps in 2,410 ms, was missed by 43 ms and is
+  4,810 now: what it holds is that the time is not quadratic.
+
+**On the way: a job killed at its memory cap was given the same cap again.**
+`simulation` runs the compiler inside the simulator's process, and with the
+compiler in Geng it peaks at 10 GB where it had 1.8. Its cap on gmktec7, from
+its history, was 6 GB; it was killed, `gates.py` printed "skip", and nothing
+was recorded, so each run would have ended so. A job killed at its cap is a
+failure now, recorded with the cap as what it used, and its next cap is three
+times that (`test_tiers.py` holds it). What the simulator keeps of a compiler's
+run is in the register.

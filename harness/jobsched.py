@@ -192,6 +192,10 @@ class History:
         wall = statistics.median(r["wall"] / scale(r) for r in recent)
         used = statistics.median(r.get("cpu", r["wall"] * job.cores) / r["wall"] * scale(r) for r in recent)
         peak = max(int(r.get("peak_mb", job.mem_mb) * scale(r)) for r in recent)
+        # Killed at its cap since it last passed: it needs more than that now,
+        # and without this it would be given the same cap every time.
+        since = self.data[job.name][self.data[job.name].index(runs[-1]) + 1:]
+        peak = max([peak, *(r["peak_mb"] for r in since if r.get("oom") and "peak_mb" in r)])
         cores = max(1, min(ncpu, round(used)))
         mem = int(peak * MEM_MARGIN) + 256
         if job.escapes:
@@ -276,6 +280,7 @@ def run(
 
     pending = sorted(by_name, key=lambda n: -rank[n])
     running: dict[str, tuple[subprocess.Popen, Outcome, object]] = {}
+    caps: dict[str, int] = {}
     done: dict[str, Outcome] = {}
     used_cores = 0
     used_mem = 0
@@ -361,7 +366,7 @@ def run(
             job = by_name[n]
             need = needs[n]
             pending.remove(n)
-            cap = max(int(need.mem_mb * CAP_FACTOR), CAP_FLOOR_MB if need.learned else CAP_UNMEASURED_MB)
+            cap = caps[n] = max(int(need.mem_mb * CAP_FACTOR), CAP_FLOOR_MB if need.learned else CAP_UNMEASURED_MB)
             stats = stats_dir / f"{n}.json"
             stats.unlink(missing_ok=True)
             job.log.parent.mkdir(parents=True, exist_ok=True)
@@ -415,6 +420,10 @@ def run(
             o.cpu = s.get("cpu")
             o.peak_mb = s.get("peak_mb")
             o.oom = bool(s.get("oom_kills"))
+            if code < 0 and not s and not host:
+                # The scope's memory ran out and jobwrap was killed with the
+                # job, so there are no stats: what it used is at least its cap.
+                o.code, o.oom, o.peak_mb = 128 - code, True, caps[n]
             finish(o)
     return [done[j.name] for j in jobs]
 

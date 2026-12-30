@@ -1107,6 +1107,22 @@ about eight minutes; beside the other ten gates at `-j 3` it took 35 minutes on
 ./harness/fmt-fuzz.py -j 10
 ```
 
+## The compiler itself: `self.py`
+
+`./harness/self.py` (`docs/m4-self-host.md` §SH96, Dgmk145) treats the compiler
+as the program under test. The gate `self` is its parts `proofs` and `limits`,
+and `self-faults` is `ubsan` and `gc`. After a change that means to move a
+list or a limit, `./harness/self.py -p proofs -p limits --record`, and say why
+in the commit. A new line in `open.txt` is first a sum to write so that it
+cannot wrap.
+
+## Random programs: `fuzz.py`
+
+`./harness/fuzz.py` (§SH97, Dgmk146) runs its three parts for five minutes
+each. `-p sound --seed N` makes a night's programs again, and `--unchecked`
+builds `sound` with the checker off, which must fail. Failures are in
+`.harness-work/fuzz/failures/`.
+
 ## How work grows: `scaling.py`
 
 `./harness/scaling.py` holds every sweep probe to how its work grows, counted
@@ -1775,6 +1791,9 @@ setup (no `explore` checkout, no Go, no Playwright, and `scaling` skipped for
   from gmktec7, downloads the pinned stage 0 from its GitHub release
   (`scripts/stage0.sh fetch`, into `~/opt`, which `GENG_STAGE0` names), installs the devbox, builds the compiler, the Windows cross
   toolchain and Playwright's browsers.
+- **`scripts/nightly/inputs.sh`**, which `setup.sh` and every pass run: the
+  submodules, two suites' npm packages, toml-test's runner, and puritty moved
+  forward when nothing in it is changed. It says when there is no gcc.
 - **`scripts/nightly/loop.sh`**, started at logon by a scheduled task,
   runs `nightly.py` again and again, from a copy outside the checkout.
 - **`scripts/nightly/nightly.py`**, one pass: fetch both `main`s; pick a

@@ -61,9 +61,19 @@ u2 bytes at =
     byte bytes at * 256 + byte bytes (at + 1)
 
 
+{-| Four bytes as an attribute's length, of which no more is asked than whether
+it is past the end: one that is no `Int` is the largest instead. -}
 u4 : Bytes -> Int -> Int
 u4 bytes at =
-    u2 bytes at * 65536 + u2 bytes (at + 2)
+    let
+        high =
+            u2 bytes at
+    in
+    if high >= 0x8000 then
+        0x7FFFFFFF
+
+    else
+        high * 65536 + u2 bytes (at + 2)
 
 
 {-| The constant pool's text, by index, and where the pool ends. -}
@@ -125,7 +135,16 @@ attributes bytes count at =
         at
 
     else
-        attributes bytes (count - 1) (at + 6 + u4 bytes (at + 2))
+        let
+            size =
+                u4 bytes (at + 2)
+        in
+        -- A damaged file's, and there is nothing after it to read.
+        if size > Bytes.length bytes - at then
+            Bytes.length bytes
+
+        else
+            attributes bytes (count - 1) (at + 6 + size)
 
 
 {-| Each row whose method is not in the classes given, as lines that say what it
