@@ -27,6 +27,7 @@ module Compiler.Ast.Source exposing
     , RecordField
     , Refinement
     , TRecordField
+    , Targets
     , Type
     , Type_(..)
     , Union
@@ -38,7 +39,7 @@ module Compiler.Ast.Source exposing
 
 {-| The Abstract Syntax Tree (AST) of Geng.
 
-@docs Expression, Expression_, VarType, IfBranch, WhenBranch, RecordField, Def, DefineRecord, Pattern, Pattern_, PRecordField, Type, Type_, TRecordField, Refinement, Annotation, Constraint, Alias, Union, UnionVariant, Value, Class, ClassMethod, Instance, Prim, Extern, ExternImpl, Module, ModuleDeclaration, Exposing, Exposed, Privacy, Import, Infix, BinopAssociativity
+@docs Expression, Expression_, VarType, IfBranch, WhenBranch, RecordField, Def, DefineRecord, Pattern, Pattern_, PRecordField, Type, Type_, TRecordField, Refinement, Annotation, Constraint, Alias, Union, UnionVariant, Value, Class, ClassMethod, Instance, Prim, Extern, ExternImpl, Module, ModuleDeclaration, Targets, Exposing, Exposed, Privacy, Import, Infix, BinopAssociativity
 
 -}
 
@@ -329,10 +330,11 @@ type alias Union =
 
 
 {-| A variant: its doc comment, if it has one (its text without `{-|` and
-`-}`), its name and its argument.
+`-}`), its `@targets`, its name and its argument.
 -}
 type alias UnionVariant =
     { doc : Maybe (SourcePosition.Located String)
+    , targets : Maybe Targets
     , name : SourcePosition.Located String
     , payload : Maybe Type
     }
@@ -486,8 +488,21 @@ type alias Module =
 type alias ModuleDeclaration v =
     SourcePosition.Located
         { docs : Maybe (SourcePosition.Located String)
+        , targets : Maybe Targets
         , value : v
         }
+
+
+{-| `@targets(native, jvm)` on an exposed value or a constructor, which says
+where it works (geng-lang `m6-availability.md` Dnene262): the names as written,
+where the attribute is, and where what follows it starts, another attribute or
+the declaration.
+-}
+type alias Targets =
+    { at : SourcePosition.Position
+    , names : Array (SourcePosition.Located String)
+    , nextAt : SourcePosition.Position
+    }
 
 
 {-| -}

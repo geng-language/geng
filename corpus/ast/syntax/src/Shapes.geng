@@ -5,6 +5,7 @@ module Shapes exposing
     , area
     , cell
     , describe
+    , show
     )
 
 {-| Shapes, to show the tree each kind of declaration makes. -}
@@ -17,6 +18,7 @@ import Task exposing (Task)
 type Shape
     = Circle Float
     | Rect { width : Float, height : Float }
+    | @targets(native) Drawn
 
 
 {-| A token, used once. -}
@@ -48,6 +50,16 @@ area shape =
 
         Rect { width, height } ->
             width * height
+
+        Drawn ->
+            0
+
+
+{-| Shown where there is a screen. -}
+@targets(js, native)
+show : Shape -> Float
+show =
+    area
 
 
 {- A cell of the grid, which a refinement keeps a byte. -}

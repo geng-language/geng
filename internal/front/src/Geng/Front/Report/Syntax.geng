@@ -2008,6 +2008,33 @@ toAttributeReport source attribute startRow startCol =
                     "I was expecting a whole number next, the most Omega tests one question of the check may take: `@proofBudget(8192)`."
                 )
 
+        E.AttributeTargetsNotOnValue { row = row, col = col } ->
+            stuck
+                row
+                col
+                "MISPLACED ATTRIBUTE"
+                (RD.reflow
+                    "I was expecting a value declaration with a type annotation after this attribute, or another attribute and then one. `@targets` says which targets an exposed value works on. It comes before a value's other attributes, and on a custom type it goes on a constructor: `| @targets(native) Terminal`."
+                )
+
+        E.AttributeTarget { row = row, col = col } ->
+            stuck
+                row
+                col
+                "UNFINISHED ATTRIBUTE"
+                (RD.reflow
+                    "I was expecting the name of a target here, like `native` or `jvm`: `@targets(native, jvm)`."
+                )
+
+        E.AttributeIndentTarget { row = row, col = col } ->
+            stuck
+                row
+                col
+                "UNFINISHED ATTRIBUTE"
+                (RD.reflow
+                    "I was expecting the name of a target next, like `native` or `jvm`: `@targets(native, jvm)`."
+                )
+
         E.AttributeAffineNotOnCustomType { row = row, col = col } ->
             stuck
                 row
@@ -2785,6 +2812,23 @@ toCustomTypeReport source customType startRow startCol =
                     (Just region)
                     { before = RD.reflow "I am partway through parsing a custom type, but I got stuck here:"
                     , after = RD.stack [ RD.reflow "I was expecting to see a vertical bar like | next.", customTypeNote ]
+                    }
+            }
+
+        E.CT_VariantTargets { row = row, col = col } ->
+            let
+                region =
+                    toRegion row col
+            in
+            { title = "PROBLEM IN CUSTOM TYPE"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    { start = { row = startRow, col = startCol }, end = { row = row, col = col } }
+                    (Just region)
+                    { before = RD.reflow "I am partway through parsing a custom type, but I got stuck here:"
+                    , after = RD.reflow "The one attribute a variant takes is `@targets`, which says which targets it can be built on. I was expecting the names of targets in it, like `@targets(native, jvm)`, and then the variant's name."
                     }
             }
 

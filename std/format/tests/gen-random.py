@@ -443,7 +443,9 @@ class TypeAliasDecl:
 
 
 class Variant:
-    def __init__(self, name, payload=None, lead=None, trailing=None, doc=None):
+    def __init__(self, name, payload=None, lead=None, trailing=None, doc=None, mark=None):
+        # mark: `@targets(…)` before the name, or None
+        self.mark = mark
         # doc: None, or (rows, gap, below): a `{-| -}` before the name, its
         # rows as written (the first starts at the opener; later rows carry
         # their own indentation), `gap` spaces between the separator and the
@@ -494,6 +496,7 @@ class PrimDecl:
     """`@prim("name")` over an annotation."""
     def __init__(self, name, prim, sig, doc=None, lead=None, trailing=None):
         self.name, self.prim, self.sig = name, prim, sig
+        self.mark = None  # `@targets(…)`, a row above the rest
         self.doc, self.lead, self.trailing = doc, lead, trailing
 
 
@@ -503,6 +506,7 @@ class ExternDecl:
     (its sig always None, its name the extern's)."""
     def __init__(self, name, impls, sig, body=None, doc=None, lead=None, trailing=None):
         self.name, self.impls, self.sig, self.body = name, impls, sig, body
+        self.mark = None  # `@targets(…)`, a row above the rest
         self.doc, self.lead, self.trailing = doc, lead, trailing
 
 
@@ -1556,7 +1560,7 @@ def emit_instance(d):
 
 
 def emit_extern(d):
-    out = []
+    out = [d.mark] if d.mark else []
     for pure, lang, names in d.impls:
         out.append("@" + ("externPure" if pure else "extern") + "(" + lang
                    + "".join(', "' + n + '"' for n in names) + ")")
@@ -1571,7 +1575,7 @@ def emit_union(d):
     parts = []
     for i, v in enumerate(d.variants):
         s = ("= " if i == 0 else "| ")
-        body = v.name
+        body = (v.mark + " " if v.mark else "") + v.name
         if v.payload is not None:
             body += " " + emit_variant_payload(v.payload)
         if v.trailing is not None:
@@ -1769,7 +1773,7 @@ def emit_decl(d):
     elif isinstance(d, InstanceDecl):
         core = emit_instance(d)
     elif isinstance(d, PrimDecl):
-        core = ['@prim("' + d.prim + '")', d.name + " : " + emit_type(d.sig)]
+        core = ([d.mark] if d.mark else []) + ['@prim("' + d.prim + '")', d.name + " : " + emit_type(d.sig)]
     elif isinstance(d, ExternDecl):
         core = emit_extern(d)
     else:
@@ -1872,6 +1876,9 @@ class Gen:
         # `@proofBudget(n)` above a signed value, a candidate or a lemma
         # (geng-lang m4-lemmas.md §LM47), likewise.
         self.budget_rng = random.Random(hash(rng.getstate()[1]) + 14)
+        # `@targets(…)` over a signed value, an extern or a primitive, and on
+        # a variant (geng-lang m6-availability.md Dnene262), likewise.
+        self.targets_rng = random.Random(hash(rng.getstate()[1]) + 15)
         self.mdoc_count = 0
         self.max_depth = max_depth
         self.crate = comment_rate
@@ -3061,6 +3068,9 @@ class Gen:
             if self.budget_rng.random() < 0.05 and capability in (False, "@candidate", "@lemma", "@lemma\n@trusted"):
                 budget = "@proofBudget(" + self.budget_rng.choice(["1", "4096", "65536", "0x1000"]) + ")"
                 capability = budget + ("\n" + capability if capability else "")
+            marked = self.targets_mark(0.08)
+            if marked and "@lemma" not in (capability or ""):
+                capability = marked + ("\n" + capability if capability else "")
         return Decl(name, params, body, sig=sig, sig_broken=sig_broken,
                     doc=doc, lead=lead, trailing=trailing,
                     arrow_comment=arrow_comment,
@@ -3070,6 +3080,13 @@ class Gen:
                     ctx=ctx, capability=capability)
 
     # -- Geng's declarations ------------------------------------------------
+
+    def targets_mark(self, p):
+        """`@targets(…)` with one to three targets, or None."""
+        if self.targets_rng.random() >= p:
+            return None
+        k = self.targets_rng.choice([1, 1, 2, 3])
+        return "@targets(" + ", ".join(self.targets_rng.sample(["beam", "js", "jvm", "native", "wasm"], k)) + ")"
 
     def ctx(self):
         """A constraint context: one to three `Class var` pairs. The formatter
@@ -3124,8 +3141,10 @@ class Gen:
         doc, lead, trailing = self.geng_decl_trimmings()
         k = self.rng.randint(1, 3)
         sig = ("arrow", [self.gen_type(1) for _ in range(k)]) if k > 1 else self.gen_type(1)
-        return PrimDecl("prim%d" % i, self.pick(["i32_add", "arr_get", "str_len"]), sig,
+        out = PrimDecl("prim%d" % i, self.pick(["i32_add", "arr_get", "str_len"]), sig,
                         doc=doc, lead=lead, trailing=trailing)
+        out.mark = self.targets_mark(0.2)
+        return out
 
     def extern_decl(self, i):
         name = "ext%d" % i
@@ -3139,7 +3158,9 @@ class Gen:
         doc, lead, trailing = self.geng_decl_trimmings()
         if body is not None:
             trailing = None  # a trailing comment on the body would be its own
-        return ExternDecl(name, impls, sig, body=body, doc=doc, lead=lead, trailing=trailing)
+        out = ExternDecl(name, impls, sig, body=body, doc=doc, lead=lead, trailing=trailing)
+        out.mark = self.targets_mark(0.2)
+        return out
 
     def mk_meant(self, d):
         reason = self.pick(["Input", "Unset", "Reason.Missing"])
@@ -3219,7 +3240,7 @@ class Gen:
             trailing = self.comment()
             payload = self.variant_payload(params)
             variants.append(Variant(vname, payload, lead=lead, trailing=trailing,
-                                    doc=self.variant_doc()))
+                                    doc=self.variant_doc(), mark=self.targets_mark(0.08)))
             kind = "none" if payload is None else payload[0]  # "none"/"record"/"args"->"value"
             self.declared_ctors.append((vname, "value" if kind == "args" else kind))
         # A `--` trailing comment or an own-line lead comment can't share the

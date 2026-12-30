@@ -73,10 +73,17 @@ encodeModule mod =
         ]
 
 
-encModuleDecl : (v -> Json.Value) -> { docs : Maybe (SP.Located String), value : v } -> Json.Value
+{-| The targets of an `@targets(…)`, as written, or `null`. -}
+encTargets : Maybe Src.Targets -> Json.Value
+encTargets targets =
+    encMaybe (\t -> Json.array (encLocated Json.string) t.names) targets
+
+
+encModuleDecl : (v -> Json.Value) -> { docs : Maybe (SP.Located String), targets : Maybe Src.Targets, value : v } -> Json.Value
 encModuleDecl encV decl =
     Json.object
         [ { key = "docs", value = encMaybe (encLocated Json.string) decl.docs }
+        , { key = "targets", value = encTargets decl.targets }
         , { key = "value", value = encV decl.value }
         ]
 
@@ -237,6 +244,7 @@ encUnionVariant : Src.UnionVariant -> Json.Value
 encUnionVariant variant =
     Json.object
         [ { key = "doc", value = encMaybe (encLocated Json.string) variant.doc }
+        , { key = "targets", value = encTargets variant.targets }
         , { key = "name", value = encLocated Json.string variant.name }
         , { key = "payload", value = encMaybe encType variant.payload }
         ]

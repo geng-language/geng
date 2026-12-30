@@ -1,10 +1,10 @@
 # M6 · Leaving an export out on a target
 
-Status: **a design, for Gilbert to review; nothing is built.** Written
+Status: **a design, agreed by Gilbert 2026-12-29. Step 1 of §AV10, the mark's
+syntax, is built (§AV4.1); nothing asks for a mark yet.** Written
 2026-12-29 on nene, on the branch `jvm`. The direction was agreed the same day:
 an export is marked with the targets it works on, and a package may name more
-than one runtime. Dnene261 and Dnene265 (§AV5.1) are decided; Dnene262 to
-Dnene264 are proposed here.
+than one runtime. Dnene261 to Dnene265 are its decisions.
 
 ## AV1 · The problem
 
@@ -103,6 +103,34 @@ type Connection
 Not proposed: a mark on a whole module. `Os.Terminal` would have one on each
 function that needs it, so that adding Java to one of them later removes one
 line. A module whose every value is marked `native` is shown as native only.
+
+### AV4.1 · The syntax as built
+
+2026-12-29. Both parsers, the front's and `std/compiler`'s, accept and refuse the
+same programs, and what the design left open came out so:
+
+- **On a declaration it is the first attribute**, over `@inline`, `@measure`,
+  `@proofBudget`, the `@extern` rows or `@prim`. One order is one way to write
+  it. It wants an annotated value, as the other attributes do.
+- **A `@lemma` can have none**: a lemma is never in a program.
+- **On a variant it is the only attribute**, after the doc comment and before the
+  name, and stays on the name's row.
+- A second `@targets`, an empty one, one on a type, a class or an instance, and
+  one under another attribute are refused by the parser. Whether the names are
+  targets at all, and the package's, is step 2's.
+- **The formatter compares marks** in the check it makes of its own output, so
+  one cannot be dropped in silence. A comment inside the parentheses goes on the
+  row above, as other attributes' do; on a variant that is above its `|`. The
+  first version left it after the `|`, where a second pass moved it, and
+  `fmt-fuzz` found that.
+- **`geng generate ast` is version 2**: each declaration and variant has a
+  `"targets"` (`generate-ast.md`).
+
+The front keeps the marks in `Src` only. Held by `reject/targets-misplaced` and
+`reject/targets-variant-attribute`, four values in `harness/reports/errors/syntax`,
+eleven tests in `std/compiler`'s suite, `Attributes/TargetsAttribute` in the
+formatter's, and the fuzzer's generator, which marks values, externs, primitives
+and variants.
 
 ## AV5 · What a value serves
 
@@ -309,13 +337,13 @@ runners are packages of their own, as node's and the BEAM's are.
 - **Marks finer than a target**: Linux and not Windows, or `jdk` and not
   `android`.
 
-## AV12 · To decide
+## AV12 · What was asked, and the answers
 
-1. **The name.** `@targets(native)` matches `target` in `geng.toml`. `@only(native)`
-   is shorter and does not say what kind of thing is named. `@targets` is
-   recommended.
-2. **An application's unreached functions** (§AV5). Checking only what `main`
-   reaches lets two applications share a module that has a function for each. The
-   cost is that a mistake in a function nobody calls yet is found later. Checking
-   only what is reached is recommended.
-3. **No mark on a whole module** (§AV4), as recommended there.
+2026-12-29, Gilbert, each as recommended.
+
+1. **The name is `@targets(…)`**, which matches `target` in `geng.toml`. `@only(…)`
+   was shorter and did not say what kind of thing it names.
+2. **An application is checked for what `main` reaches** (§AV5), so two
+   applications can share a module that has a function for each. The cost is that
+   a mistake in a function nobody calls yet is found later.
+3. **A whole module has no mark** (§AV4).

@@ -43,6 +43,7 @@ type Decl
     | Lemma { docs : Maybe Src.DocComment, value : Can.Located Src.Value, isAxiom : Bool }
     | Affine { docs : Maybe Src.DocComment, value : Can.Located Src.Union }
     | Budgeted { budget : Can.Located String, decl : Decl }
+    | Marked { targets : Array (Can.Located String), decl : Decl }
     | Class { docs : Maybe Src.DocComment, value : Can.Located Src.Class }
     | Instance { docs : Maybe Src.DocComment, value : Can.Located Src.Instance }
     | Union { docs : Maybe Src.DocComment, value : Can.Located Src.Union }
@@ -242,6 +243,23 @@ afterAttribute maybeDocs start attribute =
                                 )
                     )
 
+        Just (TargetsAttribute targets) ->
+            -- the first row, then what follows it as though it stood alone
+            -- (geng-lang `m6-availability.md` Dnene262)
+            chompAttribute
+                |> P.andThen
+                    (\next ->
+                        P.getPosition
+                            |> P.andThen
+                                (\valueStart ->
+                                    P.oneOf E.declStart
+                                        [ afterAttribute maybeDocs valueStart next
+                                            |> P.andThen (marked targets start)
+                                        , refuseAt start E.attributeTargetsNotOnValue
+                                        ]
+                                )
+                    )
+
         Just AffineAttribute ->
             -- a custom type and nothing else (D944)
             P.oneOf E.declStart
@@ -265,6 +283,50 @@ afterAttribute maybeDocs start attribute =
                 , instanceDecl maybeDocs start
                 , valueDecl maybeDocs start
                 ]
+
+
+{-| The declaration under `@targets`, an annotated value. A lemma is in no
+program, and a type is marked on its constructors. -}
+marked : Array (Can.Located String) -> Can.Position -> Ended -> Space.Parser E.Decl Decl
+marked targets start ended =
+    let
+        kept =
+            P.succeed { value = Marked { targets = targets, decl = ended.value }, end = ended.end }
+
+        refused =
+            refuseAt start E.attributeTargetsNotOnValue
+
+        isMarkable decl =
+            when decl is
+                Value _ ->
+                    annotatedValue decl /= Nothing
+
+                Capability _ ->
+                    True
+
+                Inline _ ->
+                    True
+
+                Measure _ ->
+                    True
+
+                Candidate _ ->
+                    True
+
+                Trusted _ ->
+                    True
+
+                Budgeted b ->
+                    isMarkable b.decl
+
+                _ ->
+                    False
+    in
+    if isMarkable ended.value then
+        kept
+
+    else
+        refused
 
 
 {-| The declaration under `@proofBudget`, an annotated value: a plain one,
@@ -323,6 +385,7 @@ type Attribute
     | TrustedAttribute
     | LemmaAttribute
     | ProofBudgetAttribute (Can.Located String)
+    | TargetsAttribute (Array (Can.Located String))
 
 
 chompAttribute : P.Parser E.Decl (Maybe Attribute)
@@ -363,6 +426,9 @@ chompAttribute =
 
                                         "proofBudget" ->
                                             chompBudgetArg |> P.map (\budget -> Just (ProofBudgetAttribute budget))
+
+                                        "targets" ->
+                                            chompTargetArgs |> P.map (\targets -> Just (TargetsAttribute targets))
 
                                         "prim" ->
                                             chompPrimArg |> P.map (\primName -> Just (Prim primName))
@@ -421,6 +487,22 @@ chompBudgetArg =
                     |> P.skip (Space.chomp E.attributeSpace)
                     |> P.skip (Space.checkFreshLine E.attributeIndentDecl)
                     |> P.map (\_ -> budget)
+            )
+
+
+{-| `(native, jvm)`: the targets an export works on (geng-lang
+`m6-availability.md` Dnene262). -}
+chompTargetArgs : P.Parser E.Attribute (Array (Can.Located String))
+chompTargetArgs =
+    Space.chompAndCheckIndent E.attributeSpace E.attributeIndentOpen
+        |> P.skip (P.word1 0x28 E.attributeOpen)
+        |> P.skip (Space.chompAndCheckIndent E.attributeSpace E.attributeIndentTarget)
+        |> P.skip (Type.targetNames E.attributeSpace E.attributeTarget E.attributeEnd [])
+        |> P.andThen
+            (\targets ->
+                Space.chomp E.attributeSpace
+                    |> P.skip (Space.checkFreshLine E.attributeIndentDecl)
+                    |> P.map (\_ -> targets)
             )
 
 

@@ -122,7 +122,7 @@ checkModule : Module -> Src.Module
 checkModule modul =
     let
         decls =
-            Array.map unbudgeted modul.decls
+            Array.map unmarked modul.decls
 
         sorted =
             Array.indexedMap (\index decl -> { index = index, decl = decl }) decls
@@ -146,7 +146,8 @@ checkModule modul =
             , candidates = Array.mapAndKeepJust candidate decls
             , trusted = Array.mapAndKeepJust trusted decls ++ Array.mapAndKeepJust axiom decls
             , lemmas = Array.mapAndKeepJust lemma decls
-            , proofBudgets = Array.mapAndKeepJust proofBudget modul.decls
+            , proofBudgets = Array.mapAndKeepJust proofBudget (Array.map withoutTargets modul.decls)
+            , targets = Array.mapAndKeepJust targetsOf modul.decls
             }
     in
     when modul.header is
@@ -169,6 +170,7 @@ checkModule modul =
             , trusted = rest.trusted
             , lemmas = rest.lemmas
             , proofBudgets = rest.proofBudgets
+            , targets = rest.targets
             }
 
         Nothing ->
@@ -190,16 +192,21 @@ checkModule modul =
             , trusted = rest.trusted
             , lemmas = rest.lemmas
             , proofBudgets = rest.proofBudgets
+            , targets = rest.targets
             }
 
 
-{-| A declaration under `@proofBudget` as the one it is on (geng-lang
-`m4-lemmas.md` §LM47); its budget is `proofBudget`'s. -}
-unbudgeted : Decl.Decl -> Decl.Decl
-unbudgeted decl =
+{-| A declaration under `@proofBudget` or `@targets` as the one it is on
+(geng-lang `m4-lemmas.md` §LM47, `m6-availability.md` Dnene262); its budget is
+`proofBudget`'s and its targets `targetsOf`'s. -}
+unmarked : Decl.Decl -> Decl.Decl
+unmarked decl =
     when decl is
         Decl.Budgeted b ->
-            unbudgeted b.decl
+            unmarked b.decl
+
+        Decl.Marked m ->
+            unmarked m.decl
 
         _ ->
             decl
@@ -236,6 +243,9 @@ categorize entry acc =
 
         Decl.Budgeted b ->
             categorize { index = i, decl = b.decl } acc
+
+        Decl.Marked m ->
+            categorize { index = i, decl = m.decl } acc
 
         Decl.Class d ->
             { acc | classes = Array.pushFirst { order = i, value = d.value } acc.classes }
@@ -312,6 +322,55 @@ lemma : Decl.Decl -> Maybe (Can.Located String)
 lemma decl =
     when decl is
         Decl.Lemma d ->
+            Just d.value.value.name
+
+        _ ->
+            Nothing
+
+
+{-| What is under `@targets`, for `proofBudget`, whose attribute comes after
+it. -}
+withoutTargets : Decl.Decl -> Decl.Decl
+withoutTargets decl =
+    when decl is
+        Decl.Marked m ->
+            m.decl
+
+        _ ->
+            decl
+
+
+{-| A value declared under `@targets(…)`, with the targets as written. -}
+targetsOf : Decl.Decl -> Maybe { name : Can.Located String, targets : Array (Can.Located String) }
+targetsOf decl =
+    when decl is
+        Decl.Marked m ->
+            nameOf (unmarked m.decl)
+                |> Maybe.map (\name -> { name = name, targets = m.targets })
+
+        _ ->
+            Nothing
+
+
+nameOf : Decl.Decl -> Maybe (Can.Located String)
+nameOf decl =
+    when decl is
+        Decl.Value d ->
+            Just d.value.value.name
+
+        Decl.Capability d ->
+            Just d.value.value.name
+
+        Decl.Inline d ->
+            Just d.value.value.name
+
+        Decl.Measure d ->
+            Just d.value.value.name
+
+        Decl.Candidate d ->
+            Just d.value.value.name
+
+        Decl.Trusted d ->
             Just d.value.value.name
 
         _ ->
@@ -406,6 +465,9 @@ docComments decl comments =
 
         Decl.Budgeted b ->
             docComments b.decl comments
+
+        Decl.Marked m ->
+            docComments m.decl comments
 
         Decl.Class d ->
             Array.foldr (\method acc -> addComment method.doc method.name acc) (addComment d.docs d.value.value.name comments) d.value.value.methods

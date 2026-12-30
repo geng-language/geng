@@ -2,6 +2,7 @@ module Geng.Front.Parser.Type exposing
     ( annotation
     , context
     , expression
+    , targetNames
     , variant
     , withSource
     )
@@ -11,7 +12,7 @@ annotation's constraint context, a variant, and a refinement's predicate,
 which is read by its own grammar (D815). The recursive parsers are
 functions of `{}`, so that no value is defined in terms of itself.
 
-@docs annotation, context, expression, variant, withSource
+@docs annotation, context, expression, targetNames, variant, withSource
 
 -}
 
@@ -941,11 +942,58 @@ variant =
         Nothing
         |> P.andThen
             (\doc ->
-                P.addLocation (Var.upper E.cT_Variant)
+                P.oneOfWithFallback [ variantTargets ] []
+                    |> P.andThen
+                        (\targets ->
+                            P.addLocation (Var.upper E.cT_Variant)
+                                |> P.andThen
+                                    (\name ->
+                                        Space.chomp E.cT_Space
+                                            |> skip (P.specialize E.cT_VariantArg (chompArgs [] name.region.end))
+                                            |> P.map (\args -> { value = { doc = doc, targets = targets, name = name, args = args.value }, end = args.end })
+                                    )
+                        )
+            )
+
+
+{-| `@targets(native)` before a variant's name (geng-lang
+`m6-availability.md` Dnene262). -}
+variantTargets : P.Parser E.CustomType (Array (Can.Located String))
+variantTargets =
+    P.getPosition
+        |> P.andThen
+            (\start ->
+                P.word1 0x40 E.cT_VariantTargets
+                    |> skip (Var.lower E.cT_VariantTargets)
                     |> P.andThen
                         (\name ->
-                            Space.chomp E.cT_Space
-                                |> skip (P.specialize E.cT_VariantArg (chompArgs [] name.region.end))
-                                |> P.map (\args -> { value = { doc = doc, name = name, args = args.value }, end = args.end })
+                            if name == "targets" then
+                                Space.chomp E.cT_Space
+                                    |> skip (P.word1 0x28 E.cT_VariantTargets)
+                                    |> skip (Space.chomp E.cT_Space)
+                                    |> skip (targetNames E.cT_Space E.cT_VariantTargets E.cT_VariantTargets [])
+
+                            else
+                                P.Parser (\_ -> P.Cerr { row = start.row, col = start.col, toError = E.cT_VariantTargets })
+                        )
+            )
+        |> P.andThen (\targets -> Space.chomp E.cT_Space |> P.map (\_ -> targets))
+
+
+{-| The names inside `@targets(…)` and its closing parenthesis. -}
+targetNames : (E.Space -> Int -> Int -> x) -> (Int -> Int -> x) -> (Int -> Int -> x) -> Array (Can.Located String) -> P.Parser x (Array (Can.Located String))
+targetNames toSpace toName toEnd names =
+    P.addLocation (Var.lower toName)
+        |> P.andThen
+            (\name ->
+                Space.chomp toSpace
+                    |> skip
+                        (P.oneOf toEnd
+                            [ P.word1 0x2C toEnd
+                                |> skip (Space.chomp toSpace)
+                                |> skip (targetNames toSpace toName toEnd (Array.pushLast name names))
+                            , P.word1 0x29 toEnd
+                                |> P.map (\_ -> Array.pushLast name names)
+                            ]
                         )
             )

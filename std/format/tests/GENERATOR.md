@@ -439,7 +439,8 @@ types, and `infix` fixity declarations. Geng refuses `port module` and
 **Geng's declarations** (geng-lang `m1a-fmt.md` §F18). A signature may carry a
 constraint context of one to three constraints, flat or as its own segment of
 an author-broken signature (D116), and a signed value may sit under
-`@capability`, `@inline`, `@candidate` or `@measure`. A custom type may carry
+`@capability`, `@inline`, `@candidate` or `@measure`, and `@targets(…)` above
+any of them; a variant may have one before its name. A custom type may carry
 `@derive(...)` or `@affine`, and a variant a doc comment (geng-lang TO24): one
 row, or two or three whose later rows are each at an indent of their own,
 after one to four spaces, on the separator's row or with the name on the row

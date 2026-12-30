@@ -31,6 +31,7 @@ function definitions. Each declaration can have a documentation comment.
 type alias Declaration =
     { docs : Maybe (SourcePosition.Located String)
     , start : SourcePosition.Position
+    , targets : Maybe AST.Targets
     , value : DeclarationValue
     }
 
@@ -67,6 +68,9 @@ type Error
     | TrustedNotOnValue
     | LemmaNotOnValue
     | ProofBudgetNotOnValue
+    | TargetsNotOnValue
+    | ExpectedTarget
+    | ExpectedTargets
     | BudgetNotWhole
     | NumberError Number.Error
     | AttributeNeedsFreshLine
@@ -131,6 +135,15 @@ errorToString error =
         ProofBudgetNotOnValue ->
             "Expected a value declaration with a type annotation, or '@candidate' or '@lemma' and then one, after '@proofBudget'"
 
+        TargetsNotOnValue ->
+            "Expected a value declaration with a type annotation, or another attribute and then one, after '@targets'"
+
+        ExpectedTarget ->
+            "Expected the name of a target in '@targets(...)', like native or jvm"
+
+        ExpectedTargets ->
+            "Expected '@targets(...)', the one attribute a variant takes"
+
         BudgetNotWhole ->
             "Expected a whole number of tests in '@proofBudget(...)'"
 
@@ -186,6 +199,7 @@ declarationValueParser { docs, start, attribute } =
         finish value =
             { docs = docs
             , start = start
+            , targets = Nothing
             , value = value
             }
     in
@@ -428,6 +442,7 @@ declarationValueParser { docs, start, attribute } =
                                     Parser.succeed
                                         { docs = docs
                                         , start = start
+                                        , targets = Nothing
                                         , value = Value { v | proofBudget = Just { tests = tests, nextAt = nextAt } }
                                         }
 
@@ -458,6 +473,46 @@ declarationValueParser { docs, start, attribute } =
                                     Parser.problem ProofBudgetNotOnValue
                         )
                 , Parser.problem ProofBudgetNotOnValue
+                ]
+
+        -- `@targets(native)` (geng-lang `m6-availability.md` Dnene262) is the
+        -- first row over an annotated value, whatever else that has: the rest
+        -- is read as though it were not there, and the targets kept on the
+        -- declaration.
+        Targets_ names ->
+            let
+                marked nextAt d =
+                    let
+                        isMarkable =
+                            when d.value is
+                                Value v ->
+                                    v.signature /= Nothing && v.lemma == Nothing
+
+                                Extern _ ->
+                                    True
+
+                                Prim _ ->
+                                    True
+
+                                _ ->
+                                    False
+                    in
+                    if isMarkable && d.targets == Nothing then
+                        Parser.succeed { d | start = start, targets = Just { at = start, names = names, nextAt = nextAt } }
+
+                    else
+                        Parser.problem TargetsNotOnValue
+            in
+            Parser.oneOf
+                [ Parser.succeed (\at next -> { at = at, next = next })
+                    |> Parser.keep Parser.getPosition
+                    |> Parser.keep attributeParser
+                    |> Parser.andThen
+                        (\after ->
+                            declarationValueParser { docs = docs, start = after.at, attribute = after.next }
+                                |> Parser.andThen (marked after.at)
+                        )
+                , Parser.problem TargetsNotOnValue
                 ]
 
         NoAttribute ->
@@ -523,6 +578,7 @@ type Attribute
     | Trusted_
     | Lemma_
     | ProofBudget_ String
+    | Targets_ (Array (SourcePosition.Located String))
     | Affine_
     | Derive (Array (SourcePosition.Located String))
     | Prim_ (SourcePosition.Located String)
@@ -568,6 +624,9 @@ attributeParser =
                         "proofBudget" ->
                             Parser.map ProofBudget_ (attributeArgsParser budgetParser)
 
+                        "targets" ->
+                            Parser.map Targets_ (attributeArgsParser targetNamesParser)
+
                         "extern" ->
                             Parser.map Extern_ (attributeArgsParser (externArgsParser (attributeAt name) False))
 
@@ -579,6 +638,27 @@ attributeParser =
                 )
         , Parser.succeed NoAttribute
         ]
+
+
+{-| The names inside `@targets(…)`, and its closing parenthesis.
+-}
+targetNamesParser : Parser Context Error (Array (SourcePosition.Located String))
+targetNamesParser =
+    Parser.loop []
+        (\names ->
+            Parser.succeed (\name next -> next (Array.pushLast name names))
+                |> Parser.keep (Parser.mapError (\_ -> ExpectedTarget) (SourcePosition.parser lowerCaseVariable))
+                |> Parser.skip spaceParser
+                |> Parser.keep
+                    (Parser.oneOf
+                        [ Parser.succeed Parser.Loop
+                            |> Parser.skip (Parser.chompChar ',' (ExpectedChar ','))
+                            |> Parser.skip spaceParser
+                        , Parser.succeed Parser.Done
+                            |> Parser.skip (Parser.chompChar ')' (ExpectedChar ')'))
+                        ]
+                    )
+        )
 
 
 {-| The end of an attribute with no arguments: the fresh line the declaration
@@ -1167,7 +1247,7 @@ unionParser derives keyword =
 variantParser : Parser Context Error (SourcePosition.Located AST.UnionVariant)
 variantParser =
     Parser.succeed
-        (\doc name payload ->
+        (\doc targets name payload ->
             let
                 variantEnd =
                     payload
@@ -1175,9 +1255,10 @@ variantParser =
                         |> Maybe.withDefault name.end
             in
             SourcePosition.at
-                name.start
+                (targets |> Maybe.map .at |> Maybe.withDefault name.start)
                 variantEnd
                 { doc = doc
+                , targets = targets
                 , name = name
                 , payload = payload
                 }
@@ -1185,6 +1266,7 @@ variantParser =
         -- a variant's own doc comment, before its name (geng-lang
         -- m4-refine-t1.md TO24)
         |> Parser.keep (docParser ExpectedKeyword)
+        |> Parser.keep variantTargetsParser
         |> Parser.keep (SourcePosition.parser upperCaseVariable)
         |> Parser.skip spaceParser
         |> Parser.keep
@@ -1198,6 +1280,35 @@ variantParser =
                 , Parser.succeed Nothing
                 ]
             )
+
+
+{-| `@targets(native)` before a variant's name, the one attribute it takes.
+-}
+variantTargetsParser : Parser Context Error (Maybe AST.Targets)
+variantTargetsParser =
+    Parser.oneOf
+        [ Parser.succeed (\at names nextAt -> Just { at = at, names = names, nextAt = nextAt })
+            |> Parser.keep Parser.getPosition
+            |> Parser.skip (Parser.chompChar '@' (ExpectedChar '@'))
+            |> Parser.skip
+                (Parser.mapError (\_ -> ExpectedTargets) lowerCaseVariable
+                    |> Parser.andThen
+                        (\name ->
+                            if name == "targets" then
+                                Parser.succeed {}
+
+                            else
+                                Parser.problem ExpectedTargets
+                        )
+                )
+            |> Parser.skip spaceParser
+            |> Parser.skip (Parser.chompChar '(' (ExpectedChar '('))
+            |> Parser.skip spaceParser
+            |> Parser.keep targetNamesParser
+            |> Parser.skip spaceParser
+            |> Parser.keep Parser.getPosition
+        , Parser.succeed Nothing
+        ]
 
 
 variantLoopParser : Array (SourcePosition.Located AST.UnionVariant) -> Parser Context Error (Parser.Step (Array (SourcePosition.Located AST.UnionVariant)) (Array (SourcePosition.Located AST.UnionVariant)))

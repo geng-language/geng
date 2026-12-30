@@ -55,7 +55,8 @@ comparePrimDecl la lb =
             lb.value.value
     in
     chainAll
-        [ compareStr (Root "prim name") a.name.value b.name.value
+        [ compareStr (Root "@targets") (targetsString la.value.targets) (targetsString lb.value.targets)
+        , compareStr (Root "prim name") a.name.value b.name.value
         , compareStr (Root ("prim '" ++ a.name.value ++ "' primitive")) a.primName.value b.primName.value
         , compareType (Root ("prim '" ++ a.name.value ++ "'")) a.signature b.signature
         ]
@@ -89,7 +90,8 @@ compareExternDecl la lb =
                 )
     in
     chainAll
-        [ compareStr (Root "extern name") a.name.value b.name.value
+        [ compareStr (Root "@targets") (targetsString la.value.targets) (targetsString lb.value.targets)
+        , compareStr (Root "extern name") a.name.value b.name.value
         , compareStr (Root ("extern '" ++ a.name.value ++ "' implementations")) (describe a.impls) (describe b.impls)
         , compareType (Root ("extern '" ++ a.name.value ++ "'")) a.signature b.signature
         , compareMaybe
@@ -225,7 +227,8 @@ compareValueDecl la lb =
             Root ("function '" ++ a.name.value ++ "'")
     in
     chainAll
-        [ compareStr (Root "function name") a.name.value b.name.value
+        [ compareStr (Root "@targets") (targetsString la.value.targets) (targetsString lb.value.targets)
+        , compareStr (Root "function name") a.name.value b.name.value
         , compareStr (within ctx " @capability")
             (if a.capability then
                 "yes"
@@ -435,6 +438,7 @@ compareVariant la lb =
     in
     chainAll
         [ compareMaybeDocStr (Root "variant doc") (Maybe.map variantDocRows a.doc) (Maybe.map variantDocRows b.doc)
+        , compareStr (Root "variant @targets") (targetsString a.targets) (targetsString b.targets)
         , compareStr (Root "variant name") a.name.value b.name.value
         , compareMaybe (Root "variant payload") (compareType (Root "variant payload")) a.payload b.payload
         ]
@@ -1024,6 +1028,15 @@ boolText b =
 
     else
         "no"
+
+
+{-| A `@targets(…)`'s names, for a comparison.
+-}
+targetsString : Maybe Src.Targets -> String
+targetsString targets =
+    targets
+        |> Maybe.map (\t -> String.join ", " (Array.map .value t.names))
+        |> Maybe.withDefault "none"
 
 
 -- Like compareStr but normalizes trailing newlines first.

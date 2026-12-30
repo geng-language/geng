@@ -1,0 +1,35 @@
+module TargetsAttribute exposing (..)
+
+type Connection = Integrated
+    | {-| Of its own. -} @targets( native ,jvm )   Terminal { columns : Int }
+    | @targets(native)
+      Other
+    | @targets(js) {- why -} Page
+    | @targets(native, -- not yet
+        jvm) Later
+
+{-| Documented. -}
+@targets( native,jvm )
+resize : Int -> Int
+resize n = n
+
+@targets(native)
+-- between
+@measure
+measured : Int -> Int
+measured n = n
+
+@targets(native)
+@proofBudget(4096)
+@candidate
+asked : Int ->
+  Int
+asked n = n
+
+@targets(js , wasm)
+@extern(js, "Clock", "now")
+now : Task x Int64
+
+@targets(native)
+@prim("i32_add")
+add : Int -> Int -> Int

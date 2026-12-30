@@ -483,7 +483,7 @@ processPrimDecl modDecl root =
             modDecl.value.value
 
         attributeNode =
-            lpnLeaf (mkText modDecl.start (primText prim.primName))
+            lpnLeaf (mkText (afterTargets modDecl) (primText prim.primName))
 
         -- `modDecl.start` is the attribute's own `@`; the annotation is on the
         -- row below it, always, because the parser demands a fresh line there.
@@ -501,7 +501,7 @@ processPrimDecl modDecl root =
             (\typeNodes ->
                 let
                     allChildren =
-                        [ attributeNode, nameNode, colonNode ] ++ typeNodes
+                        targetsNodes modDecl ++ [ attributeNode, nameNode, colonNode ] ++ typeNodes
 
                     origRow =
                         makeOrigRows modDecl.start.row StPrim allChildren
@@ -551,7 +551,7 @@ processExternDecl modDecl root =
             (\typeNodes ->
                 let
                     allChildren =
-                        attributeNodes ++ [ nameNode, colonNode ] ++ typeNodes
+                        targetsNodes modDecl ++ attributeNodes ++ [ nameNode, colonNode ] ++ typeNodes
 
                     stype =
                         when extern.definition is
@@ -577,6 +577,31 @@ processExternDecl modDecl root =
                     Nothing ->
                         Ok withSignature
             )
+
+
+{-| The row of a declaration's `@targets(…)`, if it has one (geng-lang
+`m6-availability.md` Dnene262), and where what follows it starts.
+-}
+targetsNodes : Src.ModuleDeclaration v -> Array LPNode
+targetsNodes modDecl =
+    when modDecl.value.targets is
+        Just targets ->
+            [ lpnLeaf (mkText targets.at (targetsText targets)) ]
+
+        Nothing ->
+            []
+
+
+afterTargets : Src.ModuleDeclaration v -> Position
+afterTargets modDecl =
+    modDecl.value.targets
+        |> Maybe.map .nextAt
+        |> Maybe.withDefault modDecl.start
+
+
+targetsText : Src.Targets -> String
+targetsText targets =
+    "@targets(" ++ String.join ", " (Array.map .value targets.names) ++ ")"
 
 
 externText : Src.ExternImpl -> String
@@ -861,6 +886,23 @@ processVariantNode isFirst locVariant =
         nameNode =
             lpnLeaf (mkTextFromLocString locVariant.value.name)
 
+        -- One leaf, where its last name is and not its `@`: a comment inside
+        -- the parentheses is then ahead of the variant, and goes on a row
+        -- above its `|` as one written before its name does, and one after
+        -- the parentheses is after the leaf.
+        targetsNode =
+            when locVariant.value.targets is
+                Just targets ->
+                    when Array.last targets.names is
+                        Just name ->
+                            [ lpnLeaf (UnbreakableText { name | value = targetsText targets }) ]
+
+                        Nothing ->
+                            [ lpnLeaf (mkText targets.at (targetsText targets)) ]
+
+                Nothing ->
+                    []
+
         -- A variant with a doc comment (geng-lang `m4-refine-t1.md` TO24) is
         -- its separator glued before a column holding the doc and, on the
         -- row below, the variant: the name lines up under `{-|` however the
@@ -878,13 +920,13 @@ processVariantNode isFirst locVariant =
     in
     when locVariant.value.payload is
         Nothing ->
-            Ok (withSeparator [ nameNode ])
+            Ok (withSeparator (targetsNode ++ [ nameNode ]))
 
         Just payloadType ->
             makeSignatureBranch payloadType
                 |> Result.map
                     (\payloadNodes ->
-                        withSeparator [ nameNode, lpnNode SoftIndentedBlock payloadNodes ]
+                        withSeparator (targetsNode ++ [ nameNode, lpnNode SoftIndentedBlock payloadNodes ])
                     )
 
 
@@ -1099,17 +1141,29 @@ processFunctionDoc maybeLocString root =
 §WR11), `@trusted` (`m4-lemmas.md` §LM13) or `@lemma` (§LM20) attribute is,
 and which it is, if it has one, each a row of its own: a lemma's `@trusted`
 after it is a second (Dbee18), and a `@proofBudget(n)` before the rest a first
-(§LM47), written with `n` as it was. The declaration's `start` is after its
+(§LM47), written with `n` as it was, under a `@targets(…)`. The declaration's `start` is after its
 doc comment and before the attribute, so it is the `@`.
 -}
 attributeOf : Src.ModuleDeclaration Src.Value -> Array { at : Position, text : String }
 attributeOf modDecl =
-    when modDecl.value.value.proofBudget is
-        Just { tests, nextAt } ->
-            Array.pushFirst { at = modDecl.start, text = "@proofBudget(" ++ tests ++ ")" } (attributesAt nextAt modDecl.value.value)
+    let
+        first =
+            afterTargets modDecl
+
+        rest =
+            when modDecl.value.value.proofBudget is
+                Just { tests, nextAt } ->
+                    Array.pushFirst { at = first, text = "@proofBudget(" ++ tests ++ ")" } (attributesAt nextAt modDecl.value.value)
+
+                Nothing ->
+                    attributesAt first modDecl.value.value
+    in
+    when modDecl.value.targets is
+        Just targets ->
+            Array.pushFirst { at = targets.at, text = targetsText targets } rest
 
         Nothing ->
-            attributesAt modDecl.start modDecl.value.value
+            rest
 
 
 {-| The rows of a value's attributes after any `@proofBudget`, the first at

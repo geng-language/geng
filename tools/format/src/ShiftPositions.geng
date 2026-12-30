@@ -140,8 +140,17 @@ shiftModuleDeclaration delta shiftValue_ modDecl =
         , end = shiftPosition delta modDecl.end
         , value =
             { docs = Maybe.map (shiftLocated delta) modDecl.value.docs
+            , targets = Maybe.map (shiftTargets delta) modDecl.value.targets
             , value = shiftValue_ delta modDecl.value.value
             }
+    }
+
+
+shiftTargets : Int -> Src.Targets -> Src.Targets
+shiftTargets delta targets =
+    { at = shiftPosition delta targets.at
+    , names = Array.map (shiftLocated delta) targets.names
+    , nextAt = shiftPosition delta targets.nextAt
     }
 
 
@@ -260,6 +269,7 @@ shiftUnionVariant : Int -> Src.UnionVariant -> Src.UnionVariant
 shiftUnionVariant delta variant =
     { variant
         | doc = Maybe.map (shiftLocated delta) variant.doc
+        , targets = Maybe.map (shiftTargets delta) variant.targets
         , name = shiftLocated delta variant.name
         , payload = Maybe.map (shiftType delta) variant.payload
     }

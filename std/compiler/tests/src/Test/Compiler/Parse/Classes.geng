@@ -425,6 +425,122 @@ suites =
                             = Empty
                         """
                 ]
+            , group "@targets (geng-lang m6-availability.md Dnene262)"
+                [ pure "on a value, above its other attributes, where the declaration starts" <| \_ ->
+                    Run.run PD.parser
+                        Context.empty
+                        """
+                        @targets(native, jvm)
+                        @inline
+                        resize : Int -> Int
+                        resize n =
+                            n
+                        """
+                        |> (\result ->
+                                Expect.equal
+                                    (Just { names = [ "native", "jvm" ], nextRow = Just 2, start = 1, inline = Just True })
+                                    (Result.toMaybe result |> Maybe.map marks)
+                           )
+                , pure "on an extern" <| \_ ->
+                    Run.run PD.parser
+                        Context.empty
+                        """
+                        @targets(js)
+                        @extern(js, "Clock", "now")
+                        now : Task x Int64
+                        """
+                        |> (\result ->
+                                Expect.equal
+                                    (Just { names = [ "js" ], nextRow = Just 2, start = 1, inline = Nothing })
+                                    (Result.toMaybe result |> Maybe.map marks)
+                           )
+                , pure "on a variant, and none on the one beside it" <| \_ ->
+                    Run.run PD.parser
+                        Context.empty
+                        """
+                        type Connection
+                            = Integrated
+                            | @targets(native) Terminal Int
+                        """
+                        |> (\result ->
+                                Expect.equal
+                                    (Just [ [], [ "native" ] ])
+                                    (Result.toMaybe result
+                                        |> Maybe.map
+                                            (\d ->
+                                                when d.value is
+                                                    PD.Union u ->
+                                                        Array.map (\v -> targetNames v.value.targets) u.variants
+
+                                                    _ ->
+                                                        []
+                                            )
+                                    )
+                           )
+                , pure "not with no targets" <| \_ ->
+                    expectRefused
+                        """
+                        @targets()
+                        f : Int
+                        f =
+                            1
+                        """
+                , pure "not without its parentheses" <| \_ ->
+                    expectRefused
+                        """
+                        @targets
+                        f : Int
+                        f =
+                            1
+                        """
+                , pure "not on a value with no annotation" <| \_ ->
+                    expectRefused
+                        """
+                        @targets(js)
+                        f =
+                            1
+                        """
+                , pure "not on a custom type" <| \_ ->
+                    expectRefused
+                        """
+                        @targets(js)
+                        type T
+                            = A
+                        """
+                , pure "not under another attribute" <| \_ ->
+                    expectRefused
+                        """
+                        @inline
+                        @targets(js)
+                        f : Int
+                        f =
+                            1
+                        """
+                , pure "not twice" <| \_ ->
+                    expectRefused
+                        """
+                        @targets(js)
+                        @targets(native)
+                        f : Int
+                        f =
+                            1
+                        """
+                , pure "not on a lemma" <| \_ ->
+                    expectRefused
+                        """
+                        @targets(js)
+                        @lemma
+                        f : (n : Int) -> ({} where n == n)
+                        f _ =
+                            {}
+                        """
+                , pure "no other attribute on a variant" <| \_ ->
+                    expectRefused
+                        """
+                        type T
+                            = @affine A
+                        """
+                ]
             , group "@proofBudget (geng-lang m4-lemmas.md §LM47)"
                 [ pure "on an annotated value, its tests as written" <| \_ ->
                     """
@@ -711,3 +827,24 @@ flatten c =
                 c.class.value
     , var = c.var.value
     }
+
+
+{-| What a declaration's `@targets` says, and where it puts the rest. -}
+marks : PD.Declaration -> { names : Array String, nextRow : Maybe Int, start : Int, inline : Maybe Bool }
+marks decl =
+    { names = targetNames decl.targets
+    , nextRow = Maybe.map (\t -> t.nextAt.row) decl.targets
+    , start = decl.start.row
+    , inline =
+        when decl.value is
+            PD.Value v ->
+                Just v.inline
+
+            _ ->
+                Nothing
+    }
+
+
+targetNames : Maybe AST.Targets -> Array String
+targetNames targets =
+    Maybe.map (\t -> Array.map .value t.names) targets |> Maybe.withDefault []

@@ -208,3 +208,6 @@ spellings left.
   was re-recorded first, with only `url.Url`'s 22 lines moving.
 - The suites pass: `cli` 78, `compiler-node-cli` 6, `format` 405,
   `format-cli` 91.
+
+**Version 2**, 2026-12-29: a declaration and a variant have `"targets"`, the names
+in its `@targets(…)` as written, or `null` (`m6-availability.md` Dnene262).
