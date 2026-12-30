@@ -22,6 +22,11 @@ Each release's notes, with what it adds and what it breaks, are in
 - `geng doc --browse [NAME]` reads the documentation in the terminal, with
   vi's `j`, `k`, Ctrl-F and Ctrl-B, a popup of a page's entries, and the
   index narrowed by a search or a platform.
+- Fixed: the refinement checker accepted some false claims, in 0.1.0 and 0.1.1
+  too: a sum done in one branch of an `if` or a `when`, `if a < 0 then a +
+  2147483642 else 0`, was taken to be in `Int`'s range outside that branch as
+  well, which says there that `a <= 5`. A build that relied on such a claim is
+  refused now, with values that break it.
 - Fixed: the errors for numbers out of range, and the warnings about what a
   definition meant, come in the order of their lines past line 32,767 too.
 - Fixed: a name with a letter newer than the JavaScript engine's Unicode no

@@ -3911,6 +3911,73 @@ What it does not do:
 - The induction assumes the recursion ends, as §LM51's sign does; one that
   may not is refused at its recursion's goal.
 
+## LM53 · A sum's range is known where the sum is done (2026-12-30, on gmktec7)
+
+**The checker proved a falsehood**, on `main` and in Geng 0.1.0. nene's run of
+the `fuzz` gate's `sound` part met it (seed 20261229) and reduced it to:
+
+```geng
+atLeast : (a : Int) -> (r : Int where a <= r)
+atLeast a =
+    5 + (if a < 0 then a + 2147483642 else 0)
+```
+
+It built, and `atLeast 100` is 5.
+
+**Why.** Code's sum is an atom, `s3`, defined as its exact value, and it owes
+that it stays within `Int` under the facts where it is done (D799). Every
+question that reaches it then takes that range as known. The `if`'s value is
+defined from `s3` under `a < 0`, so the question about `r` reaches `s3`, and
+had `s3 == a + 2147483642` beside `s3 <= 2147483647` with no condition on
+either. The first is a definition and harmless. The two together say `a <= 5`
+of every `a`. A call's promise already left a branch under the branch's
+condition (`Cases.leaveBranch`); a sum's range did not.
+
+It did not need that `if`. The same held through a `let`, in a division, of a
+product by a constant, in an `else`, under a `when` around the `if`, and of a
+sum in a test, `if a < 0 && a + 2147483642 > 3`, in the branch not taken. A
+power was never wrong: its atom is code's own value and its lemmas say where
+it is exact (§WR45).
+
+- **Dgmk147 · A sum's range is a bound only where the sum is done.**
+  - **Each alternative's scope keeps its condition** (`Env.conditions`,
+    `Facts.enterWhen`), when the checker states it exactly, as `leaveBranch`
+    asks.
+  - **A question knows where it is asked** (`ConeIndex.scope`), a loop's
+    questions too, which had no scope.
+  - **A sum done in a scope the question is not in is `far`**
+    (`Goals.gatherFrom`, `Problem.far`). Its range is a hypothesis under the
+    conditions of the scopes between them, `not (a < 0) || s3 is in Int`. When
+    one of those conditions is not known, its range is not known. It is never
+    a bound (`Goals.boundsOf`).
+  - **Why not leave it out altogether.** The branch's value has a range of its
+    own, so the sum that is the value needs none. A sum inside that sum,
+    `(a + 1) + 5`, does.
+
+**Held by** `corpus/refine/branch-sums`: the eight shapes above refused, each
+with values that break it, and two true claims about branches with sums in
+them still proved.
+
+**What else moved.** One line of the compiler's own open list
+(`harness/self/open.txt`): `multiStringBody`'s `pos + 2` was taken to stay
+within `Int` where the string has an escape, because the test before it has
+the same sum after an `&&`. It is open, for a source of 2 GB, and is recorded.
+
+**What it costs.** `geng report overflow` on the compiler itself: 155.1 s of
+CPU before and after, and a peak of 969 MB for 915. Kept in a table of every
+alternative's condition the peak was 1448 MB, since a `when` of n
+alternatives has n conditions of up to n parts each; a sum carries its own
+scopes' instead (`Sum.conditions`), so an alternative that does no sum keeps
+none.
+
+**The three programs that found it**, 733 (`f23`), 971 (`f8`) and 1160
+(`f22`) of that seed, fail on the compiler before the change with the values
+nene saw, and pass on this one. Of their 120 functions 27 were proved before
+and 24 are now: the three that were false, and no other. `f8`'s is an
+untaken branch's `2147483647 * 10`, whose range contradicted its value. Five
+minutes of the `sound` part here, 569 programs with 6 workers, reach none of
+the three, so the gate's own time on this machine would not have found it.
+
 ## Dbee1 · Beelink1's work is on `proofs`, its decisions `Dbee<N>`
 
 **Dbee1** — 2026-12-23, Gilbert. Beelink1, the Windows machine, is a third

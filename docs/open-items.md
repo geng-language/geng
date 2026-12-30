@@ -12114,6 +12114,11 @@ the way to build the first Geng-written compiler from source.
       `RECURSION MAY NOT END`, nothing going down on the way round, and so
       is the same pair inside a `let`. Not on `main` until Gilbert ports it
       (Dbee2).
+- [x] **A sum in one branch said something of every value**
+      (`m4-lemmas.md` §LM53, found 2026-12-29 by nene's `fuzz`): `atLeast a =
+      5 + (if a < 0 then a + 2147483642 else 0)` was proved to be at least
+      `a`. Closed by Dgmk147. **Geng 0.1.0 and 0.1.1 have it**, and 0.1's
+      branch has not been changed.
 - [x] **A termination line proved under an inferred invariant its path
       contradicts** (`m4-lemmas.md` §LM13, found 2026-12-23 on `proofs`):
       McCarthy's 91 function, unattributed, is read as a loop with `n > 100`

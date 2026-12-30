@@ -160,14 +160,14 @@ infer probed key captured =
                             { ok = False, queries = asked.state.queries, wrap = Nothing }
 
                     whereWritten sum extra =
-                        coneIndex True (sum.facts ++ Array.map (\f -> factOf f "") extra ++ visible sum.scope probed.known)
+                        coneIndex True sum.scope (sum.facts ++ Array.map (\f -> factOf f "") extra ++ visible sum.scope probed.known)
 
                     sitesIndexed among extra =
                         Array.map
                             (\site ->
                                 { args = site.args
                                 , extra = extra
-                                , index = coneIndex True (Array.map (\f -> factOf f "") (site.facts ++ extra) ++ visible site.scope probed.known)
+                                , index = coneIndex True site.scope (Array.map (\f -> factOf f "") (site.facts ++ extra) ++ visible site.scope probed.known)
                                 }
                             )
                             among

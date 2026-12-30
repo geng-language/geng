@@ -1,0 +1,237 @@
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`atLeast` promises this of its result:
+
+    a <= r
+
+and I cannot show it here:
+
+20|>    5
+21|>        + (if a < 0 then
+22|>            a + 2147483642
+23|>
+24|>           else
+25|>            0
+26|>          )
+
+Here, with this value for its result, that is:
+
+    a <= 5 + the case at 21:11
+
+What I know here:
+
+    (a < 0 && a + 2147483642 == the case at 21:11)
+        || (0 <= a && the case at 21:11 == 0)
+        from the case on line 21
+
+With `a = 6` and `the case at 21:11 = 0`, it is False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`inDivision` promises this of its result:
+
+    a <= r
+
+and I cannot show it here:
+
+46|>    5
+47|>        + (if a < 0 then
+48|>            (a + 2147483642) // 2
+49|>
+50|>           else
+51|>            0
+52|>          )
+
+Here, with this value for its result, that is:
+
+    a <= 5 + the case at 47:11
+
+What I know here:
+
+    (a < 0 && (a + 2147483642) // 2 == the case at 47:11)
+        || (0 <= a && the case at 47:11 == 0)
+        from the case on line 47
+
+With `(a + 2147483642) // 2 = 1073741824`, `a = 6` and `the case at 47:11 = 0`,
+it is False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`inElse` promises this of its result:
+
+    a <= r
+
+and I cannot show it here:
+
+70|>    5
+71|>        + (if a >= 0 then
+72|>            0
+73|>
+74|>           else
+75|>            a + 2147483642
+76|>          )
+
+Here, with this value for its result, that is:
+
+    a <= 5 + the case at 71:11
+
+What I know here:
+
+    (0 <= a && the case at 71:11 == 0)
+        || (a < 0 && a + 2147483642 == the case at 71:11)
+        from the case on line 71
+
+With `a = 6` and `the case at 71:11 = 0`, it is False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`inLet` promises this of its result:
+
+    a <= r
+
+and I cannot show it here:
+
+40|     n + 5
+        ^^^^^
+
+Here, with this value for its result, that is:
+
+    a <= n + 5
+
+What I know here:
+
+    (a < 0 && a + 2147483642 == n) || (0 <= a && n == 0)
+        from the case on line 34
+
+With `a = 6` and `n = 0`, it is False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`inProduct` promises this of its result:
+
+    a <= r
+
+and I cannot show it here:
+
+58|>    5
+59|>        + (if 0 <= a && a < 3 then
+60|>            a * 700000000
+61|>
+62|>           else
+63|>            0
+64|>          )
+
+Here, with this value for its result, that is:
+
+    a <= 5 + the case at 59:11
+
+What I know here:
+
+    (0 <= a && a <= 2 && a * 700000000 == the case at 59:11)
+        || ((a < 0 || 3 <= a) && the case at 59:11 == 0)
+        from the case on line 59
+
+With `a = 6` and `the case at 59:11 = 0`, it is False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`inTest` promises this of its result:
+
+    a <= r
+
+and I cannot show it here:
+
+86|         5
+            ^
+
+Here, with this value for its result, that is:
+
+    a <= 5
+
+What I know here:
+
+    0 <= a || a + 2147483642 <= 3    from the test on line 82
+
+With `a = 6`, it is False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`opaque` promises this of its result:
+
+    a <= r
+
+and I cannot show it here:
+
+109|>    5
+110|>        + (if s == "low" && a < 0 then
+111|>            a + 2147483642
+112|>
+113|>           else
+114|>            0
+115|>          )
+
+Here, with this value for its result, that is:
+
+    a <= 5 + the case at 110:11
+
+What I know here:
+
+    String.count (the string at 110:20) == 3    a string's own count
+    the comparison at 110:15 /= 1
+        || String.count (the string at 110:20) == String.count s
+        equal values have one size
+    the comparison at 110:15 == 1 || String.count s /= 0
+        || String.count (the string at 110:20) /= 0
+        two empty values are equal
+    (the comparison at 110:15 == 1 && a < 0 && a + 2147483642 == the case at
+        110:11)
+        || ((the comparison at 110:15 /= 1 || 0 <= a) && the case at 110:11 ==
+            0)
+        from the case on line 110
+
+With `String.count (the string at 110:20) = 3`, `String.count s = 0`, `a = 6`,
+`the case at 110:11 = 0` and `the comparison at 110:15 = 0`, it is False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`under` promises this of its result:
+
+    a <= r
+
+and I cannot show it here:
+
+ 92|>    5
+ 93|>        + (when m is
+ 94|>            Just _ ->
+ 95|>                if a < 0 then
+ 96|>                    a + 2147483642
+ 97|>
+ 98|>                else
+ 99|>                    0
+100|>
+101|>            Nothing ->
+102|>                0
+103|>          )
+
+Here, with this value for its result, that is:
+
+    a <= 5 + the case at 93:11
+
+What I know here:
+
+    (a < 0 && a + 2147483642 == the case at 95:17)
+        || (0 <= a && the case at 95:17 == 0)
+        from the case on line 95
+    (m is Just && the case at 95:17 == the case at 93:11)
+        || (m is not Just && m is Nothing && the case at 93:11 == 0)
+        from the case on line 93
+
+With `a = 6`, `the case at 93:11 = 0` and `the case at 95:17 = 0`, it is False.
+

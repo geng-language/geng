@@ -16,7 +16,7 @@ import Geng.Core as Core exposing (Expr, Node(..), Pattern(..), Step(..))
 import Geng.Refine.Check.Apply exposing (freshFor)
 import Geng.Refine.Check.Cases exposing (caseNamed, leaveBranch, mergeCap, mergeValue, noteDropped, pastCap, patternFacts)
 import Geng.Refine.Check.Elements exposing (Asked(..))
-import Geng.Refine.Check.Facts exposing (define, enter, factOf, knowHere, spanText)
+import Geng.Refine.Check.Facts exposing (define, enterWhen, factOf, knowHere, spanText)
 import Geng.Refine.Check.Goals exposing (askFallback, caseOrigin, catchAll, fallbackKind, markTaken)
 import Geng.Refine.Check.Types exposing (Constant(..), Context, Env, Integral(..), Operation(..), State, Tail, Value(..), Walked, evalWith)
 import Geng.Refine.Check.Values exposing (freshIntKey)
@@ -72,8 +72,19 @@ evalCase ctx env tail e scrutinee alts fallback state =
                 facts =
                     patternFacts ctx subject alt.pattern acc.prior acc.state
 
+                exact =
+                    acc.exact && facts.known
+
                 entered =
-                    enter env facts.state
+                    enterWhen
+                        (if exact then
+                            Just (F.all facts.here)
+
+                         else
+                            Nothing
+                        )
+                        env
+                        facts.state
 
                 bound =
                     bindPattern ctx.ctorContracts subject alt.pattern entered.env entered.state
@@ -96,9 +107,6 @@ evalCase ctx env tail e scrutinee alts fallback state =
 
                 walked =
                     evalWith ctx innerFacts tail alt.body probed
-
-                exact =
-                    acc.exact && facts.known
 
                 left =
                     -- from before the pattern is bound, so what binding it
@@ -124,7 +132,15 @@ evalCase ctx env tail e scrutinee alts fallback state =
                 Just body ->
                     let
                         entered =
-                            enter env walkedAlts.state
+                            enterWhen
+                                (if walkedAlts.exact then
+                                    Just (F.all walkedAlts.prior)
+
+                                 else
+                                    Nothing
+                                )
+                                env
+                                walkedAlts.state
 
                         inner =
                             entered.env
