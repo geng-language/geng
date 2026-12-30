@@ -1,8 +1,9 @@
 # M6 · Leaving an export out on a target
 
-Status: **a design, agreed by Gilbert 2026-12-29. Steps 1 to 3 of §AV10 are
+Status: **a design, agreed by Gilbert 2026-12-29. Steps 1 to 4 of §AV10 are
 built: the mark's syntax (§AV4.1), the rule for programs and packages with
-what a `when` has to cover (§AV7.1), and more than one runtime (§AV8.1).** Written
+what a `when` has to cover (§AV7.1), more than one runtime (§AV8.1), and the
+documentation and `geng package diff` (§AV9.1).** Written
 2026-12-29 on nene, on the branch `jvm`. The direction was agreed the same day:
 an export is marked with the targets it works on, and a package may name more
 than one runtime. Dnene261 to Dnene265 are its decisions.
@@ -374,6 +375,47 @@ repository has two yet; `os` is the first, with its `java` rows.
   (Dnene265), and stops compiling, as when a type gains a constructor.
 - **It compares runtimes too**, which it does not do yet even for one: a package
   that no longer works on a runtime it did is MAJOR, and one more is MINOR.
+
+### AV9.1 · As built
+
+2026-12-29. What a value works on is `Reach.package`'s answer, which the build
+refuses a program with, so the two cannot disagree. `Docs.withTargets` puts it in
+the documentation.
+
+- **A module's `targets` are what all of its unmarked values work on**, as a
+  package's are (§AV7). When every value has a mark they are what at least one
+  works on. A module with no value builds for every target.
+- **A value has its own `targets` when they are not its module's**, where §AV9 said
+  its package's. A module of native functions then says so once, and not at each.
+  `docs.json` has it when a value works on *more*, too, which the diff needs;
+  `geng doc` and the site show only one that works on less, as a note, `targets:
+  native only`, and say in the module's line that there are some.
+- **A constructor's mark is shown as it is written**, in its type.
+- **The first version took a module's `targets` as the union of its values'**, and
+  the recorded index of the standard library showed that to be wrong: node's
+  `FileSystem` read as building for every target, because `errorToString` does.
+  With the rule above the index is what it was, for every standard module.
+- **The diff compares values, and not modules**, each by the targets it works on in
+  the two versions. A target that all of a module's values lost, or gained,
+  together is said once, for the module. A value that is added or removed says
+  nothing of the others.
+- **A constructor whose mark changed at all is MAJOR**: a target lost is one it can
+  no longer be built for, and one gained is §AV9's.
+- **Runtimes are compared by the builds that can use the package**, so from `os`
+  to `any` gains `browser`, `node` and the rest and loses nothing. Each is named by
+  the most general runtime under `any` that covers it.
+- **`limitedBy` is gone**, and with it `Target.reached` and what else asked by
+  module.
+
+**Found on the way, and step 2's**: a package with a mark on an extern built once
+and then failed, unable to read its own ownership record, which keeps no externs
+and had kept the mark. `declarationsOf` drops the marks now. `reports` builds
+each `corpus/docs` case twice, and `docs-accept-marks` is the first with a mark.
+
+Held by `corpus/docs/accept/marks`, `corpus/doc/cases/marks`, and in
+`corpus/refine/semver/` by `mark-value-lost`, `mark-value-gained`,
+`mark-ctor-gained`, `runtime-lost` and `runtime-gained`, beside `target-lost` and
+`target-gained`. The site's page for the marked package was read by hand.
 
 ## AV10 · What changes
 

@@ -101,13 +101,13 @@ built { root, rule, cores, known } project outcome =
             Ok { package = project.package, docs = Docs.withHiddenInstances (Set.fromArray project.roots) (Build.documentation outcome), cores = cores }
 
 
-{-| A version's documentation with the targets of its modules, given what is
-known of its dependencies' (`Dependencies.reaches`), and the lines the
+{-| A version's documentation with the targets of what it exposes, given what of
+its dependencies falls short of one (`Dependencies.shorts`), and the lines the
 ownership checker wrote of it, if it was asked. -}
-documentation : { reaches : Array Docs.Reach, facts : Array String } -> Built -> Docs.Documentation
-documentation { reaches, facts } version =
+documentation : { known : Array Reach.Short, facts : Array String } -> Built -> Docs.Documentation
+documentation { known, facts } version =
     version.docs
-        |> Docs.withTargets version.package (Array.map Docs.reach version.cores ++ reaches)
+        |> Docs.withTargets version.package (Reach.package known version.cores)
         |> Docs.withFacts version.package facts
 
 

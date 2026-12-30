@@ -140,18 +140,21 @@ verdictKey home name =
     home ++ " " ++ name
 
 
-{-| -}
+{-| `runtimes` has the names of those the package no longer works on, and of
+those it now does. -}
 type alias PackageChanges =
     { added : Array String
     , changed : Dict String ModuleChanges
     , removed : Array String
+    , runtimes : { lost : Array String, gained : Array String }
     }
 
 
 {-| `instances` is by the class and the type's constructor. `verdicts` has
 the verdict on each changed value whose type is the same: a changed value
-not there is MAJOR. The targets are those a program that uses the module
-could be built for and no longer can, and those it now can. -}
+not there is MAJOR. The targets are those that every value in both versions
+lost, or gained, together. What one value lost or gained apart from the others
+is in its verdict. -}
 type alias ModuleChanges =
     { unions : Changes Docs.Union
     , aliases : Changes Docs.Alias
@@ -244,10 +247,11 @@ contractKey named =
 -- DIFF
 
 
-{-| The changes from one version to the next. A module whose changes come to
-a PATCH is not listed. -}
-diff : Dict String Verdict -> Docs.Documentation -> Docs.Documentation -> PackageChanges
-diff given oldDocs newDocs =
+{-| The changes from one version to the next, given how the runtimes they work
+on differ and the verdicts on their values. A module whose changes come to a
+PATCH is not listed. -}
+diff : { lost : Array String, gained : Array String } -> Dict String Verdict -> Docs.Documentation -> Docs.Documentation -> PackageChanges
+diff runtimes given oldDocs newDocs =
     let
         oldInstances =
             packageInstances oldDocs
@@ -275,6 +279,7 @@ diff given oldDocs newDocs =
             )
             oldDocs
     , removed = Dict.keys (Dict.diff oldDocs newDocs)
+    , runtimes = runtimes
     }
 
 
@@ -296,6 +301,7 @@ diffModule given allOld allNew home old new =
                      )
                         |> both (ownershipVerdict before after)
                         |> both (measureVerdict (Dict.get name old.measures) (Dict.get name new.measures))
+                        |> both (targetsVerdict targets (worksOn old before) (worksOn new after))
                     )
 
         unions =
@@ -319,15 +325,30 @@ diffModule given allOld allNew home old new =
         oldOwn =
             instancesByKey old.instances
 
-        targets =
-            when { old = old.targets, new = new.targets } is
-                { old = Just was, new = Just is_ } ->
-                    { lost = Array.keepIf (\t -> not (Array.member t is_.served)) was.served
-                    , gained = Array.keepIf (\t -> not (Array.member t was.served)) is_.served
-                    }
+        moved =
+            Dict.mapAndKeepJust
+                (\name before ->
+                    Dict.get name new.values
+                        |> Maybe.andThen (\after -> Maybe.map2 (\was is_ -> { was = was, is_ = is_ }) (worksOn old before) (worksOn new after))
+                )
+                old.values
 
-                _ ->
-                    { lost = [], gained = [] }
+        -- added or removed values say nothing of the ones that stayed
+        targets =
+            if Dict.isEmpty moved then
+                { lost = [], gained = [] }
+
+            else
+                { lost = Array.keepIf (\t -> Dict.all (\_ m -> Array.member t m.was && not (Array.member t m.is_)) moved) Target.everything
+                , gained = Array.keepIf (\t -> Dict.all (\_ m -> not (Array.member t m.was) && Array.member t m.is_) moved) Target.everything
+                }
+
+        worksOn modul value =
+            if value.targets == Nothing then
+                modul.targets
+
+            else
+                value.targets
     in
     { unions = unions
     , aliases = changesBy (\_ -> sameAlias) old.aliases new.aliases
@@ -367,7 +388,58 @@ constructorOf instance_ =
             ""
 
 
+lostAndGained : Array Target.Target -> Array Target.Target -> { lost : Array Target.Target, gained : Array Target.Target }
+lostAndGained old new =
+    { lost = Array.keepIf (\t -> not (Array.member t new)) old
+    , gained = Array.keepIf (\t -> not (Array.member t old)) new
+    }
+
+
 -- VERDICTS
+
+
+{-| What the targets a value works on say of a change to it: one lost is MAJOR
+and one gained MINOR (geng-lang `m6-availability.md` §AV9). Those its module
+lost or gained are said there, once. A version whose documentation does not
+have them says nothing. -}
+targetsVerdict : { lost : Array Target.Target, gained : Array Target.Target } -> Maybe (Array Target.Target) -> Maybe (Array Target.Target) -> Verdict
+targetsVerdict ofModule old new =
+    when { old = old, new = new } is
+        { old = Just was, new = Just is_ } ->
+            let
+                { lost, gained } =
+                    lostAndGained was is_
+
+                apart said =
+                    Array.keepIf (\t -> not (Array.member t said))
+
+                reason text targets =
+                    if Array.isEmpty targets then
+                        []
+
+                    else
+                        [ text ++ String.join ", " (Array.map Target.toString targets) ++ "." ]
+
+                ownLost =
+                    apart ofModule.lost lost
+
+                ownGained =
+                    apart ofModule.gained gained
+            in
+            { magnitude =
+                if not (Array.isEmpty ownLost) then
+                    Major
+
+                else if not (Array.isEmpty ownGained) then
+                    Minor
+
+                else
+                    Patch
+            , reasons = reason "It no longer works on: " ownLost ++ reason "It now works on: " ownGained
+            }
+
+        _ ->
+            { magnitude = Patch, reasons = [] }
 
 
 {-| Two verdicts on one value: the larger magnitude, and both's reasons, the
@@ -541,7 +613,7 @@ measureVerdict old new =
 
 sameUnion : Docs.Union -> Docs.Union -> Bool
 sameUnion old new =
-    old.affine == new.affine && sameShape old new && sameContracts old new
+    old.affine == new.affine && sameShape old new && sameContracts old new && old.targets == new.targets
 
 
 sameContracts : Docs.Union -> Docs.Union -> Bool
@@ -553,7 +625,21 @@ sameContracts old new =
     keys old == keys new
 
 
-{-| The same but for `@affine` and the contracts. The number of parameters
+{-| Whether the constructors both have work on the same targets. One that lost a
+target cannot be made there, and one that gained a target is one more for a
+`when` to cover there. -}
+sameMarks : Docs.Union -> Docs.Union -> Bool
+sameMarks old new =
+    let
+        markOf union name =
+            Array.findFirst (\t -> t.ctor == name) union.targets |> Maybe.map (\{ value } -> value.targets)
+    in
+    Array.all
+        (\c -> not (Array.any (\n -> n.name == c.name) new.cases) || markOf old c.name == markOf new c.name)
+        old.cases
+
+
+{-| The same but for `@affine`, the contracts and the marks. The number of parameters
 is compared by itself, since the constructors need not show them. -}
 sameShape : Docs.Union -> Docs.Union -> Bool
 sameShape old new =
@@ -773,10 +859,10 @@ isRenaming renamings =
 magnitudeOf : PackageChanges -> Magnitude
 magnitudeOf changes =
     Dict.foldl (\_ modul acc -> larger acc (moduleMagnitude modul))
-        (if not (Array.isEmpty changes.removed) then
+        (if not (Array.isEmpty changes.removed && Array.isEmpty changes.runtimes.lost) then
             Major
 
-         else if not (Array.isEmpty changes.added) then
+         else if not (Array.isEmpty changes.added && Array.isEmpty changes.runtimes.gained) then
             Minor
 
          else
@@ -834,6 +920,9 @@ unionMagnitude _ { old, new } =
         Major
 
     else if not (sameContracts old new) then
+        Major
+
+    else if not (sameMarks old new) then
         Major
 
     else if sameShape old new then
@@ -965,7 +1054,7 @@ lastOfEach alike versions =
 {-| What `geng package diff` prints. -}
 toDoc : PackageChanges -> Doc
 toDoc changes =
-    if Array.isEmpty changes.added && Dict.isEmpty changes.changed && Array.isEmpty changes.removed then
+    if Array.isEmpty changes.added && Dict.isEmpty changes.changed && Array.isEmpty changes.removed && changes.runtimes == { lost = [], gained = [] } then
         words [ D.text "No API changes detected, so this is a", D.green (D.text "PATCH"), D.text "change." ]
 
     else
@@ -981,6 +1070,8 @@ toDoc changes =
             ([ words [ D.text "This is a", D.green (D.text (magnitudeToString (magnitudeOf changes))), D.text "change." ]
              , D.text ""
              ]
+                ++ modules "NO LONGER WORKS ON" Major changes.runtimes.lost
+                ++ modules "NOW WORKS ON" Minor changes.runtimes.gained
                 ++ modules "ADDED MODULES" Minor changes.added
                 ++ modules "REMOVED MODULES" Major changes.removed
                 ++ Dict.foldl (\name modul acc -> Array.pushLast (chunk name (moduleMagnitude modul) (moduleDoc modul)) acc) [] changes.changed
@@ -1053,8 +1144,8 @@ moduleDoc changes =
     [ section "Added" (Array.map .added all)
     , section "Removed" (Array.map .removed all)
     , section "Changed" (Array.map .changed all)
-    , targetsDoc "No longer builds for" "A program that uses this module and is built for one of these is now refused." changes.targetsLost
-    , targetsDoc "Now builds for" "A program that uses this module can now be built for these too." changes.targetsGained
+    , targetsDoc "No longer builds for" "Nothing this module had works on one of these now, and a program built for it that uses what did is refused." changes.targetsLost
+    , targetsDoc "Now builds for" "Everything this module had works on these now." changes.targetsGained
     ]
         |> Array.mapAndKeepJust (\doc -> doc)
         |> Array.intersperse (D.text "")
@@ -1137,7 +1228,15 @@ unionDoc name union =
                         "|"
                     )
                 )
-                (typeDoc (Type { name = ctor.name, args = ctor.args }))
+                (D.append (markDoc ctor.name) (typeDoc (Type { name = ctor.name, args = ctor.args })))
+
+        markDoc name_ =
+            when Array.findFirst (\t -> t.ctor == name_) union.targets is
+                Just { value } ->
+                    D.text ("@targets(" ++ String.join ", " (Array.map Target.toString value.targets) ++ ") ")
+
+                Nothing ->
+                    D.empty
 
         contractDoc contract =
             D.vcat

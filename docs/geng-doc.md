@@ -565,7 +565,9 @@ remedy is to move it out of what limits it.
 
 Gilbert took all three proposals.
 
-- **Dgmk47 · A module's targets are documented, not a value's.** `docs.json`
+- **Dgmk47 · A module's targets are documented, not a value's** (since
+  Dnene263 a value's are too, and `limitedBy` is gone: `m6-availability.md`
+  §AV9.1). `docs.json`
   gives each module the targets a program that uses it can be built for, and
   the modules that limit them when they are not the module itself; the package
   has the union over its exposed modules. `geng doc` shows them in a module's
@@ -580,7 +582,8 @@ Gilbert took all three proposals.
 
 ## DC14 · Piece 2, built: targets in `docs.json`, `target` required, and the diff
 
-Built 2026-12-04 on gmktec7.
+Built 2026-12-04 on gmktec7. The first and the third are by value since
+2026-12-29, `m6-availability.md` §AV9.1.
 
 **Dgmk47.** `geng package docs` gives each module `targets`, and `limitedBy`
 when another module limits them, each limiting module by its package and its

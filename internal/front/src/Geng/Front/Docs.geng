@@ -13,9 +13,7 @@ module Geng.Front.Docs exposing
     , NameProblem(..)
     , Named
     , Origin(..)
-    , Reach
     , SyntaxProblem(..)
-    , Targets
     , Type(..)
     , Union
     , Value
@@ -24,7 +22,6 @@ module Geng.Front.Docs exposing
     , factWords
     , fromModule
     , fromModuleLenient
-    , reach
     , typeToDoc
     , typeToString
     , withFacts
@@ -48,7 +45,7 @@ write the same bytes.
 
 @docs fromModule, fromModuleLenient, Error, SyntaxProblem, NameProblem, DefProblem
 
-@docs Targets, Reach, reach, withTargets
+@docs withTargets
 
 @docs Fact, withFacts, factWords
 
@@ -71,6 +68,7 @@ import Geng.Front.Parser.Space as Space
 import Geng.Front.Parser.Symbol as Symbol
 import Geng.Front.Parser.Type as PType
 import Geng.Front.Parser.Variable as Variable
+import Geng.Front.Reach as Reach
 import Geng.Front.Report.Type as RT
 import Geng.Front.Src as Src
 import Geng.Front.Target as Target
@@ -87,7 +85,9 @@ type alias Documentation =
 {-| `measures` has each exposed `@measure`'s declaration as written, since a
 refinement that names one means what the measure's text says. `instances`
 are those a reader of the package can meet, in their keys' order. `targets`
-is `Nothing` until `withTargets`, and in an old `docs.json`. -}
+is what all of its values that have no mark work on; when every one has a mark,
+what at least one works on; and every target for a module with no value. It is
+`Nothing` until `withTargets`, and in an old `docs.json`. -}
 type alias Module =
     { name : String
     , comment : String
@@ -98,7 +98,7 @@ type alias Module =
     , measures : Dict String String
     , classes : Dict String Class
     , instances : Array Instance
-    , targets : Maybe Targets
+    , targets : Maybe (Array Target.Target)
     }
 
 
@@ -112,13 +112,15 @@ type Type
 
 
 {-| `cases` is empty for a type whose constructors are not exposed, and
-`contracts` lists only the constructors that have one. -}
+`contracts` lists only the constructors that have one, and `targets` those
+under `@targets(…)`. -}
 type alias Union =
     { comment : String
     , args : Array String
     , cases : Array { name : String, args : Array Type }
     , affine : Bool
     , contracts : Array { ctor : String, named : Array Named }
+    , targets : Array { ctor : String, targets : Array Target.Target }
     }
 
 
@@ -133,13 +135,15 @@ type alias Alias =
     }
 
 
-{-| -}
+{-| `targets` is what the value works on when that is not what its module does,
+and until `withTargets` its mark. -}
 type alias Value =
     { comment : String
     , type_ : Type
     , named : Array Named
     , facts : Array Fact
     , context : Array Constraint
+    , targets : Maybe (Array Target.Target)
     }
 
 
@@ -680,7 +684,7 @@ addExport info name region export entries =
                     { entries
                         | values =
                             Dict.set name
-                                { comment = comment, type_ = found.type_, named = found.named, facts = [], context = found.context }
+                                { comment = comment, type_ = found.type_, named = found.named, facts = [], context = found.context, targets = Array.findFirst (\k -> not k.ctor && k.name == name) modul.marks |> Maybe.map (\k -> k.value.targets) }
                                 entries.values
                     }
                 )
@@ -816,6 +820,13 @@ addUnion info name region open entries =
                                     , contracts =
                                         if open then
                                             contractsOf info.modul union.alts
+
+                                        else
+                                            []
+                                    , targets =
+                                        if open then
+                                            Array.keepIf (\c -> not (Array.isEmpty c.targets)) union.alts
+                                                |> Array.map (\c -> { ctor = c.name, targets = c.targets })
 
                                         else
                                             []
@@ -1272,78 +1283,51 @@ fromRaw located =
 -- TARGETS
 
 
-{-| The targets a program that uses a module can be built for, and the
-modules other than itself that limit them. -}
-type alias Targets =
-    { served : Array Target.Target
-    , limitedBy : Array Core.ModuleName
-    }
-
-
-{-| What `withTargets` asks of a module: what its own externs serve, and the
-modules it names. A dependency's are in its record in the cache. -}
-type alias Reach =
-    { home : Core.ModuleName
-    , targets : Array Target.Target
-    , homes : Array Core.ModuleName
-    }
-
-
-{-| -}
-reach : Core.Module -> Reach
-reach modul =
-    { home = modul.name, targets = Target.served (Target.externsOf modul), homes = Target.homes modul }
-
-
-{-| Each module of `package` given its targets: those every module it
-reaches serves. One whose own reach is not among `reaches` is left as it
-is. -}
-withTargets : String -> Array Reach -> Documentation -> Documentation
-withTargets package reaches docs =
+{-| Each module of `package` given its targets, and its values theirs, from what
+of the package falls short of a target (`Reach.package`). What is not among
+`shorts` works on every one. -}
+withTargets : String -> Array Reach.Short -> Documentation -> Documentation
+withTargets package shorts docs =
     let
-        byHome =
-            Array.foldl (\r acc -> Dict.set (Link.homeKey r.home) r acc) Dict.empty reaches
+        table =
+            Array.keepIf (\s -> not s.ctor) shorts
+                |> Array.foldl (\s acc -> Dict.set (Link.key s.name) s.targets acc) Dict.empty
     in
     Dict.map
-        (\name modul ->
+        (\module_ modul ->
             let
-                home =
-                    { package = package, module_ = name }
+                worksOn name =
+                    Dict.get (Link.key { home = { package = package, module_ = module_ }, name = name }) table
+                        |> Maybe.withDefault Target.everything
+
+                unmarked =
+                    Dict.keepIf (\_ value -> value.targets == Nothing) modul.values
+
+                together =
+                    if Dict.isEmpty unmarked && not (Dict.isEmpty modul.values) then
+                        Array.keepIf (\t -> Dict.any (\name _ -> Array.member t (worksOn name)) modul.values) Target.everything
+
+                    else
+                        Array.keepIf (\t -> Dict.all (\name _ -> Array.member t (worksOn name)) unmarked) Target.everything
             in
-            if Dict.member (Link.homeKey home) byHome then
-                let
-                    reached =
-                        Target.reachedBy .homes byHome [ home ]
+            { modul
+                | targets = Just together
+                , values =
+                    Dict.map
+                        (\name value ->
+                            { value
+                                | targets =
+                                    if worksOn name == together then
+                                        Nothing
 
-                    all =
-                        Array.length Target.everything
-                in
-                { modul
-                    | targets =
-                        Just
-                            { served = Array.keepIf (\t -> Array.all (\r -> Array.member t r.targets) reached) Target.everything
-                            , limitedBy =
-                                Array.keepIf (\r -> r.home /= home && Array.length r.targets /= all) reached
-                                    |> Array.map .home
-                                    |> Array.sortWith byName
+                                    else
+                                        Just (worksOn name)
                             }
-                }
-
-            else
-                modul
+                        )
+                        modul.values
+            }
         )
         docs
-
-
-{-| Modules by name, and by package where two share one. -}
-byName : Core.ModuleName -> Core.ModuleName -> Order
-byName a b =
-    when compare a.module_ b.module_ is
-        EQ ->
-            compare a.package b.package
-
-        order ->
-            order
 
 
 -- OWNERSHIP
@@ -1576,13 +1560,7 @@ encodeModule modul =
                 (entriesOf (\name source -> J.object [ field "name" (J.string name), field "source" (J.string source) ]) modul.measures)
             ++ J.when_ (not (Dict.isEmpty modul.classes)) "classes" (entriesOf encodeClass modul.classes)
             ++ J.when_ (not (Array.isEmpty modul.instances)) "instances" (J.array encodeInstance modul.instances)
-            ++ (when modul.targets is
-                    Just targets ->
-                        encodeTargets targets
-
-                    Nothing ->
-                        []
-               )
+            ++ targetsField modul.targets
         )
 
 
@@ -1598,6 +1576,9 @@ encodeUnion name union =
             ++ J.when_ (not (Array.isEmpty union.contracts))
                 "contracts"
                 (J.array (\c -> J.object [ field "ctor" (J.string c.ctor), field "named" (J.array encodeNamed c.named) ]) union.contracts)
+            ++ J.when_ (not (Array.isEmpty union.targets))
+                "targets"
+                (J.array (\c -> J.object [ field "ctor" (J.string c.ctor), field "targets" (encodeTargets c.targets) ]) union.targets)
         )
 
 
@@ -1626,6 +1607,7 @@ encodeValue name value =
             ++ contextField value.context
             ++ namedField value.named
             ++ J.when_ (not (Array.isEmpty value.facts)) "ownership" (J.array encodeFact value.facts)
+            ++ targetsField value.targets
         )
 
 
@@ -1789,14 +1771,19 @@ encodeFact fact =
             kind "uses-many" (on { arg = f.arg, name = f.name })
 
 
-{-| `limitedBy` is there only when another module limits them. -}
-encodeTargets : Targets -> Array Field
-encodeTargets targets =
-    Array.pushFirst (field "targets" (J.array (\t -> J.string (Target.toString t)) targets.served))
-        (J.when_ (not (Array.isEmpty targets.limitedBy))
-            "limitedBy"
-            (J.array (\m -> J.object [ field "package" (J.string m.package), field "module" (J.string m.module_) ]) targets.limitedBy)
-        )
+targetsField : Maybe (Array Target.Target) -> Array Field
+targetsField targets =
+    when targets is
+        Just some ->
+            [ field "targets" (encodeTargets some) ]
+
+        Nothing ->
+            []
+
+
+encodeTargets : Array Target.Target -> String
+encodeTargets =
+    J.array (\t -> J.string (Target.toString t))
 
 
 -- READING `docs.json`
@@ -1864,7 +1851,7 @@ moduleDecoder =
         |> Decode.andMap (optional "measures" (named_ (Decode.field "source" Decode.string)) Dict.empty)
         |> Decode.andMap (optional "classes" (named_ classDecoder) Dict.empty)
         |> Decode.andMap (optional "instances" (Decode.array instanceDecoder) [])
-        |> Decode.andMap (Decode.maybe targetsDecoder)
+        |> Decode.andMap (Decode.maybe (Decode.field "targets" targetsDecoder))
 
 
 typeDecoder : Decoder Type
@@ -1907,8 +1894,8 @@ caseDecoder =
 
 unionDecoder : Decoder Union
 unionDecoder =
-    Decode.map5
-        (\comment args cases affine contracts -> { comment = comment, args = args, cases = cases, affine = affine, contracts = contracts })
+    Decode.map6
+        (\comment args cases affine contracts targets -> { comment = comment, args = args, cases = cases, affine = affine, contracts = contracts, targets = targets })
         (Decode.field "comment" Decode.string)
         (Decode.field "args" (Decode.array Decode.string))
         (Decode.field "cases"
@@ -1917,6 +1904,10 @@ unionDecoder =
         (optional "affine" Decode.bool False)
         (optional "contracts"
             (Decode.array (Decode.map2 (\ctor named -> { ctor = ctor, named = named }) (Decode.field "ctor" Decode.string) (Decode.field "named" (Decode.array namedDecoder))))
+            []
+        )
+        (optional "targets"
+            (Decode.array (Decode.map2 (\ctor targets -> { ctor = ctor, targets = targets }) (Decode.field "ctor" Decode.string) (Decode.field "targets" targetsDecoder)))
             []
         )
 
@@ -1937,13 +1928,14 @@ aliasDecoder =
 
 valueDecoder : Decoder Value
 valueDecoder =
-    Decode.map5
-        (\comment tipe named facts context -> { comment = comment, type_ = tipe, named = named, facts = facts, context = context })
+    Decode.map6
+        (\comment tipe named facts context targets -> { comment = comment, type_ = tipe, named = named, facts = facts, context = context, targets = targets })
         (Decode.field "comment" Decode.string)
         (Decode.field "type" typeDecoder)
         (optional "named" (Decode.array namedDecoder) [])
         (optional "ownership" (Decode.array factDecoder) [])
         contextDecoder
+        (Decode.maybe (Decode.field "targets" targetsDecoder))
 
 
 binopDecoder : Decoder Binop
@@ -2089,11 +2081,6 @@ factDecoder =
             )
 
 
-targetsDecoder : Decoder Targets
+targetsDecoder : Decoder (Array Target.Target)
 targetsDecoder =
-    Decode.map2 (\served limitedBy -> { served = served, limitedBy = limitedBy })
-        (Decode.field "targets" (Decode.array (oneOfNames (Array.map (\t -> { key = Target.toString t, value = t }) Target.everything))))
-        (optional "limitedBy"
-            (Decode.array (Decode.map2 (\package name -> { package = package, module_ = name }) (Decode.field "package" Decode.string) (Decode.field "module" Decode.string)))
-            []
-        )
+    Decode.array (oneOfNames (Array.map (\t -> { key = Target.toString t, value = t }) Target.everything))

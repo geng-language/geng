@@ -7,7 +7,13 @@ Each release's notes, with what it adds and what it breaks, are in
 
 - Unicode 18.0.0.
 - A new standard package, `unicode`.
+- `@targets(native)` marks a function or a constructor that works on fewer
+  targets than its package, and a program is refused only for what its `main`
+  reaches (`docs/user/targets.md`).
 - A package may work on more than one runtime: `runtime = ["browser", "node"]`.
+- `geng package diff` compares the targets each function and constructor works
+  on, and the package's runtimes. `docs.json` has a value's targets where they
+  differ from its module's, and no longer has `limitedBy`.
 - New standard packages for terminal programs: `ansi`, `termui-screen`,
   `termui`, and its runners `termui-node`, `termui-os` and `termui-beam`.
 - The refinement checker proves more, by induction: a `@measure` may call

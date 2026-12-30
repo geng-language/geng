@@ -11,7 +11,9 @@ module Terminal.Doc exposing
     , answer
     , docsModules
     , entryNotes
+    , fewer
     , firstSentence
+    , marksDecoder
     , moduleMarkdown
     , moduleSections
     , noProject
@@ -89,7 +91,6 @@ type alias Module =
     { name : String
     , comment : String
     , targets : Maybe (Array String)
-    , limitedBy : Array String
     , entries : Array Entry
     , instances : Array Instance
     , raw : Decode.Value
@@ -224,21 +225,19 @@ moduleDecoder raw =
                     home =
                         name ++ "."
                 in
-                Decode.map8
-                    (\comment targets limitedBy unions aliases values binops classes ->
+                Decode.map7
+                    (\comment targets unions aliases values binops classes ->
                         \instances ->
                             { name = name
                             , comment = comment
                             , targets = targets
-                            , limitedBy = limitedBy
-                            , entries = classes ++ unions ++ aliases ++ values ++ binops
+                            , entries = classes ++ unions ++ aliases ++ Array.map (\v -> v (Maybe.withDefault [] targets)) values ++ binops
                             , instances = instances
                             , raw = raw
                             }
                     )
                     (Decode.field "comment" Decode.string)
                     (Decode.maybe (Decode.field "targets" (Decode.array Decode.string)))
-                    (optionalArray "limitedBy" (Decode.field "module" Decode.string))
                     (optionalArray "unions" (unionEntry home))
                     (optionalArray "aliases" (aliasEntry home))
                     (optionalArray "values" (valueEntry home))
@@ -266,18 +265,56 @@ makeEntry kind signature notes =
         Decode.value
 
 
-valueEntry : String -> Decoder Entry
+{-| A value's entry, given its module's targets. -}
+valueEntry : String -> Decoder (Array String -> Entry)
 valueEntry home =
-    Decode.map3 (\tipe context named -> { tipe = tipe, context = context, named = named })
+    Decode.map4 (\tipe context named targets -> { tipe = tipe, context = context, named = named, targets = targets })
         (Decode.field "type" Decode.string)
         contextDecoder
         namedNotes
+        (Decode.maybe (Decode.field "targets" (Decode.array Decode.string)))
         |> Decode.andThen
             (\v ->
-                Decode.map2 (\ownership e -> { e | notes = v.named ++ ownership })
+                Decode.map2 (\ownership e -> \ofModule -> { e | notes = targetsNote ofModule v.targets ++ v.named ++ ownership })
                     (optionalArray "ownership" factDecoder)
                     (makeEntry Value (\name -> [ name ++ " : " ++ v.context ++ unqualify v.tipe ]) (Decode.succeed []))
             )
+
+
+{-| What a value works on, when that leaves out some of its module's. One that
+works on more says nothing here: a program needs the module's others too. -}
+targetsNote : Array String -> Maybe (Array String) -> Array String
+targetsNote ofModule targets =
+    when targets is
+        Just some ->
+            if Array.all (\t -> Array.member t some) ofModule then
+                []
+
+            else if Array.isEmpty some then
+                [ targetsLabel ++ "none" ]
+
+            else
+                [ targetsLabel ++ String.join ", " some ++ " only" ]
+
+        Nothing ->
+            []
+
+
+targetsLabel : String
+targetsLabel =
+    "targets: "
+
+
+{-| The constructors of a type that have a mark, each with it as the source
+writes it. -}
+marksDecoder : Decoder (Dict String String)
+marksDecoder =
+    optionalArray "targets"
+        (Decode.map2 (\ctor targets -> { ctor = ctor, mark = "@targets(" ++ String.join ", " targets ++ ") " })
+            (Decode.field "ctor" Decode.string)
+            (Decode.field "targets" (Decode.array Decode.string))
+        )
+        |> Decode.map (Array.foldl (\m acc -> Dict.set m.ctor m.mark acc) Dict.empty)
 
 
 binopEntry : String -> Decoder Entry
@@ -311,11 +348,12 @@ binopEntry home =
 
 unionEntry : String -> Decoder Entry
 unionEntry home =
-    Decode.map4 (\args cases affine contracts -> { args = args, cases = cases, affine = affine, contracts = contracts })
+    Decode.map5 (\args cases affine contracts marks -> { args = args, cases = Array.map (\c -> (Dict.get c.name marks |> Maybe.withDefault "") ++ c.line) cases, affine = affine, contracts = contracts })
         (Decode.field "args" (Decode.array Decode.string))
-        (Decode.field "cases" (Decode.array (Decode.map2 (\c ts -> String.join " " (Array.pushFirst c (Array.map parenthesized ts))) (Decode.index 0 Decode.string) (Decode.index 1 (Decode.array Decode.string)))))
+        (Decode.field "cases" (Decode.array (Decode.map2 (\c ts -> { name = c, line = String.join " " (Array.pushFirst c (Array.map parenthesized ts)) }) (Decode.index 0 Decode.string) (Decode.index 1 (Decode.array Decode.string)))))
         (Decode.maybe (Decode.field "affine" Decode.bool) |> Decode.map (Maybe.withDefault False))
         (optionalArray "contracts" (Decode.map2 (\c ns -> Array.map (\n -> c ++ ": " ++ n) ns) (Decode.field "ctor" Decode.string) (Decode.field "named" (Decode.array namedLine))))
+        marksDecoder
         |> Decode.andThen
             (\u ->
                 makeEntry Type
@@ -935,19 +973,25 @@ targetsLine m =
             "Targets: not known."
 
         Just ts ->
-            let
-                limited =
-                    if Array.isEmpty m.limitedBy then
-                        ""
+            (if ts == Runtime.impliedTargets Runtime.Any then
+                "Builds for every target"
 
-                    else
-                        ", because it names " ++ String.join ", " m.limitedBy
-            in
-            if ts == Runtime.impliedTargets Runtime.Any then
-                "Builds for every target."
+             else
+                "Builds for " ++ String.join ", " ts ++ " only"
+            )
+                ++ fewer m
+                ++ "."
 
-            else
-                "Builds for " ++ String.join ", " ts ++ " only" ++ limited ++ "."
+
+{-| That some of a module's values work on fewer targets than it, which each
+one's own note says. -}
+fewer : Module -> String
+fewer m =
+    if Array.any (\e -> Array.any (String.startsWith targetsLabel) e.notes) m.entries then
+        ", and some of it for fewer"
+
+    else
+        ""
 
 
 entryBlocks : Module -> Entry -> Array Block

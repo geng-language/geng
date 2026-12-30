@@ -55,7 +55,7 @@ case does not move with every comment in `core`.
 **The reader shows what `docs.json` holds.** For every standard package, an
 application of its runtime depends on it, and `geng doc --json` on each of
 its modules must give the module `geng generate docs` wrote, its `targets`
-and `limitedBy` included, and its ownership facts aside, which only
+included, and its ownership facts aside, which only
 `geng generate docs` asks the checker for.
 
 **`geng generate ast` writes the trees it wrote** (`generate-ast.md` §GA4,
@@ -259,10 +259,10 @@ EVERY_TARGET = ["beam", "js", "jvm", "native", "wasm"]
 
 
 def stream_checks(found: dict) -> list[str]:
-    """A module limited by another, as only a package of two can show (Dgmk47)."""
+    """A module whose values name another module's, as only a package of two can show (Dgmk47)."""
     log = found.get("WebStream.Log", {})
-    want = {"targets": ["js", "wasm"], "limitedBy": [{"package": "web-streams", "module": "WebStream"}]}
-    got = {"targets": log.get("targets"), "limitedBy": log.get("limitedBy")}
+    want = ["js", "wasm"]
+    got = log.get("targets")
     return [] if got == want else [f"WebStream.Log's targets are {got}, not {want}"]
 
 
@@ -278,8 +278,10 @@ def project(found: dict) -> str:
 
     for name, module in sorted(found.items()):
         if "targets" in module:
-            limited = "".join(f" limited by {m['module']}" for m in module.get("limitedBy", []))
-            lines.append(f"module {name} targets {', '.join(module['targets'])}{limited}")
+            lines.append(f"module {name} targets {', '.join(module['targets'])}")
+        for u in module["unions"]:
+            for c in u.get("targets", []):
+                lines.append(f"constructor {name}.{c['ctor']} targets {', '.join(c['targets'])}")
         for c in module.get("classes", []):
             lines.append(f"class {name}.{c['name']} {c['param']}{words(c['comment'])}")
             for m in c["methods"]:
@@ -287,6 +289,8 @@ def project(found: dict) -> str:
         for i in module.get("instances", []):
             lines.append(f"instance {i['origin']} {ctx(i.get('context', []))}{i['class']} ({i['type']}){words(i.get('comment'))}")
         for v in module["values"]:
+            if "targets" in v:
+                lines.append(f"value {name}.{v['name']} targets {', '.join(v['targets'])}")
             if v.get("context"):
                 lines.append(f"value {name}.{v['name']} : {ctx(v['context'])}{v['type']}")
         for b in module["binops"]:

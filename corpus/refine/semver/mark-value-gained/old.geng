@@ -1,0 +1,24 @@
+module Refined exposing (plain, stamped)
+
+{-| The old version: `stamped` reads `Clock`, so it works on `js` and `wasm`
+alone and is marked.
+
+@docs plain, stamped
+
+-}
+
+import Clock
+import Task exposing (Task)
+
+
+{-| A line, marked. -}
+plain : String -> String
+plain line =
+    "- " ++ line
+
+
+{-| A line, marked with the time it was made. -}
+@targets(js, wasm)
+stamped : String -> Task x String
+stamped line =
+    Clock.now |> Task.map (\t -> String.fromInt t ++ " " ++ line)

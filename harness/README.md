@@ -417,6 +417,8 @@ both versions keep and expose beside `Refined`, and a `platform.txt` whose lines
 `runtime = "any"`: `semver/target-lost` and `target-gained` declare `target =
 ["js", "wasm"]` and keep a `js`-only `Clock`, which `Refined` starts or stops
 naming, so the module's targets change while the package's do not (Dgmk49).
+`old-platform.txt` and `new-platform.txt` do the same for one version
+(`semver/runtime-lost`, `m6-availability.md` §AV9.1).
 `old/` and `new/` hold modules only that version has, and `name.txt` the
 package's name when it must be a first-party one, to declare a class
 (`semver/every-change`, `semver/classes`; `m4-self-host.md` §SH69).
@@ -693,7 +695,7 @@ runs the fixtures alone.
 
 It holds `geng doc`, the reader, too (§DC16). `corpus/doc/packages/` holds
 small packages: classes and instances of every origin and a refined value, a
-module limited by another, a package written without its documentation, two
+module whose values name another's, a package written without its documentation, two
 that expose the same module, and one reached only through another. Each
 `corpus/doc/cases/<case>/case.toml` names what an application depends on, or a
 package to stand in for the project, or no project at all, and the arguments.

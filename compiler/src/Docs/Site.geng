@@ -1038,7 +1038,7 @@ modulePage tree r m =
             H.tag "div"
                 [ H.attr "class" "module-head" ]
                 (H.tag "h1" [] (H.escape m.name)
-                    ++ H.tag "p" [ H.attr "class" "targets" ] (targetsHtml tree from m)
+                    ++ H.tag "p" [ H.attr "class" "targets" ] (targetsHtml m)
                 )
                 ++ body
                 ++ unlistedHtml
@@ -1047,38 +1047,21 @@ modulePage tree r m =
         }
 
 
-targetsHtml : Tree -> { package : String, module_ : String } -> Doc.Module -> String
-targetsHtml tree from m =
+targetsHtml : Doc.Module -> String
+targetsHtml m =
     when m.targets is
         Nothing ->
             "Targets: not known."
 
         Just ts ->
             if ts == Runtime.impliedTargets Runtime.Any then
-                H.tag "span" [ H.attr "class" "chip all" ] "every target"
+                H.tag "span" [ H.attr "class" "chip all" ] "every target" ++ Doc.fewer m
 
             else
                 "Builds for "
                     ++ String.join "" (Array.map (\t -> H.tag "span" [ H.attr "class" "chip" ] (H.escape t)) ts)
                     ++ " only"
-                    ++ (if Array.isEmpty m.limitedBy then
-                            ""
-
-                        else
-                            ", because it names "
-                                ++ String.join ", "
-                                    (Array.map
-                                        (\n ->
-                                            when homeOf tree from.package n is
-                                                Just p ->
-                                                    H.tag "a" [ H.attr "href" (hrefTo from p n) ] (H.escape n)
-
-                                                Nothing ->
-                                                    H.escape n
-                                        )
-                                        m.limitedBy
-                                    )
-                       )
+                    ++ Doc.fewer m
                     ++ "."
 
 
@@ -1163,6 +1146,9 @@ entryHtml tree from m e =
                             field "cases" (Decode.array (Decode.map2 (\c ts -> { name = c, args = ts }) (Decode.index 0 Decode.string) (Decode.index 1 (Decode.array Decode.string))))
                                 |> Maybe.withDefault []
 
+                        marks =
+                            Decode.decodeValue Doc.marksDecoder e.raw |> Result.withDefault Dict.empty
+
                         caseLine i c =
                             "\n    "
                                 ++ H.tag "span"
@@ -1174,6 +1160,7 @@ entryHtml tree from m e =
                                         "|"
                                     )
                                 ++ " "
+                                ++ (Dict.get c.name marks |> Maybe.map (\mark -> H.tag "span" [ H.attr "class" "kw" ] (H.escape mark)) |> Maybe.withDefault "")
                                 ++ String.join " " (Array.pushFirst (H.tag "span" [ H.attr "class" "ctor" ] (H.escape c.name)) (Array.map (Type.inline link True) c.args))
                     in
                     kw "type" ++ " " ++ head ++ String.join "" (Array.indexedMap caseLine cases)

@@ -13,6 +13,7 @@ The checkers are asked between the build and the answer, in one request.
 -}
 
 import Bytes exposing (Bytes)
+import Compiler.Runtime as Runtime exposing (Runtime)
 import Dict exposing (Dict)
 import FileSystem
 import FileSystem.Path as Path exposing (Path)
@@ -46,6 +47,7 @@ and what `geng doc` says of it and of each dependency. -}
 type alias Version =
     { command : Command
     , about : About
+    , runtimes : Array Runtime
     , dependencies : Dict String About
     }
 
@@ -173,9 +175,13 @@ versionAs kind =
                 (Decode.oneOf [ Decode.field "version" Decode.string, Decode.succeed "" ])
                 (Decode.oneOf [ Decode.field "summary" Decode.string, Decode.succeed "" ])
     in
-    Decode.map3 (\c own dependencies -> { command = c, about = own, dependencies = dependencies })
+    Decode.map4 (\c own runtimes dependencies -> { command = c, about = own, runtimes = runtimes, dependencies = dependencies })
         (Command.commandAs kind)
         (Decode.field "project-outline" about)
+        -- an application declares none
+        (Decode.oneOf [ Decode.at [ "project-outline", "runtimes" ] (Decode.array Decode.string), Decode.succeed [] ]
+            |> Decode.map (Array.mapAndKeepJust Runtime.fromString)
+        )
         (Decode.field "dependencies" (Decode.dict (Decode.field "outline" about)))
 
 
@@ -196,7 +202,7 @@ run work asked =
             Task.await (required work Package.diffProblem (build work Build.DocsAndHidden new)) <| \n ->
             Task.await (required work Package.diffProblem (build work Build.DocsAndHidden old)) <| \o ->
             Task.await (ownershipOf work n) <| \newLines ->
-            Task.await (changes work o { ready = n, lines = newLines }) <| \changed ->
+            Task.await (changes work { ready = o, runtimes = old.runtimes } { ready = n, runtimes = new.runtimes, lines = newLines }) <| \changed ->
                 says work (Doc.append (Semver.toDoc changed) (Doc.text "\n"))
 
         Bump { new, old, known, stated } ->
@@ -205,7 +211,7 @@ run work asked =
             Task.await (FrontWork.refuseIf work (Package.bumpDebug n.built)) <| \_ ->
             Task.await (required work Package.bumpProblem (build work Build.DocsAndHidden old)) <| \o ->
             Task.await (ownershipOf work n) <| \newLines ->
-            Task.await (changes work o { ready = n, lines = newLines }) <| \changed ->
+            Task.await (changes work { ready = o, runtimes = old.runtimes } { ready = n, runtimes = new.runtimes, lines = newLines }) <| \changed ->
                 when Package.bump { stated = stated, known = known } changed is
                     Err report ->
                         FrontWork.refuse work report
@@ -236,7 +242,8 @@ validate work { new, old, known, stated } =
     Task.await
         (when old is
             Just previous ->
-                required work Package.validateProblem (build work Build.DocsAndHidden previous) |> Task.map Just
+                required work Package.validateProblem (build work Build.DocsAndHidden previous)
+                    |> Task.map (\ready -> Just { ready = ready, runtimes = previous.runtimes })
 
             Nothing ->
                 Task.succeed Nothing
@@ -252,7 +259,7 @@ validate work { new, old, known, stated } =
                     Task.await
                         (when before is
                             Just o ->
-                                changes work o { ready = n, lines = lines }
+                                changes work o { ready = n, runtimes = new.runtimes, lines = lines }
                                     |> Task.andThen (\changed -> FrontWork.refuseIf work (Package.validate { stated = stated, known = known } changed))
 
                             Nothing ->
@@ -388,16 +395,45 @@ ownershipOf work ready =
 documentation : Ready -> Array String -> Docs.Documentation
 documentation ready lines =
     Package.documentation
-        { reaches = Dependencies.reaches ready.dependencies
+        { known = Dependencies.shorts ready.dependencies
         , facts = Array.keepIf (String.startsWith "I\t") lines
         }
         ready.built
 
 
+{-| The runtimes a build of which can use a package that declares the first and
+not one that declares the second, each by the most general name for it other
+than `any`. -}
+apart : Array Runtime -> Array Runtime -> Array String
+apart these those =
+    let
+        only =
+            Runtime.built
+                |> Array.keepIf (\r -> r /= Runtime.Any && Runtime.serves r these && not (Runtime.serves r those))
+
+        covered r =
+            when Runtime.parent r is
+                Just above ->
+                    Array.member above only
+
+                Nothing ->
+                    False
+    in
+    Array.keepIf (\r -> not (covered r)) only |> Array.map Runtime.toString
+
+
 {-| How the new version differs from the old one, with each value the types
 cannot decide decided by the refinement checker. -}
-changes : Work -> Ready -> { ready : Ready, lines : Array String } -> Task Answer Semver.PackageChanges
-changes work old new =
+changes :
+    Work
+    -> { ready : Ready, runtimes : Array Runtime }
+    -> { ready : Ready, runtimes : Array Runtime, lines : Array String }
+    -> Task Answer Semver.PackageChanges
+changes work before new =
+    let
+        old =
+            before.ready
+    in
     Task.await (ownershipOf work old) <| \oldLines ->
         let
             values =
@@ -408,7 +444,7 @@ changes work old new =
                 Refine.decideValues values old.built.cores new.ready.built.cores
 
             compared =
-                Semver.diff (Semver.verdicts decided.verdicts) (documentation old oldLines) (documentation new.ready new.lines)
+                Semver.diff { lost = apart before.runtimes new.runtimes, gained = apart new.runtimes before.runtimes } (Semver.verdicts decided.verdicts) (documentation old oldLines) (documentation new.ready new.lines)
         in
         when Dict.get "GENG_REFINE_QUERIES" work.env is
             Just path ->
@@ -606,7 +642,7 @@ keptDocs work version dependencies =
                         { name = d.name
                         , version = about.version
                         , summary = about.summary
-                        , docs = Result.map (Docs.withTargets d.name (Dependencies.reaches dependencies)) d.docs
+                        , docs = Result.map (Docs.withTargets d.name (Dependencies.shorts dependencies)) d.docs
                         }
                     )
     in

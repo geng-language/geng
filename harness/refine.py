@@ -298,6 +298,10 @@ def semver(
                 shutil.copytree(case / which, repo / "src", dirs_exist_ok=True)
             exposed = sorted({"Refined", *(p.stem for p in (repo / "src").glob("*.geng"))} - unexposed)
             (repo / "geng.toml").write_text(re.sub(r"(?m)^exposed = .*$", lambda _: "exposed = " + json.dumps(exposed), package))
+        if (case / f"{which}-platform.txt").exists():
+            # a version with a runtime of its own (m6-availability.md §AV9)
+            text = package
+            (repo / "geng.toml").write_text(text.replace('runtime = "any"\n', (case / f"{which}-platform.txt").read_text()))
         shutil.copy(case / f"{which}.geng", repo / "src" / "Refined.geng")
 
     version("old")

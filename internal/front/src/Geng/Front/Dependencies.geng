@@ -5,7 +5,6 @@ module Geng.Front.Dependencies exposing
     , Problem(..)
     , build
     , exposedInterfaces
-    , reaches
     , shorts
     )
 
@@ -37,7 +36,7 @@ cache, whose record keeps what the question needs: the rule is its
 manifest's, which its fingerprint does not cover. One reached by a version
 that calls `Debug` is refused as well (Dnene102), cached or not.
 
-@docs Package, Artifacts, Problem, Failure, build, exposedInterfaces, reaches, shorts
+@docs Package, Artifacts, Problem, Failure, build, exposedInterfaces, shorts
 
 -}
 
@@ -150,23 +149,6 @@ exposedInterfaces names built =
         )
         Dict.empty
         names
-
-
-{-| What `Docs.withTargets` asks of the packages' modules, from their
-records and not their Core (Dnene222). -}
-reaches : Dict String (Result Failure Artifacts) -> Array Docs.Reach
-reaches built =
-    Dict.foldl
-        (\name result acc ->
-            when result is
-                Ok artifacts ->
-                    acc ++ Array.map (\f -> { home = { package = name, module_ = f.name }, targets = Target.served f.externs, homes = f.names }) artifacts.facts
-
-                Err _ ->
-                    acc
-        )
-        []
-        built
 
 
 {-| What of the packages falls short of a target, from their records. -}

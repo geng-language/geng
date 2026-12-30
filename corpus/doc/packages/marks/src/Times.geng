@@ -1,0 +1,33 @@
+module Times exposing (Source(..), label, now)
+
+{-| A module of which one function and one constructor are for fewer targets
+than the rest (geng-lang `m6-availability.md` §AV9).
+
+@docs Source, label, now
+
+-}
+
+import Task exposing (Task)
+
+
+{-| Where a time comes from. -}
+type Source
+    = Given Int
+    | @targets(js, wasm) Host
+
+
+{-| What a source is called. -}
+label : Source -> String
+label source =
+    when source is
+        Given _ ->
+            "given"
+
+        Host ->
+            "host"
+
+
+{-| The host's time, in milliseconds. -}
+@targets(js, wasm)
+@extern(js, "Times", "now")
+now : Task x Int

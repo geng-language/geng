@@ -85,3 +85,12 @@ start connection =
 
 Here `start` works on every target, though `startInTerminal` works on `native`
 alone. It needs no mark.
+
+## Marks and versions
+
+`geng package diff` compares what each export works on. Losing a target is a MAJOR
+change, and gaining one is MINOR for a value. For a constructor it is MAJOR either
+way: a `when` on the new target may have no branch for it.
+
+It compares `runtime` in `geng.toml` as well: no longer working on a runtime is
+MAJOR, and working on one more is MINOR.
