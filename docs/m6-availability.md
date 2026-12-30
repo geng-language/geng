@@ -1,8 +1,8 @@
 # M6 · Leaving an export out on a target
 
-Status: **a design, agreed by Gilbert 2026-12-29. Steps 1 and 2 of §AV10 are
-built: the mark's syntax (§AV4.1), and the rule for programs and packages with
-what a `when` has to cover (§AV7.1).** Written
+Status: **a design, agreed by Gilbert 2026-12-29. Steps 1 to 3 of §AV10 are
+built: the mark's syntax (§AV4.1), the rule for programs and packages with
+what a `when` has to cover (§AV7.1), and more than one runtime (§AV8.1).** Written
 2026-12-29 on nene, on the branch `jvm`. The direction was agreed the same day:
 an export is marked with the targets it works on, and a package may name more
 than one runtime. Dnene261 to Dnene265 are its decisions.
@@ -336,6 +336,31 @@ target = ["jvm", "native"]
 `jdk` under `os`, would let a JVM program depend on every package at runtime `os`,
 most of which have only C.
 
+### AV8.1 · As built
+
+2026-12-29. `Compiler.Outline`'s `PkgOutline` has `runtimes`, an array, where it
+had `runtime`, and `Compiler.Runtime` has what is asked of several: `serves`,
+`impliedTargetsOfAll`, `toPlatformOfAll` and `names`. A test runner's list stays
+`[test] runtimes`, which is another thing: what `geng test` builds for.
+
+- **An array is refused** when it is empty, has one name (`runtime = "os"` is how
+  one is written), names one twice, or has one above another.
+- **A package of several runtimes, as the project, may use what is usable on
+  each of them**: one for `["jdk", "os"]` cannot use a package for `os` alone,
+  since it would not build for `jdk`. A standard module it imports is held to
+  the same.
+- **`geng test` with no `[test] runtimes`** tests such a package on those of its
+  runtimes that have a runner, `os` of `["jdk", "os"]`. When none has, it says so.
+- **For a native build**, one that names a system under `os`, `["jdk", "linux"]`,
+  is refused on another system as one for `linux` alone is (D1074).
+- **To the front**, a package of runtimes that are all built as `node` is one of
+  them; one of `browser` and `beam` has what both have, as `any` does.
+
+Held by eleven projects in `harness/refusals.py`, three of which build, and four
+tests in `std/compiler`. Run by hand: an application for `jdk` and one for `os` over
+one package for both, and `geng test` of that package. No package in the
+repository has two yet; `os` is the first, with its `java` rows.
+
 ## AV9 · Documentation and versions
 
 - `docs.json` has a value's or a constructor's targets when they are fewer than
@@ -347,6 +372,8 @@ most of which have only C.
   one lost is MAJOR, and one gained by a value MINOR. **One gained by a
   constructor is MAJOR**: a `when` for that target alone may have left it out
   (Dnene265), and stops compiling, as when a type gains a constructor.
+- **It compares runtimes too**, which it does not do yet even for one: a package
+  that no longer works on a runtime it did is MAJOR, and one more is MINOR.
 
 ## AV10 · What changes
 

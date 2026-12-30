@@ -113,7 +113,9 @@ first ported package.
 
 *As built 2026-09-17 (`m1b-manifest.md` §MF8, D308): as above, with `summary`
 optional, `[modules] exposed` an array or a `[modules.exposed]` table of arrays,
-and any key a table does not have refused by name. `runtime` accepts D24's names
+and any key a table does not have refused by name. A package's `runtime` may be
+an array of two or more, none above another, `["jdk", "os"]`, since 2026-12-29
+(Dnene264, `m6-availability.md` §AV8). `runtime` accepts D24's names
 and the compiler builds for `any`, `browser` and `node`; `target` is read and
 checked against the externs in 5d.*
 

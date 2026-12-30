@@ -7,6 +7,7 @@ Each release's notes, with what it adds and what it breaks, are in
 
 - Unicode 18.0.0.
 - A new standard package, `unicode`.
+- A package may work on more than one runtime: `runtime = ["browser", "node"]`.
 - New standard packages for terminal programs: `ansi`, `termui-screen`,
   `termui`, and its runners `termui-node`, `termui-os` and `termui-beam`.
 - The refinement checker proves more, by induction: a `@measure` may call

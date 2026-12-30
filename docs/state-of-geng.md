@@ -478,7 +478,8 @@ exposed = ["Url", "Url.Builder", "Url.Parser", "Url.Parser.Query"]
   prefix rewrite, a root, or `{ git, rev }` (D309). The tree builds its own
   packages only from paths, and each application commits a lock of them
   (D316).
-- **`runtime`** is one of D24's hierarchy
+- **`runtime`** is one of D24's hierarchy, or for a package an array of them
+  (Dnene264)
   (`any ⊃ browser | node | beam | os ⊃ linux | darwin | windows | jvm ⊃ jdk |
   android | host`). A
   package may declare any of the twelve; an application only one the compiler

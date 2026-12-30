@@ -14,7 +14,8 @@ A repository of several packages and programs is one **workspace**
   has one `runtime` (`node`, `browser`, `os` or `beam`) and builds for that
   runtime's target.
 - **A package** is a library: a `geng.toml` with a `[package]` table, its
-  `exposed` modules, and a runtime that may be `any`. Packages are
+  `exposed` modules, and a runtime that may be `any`, or several:
+  `runtime = ["browser", "node"]`. Packages are
   identified by a URL path, such as `github.com/you/project-core`, and
   fetched from git.
 - **The standard packages** (`core`, `node`, `browser`, `os`, `test`,

@@ -60,7 +60,7 @@ type Error
     | ReadOutline PackageInstall.ReadProjectOutlineError
     | FindSources Outline.FindSourceFilesError
     | NoRunner Runtime
-    | NotTestedOn { package : Runtime, runtime : Runtime }
+    | NotTestedOn { package : Array Runtime, runtime : Runtime }
     | NoTests
     | NameTaken
     | HeaderDoesNotParse { moduleName : String, message : String }
@@ -231,13 +231,23 @@ makeOne config handOver projectOutline =
 
 {-| The runtimes a package is tested on (Dnene123): its own, or for `any`
 those `[test] runtimes` names, or `node`. Each must be one a test runner runs
-on and, for a package that is not `any`, the package's own.
+on and, for a package that is not `any`, one of the package's own. Of several of
+its own (Dnene264), those with a runner are tested when `[test]` names none.
 -}
 runtimesOf : Outline.PkgOutline -> Result Error (Array Runtime)
 runtimesOf pkg =
     let
+        isAny =
+            pkg.runtimes == [ Runtime.Any ]
+
+        hasRunner runtime =
+            Array.member runtime [ Runtime.Node, Runtime.Beam, Runtime.Os ]
+
+        withRunners =
+            Array.keepIf hasRunner pkg.runtimes
+
         named =
-            if pkg.runtime == Runtime.Any then
+            if isAny then
                 if Array.isEmpty pkg.testRuntimes then
                     [ Runtime.Node ]
 
@@ -245,7 +255,11 @@ runtimesOf pkg =
                     pkg.testRuntimes
 
             else if Array.isEmpty pkg.testRuntimes then
-                [ pkg.runtime ]
+                if Array.isEmpty withRunners then
+                    pkg.runtimes
+
+                else
+                    withRunners
 
             else
                 pkg.testRuntimes
@@ -253,10 +267,10 @@ runtimesOf pkg =
         check runtime result =
             Result.andThen
                 (\soFar ->
-                    if pkg.runtime /= Runtime.Any && runtime /= pkg.runtime then
-                        Err (NotTestedOn { package = pkg.runtime, runtime = runtime })
+                    if Basics.not isAny && Basics.not (Array.member runtime pkg.runtimes) then
+                        Err (NotTestedOn { package = pkg.runtimes, runtime = runtime })
 
-                    else if Array.member runtime [ Runtime.Node, Runtime.Beam, Runtime.Os ] then
+                    else if hasRunner runtime then
                         Ok (Array.pushLast runtime soFar)
 
                     else
@@ -622,7 +636,7 @@ prettifyError error =
         NotTestedOn { package, runtime } ->
             Report.create "A RUNTIME THE PACKAGE CANNOT RUN ON"
                 Nothing
-                (PP.words ("[test] runtimes names " ++ Runtime.toString runtime ++ ", and this package's runtime is " ++ Runtime.toString package ++ ". A package is tested on its own runtime; only a package of runtime any names others."))
+                (PP.words ("[test] runtimes names " ++ Runtime.toString runtime ++ ", and this package's runtime is " ++ Runtime.names package ++ ". A package is tested on its own runtime; only a package of runtime any names others."))
 
         NoTests ->
             Report.create "NO TESTS"

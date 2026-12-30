@@ -5,10 +5,14 @@ module Compiler.Runtime exposing
     , fromPlatform
     , fromString
     , impliedTargets
+    , impliedTargetsOfAll
     , isAtOrBelow
     , isBuilt
+    , names
     , parent
+    , serves
     , toPlatform
+    , toPlatformOfAll
     --
     , toString
     )
@@ -25,20 +29,21 @@ module Compiler.Runtime exposing
          │        └─ android
          └─ host
 
-A package declares the most general runtime it works on, and a build is
-compatible with it when the build's runtime is at or below that one. The
+A package declares the most general runtime it works on, or several, none above
+another, and a build is compatible with it when the build's runtime is at or
+below one of them. The
 compiler builds for the runtimes [isBuilt](#isBuilt) says yes to. A package may
 declare any of the twelve.
 
-@docs Runtime, parent, isAtOrBelow
+@docs Runtime, parent, isAtOrBelow, serves
 
 ## Value conversion
 
-@docs toString, fromString, fromPlatform, toPlatform, isBuilt, built, builtNames
+@docs toString, fromString, fromPlatform, toPlatform, toPlatformOfAll, isBuilt, built, builtNames, names
 
 ## Targets
 
-@docs impliedTargets
+@docs impliedTargets, impliedTargetsOfAll
 -}
 
 import Compiler.Platform as Platform exposing (Platform)
@@ -103,6 +108,18 @@ isAtOrBelow build declared =
 
             Nothing ->
                 False
+
+
+{-| Whether a build for a runtime can use a package that declares these: one of
+them is that runtime or above it.
+
+    serves Os [ Jdk, Os ] == True
+
+    serves Android [ Jdk, Os ] == False
+-}
+serves : Runtime -> Array Runtime -> Bool
+serves build declared =
+    Array.any (isAtOrBelow build) declared
 
 
 {-| The name `geng.toml` writes.
@@ -268,6 +285,27 @@ toPlatform runtime =
             Nothing
 
 
+{-| The platform a package that declares several runtimes is built as: the one
+all of them are, or `common` when they are of two, since such a package has only
+what both have. Nothing when the compiler builds for none of them.
+-}
+toPlatformOfAll : Array Runtime -> Maybe Platform
+toPlatformOfAll runtimes =
+    let
+        platforms =
+            Array.mapAndKeepJust toPlatform runtimes
+    in
+    Array.first platforms
+        |> Maybe.map
+            (\platform ->
+                if Array.all (\other -> other == platform) platforms then
+                    platform
+
+                else
+                    Platform.Common
+            )
+
+
 {-| The targets a package of this runtime is taken to serve when its
 `geng.toml` declares no `target`: `any`
 every one, `browser` and `node` `js` and `wasm`, `beam` `beam`, and `os`, the
@@ -316,6 +354,17 @@ impliedTargets runtime =
             [ "native" ]
 
 
+{-| The targets a package that declares several runtimes is taken to serve: what
+each of them [implies](#impliedTargets), each target once.
+
+    impliedTargetsOfAll [ Jdk, Os ] == [ "jvm", "native" ]
+-}
+impliedTargetsOfAll : Array Runtime -> Array String
+impliedTargetsOfAll runtimes =
+    impliedTargets Any
+        |> Array.keepIf (\target -> Array.any (\runtime -> Array.member target (impliedTargets runtime)) runtimes)
+
+
 {-| Whether the compiler builds for a runtime.
 -}
 isBuilt : Runtime -> Bool
@@ -342,11 +391,14 @@ runtime: `any, browser, node, beam, os, linux, windows, jdk and host`.
 -}
 builtNames : String
 builtNames =
-    let
-        names =
-            Array.map toString built
-    in
-    when Array.popLast names is
+    names built
+
+
+{-| Runtimes as a sentence names them: `jdk`, `jdk and os`, `beam, jdk and os`.
+-}
+names : Array Runtime -> String
+names runtimes =
+    when Array.popLast (Array.map toString runtimes) is
         Just { last, initial } ->
             if Array.isEmpty initial then
                 last

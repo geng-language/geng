@@ -946,17 +946,27 @@ platformName =
 one the build is for (D1074), as a report naming it. Resolution takes every
 platform under an `os` application's, since one `geng.lock` serves them all;
 the build is where one is picked. -}
-otherPlatform : Runtime.Runtime -> Array { name : String, runtime : Runtime.Runtime } -> Maybe Report
+otherPlatform : Runtime.Runtime -> Array { name : String, runtimes : Array Runtime.Runtime } -> Maybe Report
 otherPlatform platform packages =
-    packages
-        |> Array.findFirst (\p -> Runtime.parent p.runtime == Just Runtime.Os && p.runtime /= platform)
+    let
+        -- the platform a package that is not for this one could be built for
+        other p =
+            if Runtime.serves platform p.runtimes then
+                Nothing
+
+            else
+                Array.findFirst (\runtime -> Runtime.parent runtime == Just Runtime.Os) p.runtimes
+                    |> Maybe.map (\{ value } -> { name = p.name, runtimes = p.runtimes, runtime = value })
+    in
+    Array.mapAndKeepJust other packages
+        |> Array.first
         |> Maybe.map
-            (\{ value = p } ->
+            (\p ->
                 Report.create
                     "THIS PACKAGE IS FOR ANOTHER PLATFORM"
                     Nothing
                     (PP.verticalBlock
-                        [ PP.words (p.name ++ " says it runs on " ++ Runtime.toString p.runtime ++ ", and this build is for " ++ Runtime.toString platform ++ ".")
+                        [ PP.words (p.name ++ " says it runs on " ++ Runtime.names p.runtimes ++ ", and this build is for " ++ Runtime.toString platform ++ ".")
                         , PP.empty
                         , PP.words ("A build for " ++ Runtime.toString platform ++ " takes the packages for os and for " ++ Runtime.toString platform ++ ". Build for " ++ Runtime.toString p.runtime ++ " with --platform=" ++ Runtime.toString p.runtime ++ ", or drop the dependency.")
                         ]

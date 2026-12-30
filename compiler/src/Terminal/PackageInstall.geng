@@ -120,10 +120,10 @@ type PackageInstallError
     | PackageInstallInvalidConfig { path : Path, message : String }
     | PackageInstallInvalidWorkspace { path : Path, message : String }
     | PackageInstallRootIncompatibleCompiler SemanticVersionRange
-    | PackageInstallRootRuntimeNotBuilt Runtime
+    | PackageInstallRootRuntimeNotBuilt (Array Runtime)
     | PackageInstallIncompatibleCompiler { package : PackageName, packageCompiler : SemanticVersionRange, isApplication : Bool }
     | PackageInstallAllowNewerUnused PackageName
-    | PackageInstallIncompatibleRuntime { package : PackageName, rootRuntime : Runtime, packageRuntime : Runtime }
+    | PackageInstallIncompatibleRuntime { package : PackageName, rootRuntimes : Array Runtime, packageRuntimes : Array Runtime }
     | PackageInstallStandardLibrary StandardLibrary.Error
     | PackageInstallCoreNotFound { path : Path, error : FileSystem.Error }
     | PackageInstallStandardListed { package : String, listedBy : Maybe PackageName, standard : Maybe (Array String) }
@@ -1159,17 +1159,17 @@ finish env { projectPath, outline } isCore state =
                 Nothing ->
                     True
 
-        { rootRuntime, rootCompiler, allowNewer, isApplication } =
+        { rootRuntimes, rootCompiler, allowNewer, isApplication } =
             when outline is
                 Outline.App appOutline ->
-                    { rootRuntime = appOutline.runtime
+                    { rootRuntimes = [ appOutline.runtime ]
                     , rootCompiler = appOutline.gengVersion
                     , allowNewer = appOutline.allowNewer
                     , isApplication = True
                     }
 
                 Outline.Pkg pkgOutline ->
-                    { rootRuntime = pkgOutline.runtime
+                    { rootRuntimes = pkgOutline.runtimes
                     , rootCompiler = pkgOutline.gengVersion
                     , allowNewer = []
                     , isApplication = False
@@ -1191,7 +1191,7 @@ finish env { projectPath, outline } isCore state =
             Array.findFirst (\name -> not (Dict.member (PackageName.toString name) selection)) allowNewer
 
         usable =
-            usableUnder rootRuntime
+            usableUnder rootRuntimes
 
         incompatible =
             when allowNewerUnused is
@@ -1202,7 +1202,7 @@ finish env { projectPath, outline } isCore state =
                     Array.findFirst
                         (\loaded ->
                             not (compilerAllows loaded)
-                                || not (usable loaded.outline.runtime)
+                                || not (usable loaded.outline.runtimes)
                         )
                         chosen
                         |> Maybe.map
@@ -1217,8 +1217,8 @@ finish env { projectPath, outline } isCore state =
                                 else
                                     PackageInstallIncompatibleRuntime
                                         { package = loaded.name
-                                        , rootRuntime = rootRuntime
-                                        , packageRuntime = loaded.outline.runtime
+                                        , rootRuntimes = rootRuntimes
+                                        , packageRuntimes = loaded.outline.runtimes
                                         }
                             )
 
@@ -1248,8 +1248,8 @@ finish env { projectPath, outline } isCore state =
             if not (SemanticVersionRange.contains Meta.version rootCompiler) then
                 Task.fail (PackageInstallRootIncompatibleCompiler rootCompiler)
 
-            else if not (Runtime.isBuilt rootRuntime) then
-                Task.fail (PackageInstallRootRuntimeNotBuilt rootRuntime)
+            else if not (Array.any Runtime.isBuilt rootRuntimes) then
+                Task.fail (PackageInstallRootRuntimeNotBuilt rootRuntimes)
 
             else
                 when incompatible is
@@ -1326,17 +1326,22 @@ finish env { projectPath, outline } isCore state =
                                 )
 
 
-{-| D24: a package is usable when the project's runtime is the one it declares or
-below it. A project for a runtime the compiler does not build for is refused
+{-| D24: a package is usable when the project's runtime is one it declares or
+below one, and by a package of several runtimes when it is usable on each of
+them (Dnene264). A project for a runtime the compiler does not build for is refused
 before this is asked (D319). An `os` project's resolution takes the packages
 for each platform under it too, since one lock serves every platform; a native
 build picks one and refuses the others' (geng-lang D1074,
 `Terminal.Native.otherPlatform`).
 -}
-usableUnder : Runtime -> Runtime -> Bool
-usableUnder rootRuntime declared =
-    Runtime.isAtOrBelow rootRuntime declared
-        || (rootRuntime == Runtime.Os && Runtime.parent declared == Just Runtime.Os)
+usableUnder : Array Runtime -> Array Runtime -> Bool
+usableUnder rootRuntimes declared =
+    Array.all
+        (\root ->
+            Runtime.serves root declared
+                || (root == Runtime.Os && Array.any (\runtime -> Runtime.parent runtime == Just Runtime.Os) declared)
+        )
+        rootRuntimes
 
 
 {-| Include, in a resolution already made, the standard packages its project's
@@ -1346,15 +1351,15 @@ resolving, as `geng test` adds `GengTest`. What is already included stays.
 includeStandard : { a | fsPermission : FileSystem.Permission, corePath : Path } -> PackageResolution -> Task PackageInstallError PackageResolution
 includeStandard config resolution =
     let
-        rootRuntime =
+        rootRuntimes =
             when resolution.outline is
                 Outline.App app ->
-                    app.runtime
+                    [ app.runtime ]
 
                 Outline.Pkg pkg ->
-                    pkg.runtime
+                    pkg.runtimes
     in
-    withStandardLibrary config False (usableUnder rootRuntime) resolution.outline resolution.rootSources resolution.dependencies
+    withStandardLibrary config False (usableUnder rootRuntimes) resolution.outline resolution.rootSources resolution.dependencies
         |> Task.map (\withStd -> { resolution | outline = withStd.outline, dependencies = withStd.deps, standardRefused = withStd.refused })
 
 
@@ -1377,14 +1382,14 @@ checkEntries entries resolution =
             Err
                 (PackageInstallIncompatibleRuntime
                     { package = r.package
-                    , rootRuntime =
+                    , rootRuntimes =
                         when resolution.outline is
                             Outline.App app ->
-                                app.runtime
+                                [ app.runtime ]
 
                             Outline.Pkg pkg ->
-                                pkg.runtime
-                    , packageRuntime = r.packageRuntime
+                                pkg.runtimes
+                    , packageRuntimes = r.packageRuntimes
                     }
                 )
 
@@ -1396,15 +1401,15 @@ answer for any module the project could import (Dnene107).
 includeEveryStandard : { a | fsPermission : FileSystem.Permission, corePath : Path } -> PackageResolution -> Task PackageInstallError PackageResolution
 includeEveryStandard config resolution =
     let
-        rootRuntime =
+        rootRuntimes =
             when resolution.outline is
                 Outline.App app ->
-                    app.runtime
+                    [ app.runtime ]
 
                 Outline.Pkg pkg ->
-                    pkg.runtime
+                    pkg.runtimes
     in
-    withStandardLibrary config True (usableUnder rootRuntime) resolution.outline resolution.rootSources resolution.dependencies
+    withStandardLibrary config True (usableUnder rootRuntimes) resolution.outline resolution.rootSources resolution.dependencies
         |> Task.map (\withStd -> { resolution | outline = withStd.outline, dependencies = withStd.deps, standardRefused = withStd.refused })
 
 
@@ -1426,7 +1431,7 @@ nothing to add: `core` imports no package.
 withStandardLibrary :
     { a | fsPermission : FileSystem.Permission, corePath : Path }
     -> Bool
-    -> (Runtime -> Bool)
+    -> (Array Runtime -> Bool)
     -> Outline
     -> Dict String { path : Path, data : String }
     -> Dict String { path : Path, outline : Outline.PkgOutline, sources : Dict String String, local : Bool }
@@ -1466,17 +1471,17 @@ withStandardLibrary config everyUsable usable outline rootSources resolved =
                     |> Task.mapError
                         (\err ->
                             when err is
-                                StandardLibrary.WrongRuntime { package, packageRuntime } ->
+                                StandardLibrary.WrongRuntime { package, packageRuntimes } ->
                                     PackageInstallIncompatibleRuntime
                                         { package = package
-                                        , rootRuntime =
+                                        , rootRuntimes =
                                             when outline is
                                                 Outline.App app ->
-                                                    app.runtime
+                                                    [ app.runtime ]
 
                                                 Outline.Pkg pkg ->
-                                                    pkg.runtime
-                                        , packageRuntime = packageRuntime
+                                                    pkg.runtimes
+                                        , packageRuntimes = packageRuntimes
                                         }
 
                                 _ ->
@@ -1812,7 +1817,11 @@ prettifyError error =
                     ]
                 )
 
-        PackageInstallIncompatibleRuntime { package, rootRuntime, packageRuntime } ->
+        PackageInstallIncompatibleRuntime { package, rootRuntimes, packageRuntimes } ->
+            let
+                several =
+                    Array.length packageRuntimes > 1
+            in
             Report.create
                 "INCOMPATIBLE RUNTIME"
                 Nothing
@@ -1820,16 +1829,28 @@ prettifyError error =
                     [ PP.words
                         (PackageName.toString package
                             ++ " works on the "
-                            ++ Runtime.toString packageRuntime
-                            ++ " runtime, and this project is for "
-                            ++ Runtime.toString rootRuntime
-                            ++ ", which is not "
-                            ++ Runtime.toString packageRuntime
-                            ++ " or below it."
+                            ++ Runtime.names packageRuntimes
+                            ++ (if several then
+                                    " runtimes"
+
+                                else
+                                    " runtime"
+                               )
+                            ++ ", and this project is for "
+                            ++ Runtime.names rootRuntimes
+                            ++ (if Array.length rootRuntimes > 1 then
+                                    ", which are not all " ++ Runtime.names packageRuntimes ++ " or below."
+
+                                else if several then
+                                    ", which is none of those or below one."
+
+                                else
+                                    ", which is not " ++ Runtime.names packageRuntimes ++ " or below it."
+                               )
                         )
                     , PP.empty
                     , PP.words
-                        "A package declares the most general runtime it works on, and a project can use it when the project's runtime is that one or below it: any is above browser, node, beam, os, jvm and host, os is above linux, darwin and windows, and jvm is above jdk and android."
+                        "A package declares the most general runtime it works on, or several, and a project can use it when the project's runtime is one of those or below one: any is above browser, node, beam, os, jvm and host, os is above linux, darwin and windows, and jvm is above jdk and android."
                     ]
                 )
 
@@ -1894,17 +1915,23 @@ prettifyError error =
                     )
                 )
 
-        PackageInstallRootRuntimeNotBuilt runtime ->
+        PackageInstallRootRuntimeNotBuilt runtimes ->
             Report.create
                 "RUNTIME NOT BUILT FOR"
                 Nothing
                 (PP.words
                     ("The geng.toml file says this package works on the "
-                        ++ Runtime.toString runtime
-                        ++ " runtime, and this compiler builds for "
+                        ++ Runtime.names runtimes
+                        ++ (if Array.length runtimes > 1 then
+                                " runtimes"
+
+                            else
+                                " runtime"
+                           )
+                        ++ ", and this compiler builds for "
                         ++ Runtime.builtNames
                         ++ ", so it cannot build it as the project. It can still be a dependency of a project whose runtime is "
-                        ++ Runtime.toString runtime
+                        ++ String.join " or " (Array.map Runtime.toString runtimes)
                         ++ " or below it, once a compiler builds for one."
                     )
                 )

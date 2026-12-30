@@ -169,7 +169,8 @@ type alias AppOutline =
 A package may have `[sources]` too. They apply when the package is the project
 being built, and never when it is someone else's dependency.
 
-Its `runtime` may be any runtime, including those the compiler does not build
+Its `runtimes` are one or more, none of them above another, and may be any
+runtime, including those the compiler does not build
 for, which a build refuses when it needs the package. Its `target` is what it
 declares, if it declares one; what its externs serve is derived by the backend
 and checked against it.
@@ -187,7 +188,7 @@ table ([NativeFlags](#NativeFlags)). A build for any other target
 does not read any of them.
 -}
 type alias PkgOutline =
-    { runtime : Runtime
+    { runtimes : Array Runtime
     , target : Maybe PackageTarget
     , name : PackageName
     , summary : String
@@ -982,7 +983,7 @@ pkgDecoder : Maybe SemanticVersionRange -> Decoder PkgOutline
 pkgDecoder inherited =
     Decode.succeed
         (\{} package platform exposed native dependencies sources tests ->
-            { runtime = platform.runtime
+            { runtimes = platform.runtimes
             , target = platform.target
             , name = package.name
             , summary = package.summary
@@ -1120,11 +1121,11 @@ summaryDecoder =
             )
 
 
-platformTableDecoder : Decoder { runtime : Runtime, target : Maybe PackageTarget }
+platformTableDecoder : Decoder { runtimes : Array Runtime, target : Maybe PackageTarget }
 platformTableDecoder =
-    Decode.succeed (\{} runtime target -> { runtime = runtime, target = target })
+    Decode.succeed (\{} runtimes target -> { runtimes = runtimes, target = target })
         |> Decode.andMap (onlyKeys [ "runtime", "target" ])
-        |> Decode.andMap (Decode.field "runtime" packageRuntimeDecoder)
+        |> Decode.andMap (Decode.field "runtime" packageRuntimesDecoder)
         |> Decode.andMap (Decode.optionalField "target" packageTargetDecoder)
 
 
@@ -1151,22 +1152,84 @@ runtimeDecoder =
             )
 
 
-{-| A package's runtime, which may be any of D24's (D319). One the compiler does
-not build for is refused when a build needs the package, not here, so a package
-for `beam` or `os` can say so.
+{-| A package's `runtime`: a name, or an array of two or more where a package
+works on runtimes that have nothing but `any` above them both, `["jdk", "os"]`
+(geng-lang Dnene264). Each may be any of D24's (D319): one the compiler does not
+build for is refused when a build needs the package, not here. One above another says the other already, so an array
+with both is refused.
 -}
-packageRuntimeDecoder : Decoder Runtime
-packageRuntimeDecoder =
-    Decode.string
-        |> Decode.andThen
-            (\value ->
-                when Runtime.fromString value is
-                    Just runtime ->
-                        Decode.succeed runtime
+packageRuntimesDecoder : Decoder (Array Runtime)
+packageRuntimesDecoder =
+    let
+        runtimeOf value =
+            when Runtime.fromString value is
+                Just runtime ->
+                    Decode.succeed runtime
 
-                    Nothing ->
-                        Decode.fail ("\"" ++ value ++ "\" is not a runtime; the runtimes are any, browser, node, beam, os, linux, darwin, windows, jvm, jdk, android and host")
+                Nothing ->
+                    Decode.fail ("\"" ++ value ++ "\" is not a runtime; the runtimes are any, browser, node, beam, os, linux, darwin, windows, jvm, jdk, android and host")
+
+        each values =
+            Array.foldl
+                (\value acc -> Decode.map2 (\runtime found -> Array.pushLast runtime found) (runtimeOf value) acc)
+                (Decode.succeed [])
+                values
+    in
+    -- the shape is chosen first, and what it holds read after, so that an
+    -- error is about the one written
+    Decode.oneOf
+        [ Decode.string |> Decode.map One
+        , Decode.array Decode.string |> Decode.map Several
+        ]
+        |> Decode.andThen
+            (\written ->
+                when written is
+                    One value ->
+                        runtimeOf value |> Decode.map (\runtime -> [ runtime ])
+
+                    Several values ->
+                        each values |> Decode.andThen severalRuntimes
             )
+
+
+type WrittenRuntime
+    = One String
+    | Several (Array String)
+
+
+severalRuntimes : Array Runtime -> Decoder (Array Runtime)
+severalRuntimes runtimes =
+    let
+        quoted runtime =
+            "\"" ++ Runtime.toString runtime ++ "\""
+
+        twice =
+            Array.findFirst (\runtime -> Array.length (Array.keepIf (\other -> other == runtime) runtimes) > 1) runtimes
+
+        covered =
+            Array.mapAndFlatten
+                (\below ->
+                    runtimes
+                        |> Array.keepIf (\above -> above /= below && Runtime.isAtOrBelow below above)
+                        |> Array.map (\above -> { above = above, below = below })
+                )
+                runtimes
+    in
+    when { twice = twice, covered = Array.first covered, only = Array.length runtimes } is
+        { only = 0 } ->
+            Decode.fail "a package's runtime names at least one runtime; a package that runs anywhere is \"any\""
+
+        { twice = Just { value } } ->
+            Decode.fail (quoted value ++ " is listed twice")
+
+        { covered = Just { above, below } } ->
+            Decode.fail (quoted above ++ " is above " ++ quoted below ++ " and says it already; leave out " ++ quoted below)
+
+        { only = 1 } ->
+            Decode.fail ("one runtime is written as a name, runtime = " ++ String.join "" (Array.map quoted runtimes) ++ "; an array has two or more")
+
+        _ ->
+            Decode.succeed runtimes
 
 
 {-| The targets, D77's table's right-hand column, which is what `any` means.
@@ -1844,7 +1907,14 @@ toToml outline =
                 ++ line "license" (quote (License.toString pkg.license))
                 ++ line "geng" (quote (SemanticVersionRange.toString pkg.gengVersion))
                 ++ "\n[platform]\n"
-                ++ line "runtime" (quote (Runtime.toString pkg.runtime))
+                ++ line "runtime"
+                    (when pkg.runtimes is
+                        [ runtime ] ->
+                            quote (Runtime.toString runtime)
+
+                        _ ->
+                            stringArray (Array.map Runtime.toString pkg.runtimes)
+                    )
                 ++ "\n[modules]\n"
                 ++ (when pkg.exposedModules is
                         ExposedArray names ->
@@ -1954,7 +2024,7 @@ pkgJsonDecoder : Json.Decode.Decoder PkgOutline
 pkgJsonDecoder =
     Json.Decode.map8
         (\platform name summary license version exposedModules gengVersion dependencies ->
-            { runtime = Runtime.fromPlatform platform
+            { runtimes = [ Runtime.fromPlatform platform ]
             , target = Nothing
             , name = name
             , summary = summary
@@ -2042,12 +2112,12 @@ toJson chosen outline =
                  -- it first, in a project and in each dependency (D319).
                  , { key = "platform"
                    , value =
-                        when Runtime.toPlatform pkg.runtime is
+                        when Runtime.toPlatformOfAll pkg.runtimes is
                             Just platform ->
                                 Platform.toJson platform
 
                             Nothing ->
-                                Encode.string (Runtime.toString pkg.runtime)
+                                Encode.string (Runtime.names pkg.runtimes)
                    }
                  , { key = "name", value = PackageName.toJson pkg.name }
                  , { key = "summary", value = Encode.string pkg.summary }
@@ -2079,10 +2149,11 @@ toJson chosen outline =
                  ]
                     ++ (when pkg.target is
                             Nothing ->
-                                -- the runtime's targets, which its externs
-                                -- must serve at least (Dgmk48)
-                                [ { key = "runtime", value = Encode.string (Runtime.toString pkg.runtime) }
-                                , { key = "runtime-targets", value = Encode.array Encode.string (Runtime.impliedTargets pkg.runtime) }
+                                -- the runtimes' targets, which its externs
+                                -- must serve at least (Dgmk48), and their
+                                -- names as a report says them
+                                [ { key = "runtime", value = Encode.string (Runtime.names pkg.runtimes) }
+                                , { key = "runtime-targets", value = Encode.array Encode.string (Runtime.impliedTargetsOfAll pkg.runtimes) }
                                 ]
 
                             Just AnyTarget ->

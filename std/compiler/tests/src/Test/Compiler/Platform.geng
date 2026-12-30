@@ -58,6 +58,24 @@ suites =
                         [ [ "jvm" ], [ "jvm" ], [ "jvm" ] ]
                         (Array.map R.impliedTargets [ R.Jvm, R.Jdk, R.Android ])
                 ]
+            , group "several runtimes"
+                [ pure "a build uses a package that declares its runtime or one above it" <| \{} ->
+                    Expect.equal
+                        [ True, True, True, False, False ]
+                        (Array.map (\build -> R.serves build [ R.Jdk, R.Os ]) [ R.Jdk, R.Os, R.Linux, R.Android, R.Node ])
+                , pure "they imply what each does, once" <| \{} ->
+                    Expect.equal
+                        [ [ "jvm", "native" ], [ "js", "wasm" ], [ "beam", "js", "jvm", "native", "wasm" ] ]
+                        (Array.map R.impliedTargetsOfAll [ [ R.Os, R.Jdk ], [ R.Browser, R.Node ], [ R.Any ] ])
+                , pure "a sentence names them" <| \{} ->
+                    Expect.equal
+                        [ "", "jdk", "jdk and os", "beam, jdk and os" ]
+                        (Array.map R.names [ [], [ R.Jdk ], [ R.Jdk, R.Os ], [ R.Beam, R.Jdk, R.Os ] ])
+                , pure "they are one platform, or common" <| \{} ->
+                    Expect.equal
+                        [ Just P.Node, Just P.Common, Just P.Node, Nothing ]
+                        (Array.map R.toPlatformOfAll [ [ R.Jdk, R.Os ], [ R.Browser, R.Beam ], [ R.Jdk, R.Android ], [ R.Android, R.Darwin ] ])
+                ]
             ]
         }
     ]

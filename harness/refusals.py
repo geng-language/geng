@@ -87,7 +87,8 @@ def package(name: str, exposed: tuple[str, ...], runtime: str = "any", target: s
     listed = ", ".join(f'"{m}"' for m in exposed)
     return (
         f'[package]\nname = "example.com/refused/{name}"\nversion = "1.0.0"\nsummary = "A package that is refused"\n'
-        f'license = "BSD-3-Clause"\ngeng = "0.1.0 <= v"\n\n[platform]\nruntime = "{runtime}"\n'
+        f'license = "BSD-3-Clause"\ngeng = "0.1.0 <= v"\n\n[platform]\n'
+        + (f"runtime = {runtime}\n" if runtime.startswith("[") else f'runtime = "{runtime}"\n')
         + (f"target = {target}\n" if target else "")
         + f"\n[modules]\nexposed = [{listed}]\n"
         + dependencies(deps)
@@ -212,6 +213,18 @@ REFUSALS = [
     over_marked("built-mark-when-named", NAMES_IT),
     over_marked("built-mark-when-beam", NAMES_IT, runtime="beam", target="beam"),
     over_marked("built-mark-when-native", NAMES_IT, runtime="os", target="native"),
+    # several runtimes (Dnene264)
+    own_package("runtimes-none", ("Lib",), {"Lib": VALUE}, ["make"], runtime="[]"),
+    own_package("runtimes-one", ("Lib",), {"Lib": VALUE}, ["make"], runtime='["os"]'),
+    own_package("runtimes-twice", ("Lib",), {"Lib": VALUE}, ["make"], runtime='["os", "jdk", "os"]'),
+    own_package("runtimes-one-above", ("Lib",), {"Lib": VALUE}, ["make"], runtime='["jdk", "os", "linux"]'),
+    own_package("runtimes-target-undeclared", ("Lib",), {"Lib": "module Lib exposing (one)\n\n\n@externPure(erlang, \"lib\", \"one\")\none : Int -> Int\n"}, ["make"], runtime='["jdk", "os"]'),
+    own_package("built-runtimes", ("Lib",), {"Lib": VALUE}, ["make"], runtime='["jdk", "os"]'),
+    with_dependency("runtimes-not-the-projects", ("Lib",), {"Lib": VALUE}, runtime='["jdk", "os"]'),
+    with_dependency("runtimes-not-all", ("Lib",), {"Lib": VALUE}, args=("make",), runtime="os", files={"project/geng.toml": package("own", ("Main",), '["jdk", "os"]', deps=("lib",)), "project/src/Main.geng": IMPORTS.format(name="Main", of="Lib")}),
+    with_dependency("built-runtimes-os", ("Lib",), {"Lib": VALUE}, runtime='["jdk", "os"]', args=("make", "Main", "--output=out"), files={"project/geng.toml": application("os", "native", ("lib",))}),
+    with_dependency("built-runtimes-linux", ("Lib",), {"Lib": VALUE}, runtime='["jdk", "linux"]', args=("make", "Main", "--output=out"), files={"project/geng.toml": application("os", "native", ("lib",))}),
+    with_dependency("runtimes-other-platform", ("Lib",), {"Lib": VALUE}, runtime='["jdk", "windows"]', args=("make", "Main", "--output=out"), files={"project/geng.toml": application("os", "native", ("lib",))}),
     with_dependency("dependency-target-short", ("Lib",), {"Lib": EXTERN}, target='["js"]'),
     with_dependency("dependency-debug", ("Lib", "Other"), {"Lib": DEBUG, "Other": TODO, "Third": VALUE}, versioned=True),
     with_dependency("dependency-debug-cached", ("Lib", "Other"), {"Lib": DEBUG, "Other": TODO, "Third": VALUE}, versioned=True, cached=True),

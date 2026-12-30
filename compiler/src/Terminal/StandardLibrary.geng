@@ -65,7 +65,7 @@ type Error
     | CannotRead { path : Path, message : String }
     | NotAPackage { path : Path }
     | CannotLoad { package : PackageName, path : Path }
-    | WrongRuntime { package : PackageName, packageRuntime : Runtime }
+    | WrongRuntime { package : PackageName, packageRuntimes : Array Runtime }
     | DependsOutside { package : PackageName, dependency : String }
 
 
@@ -77,7 +77,7 @@ type alias Refused =
     { importer : String
     , imported : String
     , package : PackageName
-    , packageRuntime : Runtime
+    , packageRuntimes : Array Runtime
     }
 
 
@@ -264,7 +264,7 @@ module of any of them is one `import` away (Dnene107).
 include :
     { fs : FileSystem.Permission
     , index : Index
-    , usable : Runtime -> Bool
+    , usable : Array Runtime -> Bool
     , rootModules : Dict String String
     , rootDeps : Array String
     , deps : Dict String Dependency
@@ -294,7 +294,7 @@ include config =
                                     inner
 
                                 Just { name = pkgName, entry } ->
-                                    if config.usable entry.outline.runtime then
+                                    if config.usable entry.outline.runtimes then
                                         { inner | usable = Array.pushLast pkgName inner.usable }
 
                                     else
@@ -304,7 +304,7 @@ include config =
                                                     { importer = importer
                                                     , imported = stdModule
                                                     , package = entry.outline.name
-                                                    , packageRuntime = entry.outline.runtime
+                                                    , packageRuntimes = entry.outline.runtimes
                                                     }
                                                     inner.refused
                                         }
@@ -322,7 +322,7 @@ include config =
             if config.everyUsable then
                 Dict.foldl
                     (\name entry acc ->
-                        if config.usable entry.outline.runtime then
+                        if config.usable entry.outline.runtimes then
                             Array.pushLast name acc
 
                         else
@@ -358,7 +358,7 @@ include config =
 {-| The standard packages a set of modules imports that its own modules and its
 listed dependencies do not provide.
 -}
-needs : Index -> (Runtime -> Bool) -> Dict String Dependency -> Array String -> Array String -> Array String -> Array String
+needs : Index -> (Array Runtime -> Bool) -> Dict String Dependency -> Array String -> Array String -> Array String -> Array String
 needs index usable deps ownModules listed sources =
     importedFrom index (provided deps ownModules listed) sources
         |> Array.mapAndKeepJust (\moduleName -> owner index usable moduleName |> Maybe.map .name)
@@ -368,7 +368,7 @@ needs index usable deps ownModules listed sources =
 {-| The standard package a module is imported from: the first that exposes it
 whose runtime fits, or if none fits, the first, for the build to refuse.
 -}
-owner : Index -> (Runtime -> Bool) -> String -> Maybe { name : String, entry : { path : Path, outline : Outline.PkgOutline } }
+owner : Index -> (Array Runtime -> Bool) -> String -> Maybe { name : String, entry : { path : Path, outline : Outline.PkgOutline } }
 owner index usable moduleName =
     let
         candidates =
@@ -380,7 +380,7 @@ owner index usable moduleName =
                             |> Maybe.map (\entry -> { name = name, entry = entry })
                     )
     in
-    when Array.findFirst (\c -> usable c.entry.outline.runtime) candidates is
+    when Array.findFirst (\c -> usable c.entry.outline.runtimes) candidates is
         Just { value = found } ->
             Just found
 
@@ -425,7 +425,7 @@ unique names =
 {-| Load each standard package named, and the standard packages it needs in
 turn, then give every package its standard dependencies.
 -}
-addAll : { fs : FileSystem.Permission, index : Index, usable : Runtime -> Bool, rootModules : Dict String String, rootDeps : Array String, deps : Dict String Dependency, everyUsable : Bool } -> { deps : Dict String Dependency, pending : Dict String (Array String) } -> Array String -> Task Error (Dict String Dependency)
+addAll : { fs : FileSystem.Permission, index : Index, usable : Array Runtime -> Bool, rootModules : Dict String String, rootDeps : Array String, deps : Dict String Dependency, everyUsable : Bool } -> { deps : Dict String Dependency, pending : Dict String (Array String) } -> Array String -> Task Error (Dict String Dependency)
 addAll config state names =
     when Array.popFirst names is
         Nothing ->
@@ -452,8 +452,8 @@ addAll config state names =
                         addAll config state rest
 
                     Just entry ->
-                        if not (config.usable entry.outline.runtime) then
-                            Task.fail (WrongRuntime { package = entry.outline.name, packageRuntime = entry.outline.runtime })
+                        if not (config.usable entry.outline.runtimes) then
+                            Task.fail (WrongRuntime { package = entry.outline.name, packageRuntimes = entry.outline.runtimes })
 
                         else
                             loadSources config.fs entry

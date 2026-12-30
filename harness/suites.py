@@ -298,11 +298,12 @@ SUITES = [
     # `@candidate`, and refused as a fraction, with no number, without an
     # annotation, before `@measure` and on a custom type. 573 since
     # m6-jvm.md §JV19: the runtimes `jvm`, `jdk` and `android`. 584 since
-    # m6-availability.md §AV4: `@targets(…)`.
+    # m6-availability.md §AV4: `@targets(…)`. 588 since its §AV8: a package's
+    # several runtimes.
     Suite(
         "compiler",
         "std/compiler/tests",
-        [Run("Main", {"passed": 584, "failed": 0})],
+        [Run("Main", {"passed": 588, "failed": 0})],
         beam=True,
         native=True,
     ),
