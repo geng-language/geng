@@ -109,8 +109,12 @@ passedCore fs given decoded =
                         else
                             []
                        )
+
+            -- what the target cannot reach goes before any pass reads it
+            front =
+                Link.dropBranches decoded.program.target (Array.map .core decoded.modules)
         in
-        when Pass.run names (Set.fromArray asked) decoded.program (Array.map .core decoded.modules) is
+        when Pass.run names (Set.fromArray asked) decoded.program front is
             Err why ->
                 Task.fail { what = "The Core passes stopped", why = why }
 
@@ -129,7 +133,7 @@ passedCore fs given decoded =
                             Task.fail { what = "The Core passes' Core did not go through the wire format", why = why }
 
                         Ok modules ->
-                            Task.succeed { program = decoded.program, modules = modules, front = Array.map .core decoded.modules, env = env }
+                            Task.succeed { program = decoded.program, modules = modules, front = front, env = env }
 
 
 homeKey : Core.ModuleName -> String

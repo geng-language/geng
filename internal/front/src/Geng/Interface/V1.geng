@@ -1399,6 +1399,7 @@ type Ctor
         , index : Basics.UInt32
         , arity : Basics.UInt32
         , arguments : Array.Array Type
+        , targets : Array.Array String.String
         , unknown_fields : Array.Array Protobuf.Unknown.Field
         }
 
@@ -1410,6 +1411,7 @@ defaultCtor =
         , index = 0
         , arity = 0
         , arguments = []
+        , targets = []
         , unknown_fields = []
         }
 
@@ -1433,6 +1435,9 @@ decodeCtor =
                     4 ->
                         Maybe.Just (Protobuf.Decode.repeated decodeType (\(Ctor m) -> m.arguments) (\v (Ctor m) -> Ctor { m | arguments = v }))
 
+                    5 ->
+                        Maybe.Just (Protobuf.Decode.repeated Protobuf.Decode.string (\(Ctor m) -> m.targets) (\v (Ctor m) -> Ctor { m | targets = v }))
+
                     _ ->
                         Maybe.Nothing
         , unknown = \u (Ctor m) -> Ctor { m | unknown_fields = Array.pushLast u m.unknown_fields }
@@ -1447,6 +1452,7 @@ encodeCtor =
             , Protobuf.Encode.field Protobuf.Encode.uint32 2 m.index
             , Protobuf.Encode.field Protobuf.Encode.uint32 3 m.arity
             , Protobuf.Encode.repeated encodeType 4 m.arguments
+            , Protobuf.Encode.repeated Protobuf.Encode.string 5 m.targets
             , Protobuf.Encode.unknown m.unknown_fields
             ]
         )

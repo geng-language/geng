@@ -1,0 +1,60 @@
+module Geng.Front.Report.Mark exposing (toReport)
+
+{-| A `@targets(…)` where one may not be (geng-lang `m6-availability.md`
+§AV4).
+
+@docs toReport
+
+-}
+
+import Geng.Front.Nitpick.Marks as Marks
+import Geng.Front.Report as Report
+import Geng.Front.Report.Code as Code
+import Geng.Front.Report.Doc as RD
+import Geng.Front.Target as Target exposing (Target)
+
+
+{-| -}
+toReport : Code.Source -> Marks.Error -> Report.Report
+toReport source { region, name, problem } =
+    let
+        report title before after =
+            { title = title
+            , region = region
+            , message = Code.toSnippet source region Nothing { before = RD.reflow before, after = RD.reflow after }
+            }
+    in
+    when problem is
+        Marks.InApplication ->
+            report "MARK IN AN APPLICATION"
+                ("`" ++ name ++ "` has a `@targets(…)`, and this is an application:")
+                "An application is built for one target, so there is nothing for a mark to leave out: the program is refused for what its `main` reaches, and for nothing else. Remove the mark."
+
+        Marks.NotExposed ->
+            report "MARK ON SOMETHING NOT EXPOSED"
+                ("`" ++ name ++ "` has a `@targets(…)`, and the package does not expose it:")
+                "A mark tells those who use a package where an export works. What a value that is not exposed works on is worked out from what it reaches, and needs no mark. Remove it, or expose the value."
+
+        Marks.EveryTarget targets ->
+            report "MARK LEAVES NOTHING OUT"
+                ("The `@targets(…)` of `" ++ name ++ "` names every target of the package:")
+                ("The package is for " ++ names targets ++ ", and an export with no mark works on all of a package's targets. Remove the mark.")
+
+        Marks.NotThePackages { extra, targets } ->
+            report "NOT A TARGET OF THE PACKAGE"
+                ("The `@targets(…)` of `" ++ name ++ "` names a target the package is not for:")
+                ("The package is for " ++ names targets ++ ", so nothing in it can be used on " ++ names extra ++ ". Name only targets the package has, or add to the `target` in its geng.toml.")
+
+
+names : Array Target -> String
+names targets =
+    when Array.popLast (Array.map Target.toString targets) is
+        Just { last, initial } ->
+            if Array.isEmpty initial then
+                last
+
+            else
+                String.join ", " initial ++ " and " ++ last
+
+        Nothing ->
+            "no target"

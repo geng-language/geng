@@ -410,7 +410,7 @@ def decode_message(
         if tag < previous:
             raise Invalid(f"byte {at}: {name} field {tag} is out of ascending order")
         want = schema.wire_of(f)
-        packed = f.label == "repeated" and f.is_scalar and want != "bytes"
+        packed = f.label == "repeated" and want != "bytes"
         if tag == previous and (f.label != "repeated" or packed):
             # A packed field is one run, so a second is a repetition too.
             raise Invalid(f"byte {at}: {name} field {tag} appears twice")
@@ -735,7 +735,7 @@ def encode_message(schema: Schema, name: str, value: dict) -> bytes:
     for f in msg.fields:  # the schema's order is the tag order, which is rule 1
         if f.name not in value:
             continue
-        if f.label == "repeated" and f.is_scalar and schema.wire_of(f) != "bytes":
+        if f.label == "repeated" and schema.wire_of(f) != "bytes":
             payload = b"".join(put_varint(n) for n in value[f.name])
             out += put_varint((f.tag << 3) | WIRE_CODES["bytes"])
             out += put_varint(len(payload)) + payload
@@ -879,6 +879,23 @@ def module_with_signatures(*sigs: bytes) -> bytes:
     return HEADER + strings(b"now") + type_var(1) + MODULE_NAME_EMPTY + b"".join(sigs)
 
 
+# Dnene262: `Target`'s codes, written out of their order on purpose: a mark's
+# targets are in the order of their names, which is not their codes'.
+TARGET_BEAM, TARGET_JS, TARGET_NATIVE, TARGET_JVM = 0, 1, 2, 4
+
+
+def available(*targets: int) -> bytes:
+    """One `Module.available` (tag 26) entry: the name `now`, and `targets`."""
+    body = bytes([0x08, 0x01]) + (bytes([0x12, len(targets)]) + bytes(targets) if targets else b"")
+    return bytes([0xD2, 0x01, len(body)]) + body
+
+
+def module_with_available(*entries: bytes, defs: bytes = BIND_NOW_ALONE) -> bytes:
+    """A module whose tables hold "now", the name `now` and one `TVar` type,
+    with `defs` and then `entries`."""
+    return HEADER + strings(b"now") + QUAL_NOW + type_var(1) + MODULE_NAME_EMPTY + defs + b"".join(entries)
+
+
 def valid_minimum() -> bytes:
     """The smallest well-formed Core file: a module with an empty name and none
     of the three tables, which is legal — a table with no entries is an absent
@@ -938,6 +955,8 @@ def valid_files() -> list[tuple[str, bytes]]:
         ("valid-signature", module_with_signatures(signature(named(PATH_ARG_0, PREDICATE_NOW, SOURCE_NOW)))),
         ("valid-signature-bare", module_with_signatures(signature(named(PATH_ARG_0)))),
         ("valid-typed", module_with_signatures(typed(SIG_BINDER), typed(SIG_BINDER_ROW_1))),
+        # Dnene262: a value marked `@targets(beam, js, jvm, native)`.
+        ("valid-available", module_with_available(available(TARGET_BEAM, TARGET_JS, TARGET_JVM, TARGET_NATIVE))),
     ]
 
 # Module.name whose `package` (tag 4) is string index 1, which needs a table to
@@ -1062,7 +1081,7 @@ MALFORMED: list[tuple[str, bytes, str, str]] = [
         BOTH,
     ),
     (
-        # Field 26, whose tag takes two bytes. It was field 15 until D196 gave
+        # Field 27, whose tag takes two bytes. It was field 15 until D196 gave
         # that tag to `Module.externs` (m1b-extern.md §H12), 16 until D545
         # gave that one to `Module.inline`, 17 until D630 gave that one to
         # `Module.aliases` (m3-embed.md §EM18), 18 until D824 gave that one
@@ -1072,11 +1091,12 @@ MALFORMED: list[tuple[str, bytes, str, str]] = [
         # TO23 gave that one to `Module.marks`, 22 until §WR11 gave that
         # one to `Module.candidates` (m4-refine-wrap.md), 23 until §LM13
         # gave that one to `Module.trusted` (m4-lemmas.md), 24 until §LM20
-        # gave that one to `Module.lemmas`, and 25 until §LM47 gave that one
-        # to `Module.proof_budgets`.
+        # gave that one to `Module.lemmas`, 25 until §LM47 gave that one to
+        # `Module.proof_budgets`, and 26 until Dnene262 gave that one to
+        # `Module.available` (m6-availability.md).
         "unknown-field",
-        HEADER + MODULE_NAME_EMPTY + bytes([0xD2, 0x01, 0x00]),
-        "unknown field 26",
+        HEADER + MODULE_NAME_EMPTY + bytes([0xDA, 0x01, 0x00]),
+        "unknown field 27",
         BOTH,
     ),
     (
@@ -1464,6 +1484,31 @@ MALFORMED: list[tuple[str, bytes, str, str]] = [
         CORE_ONLY,
     ),
     (
+        # Dnene262: a mark on a name the module does not declare.
+        "available-not-a-declaration",
+        module_with_available(available(TARGET_NATIVE), defs=b""),
+        "available names something this module does not declare",
+        CORE_ONLY,
+    ),
+    (
+        "available-nowhere",
+        module_with_available(available()),
+        "a mark names no target",
+        CORE_ONLY,
+    ),
+    (
+        "available-twice",
+        module_with_available(available(TARGET_NATIVE), available(TARGET_NATIVE)),
+        "available is not sorted by name, or has one twice",
+        CORE_ONLY,
+    ),
+    (
+        "available-targets-out-of-order",
+        module_with_available(available(TARGET_JS, TARGET_BEAM)),
+        "a mark's targets are not in the order of their names",
+        CORE_ONLY,
+    ),
+    (
         # D824: a name with no step in its path.
         "named-without-path",
         module_with_signatures(signature(named())),
@@ -1624,7 +1669,7 @@ GENG_SAYS = {
     "kind-says-program": "round-trip | { offset = 10, rule = UnknownField { number = 4, wireType = 2 } } | byte 10: UnknownField { number = 4, wireType = 2 }",
     "future-version": "header | header: SchemaVersion (8 : UInt64)",
     "non-minimal-varint": "header | header: VersionNotMinimal",
-    "unknown-field": "round-trip | { offset = 12, rule = UnknownField { number = 26, wireType = 2 } } | byte 12: UnknownField { number = 26, wireType = 2 }",
+    "unknown-field": "round-trip | { offset = 12, rule = UnknownField { number = 27, wireType = 2 } } | byte 12: UnknownField { number = 27, wireType = 2 }",
     "out-of-order": "re-encoding differs | { offset = 16, rule = NotCanonical (FieldOutOfOrder { after = 14, number = 10 }) } | byte 16: NotCanonical (FieldOutOfOrder { after = 14, number = 10 })",
     "repeated-singular": "re-encoding differs | { offset = 12, rule = NotCanonical (FieldRepeated 4) } | byte 12: NotCanonical (FieldRepeated 4)",
     "present-with-default": "re-encoding differs | { offset = 12, rule = NotCanonical (DefaultWritten 4) } | byte 12: NotCanonical (DefaultWritten 4)",
@@ -1678,6 +1723,11 @@ GENG_SAYS = {
     "valid-signature": ACCEPTED,
     "valid-signature-bare": ACCEPTED,
     "valid-typed": ACCEPTED,
+    "valid-available": ACCEPTED,
+    "available-not-a-declaration": f"{CANONICAL} | available[0]: AvailableNotADeclaration",
+    "available-nowhere": f"{CANONICAL} | available[0]: AvailableNowhere",
+    "available-twice": f"{CANONICAL} | available[1]: NotAscending",
+    "available-targets-out-of-order": f"{CANONICAL} | available[0].targets[1]: NotAscending",
     "typed-out-of-order": f"{CANONICAL} | typed[1]: NotAscending",
     "signature-names-nothing": f"{CANONICAL} | signatures[0]: SignatureNamesNothing",
     "signatures-together": f"{CANONICAL} | signatures[1]: NotAscending",
@@ -2117,7 +2167,12 @@ def main() -> int:
 
     # check 3
     bad = WORK / "malformed"
-    bad.mkdir(parents=True, exist_ok=True)
+    # Made again each run: the codecs read these files, and ones an earlier
+    # run left would hide that this one wrote none (m4-self-host.md §SH99).
+    shutil.rmtree(bad, ignore_errors=True)
+    bad.mkdir(parents=True)
+    for name, data, *_ in [*VALID, *VALID_PROGRAMS, *MALFORMED]:
+        (bad / f"{name}.corepb").write_bytes(data)
     # Files every reader must accept: the smallest Core file, one holding an
     # extern (D196), and one holding an extern with a Geng body beside its
     # binding (D222).

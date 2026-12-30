@@ -171,13 +171,13 @@ be64 n =
 
 
 {-| What of a dependency its fingerprint covers: its name and version, for a
-package its manifest's exposed modules and platform (Nothing for an
+package its manifest's exposed modules, platform and targets (Nothing for an
 application, which `build` refuses), its sources by module name, and the names
 of its direct dependencies, `core` among them for every package but `core`.
 -}
 type alias Package =
     { version : String
-    , manifest : Maybe { exposed : Array String, platform : String }
+    , manifest : Maybe { exposed : Array String, platform : String, targets : String }
     , sources : Dict String Bytes
     , dependencies : Array String
     }
@@ -221,7 +221,7 @@ ensure solution name done =
                                         listed =
                                             Array.foldl chars (word64 (UInt64.fromInt (Array.length exposed)) named) exposed
                                     in
-                                    chars manifest.platform listed
+                                    chars manifest.targets (chars manifest.platform listed)
 
                         sourced =
                             Dict.foldl (\moduleName source acc -> bytes source (chars moduleName acc)) manifested package.sources

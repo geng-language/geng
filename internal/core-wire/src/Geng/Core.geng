@@ -1,6 +1,7 @@
 module Geng.Core exposing
     ( Alias
     , Alt
+    , Available
     , Bind
     , Binder
     , ClassDecl
@@ -96,7 +97,7 @@ rewrites a program has no business maintaining them. `write` builds them from
 the content it is given, which is what makes a round trip through this model a
 test of D92–D94 rather than of a memcpy.
 
-@docs Module, Meant, ProofBudget, ModuleName, QualName, FileEntry, Span
+@docs Module, Meant, ProofBudget, Available, ModuleName, QualName, FileEntry, Span
 @docs Type, FieldType, Constraint
 @docs DataDecl, Ctor, Transparency, Alias, ClassDecl, MethodSig, Openness
 @docs InstanceDecl, MethodImpl, Origin, Main
@@ -500,6 +501,9 @@ type alias Ctor =
     -- `m4-refine-wrap.md` §WR62, Dgmk40), each at `[StepArg 0, StepField f
     -- .., StepElement]` or its key's: part of its contract
     , elements : Array Named
+    -- the targets its `@targets(…)` names, in the order `Target` has, none for
+    -- one with no mark (geng-lang `m6-availability.md` Dnene262)
+    , targets : Array Target
     }
 
 
@@ -629,6 +633,16 @@ type alias Module =
     , trusted : Array QualName
     , lemmas : Array QualName
     , proofBudgets : Array ProofBudget
+    , available : Array Available
+    }
+
+
+{-| Where a value works, as its `@targets(…)` says (geng-lang
+`m6-availability.md` Dnene262). A module's are sorted by name. The front reads
+them; no pass and no backend does. -}
+type alias Available =
+    { name : QualName
+    , targets : Array Target
     }
 
 

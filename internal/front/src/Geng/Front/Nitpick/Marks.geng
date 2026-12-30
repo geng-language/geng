@@ -1,0 +1,106 @@
+module Geng.Front.Nitpick.Marks exposing (Code, Error, Problem(..), application, check, exists)
+
+{-| Whether each `@targets(…)` of a module may be where it is (geng-lang
+`m6-availability.md` §AV4, Dnene262): on what a package exposes, and naming some
+of the package's targets and not all. Whether a value's mark is true is
+`Geng.Front.Reach.rule`'s to say, of the whole package.
+
+@docs check, Error, Problem
+
+@docs Code, application, exists
+
+-}
+
+import Geng.Front.Canonical as Can
+import Geng.Front.Target as Target exposing (Target)
+
+
+{-| What the module is part of: an application, which may mint any capability
+a package declares and can have no mark, or a package; whether the package
+exposes it; and the targets its code is for, an application's one and a
+package's declared or implied ones, none when they are not known. -}
+type alias Code =
+    { application : Bool
+    , exposed : Bool
+    , targets : Array Target
+    }
+
+
+{-| -}
+application : Target -> Code
+application target =
+    { application = True, exposed = False, targets = [ target ] }
+
+
+{-| Whether a value of the constructor can be made on one of the code's
+targets at least, which is when a `when` has to cover it (Dnene265). -}
+exists : Code -> Can.Ctor -> Bool
+exists code ctor =
+    Array.isEmpty ctor.targets
+        || Array.isEmpty code.targets
+        || Array.any (\t -> Array.member t code.targets) ctor.targets
+
+
+{-| -}
+type alias Error =
+    { region : Can.Region
+    , name : String
+    , problem : Problem
+    }
+
+
+{-| -}
+type Problem
+    = InApplication
+    | NotExposed
+    | EveryTarget (Array Target)
+    | NotThePackages { extra : Array Target, targets : Array Target }
+
+
+{-| -}
+check : Code -> Can.Module -> Array Error
+check code modul =
+    Array.mapAndKeepJust
+        (\mark -> problem code modul mark |> Maybe.map (\p -> { region = mark.region, name = mark.name, problem = p }))
+        modul.marks
+
+
+problem : Code -> Can.Module -> Can.Mark -> Maybe Problem
+problem code modul mark =
+    let
+        extra =
+            Array.keepIf (\t -> not (Array.member t code.targets)) mark.targets
+    in
+    if code.application then
+        Just InApplication
+
+    else if not (code.exposed && exposes modul mark) then
+        Just NotExposed
+
+    else if not (Array.isEmpty extra) && not (Array.isEmpty code.targets) then
+        Just (NotThePackages { extra = extra, targets = code.targets })
+
+    else if Array.length mark.targets == Array.length code.targets then
+        Just (EveryTarget code.targets)
+
+    else
+        Nothing
+
+
+exposes : Can.Module -> Can.Mark -> Bool
+exposes modul mark =
+    when modul.exports is
+        Can.ExportEverything _ ->
+            True
+
+        Can.Export exposed ->
+            if mark.ctor then
+                Array.any
+                    (\u ->
+                        Array.any (\c -> c.name == mark.name) u.value.alts
+                            && Array.any (\e -> e.key == u.key && e.value.value == Can.ExportUnionOpen) exposed
+                    )
+                    modul.unions
+
+            else
+                Array.any (\e -> e.key == mark.name && e.value.value == Can.ExportValue) exposed

@@ -476,6 +476,10 @@ dependencies too. `Debug` itself, in `core`, is the one module the check
 skips. `corpus/resolve/debug-in-dependency` and
 `corpus/refine/semver/debug-added` are the cases.*
 
+*`@targets(…)` (Dnene262, `m6-availability.md` §AV4.1), 2026-12-29: on an
+annotated value, before its other attributes, and on a constructor, before its
+name.*
+
 ## S9 · Still open
 
 Nothing here.

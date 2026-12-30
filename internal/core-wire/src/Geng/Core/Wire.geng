@@ -194,6 +194,12 @@ type Table
   - `ProofBudgetOutOfRange`: an entry of `proofBudgets` whose tests are not
     from 1 to 65536 (§LM47).
     Entries out of name order, or one named twice, are `NotAscending`.
+  - `AvailableNotADeclaration`: an entry of `available` whose name is neither a
+    binding in this module's `defs` nor one of its `externs` (geng-lang
+    `m6-availability.md` Dnene262).
+  - `AvailableNowhere`: an entry of `available` with no targets.
+    Entries, or a constructor's or an entry's targets, out of name order, or
+    one named twice, are `NotAscending`.
   - `AliasNotThisModule`: an entry of `aliases` named in another module (D630).
     Entries out of name order, or one named twice, are `NotAscending`.
   - `SignatureNamesNothing`: a `Signature` with no `named` (D824). Signatures
@@ -243,6 +249,8 @@ type Rule
     | LemmaNotABinding
     | ProofBudgetNotABinding
     | ProofBudgetOutOfRange UInt32
+    | AvailableNotADeclaration
+    | AvailableNowhere
     | AliasNotThisModule
     | SignatureNamesNothing
     | NamedWithoutPath
@@ -807,12 +815,13 @@ moduleBody ctx (V7.Module m) =
                                                                                                                                                                                                                                                 (\budgets ->
                                                                                                                                                                                                                                                     ascending "proofBudgets" ctx compare (Array.map (\(V7.ProofBudget b) -> b.name) m.proofBudgets)
                                                                                                                                                                                                                                                         |> Result.andThen (\_ -> each "proofBudgets" (\c b -> proofBudgetBinding name (Array.map (\d -> d.binder.name) defs) c b.name) ctx budgets)
-                                                                                                                                                                                                                                                        |> Result.map (\_ -> { candidates = candidates, trusted = trusted, lemmas = lemmas, proofBudgets = budgets })
+                                                                                                                                                                                                                                                        |> Result.andThen (\_ -> availables name (Array.map (\d -> d.binder.name) defs ++ Array.map (\e -> e.binder.name) externs) ctx m.available)
+                                                                                                                                                                                                                                                        |> Result.map (\available -> { candidates = candidates, trusted = trusted, lemmas = lemmas, proofBudgets = budgets, available = available })
                                                                                                                                                                                                                                                 )
                                                                                                                                                                                                                                     )
                                                                                                                                                                                                                         )
                                                                                                                                                                                                             )
-                                                                                                                                                                                                        |> Result.map (\found -> { inline = inline, aliases = aliases, signatures = signatures, typed = typed, measures = measures, marks = marks, candidates = found.candidates, trusted = found.trusted, lemmas = found.lemmas, proofBudgets = found.proofBudgets })
+                                                                                                                                                                                                        |> Result.map (\found -> { inline = inline, aliases = aliases, signatures = signatures, typed = typed, measures = measures, marks = marks, candidates = found.candidates, trusted = found.trusted, lemmas = found.lemmas, proofBudgets = found.proofBudgets, available = found.available })
                                                                                                                                                                                                 )
                                                                                                                                                                                     )
                                                                                                                                                                         )
@@ -841,6 +850,7 @@ moduleBody ctx (V7.Module m) =
                                                                                                                                         , trusted = kept.trusted
                                                                                                                                         , lemmas = kept.lemmas
                                                                                                                                         , proofBudgets = kept.proofBudgets
+                                                                                                                                        , available = kept.available
                                                                                                                                         }
                                                                                                                                     )
                                                                                                                         )
@@ -1119,8 +1129,9 @@ dataDecl ctx (V7.DataDecl d) =
                                                                                     string "doc" c k.doc
                                                                                         |> Result.andThen
                                                                                             (\doc ->
-                                                                                                each "elements" (ctorElement (Array.length fields)) c k.elements
-                                                                                                    |> Result.map (\elements -> { name = ctorName, tag = k.tag, fields = fields, refinement = refinement, doc = doc, elements = elements })
+                                                                                                Result.map2 (\elements targets -> { name = ctorName, tag = k.tag, fields = fields, refinement = refinement, doc = doc, elements = elements, targets = targets })
+                                                                                                    (each "elements" (ctorElement (Array.length fields)) c k.elements)
+                                                                                                    (targetsOf c k.targets)
                                                                                             )
                                                                                 )
                                                                     )
@@ -1307,6 +1318,65 @@ trustedBinding =
 lemmaBinding : Core.ModuleName -> Array String -> Ctx -> Core.QualName -> Result Failure {}
 lemmaBinding =
     bindingOrFail LemmaNotABinding
+
+
+{-| The `@targets` marks on values (geng-lang `m6-availability.md` Dnene262),
+`declared` the names of the module's bindings and externs. -}
+availables : Core.ModuleName -> Array String -> Ctx -> Array V7.Available -> Result Failure (Array Core.Available)
+availables home declared ctx entries =
+    each "available"
+        (\c (V7.Available a) ->
+            nameAt c a.name
+                |> Result.andThen
+                    (\name ->
+                        if name.home /= home || not (Array.member name.name declared) then
+                            fail c AvailableNotADeclaration
+
+                        else if Array.isEmpty a.targets then
+                            fail c AvailableNowhere
+
+                        else
+                            targetsOf c a.targets
+                                |> Result.map (\targets -> { name = name, targets = targets })
+                    )
+        )
+        ctx
+        entries
+        |> Result.andThen
+            (\found ->
+                ascending "available" ctx compare (Array.map (\(V7.Available a) -> a.name) entries)
+                    |> Result.map (\_ -> found)
+            )
+
+
+{-| The targets of a mark, in the order of their names. -}
+targetsOf : Ctx -> Array V7.Target -> Result Failure (Array Core.Target)
+targetsOf ctx targets =
+    each "targets" target ctx targets
+        |> Result.andThen
+            (\found ->
+                ascending "targets" ctx (\a b -> compare (targetRank a) (targetRank b)) found
+                    |> Result.map (\_ -> found)
+            )
+
+
+targetRank : Core.Target -> Int
+targetRank t =
+    when t is
+        Core.TargetBeam ->
+            0
+
+        Core.TargetJs ->
+            1
+
+        Core.TargetJvm ->
+            2
+
+        Core.TargetNative ->
+            3
+
+        Core.TargetWasm ->
+            4
 
 
 proofBudgetBinding : Core.ModuleName -> Array String -> Ctx -> Core.QualName -> Result Failure {}
@@ -2335,6 +2405,7 @@ seeModule m seen =
         |> (\s -> Array.foldl seeName s m.trusted)
         |> (\s -> Array.foldl seeName s m.lemmas)
         |> (\s -> Array.foldl (\b acc -> seeName b.name acc) s m.proofBudgets)
+        |> (\s -> Array.foldl (\a acc -> seeName a.name acc) s m.available)
         |> (\s -> Array.foldl seeExtern s m.externs)
 
 
@@ -2855,6 +2926,7 @@ toWire m =
                                                                                                                                             , trusted = emitted.promised.trusted
                                                                                                                                             , lemmas = emitted.promised.lemmas
                                                                                                                                             , proofBudgets = emitted.promised.proofBudgets
+                                                                                                                                            , available = emitted.promised.available
                                                                                                                                             , unknown_fields = []
                                                                                                                                             }
                                                                                                                                     )
@@ -2914,15 +2986,16 @@ emitChecked t m =
 
 
 type alias PromisedLists =
-    { trusted : Array UInt32, lemmas : Array UInt32, proofBudgets : Array V7.ProofBudget }
+    { trusted : Array UInt32, lemmas : Array UInt32, proofBudgets : Array V7.ProofBudget, available : Array V7.Available }
 
 
 emitPromised : Tables -> Core.Module -> Result String PromisedLists
 emitPromised t m =
-    Result.map3 (\trusted lemmas proofBudgets -> { trusted = trusted, lemmas = lemmas, proofBudgets = proofBudgets })
+    map4 (\trusted lemmas proofBudgets available -> { trusted = trusted, lemmas = lemmas, proofBudgets = proofBudgets, available = available })
         (allOk (nameIx t) m.trusted)
         (allOk (nameIx t) m.lemmas)
         (allOk (emitProofBudget t) m.proofBudgets)
+        (allOk (emitAvailable t) m.available)
 
 
 emitModuleName : Tables -> Core.ModuleName -> Result String V7.ModuleName
@@ -3140,7 +3213,7 @@ emitDataDecl t d =
         (allOk
             (\k ->
                 Result.map3
-                    (\name fields refinement -> \doc -> \elements -> V7.Ctor { name = name, tag = k.tag, fields = fields, refinement = refinement, doc = doc, elements = elements, unknown_fields = [] })
+                    (\name fields refinement -> \doc -> \elements -> V7.Ctor { name = name, tag = k.tag, fields = fields, refinement = refinement, doc = doc, elements = elements, targets = Array.map emitTarget k.targets, unknown_fields = [] })
                     (nameIx t k.name)
                     (allOk (typeIx t) k.fields)
                     (when k.refinement is
@@ -3299,6 +3372,31 @@ emitExpr t bases e =
 
 
 {-| TO23: a `meant` mark, its span absolute. -}
+emitAvailable : Tables -> Core.Available -> Result String V7.Available
+emitAvailable t a =
+    nameIx t a.name
+        |> Result.map (\name -> V7.Available { name = name, targets = Array.map emitTarget a.targets, unknown_fields = [] })
+
+
+emitTarget : Core.Target -> V7.Target
+emitTarget t =
+    when t is
+        Core.TargetBeam ->
+            V7.TargetBeam
+
+        Core.TargetJs ->
+            V7.TargetJs
+
+        Core.TargetNative ->
+            V7.TargetNative
+
+        Core.TargetWasm ->
+            V7.TargetWasm
+
+        Core.TargetJvm ->
+            V7.TargetJvm
+
+
 emitProofBudget : Tables -> Core.ProofBudget -> Result String V7.ProofBudget
 emitProofBudget t b =
     nameIx t b.name
@@ -3592,22 +3690,7 @@ programToWire p =
             Array.map
                 (\r -> V7.Root { package = r.package, module_ = r.module_, name = r.name, unknown_fields = [] })
                 p.roots
-        , target =
-            when p.target is
-                Core.TargetBeam ->
-                    V7.TargetBeam
-
-                Core.TargetJs ->
-                    V7.TargetJs
-
-                Core.TargetNative ->
-                    V7.TargetNative
-
-                Core.TargetWasm ->
-                    V7.TargetWasm
-
-                Core.TargetJvm ->
-                    V7.TargetJvm
+        , target = emitTarget p.target
         , mode =
             when p.mode is
                 Core.ModeDev ->

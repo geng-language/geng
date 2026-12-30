@@ -154,6 +154,8 @@ type Error
     | CandidateUsed { region : Can.Region, name : String }
     | TrustedPromisesNothing { region : Can.Region, name : String }
     | TrustedOutsideStandard { region : Can.Region, name : String }
+    | TargetUnknown { region : Can.Region, name : String }
+    | TargetTwice { region : Can.Region, name : String }
     | ProofBudgetOutOfRange { region : Can.Region, name : String, integer : String, integer2 : String }
     | LemmaNotUnit { region : Can.Region, name : String }
     | LemmaPromisesNothing { region : Can.Region, name : String }
@@ -374,6 +376,12 @@ show error =
 
         TrustedOutsideStandard x ->
             S.constructor "TrustedOutsideStandard" [ region x.region, S.utf8 x.name ]
+
+        TargetUnknown x ->
+            S.constructor "TargetUnknown" [ region x.region, S.utf8 x.name ]
+
+        TargetTwice x ->
+            S.constructor "TargetTwice" [ region x.region, S.utf8 x.name ]
 
         ProofBudgetOutOfRange x ->
             S.constructor "ProofBudgetOutOfRange" [ region x.region, S.utf8 x.name, CShow.integer x.integer, CShow.integer x.integer2 ]

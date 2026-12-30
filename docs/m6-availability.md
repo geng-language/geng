@@ -1,7 +1,8 @@
 # M6 · Leaving an export out on a target
 
-Status: **a design, agreed by Gilbert 2026-12-29. Step 1 of §AV10, the mark's
-syntax, is built (§AV4.1); nothing asks for a mark yet.** Written
+Status: **a design, agreed by Gilbert 2026-12-29. Steps 1 and 2 of §AV10 are
+built: the mark's syntax (§AV4.1), and the rule for programs and packages with
+what a `when` has to cover (§AV7.1).** Written
 2026-12-29 on nene, on the branch `jvm`. The direction was agreed the same day:
 an export is marked with the targets it works on, and a package may name more
 than one runtime. Dnene261 to Dnene265 are its decisions.
@@ -126,7 +127,7 @@ same programs, and what the design left open came out so:
 - **`geng generate ast` is version 2**: each declaration and variant has a
   `"targets"` (`generate-ast.md`).
 
-The front keeps the marks in `Src` only. Held by `reject/targets-misplaced` and
+Held by `reject/targets-misplaced` and
 `reject/targets-variant-attribute`, four values in `harness/reports/errors/syntax`,
 eleven tests in `std/compiler`'s suite, `Attributes/TargetsAttribute` in the
 formatter's, and the fuzzer's generator, which marks values, externs, primitives
@@ -204,6 +205,9 @@ not have. D320 looked at all of an application's modules.
 
 ## AV6 · What is printed
 
+As designed; what is printed now is in `harness/reports/refusals/mark-*.txt`, and
+§AV7.1 says where it differs.
+
 A program, with the shortest path from the root to the marked export, or to the
 extern when no mark is on the way:
 
@@ -247,14 +251,70 @@ least what the runtime implies (Dgmk48).
 Two things change for packages with no mark:
 
 - **What a package calls in others counts**, so the package over `crypto` in §AV3
-  is refused until it says `["js", "wasm"]`. Whether any package in this
-  repository or the siblings is one is to be measured first.
+  is refused until it says `["js", "wasm"]`. §AV7.1 has which were.
 - **An extern no export reaches no longer counts.**
 
 **In the cache**, a package's record has each module's externs and the modules it
 names. It would have each exposed value's targets, and each exposed marked
 constructor's, so a package is worked out from its dependencies' records without
 reading their Core. A program's check reads Core, which it has.
+
+### AV7.1 · The rule as built
+
+2026-12-29. The rule is `Geng.Front.Reach`: `program` for a build and `rule` for
+a package, both over Core as the front writes it. Where a mark may be is
+`Geng.Front.Nitpick.Marks`, checked with the module, so that error has a place in
+the source.
+
+- **A constructor's targets are in its interface and in Core** (`Ctor.targets`),
+  and a value's in Core alone (`Module.available`). No pass and no backend reads
+  either but `Core.Link.dropBranches`, which runs before the first pass.
+- **A package's record keeps what falls short**, `Package.shorts`: each value, or
+  marked constructor, that does not serve every target. For most packages that
+  is nothing. A package is worked out from those of its dependencies.
+- **A package's targets are part of what it was compiled from.** They are in its
+  fingerprint, and an application's target is in its key, since they decide what
+  a `when` has to cover. A record read from the cache is therefore of a package
+  that was accepted, and is not checked again; before, a `target` edited
+  afterwards needed that (D321).
+- **A path hides what the source does not say**: an instance is named and its
+  dictionary is not. Things that fall short are sorted by name, each once, with a
+  shortest path.
+- **A package's report keeps its two titles**, `TARGET NOT DECLARED` and `TARGET
+  DOES NOT MATCH THE EXPORTS`, rather than §AV6's one, since what `target` ought to
+  say is the other way out. Both now offer `@targets`, and when no target is served
+  by every export, only `@targets`. The third report is `MARK IS NOT TRUE`; the
+  rest of the wrong marks are `MARK IN AN APPLICATION`, `MARK ON SOMETHING NOT
+  EXPOSED`, `MARK LEAVES NOTHING OUT`, `NOT A TARGET OF THE PACKAGE`, `NO SUCH
+  TARGET` and `TARGET NAMED TWICE`.
+
+**What it refused that was accepted before.** Of the 43 packages in `std/` and
+`internal/`, none in `std/` and nine in `internal/`: those over `core-wire`, whose
+`internNode` has no `java` row. They now declare the four targets `core-wire`
+does. The row itself has to wait, since stage 0 does not know the language `java`;
+when a release that does is stage 0, the row goes in and the ten `target` lines
+come out. An `app` built before this step refuses those lines, so a checkout that
+moves over it builds once with `build_front_end.sh --stage0`. Sixteen
+packages outside this repository, puritty's, the saloon's, Oh No! Type!'s and the
+three in `vendor/`, are accepted as they are.
+
+**What it accepts that was refused before**: an application whose own function
+uses a module with no row for the target, when `main` does not reach it
+(`built-target-by-pattern`). Three cases of the corpus were that program,
+`reject/extern-target-gating` and its `-beam` and `-native`: they imported a
+module with an extern and never called it. They call it now.
+
+**What it costs**: under 0.1% of the samples, both of a warm build of a small
+program (4.1 s, nearly all of it clang) and of a build of `geng` itself (193 s
+under `perf`). When nothing in a program falls short of its target, reached or
+not, there is no walk at all.
+
+Held by eighteen projects in `harness/refusals.py`, of which six build;
+`reject/targets-unknown` and `reject/targets-named-twice`; and five files of
+`harness/wire.py`. A program that matches the marked constructor and names the
+marked function in that branch was run by hand on JavaScript, the BEAM, native and
+the JVM, with and without `--optimize`, and prints the same. A case in the corpus
+waits for `os`'s marks, since a case uses only standard packages.
 
 ## AV8 · More than one runtime
 

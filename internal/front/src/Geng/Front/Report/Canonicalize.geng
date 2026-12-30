@@ -963,6 +963,32 @@ toReport source err =
                     }
             }
 
+        E.TargetUnknown { region = region, name = name } ->
+            { title = "NO SUCH TARGET"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before = RD.reflow "This `@targets(…)` names something that is not a target:"
+                    , after = RD.reflow ("`" ++ name ++ "` is not one. The targets are beam, js, jvm, native and wasm.")
+                    }
+            }
+
+        E.TargetTwice { region = region, name = name } ->
+            { title = "TARGET NAMED TWICE"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before = RD.reflow "This `@targets(…)` names a target it already has:"
+                    , after = RD.reflow ("Remove the second `" ++ name ++ "`.")
+                    }
+            }
+
         E.ProofBudgetOutOfRange { region = region, name = name, integer = n, integer2 = most } ->
             { title = "PROOF BUDGET OUT OF RANGE"
             , region = region

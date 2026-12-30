@@ -1,15 +1,15 @@
 -- TARGET NOT DECLARED ---------------------------------------------------------
 
 The geng.toml of github.com/geng-language/docs-target-not-declared says its
-runtime is any, which builds for every target, and its externs serve js and
+runtime is any, which builds for every target, and what it exposes serves js and
 wasm.
 
     beam is not served by:
-        Clock: now (js)
+        Clock.now has rows for js
     jvm is not served by:
-        Clock: now (js)
+        Clock.now has rows for js
     native is not served by:
-        Clock: now (js)
+        Clock.now has rows for js
 
 Its JavaScript externs serve wasm as well as js: a WebAssembly build reaches its
 host through a JavaScript import object, and the src/Ext/*.js files are that
@@ -17,5 +17,6 @@ object. So they cover both.
 
 A reader of the manifest would take the package to build wherever its runtime
 does. Write target = ["js", "wasm"] under [platform], so that it says what the
-externs serve and has it checked.
+exports serve and has it checked. If only some of the exports fall short, put
+@targets above the type of each one instead, naming the targets it works on.
 

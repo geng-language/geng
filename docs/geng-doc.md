@@ -444,6 +444,10 @@ grain.
 
 ### DC13.1 · The rule is per module, and it is already in the compiler
 
+*No longer: since Dnene263 (`m6-availability.md` §AV5) a build is decided by the
+values it reaches. `docs.json` still has a module's targets as below until
+§AV10's step 4 gives each export its own.*
+
 F1 and D320 (`m1b-manifest.md` §MF9) decide a build's targets a module at a
 time. `Core.Target.reached` takes the modules a program names a value or a
 constructor of, then every module those name, and so on; `Generate.checkTarget`

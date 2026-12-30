@@ -1,4 +1,4 @@
-module Geng.Front.Canonicalize.Local exposing (Added, add)
+module Geng.Front.Canonicalize.Local exposing (Added, add, canonicalizeTargets)
 
 {-| `Canonicalize/Environment/Local.hs`: the module's own types, classes,
 values, operators and constructors, added to the environment its imports
@@ -7,11 +7,12 @@ made (geng-lang `m4-self-host.md` §SH40).
 The module's declarations come as `categorizeDecls` gives them, the last
 first, and they are walked in that order, as the Haskell walks them.
 
-@docs Added, add
+@docs Added, add, canonicalizeTargets
 
 -}
 
 import Dict exposing (Dict)
+import Geng.Core as Core
 import Geng.Front.Canonical as Can
 import Geng.Front.Canonicalize.Dups as Dups exposing (Dups)
 import Geng.Front.Canonicalize.Environment as Env exposing (Env)
@@ -20,6 +21,7 @@ import Geng.Front.Canonicalize.Type as Type
 import Geng.Front.Graph as Graph
 import Geng.Front.Result as R
 import Geng.Front.Src as Src
+import Geng.Front.Target as Target
 
 
 type alias Res w a =
@@ -634,18 +636,42 @@ canonicalizeCtor env index variant =
         R.throw (Error.CustomTypeTooManyParams { region = variant.name.region, name = variant.name.value, int = argLength })
 
     else
-        R.traverse (Type.canonicalizeVariantArg env) variant.args
+        R.map2 (\canonical targets -> { canonical = canonical, targets = targets })
+            (R.traverse (Type.canonicalizeVariantArg env) variant.args)
+            (canonicalizeTargets variant.targets)
             |> R.map
-                (\canonical ->
+                (\{ canonical, targets } ->
                     let
                         ctipes =
                             Array.map .type_ canonical
                     in
-                    { ctor = { region = variant.name.region, value = { name = variant.name.value, index = index, arity = Array.length ctipes, args = ctipes } }
+                    { ctor = { region = variant.name.region, value = { name = variant.name.value, index = index, arity = Array.length ctipes, args = ctipes, targets = targets } }
                     , refinement = Array.mapAndKeepJust .refinement canonical |> Array.first
                     , elements = Array.mapAndFlatten .elements canonical
                     }
                 )
+
+
+{-| The targets a `@targets(…)` names, in the order their names sort in, or
+the name that is not one or is there twice (geng-lang `m6-availability.md`
+Dnene262). None for no mark. -}
+canonicalizeTargets : Array (Can.Located String) -> Res w (Array Core.Target)
+canonicalizeTargets names =
+    let
+        check i name =
+            when Target.fromString name.value is
+                Nothing ->
+                    R.throw (Error.TargetUnknown { region = name.region, name = name.value })
+
+                Just target ->
+                    if Array.any (\n -> n.value == name.value) (Array.takeFirst i names) then
+                        R.throw (Error.TargetTwice { region = name.region, name = name.value })
+
+                    else
+                        R.ok target
+    in
+    R.traverse (\entry -> check entry.index entry.value) (Array.indexedMap (\i n -> { index = i, value = n }) names)
+        |> R.map (\_ -> Target.fromNames (Array.map .value names))
 
 
 toOpts : Array Src.UnionVariant -> Can.CtorOpts

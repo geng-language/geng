@@ -118,9 +118,9 @@ dependencyOutline =
 
                 else
                     D.map5
-                        (\name version platform modules deps ->
+                        (\name version { platform, targets } modules deps ->
                             { version = version
-                            , manifest = Just { exposed = modules, platform = platform }
+                            , manifest = Just { exposed = modules, platform = platform, targets = targets }
                             , sources = Dict.empty
                             , dependencies =
                                 if name == "core" || Array.member "core" deps then
@@ -132,7 +132,7 @@ dependencyOutline =
                         )
                         (D.field "name" D.string)
                         (D.field "version" D.string)
-                        (D.field "platform" D.string)
+                        (D.map2 (\platform targets -> { platform = platform, targets = targets }) (D.field "platform" D.string) targetKey)
                         (D.field "exposed-modules" exposedModules)
                         (D.field "dependencies" (D.dict D.value |> D.map Dict.keys))
             )
@@ -190,6 +190,13 @@ project { cache } c ifaces =
             c.entryPoints
     , wholeProject = c.kind /= "docs" && c.outline.target == Core.TargetBeam
     , exposed = exposes c
+    , exposes = c.outline.exposed
+    , targets =
+        if c.outline.application then
+            [ c.outline.target ]
+
+        else
+            Target.asked c.outline.targets
     , docs =
         if c.kind == "docs" then
             Build.DocsNeeded
@@ -346,7 +353,7 @@ outline =
                             , exposed = []
                             , targets = Target.Declared []
                             , target = Target.fromString target |> Maybe.withDefault Core.TargetJs
-                            , key = String.join "\n" ([ "application", platform ] ++ dirs)
+                            , key = String.join "\n" ([ "application", platform, target ] ++ dirs)
                             }
                         )
                         (D.field "platform" D.string)
@@ -371,14 +378,20 @@ outline =
                         (D.field "platform" D.string)
                         (D.field "exposed-modules" exposedModules)
                         (D.field "dependencies" (D.dict D.value |> D.map Dict.keys))
-                        (D.oneOf
-                            [ D.field "target" D.value |> D.map (\v -> "target " ++ Json.Encode.encode 0 v)
-                            , D.field "runtime-targets" (D.array D.string) |> D.map (\ts -> "runtime " ++ String.join " " ts)
-                            , D.succeed ""
-                            ]
-                        )
+                        targetKey
                         |> D.andThen (\o -> D.map (\held -> { o | targets = held }) rule)
             )
+
+
+{-| What a package's outline says of its targets, as text for a key: its code
+is compiled for them (geng-lang `m6-availability.md` Dnene265). -}
+targetKey : D.Decoder String
+targetKey =
+    D.oneOf
+        [ D.field "target" D.value |> D.map (\v -> "target " ++ Json.Encode.encode 0 v)
+        , D.field "runtime-targets" (D.array D.string) |> D.map (\ts -> "runtime " ++ String.join " " ts)
+        , D.succeed ""
+        ]
 
 
 withCore : String -> Array String -> Array String

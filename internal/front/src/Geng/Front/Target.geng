@@ -3,9 +3,11 @@ module Geng.Front.Target exposing
     , Refusal
     , Rule(..)
     , Target
+    , asked
     , drift
     , everything
     , externsOf
+    , fromNames
     , fromString
     , homes
     , language
@@ -25,11 +27,11 @@ order their names sort in. A module is asked by its externs alone
 (`Extern`), which a dependency's record in the cache keeps, so that a
 package read from the cache is held to its rule without reading its Core.
 
-@docs Target, everything, toString, fromString, language
+@docs Target, everything, toString, fromString, fromNames, language
 
 @docs Extern, externsOf, served, Refusal, refusals, homes, reached, reachedBy
 
-@docs Rule, drift
+@docs Rule, asked, drift
 
 -}
 
@@ -74,6 +76,12 @@ fromString : String -> Maybe Target
 fromString name =
     Array.findFirst (\target -> toString target == name) everything
         |> Maybe.map .value
+
+
+{-| Those of the names that are targets, in `everything`'s order. -}
+fromNames : Array String -> Array Target
+fromNames names =
+    Array.keepIf (\target -> Array.member (toString target) names) everything
 
 
 {-| The language a target's backend reads externs in. -}
@@ -263,6 +271,17 @@ least what the package's runtime implies. -}
 type Rule
     = Declared (Array Target)
     | Implied { runtime : String, targets : Array Target }
+
+
+{-| The targets a rule asks for. -}
+asked : Rule -> Array Target
+asked held =
+    when held is
+        Declared targets ->
+            targets
+
+        Implied { targets } ->
+            targets
 
 
 {-| What is wrong with a package's targets, if anything: what its externs

@@ -7,8 +7,10 @@ module Geng.Core.Link exposing
     , chooseExterns
     , compareQual
     , complete
+    , dropBranches
     , homeKey
     , key
+    , keyOf
     , kids
     , link
     , linkOrder
@@ -360,6 +362,149 @@ name is both, which is what `link` expects.
 chooseExterns : Core.ExternLanguage -> Bool -> Array Core.Module -> Array Core.Module
 chooseExterns language bodies modules =
     Array.map (chooseIn language bodies) modules
+
+
+{-| The modules with each branch that cannot be reached on the target gone: one
+whose pattern names a constructor with a `@targets(…)` that leaves the target
+out, since nothing a program is accepted with builds one there (geng-lang
+`m6-availability.md` §AV5.2). What the branch reaches may have no row on the
+target, so it goes before the link. A `case` left with no branch cannot be
+reached itself. Modules with no such constructor are as they were.
+-}
+dropBranches : Core.Target -> Array Core.Module -> Array Core.Module
+dropBranches target modules =
+    let
+        absent =
+            Array.foldl
+                (\m acc ->
+                    Array.foldl
+                        (\d inner ->
+                            Array.foldl
+                                (\c set ->
+                                    if Array.isEmpty c.targets || Array.any (\t -> t == target) c.targets then
+                                        set
+
+                                    else
+                                        Set.set (key c.name) set
+                                )
+                                inner
+                                d.ctors
+                        )
+                        acc
+                        m.dataDecls
+                )
+                Set.empty
+                modules
+
+        bind b =
+            { b | value = dropIn absent b.value }
+    in
+    if Set.isEmpty absent then
+        modules
+
+    else
+        Array.map (\m -> { m | defs = Array.map bind m.defs }) modules
+
+
+dropIn : Set Key -> Core.Expr -> Core.Expr
+dropIn absent e =
+    let
+        go =
+            dropIn absent
+
+        binds =
+            Array.map (\b -> { b | value = go b.value })
+
+        fields =
+            Array.map (\f -> { f | value = go f.value })
+    in
+    when e.node is
+        Core.ECase c ->
+            let
+                alts =
+                    Array.keepIf (\alt -> not (matches absent alt.pattern)) c.alts
+                        |> Array.map (\alt -> { alt | body = go alt.body })
+            in
+            when { alts = alts, fallback = c.fallback } is
+                { alts = [], fallback = Nothing } ->
+                    { e | node = Core.ECrash Core.Unreachable }
+
+                _ ->
+                    { e | node = Core.ECase { scrutinee = go c.scrutinee, alts = alts, fallback = Maybe.map go c.fallback } }
+
+        Core.ELam l ->
+            { e | node = Core.ELam { l | body = go l.body } }
+
+        Core.EApp a ->
+            { e | node = Core.EApp { a | fn = go a.fn, args = Array.map go a.args } }
+
+        Core.ELet l ->
+            { e | node = Core.ELet { l | binds = binds l.binds, body = go l.body } }
+
+        Core.ELetRec l ->
+            { e | node = Core.ELetRec { l | binds = binds l.binds, body = go l.body } }
+
+        Core.EJoin j ->
+            { e | node = Core.EJoin { j | binds = binds j.binds, body = go j.body } }
+
+        Core.EJump j ->
+            { e | node = Core.EJump { j | args = Array.map go j.args } }
+
+        Core.ECtor c ->
+            { e | node = Core.ECtor { c | args = Array.map go c.args } }
+
+        Core.ERecord r ->
+            { e | node = Core.ERecord { r | fields = fields r.fields } }
+
+        Core.EUpdate u ->
+            { e | node = Core.EUpdate { u | base = go u.base, fields = fields u.fields } }
+
+        Core.EAccess a ->
+            { e | node = Core.EAccess { a | base = go a.base } }
+
+        Core.EArray a ->
+            { e | node = Core.EArray { a | items = Array.map go a.items } }
+
+        Core.EPrim p ->
+            { e | node = Core.EPrim { p | args = Array.map go p.args } }
+
+        Core.ETyLam l ->
+            { e | node = Core.ETyLam { l | body = go l.body } }
+
+        Core.ETyApp a ->
+            { e | node = Core.ETyApp { a | fn = go a.fn } }
+
+        Core.EWitLam l ->
+            { e | node = Core.EWitLam { l | body = go l.body } }
+
+        Core.EWitApp a ->
+            { e | node = Core.EWitApp { a | fn = go a.fn, args = Array.map go a.args } }
+
+        Core.ECrash (Core.Todo t) ->
+            { e | node = Core.ECrash (Core.Todo { t | message = go t.message }) }
+
+        _ ->
+            e
+
+
+{-| Whether a pattern matches a value of one of the constructors. -}
+matches : Set Key -> Core.Pattern -> Bool
+matches absent pattern =
+    when pattern is
+        Core.PCtor c ->
+            Set.member (key c.name) absent || Array.any (matches absent) c.args
+
+        Core.PRecord r ->
+            Array.any (\f -> matches absent f.pattern) r.fields
+
+        Core.PArray a ->
+            Array.any (matches absent) a.items
+
+        Core.PAs a ->
+            matches absent a.pattern
+
+        _ ->
+            False
 
 
 {-| `Core/Pretty.hs` spells them this way. `Geng.Core` derives no `Eq`, and an

@@ -46,6 +46,7 @@ module_ opts m =
         , section "trusted" (Array.map qual m.trusted)
         , section "lemmas" (Array.map qual m.lemmas)
         , section "proof budgets" (Array.map (\b -> qual b.name ++ " " ++ String.fromInt b.tests) m.proofBudgets)
+        , section "available" (Array.map (\a -> qual a.name ++ " on " ++ targets a.targets) m.available)
         , section "meant" (Array.map (\mt -> qual mt.reason ++ " at " ++ span_ mt.span) m.marks)
         , section "aliases" (Array.map (alias opts) m.aliases)
         , section "files" (Array.map (\f -> String.fromUInt32 f.id ++ " " ++ f.name.module_) (Array.sortBy (\f -> UInt32.toInt f.id) m.files))
@@ -246,6 +247,31 @@ dataDecl opts d =
         ]
 
 
+targets : Array Core.Target -> String
+targets names =
+    String.join ", "
+        (Array.map
+            (\t ->
+                when t is
+                    Core.TargetBeam ->
+                        "beam"
+
+                    Core.TargetJs ->
+                        "js"
+
+                    Core.TargetNative ->
+                        "native"
+
+                    Core.TargetWasm ->
+                        "wasm"
+
+                    Core.TargetJvm ->
+                        "jvm"
+            )
+            names
+        )
+
+
 ctor : Options -> Core.Ctor -> String
 ctor opts c =
     let
@@ -287,6 +313,12 @@ ctor opts c =
         ++ " "
         ++ qual c.name
         ++ String.join "" (Array.map (\t -> " " ++ atomicType opts t) c.fields)
+        ++ (if Array.isEmpty c.targets then
+                ""
+
+            else
+                "  @targets(" ++ targets c.targets ++ ")"
+           )
         ++ (if c.doc == "" then
                 ""
 

@@ -30,6 +30,7 @@ module Geng.Front.Canonical exposing
     , InstanceHead
     , InstanceKey
     , Located
+    , Mark
     , Meant
     , Module
     , ModuleName
@@ -58,9 +59,11 @@ the order of its keys, as `Data.Map` keeps it.
 An `Integer` is its decimal text, since an `Int` is 32 bits; a primitive is
 its constructor's name in `Core.Prim`.
 
-@docs Module, ModuleName, Region, Position, Located, Exports, Export, Docs, DocComment, Decls, Def, Expr, Expr_, CaseBranch, FieldUpdate, ExternImpl, ExternLanguage, ExternBody, Refinement, RefinementStep, Enclosing, Pattern, Pattern_, PatternRecordField, PatternCtorArg, Annotation, FreeVars, Class, Type, AliasType, FieldType, Union, Ctor, CtorOpts, Alias, AliasRefinement, FieldElement, ClassDecl, InstanceKey, InstanceHead, Instance, Origin, Binop, Associativity, OpTarget, Meant, at, unnumbered
+@docs Module, ModuleName, Region, Position, Located, Exports, Export, Docs, DocComment, Decls, Def, Expr, Expr_, CaseBranch, FieldUpdate, ExternImpl, ExternLanguage, ExternBody, Refinement, RefinementStep, Enclosing, Pattern, Pattern_, PatternRecordField, PatternCtorArg, Annotation, FreeVars, Class, Type, AliasType, FieldType, Union, Ctor, CtorOpts, Mark, Alias, AliasRefinement, FieldElement, ClassDecl, InstanceKey, InstanceHead, Instance, Origin, Binop, Associativity, OpTarget, Meant, at, unnumbered
 
 -}
+
+import Geng.Core as Core
 
 
 {-| `ModuleName.Canonical`.
@@ -117,6 +120,18 @@ type alias Module =
     , trusted : Array String
     , lemmas : Array String
     , proofBudgets : Array { key : String, value : Int }
+    , marks : Array Mark
+    }
+
+
+{-| A `@targets(…)` as written, on a value or on a constructor (geng-lang
+`m6-availability.md` Dnene262). `targets` are in the order `Core.Target` has.
+-}
+type alias Mark =
+    { region : Region
+    , name : String
+    , ctor : Bool
+    , targets : Array Core.Target
     }
 
 
@@ -397,6 +412,7 @@ type alias Ctor =
     , index : Int
     , arity : Int
     , args : Array Type
+    , targets : Array Core.Target
     }
 
 

@@ -336,7 +336,7 @@ build work need version =
                     Task.await (FrontWork.dumpErrors work project.package outcome.errors) <| \_ ->
                     Task.await (FrontWork.dumpCompiled work [ { package = project.package, modules = FrontWork.freshModules outcome } ]) <| \_ ->
                     Task.await (FrontWork.ownModules io project outcome) <| \own ->
-                        Package.built { root = c.projectPath, rule = c.outline.targets, cores = Array.map .core own } project outcome
+                        Package.built { root = c.projectPath, rule = c.outline.targets, cores = Array.map .core own, known = Dependencies.shorts dependencies } project outcome
                             |> Result.map (\built -> { built = built, dependencies = dependencies, prints = prints, own = own, count = FrontWork.compiledIn outcome })
                             |> Task.succeed
 

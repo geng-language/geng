@@ -67,6 +67,20 @@ message Local {
 // interface, a kernel module not among them.
 message Package {
   repeated Module modules = 1;
+  // What of it falls short of every target: each value that does, exposed or
+  // not, and each constructor with a `@targets(…)`, so that a package over it
+  // is held to its own targets without its Core (geng-lang
+  // `m6-availability.md` §AV7).
+  repeated Short shorts = 2;
+}
+
+// A value or a constructor of the package, and the targets it works on, by
+// name as `geng.toml` has them.
+message Short {
+  string module = 1;
+  string name = 2;
+  bool constructor = 3;
+  repeated string targets = 4;
 }
 
 message Module {

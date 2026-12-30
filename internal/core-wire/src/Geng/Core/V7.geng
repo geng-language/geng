@@ -3,6 +3,7 @@ module Geng.Core.V7 exposing
     , Alias(..)
     , Alt(..)
     , App(..)
+    , Available(..)
     , Bind(..)
     , Binder(..)
     , Binds(..)
@@ -72,6 +73,7 @@ module Geng.Core.V7 exposing
     , decodeAlias
     , decodeAlt
     , decodeApp
+    , decodeAvailable
     , decodeBind
     , decodeBinder
     , decodeBinds
@@ -137,6 +139,7 @@ module Geng.Core.V7 exposing
     , defaultAlias
     , defaultAlt
     , defaultApp
+    , defaultAvailable
     , defaultBind
     , defaultBinder
     , defaultBinds
@@ -193,6 +196,7 @@ module Geng.Core.V7 exposing
     , encodeAlias
     , encodeAlt
     , encodeApp
+    , encodeAvailable
     , encodeBind
     , encodeBinder
     , encodeBinds
@@ -1366,6 +1370,7 @@ type Ctor
         , refinement : Maybe.Maybe Named
         , doc : Basics.UInt32
         , elements : Array.Array Named
+        , targets : Array.Array Target
         , unknown_fields : Array.Array Protobuf.Unknown.Field
         }
 
@@ -1379,6 +1384,7 @@ defaultCtor =
         , refinement = Maybe.Nothing
         , doc = 0
         , elements = []
+        , targets = []
         , unknown_fields = []
         }
 
@@ -1408,6 +1414,9 @@ decodeCtor =
                     6 ->
                         Maybe.Just (Protobuf.Decode.repeated decodeNamed (\(Ctor m) -> m.elements) (\v (Ctor m) -> Ctor { m | elements = v }))
 
+                    7 ->
+                        Maybe.Just (Protobuf.Decode.repeated decodeTarget (\(Ctor m) -> m.targets) (\v (Ctor m) -> Ctor { m | targets = v }))
+
                     _ ->
                         Maybe.Nothing
         , unknown = \u (Ctor m) -> Ctor { m | unknown_fields = Array.pushLast u m.unknown_fields }
@@ -1424,6 +1433,7 @@ encodeCtor =
             , Protobuf.Encode.optional encodeNamed 4 m.refinement
             , Protobuf.Encode.field Protobuf.Encode.uint32 5 m.doc
             , Protobuf.Encode.repeated encodeNamed 6 m.elements
+            , Protobuf.Encode.repeated encodeTarget 7 m.targets
             , Protobuf.Encode.unknown m.unknown_fields
             ]
         )
@@ -1666,6 +1676,7 @@ type Module
         , trusted : Array.Array Basics.UInt32
         , lemmas : Array.Array Basics.UInt32
         , proofBudgets : Array.Array ProofBudget
+        , available : Array.Array Available
         , unknown_fields : Array.Array Protobuf.Unknown.Field
         }
 
@@ -1696,6 +1707,7 @@ defaultModule =
         , trusted = []
         , lemmas = []
         , proofBudgets = []
+        , available = []
         , unknown_fields = []
         }
 
@@ -1776,6 +1788,9 @@ decodeModule =
                     25 ->
                         Maybe.Just (Protobuf.Decode.repeated decodeProofBudget (\(Module m) -> m.proofBudgets) (\v (Module m) -> Module { m | proofBudgets = v }))
 
+                    26 ->
+                        Maybe.Just (Protobuf.Decode.repeated decodeAvailable (\(Module m) -> m.available) (\v (Module m) -> Module { m | available = v }))
+
                     _ ->
                         Maybe.Nothing
         , unknown = \u (Module m) -> Module { m | unknown_fields = Array.pushLast u m.unknown_fields }
@@ -1809,6 +1824,54 @@ encodeModule =
             , Protobuf.Encode.repeated Protobuf.Encode.uint32 23 m.trusted
             , Protobuf.Encode.repeated Protobuf.Encode.uint32 24 m.lemmas
             , Protobuf.Encode.repeated encodeProofBudget 25 m.proofBudgets
+            , Protobuf.Encode.repeated encodeAvailable 26 m.available
+            , Protobuf.Encode.unknown m.unknown_fields
+            ]
+        )
+
+
+type Available
+    = Available
+        { name : Basics.UInt32
+        , targets : Array.Array Target
+        , unknown_fields : Array.Array Protobuf.Unknown.Field
+        }
+
+
+defaultAvailable : Available
+defaultAvailable =
+    Available
+        { name = 0
+        , targets = []
+        , unknown_fields = []
+        }
+
+
+decodeAvailable : Protobuf.Decode.Decoder Available
+decodeAvailable =
+    Protobuf.Decode.message
+        { default = defaultAvailable
+        , field =
+            \number ->
+                when number is
+                    1 ->
+                        Maybe.Just (Protobuf.Decode.field Protobuf.Decode.uint32 (\v (Available m) -> Available { m | name = v }))
+
+                    2 ->
+                        Maybe.Just (Protobuf.Decode.repeated decodeTarget (\(Available m) -> m.targets) (\v (Available m) -> Available { m | targets = v }))
+
+                    _ ->
+                        Maybe.Nothing
+        , unknown = \u (Available m) -> Available { m | unknown_fields = Array.pushLast u m.unknown_fields }
+        }
+
+
+encodeAvailable : Protobuf.Encode.Encoder Available
+encodeAvailable =
+    Protobuf.Encode.message
+        (\(Available m) ->
+            [ Protobuf.Encode.field Protobuf.Encode.uint32 1 m.name
+            , Protobuf.Encode.repeated encodeTarget 2 m.targets
             , Protobuf.Encode.unknown m.unknown_fields
             ]
         )

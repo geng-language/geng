@@ -11,6 +11,7 @@ reaches (geng-lang `m4-self-host.md` §SH44, D694).
 import Dict exposing (Dict)
 import Geng.Front.Canonical as Can
 import Geng.Front.Literal as Literal
+import Geng.Front.Nitpick.Marks exposing (Code, exists)
 import Set exposing (Set)
 
 
@@ -35,8 +36,8 @@ type Literal
     | Int String
 
 
-simplify : Can.Pattern -> Pattern
-simplify p =
+simplify : Code -> Can.Pattern -> Pattern
+simplify code p =
     when p.value is
         Can.PAnything ->
             Anything
@@ -45,16 +46,16 @@ simplify p =
             Anything
 
         Can.PRecord fields ->
-            Record (Array.foldl (\f acc -> Dict.set f.value.field (simplify f.value.pattern) acc) Dict.empty fields)
+            Record (Array.foldl (\f acc -> Dict.set f.value.field (simplify code f.value.pattern) acc) Dict.empty fields)
 
         Can.PCtor x ->
-            Ctor { union = x.union, name = x.name, args = Array.map (\a -> simplify a.arg) x.args }
+            Ctor { union = possible code x.union, name = x.name, args = Array.map (\a -> simplify code a.arg) x.args }
 
         Can.PArray entries ->
-            Array (Array.map simplify entries)
+            Array (Array.map (simplify code) entries)
 
         Can.PAlias x ->
-            simplify x.pattern
+            simplify code x.pattern
 
         Can.PInt n ->
             Literal (Int n)
@@ -76,6 +77,18 @@ simplify p =
                         "False"
                 , args = []
                 }
+
+
+{-| A union with only the constructors there can be a value of among its
+`alts`. `numAlts` counts them all still, which is what says whether a `_` is
+left with nothing to match. -}
+possible : Code -> Can.Union -> Can.Union
+possible code union =
+    if Array.all (exists code) union.alts then
+        union
+
+    else
+        { union | alts = Array.keepIf (exists code) union.alts }
 
 
 {-| What two literals are compared by: the kind and the text it spells,
@@ -119,98 +132,100 @@ type Context
 
 
 {-| Every definition's patterns, the errors in the order the Haskell's list
-holds them.
+holds them. `code` says which constructors there can be a value of: one there
+is none of on any of the code's targets need not be covered, and a branch or a
+`_` for it is never redundant (geng-lang `m6-availability.md` Dnene265).
 -}
-check : Can.Module -> Array Error
-check modul =
-    checkDecls modul.decls []
+check : Code -> Can.Module -> Array Error
+check code modul =
+    checkDecls code modul.decls []
 
 
-checkDecls : Can.Decls -> Array Error -> Array Error
-checkDecls decls errors =
+checkDecls : Code -> Can.Decls -> Array Error -> Array Error
+checkDecls code decls errors =
     when decls is
         Can.Declare x ->
-            checkDef x.def (checkDecls x.rest errors)
+            checkDef code x.def (checkDecls code x.rest errors)
 
         Can.DeclareRec x ->
-            checkDef x.def (Array.foldr checkDef (checkDecls x.rest errors) x.defs)
+            checkDef code x.def (Array.foldr (checkDef code) (checkDecls code x.rest errors) x.defs)
 
         Can.SaveTheEnvironment ->
             errors
 
 
-checkDef : Can.Def -> Array Error -> Array Error
-checkDef d errors =
+checkDef : Code -> Can.Def -> Array Error -> Array Error
+checkDef code d errors =
     when d is
         Can.Def x ->
-            Array.foldr checkArg (checkExpr x.body errors) x.patterns
+            Array.foldr (checkArg code) (checkExpr code x.body errors) x.patterns
 
         Can.TypedDef x ->
-            Array.foldr (\a acc -> checkArg a.pattern acc) (checkExpr x.body errors) x.args
+            Array.foldr (\a acc -> checkArg code a.pattern acc) (checkExpr code x.body errors) x.args
 
 
-checkArg : Can.Pattern -> Array Error -> Array Error
-checkArg p errors =
-    checkPatterns p.region BadArg [ p ] errors
+checkArg : Code -> Can.Pattern -> Array Error -> Array Error
+checkArg code p errors =
+    checkPatterns code p.region BadArg [ p ] errors
 
 
-checkExpr : Can.Expr -> Array Error -> Array Error
-checkExpr e errors =
+checkExpr : Code -> Can.Expr -> Array Error -> Array Error
+checkExpr code e errors =
     when e.value is
         Can.Array entries ->
-            Array.foldr checkExpr errors entries
+            Array.foldr (checkExpr code) errors entries
 
         Can.Negate inner ->
-            checkExpr inner errors
+            checkExpr code inner errors
 
         Can.Annotated x ->
-            checkExpr x.expr errors
+            checkExpr code x.expr errors
 
         Can.Binop x ->
-            checkExpr x.left (checkExpr x.right errors)
+            checkExpr code x.left (checkExpr code x.right errors)
 
         Can.Lambda x ->
-            Array.foldr checkArg (checkExpr x.body errors) x.patterns
+            Array.foldr (checkArg code) (checkExpr code x.body errors) x.patterns
 
         Can.Call x ->
-            checkExpr x.function (Array.foldr checkExpr errors x.args)
+            checkExpr code x.function (Array.foldr (checkExpr code) errors x.args)
 
         Can.If x ->
-            Array.foldr (\b acc -> checkExpr b.condition (checkExpr b.branch acc)) (checkExpr x.final errors) x.branches
+            Array.foldr (\b acc -> checkExpr code b.condition (checkExpr code b.branch acc)) (checkExpr code x.final errors) x.branches
 
         Can.Let x ->
-            checkDef x.def (checkExpr x.body errors)
+            checkDef code x.def (checkExpr code x.body errors)
 
         Can.LetRec x ->
-            Array.foldr checkDef (checkExpr x.body errors) x.defs
+            Array.foldr (checkDef code) (checkExpr code x.body errors) x.defs
 
         Can.LetDestruct x ->
-            checkPatterns x.pattern.region BadDestruct [ x.pattern ] (checkExpr x.value (checkExpr x.body errors))
+            checkPatterns code x.pattern.region BadDestruct [ x.pattern ] (checkExpr code x.value (checkExpr code x.body errors))
 
         Can.Case x ->
-            checkExpr x.subject (checkCases e.region x.branches errors)
+            checkExpr code x.subject (checkCases code e.region x.branches errors)
 
         Can.Access x ->
-            checkExpr x.record errors
+            checkExpr code x.record errors
 
         Can.Update x ->
-            checkExpr x.record (Array.foldr (\f acc -> checkExpr f.value.value acc) errors x.fields)
+            checkExpr code x.record (Array.foldr (\f acc -> checkExpr code f.value.value acc) errors x.fields)
 
         Can.Record fields ->
-            Array.foldr (\f acc -> checkExpr f.value acc) errors fields
+            Array.foldr (\f acc -> checkExpr code f.value acc) errors fields
 
         _ ->
             errors
 
 
-checkCases : Can.Region -> Array Can.CaseBranch -> Array Error -> Array Error
-checkCases region branches errors =
-    checkPatterns region BadCase (Array.map .pattern branches) (Array.foldr (\b acc -> checkExpr b.body acc) errors branches)
+checkCases : Code -> Can.Region -> Array Can.CaseBranch -> Array Error -> Array Error
+checkCases code region branches errors =
+    checkPatterns code region BadCase (Array.map .pattern branches) (Array.foldr (\b acc -> checkExpr code b.body acc) errors branches)
 
 
-checkPatterns : Can.Region -> Context -> Array Can.Pattern -> Array Error -> Array Error
-checkPatterns region context patterns errors =
-    when toNonRedundantRows region patterns is
+checkPatterns : Code -> Can.Region -> Context -> Array Can.Pattern -> Array Error -> Array Error
+checkPatterns code region context patterns errors =
+    when toNonRedundantRows code region patterns is
         Err err ->
             Array.pushFirst err errors
 
@@ -269,7 +284,7 @@ isExhaustive matrix n =
                     alts =
                         found.value
                 in
-                if Dict.count ctors < alts.numAlts then
+                if Array.any (\alt -> not (Dict.member alt.name ctors)) alts.alts then
                     let
                         rest =
                             isExhaustive (Array.mapAndKeepJust specializeRowByAnything matrix) (n - 1)
@@ -319,11 +334,11 @@ recoverCtor union name arity patterns =
 -- REDUNDANT PATTERNS
 
 
-toNonRedundantRows : Can.Region -> Array Can.Pattern -> Result Error (Array (Array Pattern))
-toNonRedundantRows region patterns =
+toNonRedundantRows : Code -> Can.Region -> Array Can.Pattern -> Result Error (Array (Array Pattern))
+toNonRedundantRows code region patterns =
     let
         rows =
-            Array.map (\p -> [ simplify p ]) patterns
+            Array.map (\p -> [ simplify code p ]) patterns
 
         useful =
             usefulRows (Array.indexedMap (\i row -> { i = i, row = row }) rows)

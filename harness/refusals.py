@@ -31,6 +31,49 @@ EXTERN_ERLANG = 'module {name} exposing (ticks)\n\nimport Task exposing (Task)\n
 BY_PATTERN = MAIN.replace("(main)", "(main, one)").replace("import Console\n", "import Clock\nimport Console\n") + "\n\none : Clock.Tick -> Int\none tick =\n    when tick is\n        Clock.Tick ->\n            1\n\n        Clock.Tock ->\n            2\n"
 TICKS = EXTERN.replace("(now)", "(Tick(..), now)") + "\n\ntype Tick\n    = Tick\n    | Tock\n"
 
+# A package with a value and a constructor that work natively alone, and an application over it.
+MARKED = """module Lib exposing (Connection(..), describe, resize)
+
+
+type Connection
+    = Pipe
+    | @targets(native) Terminal Int
+
+
+describe : Connection -> String
+describe connection =
+    when connection is
+        Pipe ->
+            "pipe"
+
+        Terminal columns ->
+            String.fromInt (size columns)
+
+
+@targets(native)
+resize : Int -> Int
+resize columns =
+    size columns
+
+
+@externPure(c, "lib_size")
+size : Int -> Int
+"""
+LIB_C = '#include "geng.h"\n\nint32_t lib_size(int32_t columns) {\n    return columns;\n}\n'
+ON_MARKED = 'module Main exposing (main)\n\nimport Console\nimport Lib exposing (Connection(..))\nimport Task exposing (Task)\n\n\nmain : Task Never {{}}\nmain =\n    Console.write (sized Pipe)\n\n\nsized : Connection -> String\nsized connection =\n'
+ONLY_PIPE = ON_MARKED + '    when connection is\n        Pipe ->\n            Lib.describe connection\n'
+OR_ELSE = ONLY_PIPE + '\n        _ ->\n            "another"\n'
+NAMES_IT = ONLY_PIPE + '\n        Terminal columns ->\n            String.fromInt (Lib.resize columns)\n'
+
+
+def over_marked(name: str, main: str, runtime: str = "node", target: str = "") -> "Refusal":
+    return with_dependency(name, ("Lib",), {"Lib": MARKED}, args=("make", "Main", "--output=out"), files={"project/geng.toml": application(runtime, target, ("lib",)), "project/src/Main.geng": main.format(name="Main"), "lib/src/Ext/lib.c": LIB_C})
+
+
+def marked(attribute: str, body: str = "1") -> str:
+    """A module of one value under `attribute`."""
+    return f"module {{name}} exposing (one)\n\n\n{attribute}\none : Int\none =\n    {body}\n\n\n@externPure(c, \"lib_two\")\ntwo : Int -> Int\n"
+
 
 def application(runtime: str = "node", target: str = "", deps: tuple[str, ...] = (), beside: tuple[str, ...] = ()) -> str:
     return (
@@ -139,14 +182,33 @@ REFUSALS = [
     app("js-no-mains", {"Main": VALUE, "Other": VALUE, "Third": MAIN}, ["make", "Main", "Other", "Third", "--output=out.js"]),
     app("optimize-debug", {"Main": DEBUG, "Other": TODO}, ["make", "Main", "Other", "--optimize", NULL]),
     with_dependency("optimize-debug-in-a-path", ("Lib",), {"Lib": DEBUG}, args=("make", "Main", "--optimize", NULL)),
-    # Clock is reached by a pattern alone (D320), which the front once missed
-    app("target-by-pattern", {"Main": BY_PATTERN, "Clock": TICKS}, ["make", "Main", "--output=out"], runtime="beam", target="beam"),
+    # Clock is reached by a pattern alone, which limits nothing (Dnene263)
+    app("built-target-by-pattern", {"Main": BY_PATTERN, "Clock": TICKS}, ["make", "Main", "--output=out"], runtime="beam", target="beam"),
     app("beam-many-mains", {"Main": MAIN, "Other": MAIN, "Third": MAIN}, ["make", "Main", "Other", "Third", "--output=out"], runtime="beam", target="beam"),
     app("beam-nothing", {"Main": NOTHING, "Other": NOTHING}, ["make", "Main", "Other", "--output=out"], runtime="beam", target="beam"),
     app("host-many", {"Main": VALUE, "Other": VALUE, "Third": VALUE}, ["make", "Main", "Other", "Third", "--output=out"], runtime="host", target="native"),
     app("wasm", {"Main": MAIN}, ["make", "Main", "--output=out"], target="wasm"),
     app("simulate-beam", {"Main": MAIN}, ["make", "Main", "--simulate", "--output=out"], runtime="beam", target="beam"),
     # A dependency
+    # `@targets(…)` (docs/m6-availability.md)
+    app("mark-in-application", {"Main": MAIN.replace("main : Task", "@targets(js)\nmain : Task")}, ["make", "Main", NULL]),
+    own_package("mark-not-exposed", ("Lib",), {"Lib": marked("@targets(native)", "two 1").replace("@externPure(c", "@targets(native)\n@externPure(c")}, ["make"]),
+    own_package("mark-in-hidden-module", ("Lib",), {"Lib": IMPORTS.replace("{of}", "Hidden"), "Hidden": marked("@targets(native)", "two 1")}, ["make"]),
+    own_package("mark-constructor-not-exposed", ("Lib",), {"Lib": "module Lib exposing (T, one)\n\n\ntype T\n    = A\n    | @targets(native) B\n\n\none : T\none =\n    A\n"}, ["make"]),
+    own_package("mark-every-target", ("Lib",), {"Lib": marked("@targets(beam, js, jvm, native, wasm)")}, ["make"]),
+    own_package("mark-not-the-packages", ("Lib",), {"Lib": marked("@targets(js, native)")}, ["make"], runtime="node", target='["js"]'),
+    own_package("mark-too-wide", ("Lib",), {"Lib": marked("@targets(jvm, native)", "two 1")}, ["make"]),
+    own_package("mark-too-narrow", ("Lib",), {"Lib": marked("@targets(native)")}, ["make"]),
+    own_package("mark-left-off", ("Lib",), {"Lib": MARKED.replace("@targets(native)\nresize", "resize")}, ["make"], target='"any"'),
+    own_package("built-mark", ("Lib",), {"Lib": MARKED}, ["make"]),
+    over_marked("mark-reached", ONLY_PIPE.replace("Lib.describe connection", "String.fromInt (Lib.resize 1)")),
+    over_marked("mark-constructor-made", ONLY_PIPE.replace("sized Pipe", "sized (Terminal 80)")),
+    over_marked("mark-when-native", ONLY_PIPE, runtime="os", target="native"),
+    over_marked("built-mark-when", ONLY_PIPE),
+    over_marked("built-mark-when-else", OR_ELSE),
+    over_marked("built-mark-when-named", NAMES_IT),
+    over_marked("built-mark-when-beam", NAMES_IT, runtime="beam", target="beam"),
+    over_marked("built-mark-when-native", NAMES_IT, runtime="os", target="native"),
     with_dependency("dependency-target-short", ("Lib",), {"Lib": EXTERN}, target='["js"]'),
     with_dependency("dependency-debug", ("Lib", "Other"), {"Lib": DEBUG, "Other": TODO, "Third": VALUE}, versioned=True),
     with_dependency("dependency-debug-cached", ("Lib", "Other"), {"Lib": DEBUG, "Other": TODO, "Third": VALUE}, versioned=True, cached=True),

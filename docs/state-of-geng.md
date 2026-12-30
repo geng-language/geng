@@ -347,9 +347,10 @@ The rules as built (`m1b-extern.md` §H10–§H17, `ffi.md` F1–F3 as amended):
   Below the shape a `c` row is trusted (D773). Its C is the package's
   `src/Ext/*.c`.
 - **Core carries the externs**, in `Module.externs` (tag 15, D196).
-- **The target is checked before any backend runs** (D320): a build refuses
-  every module it refers to whose externs do not serve its target, as
-  `EXTERNS DO NOT SERVE THE TARGET`, naming the declarations.
+- **The target is checked before any backend runs** (D320, Dnene263): a program
+  is refused for anything its `main` reaches that does not work on its target, as
+  `NOT AVAILABLE ON THIS TARGET`, with the path to it. An export that works on
+  some of a package's targets says so with `@targets(…)` (`user/targets.md`).
 
 **What is in the tree:** `core` has 11 `@extern`s, each with a `js`, an
 `erlang` and a `c` row — `Console`'s two, `Time`'s now, here, every, cancel
@@ -1415,9 +1416,9 @@ function now(millisToPosix, succeed, fail) {
 
 Drop the `erlang` rows and `target = "any"` is refused: the manifest must
 write exactly the derived set, here `["js", "native", "wasm"]` (D318). An
-application built for `beam` that refers to `Hash` then fails before any
-backend runs, as `EXTERNS DO NOT SERVE THE TARGET`, naming the module and its
-declarations (D320). With all three rows, `geng make` builds it for `js`,
+application built for `beam` whose `main` reaches `Hash`'s extern then fails
+before any backend runs, as `NOT AVAILABLE ON THIS TARGET`, naming it and the
+path to it (Dnene263). With all three rows, `geng make` builds it for `js`,
 `beam` and `native`, each backend a Geng package the front end imports (D382),
 and `NO BACKEND FOR THE TARGET` (D322) is what `wasm` alone still answers.
 The implementations are `src/Ext/Hash.js`, `src/Ext/hash.erl` and a C file in

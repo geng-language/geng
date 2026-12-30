@@ -42,6 +42,7 @@ import Geng.Front.Build as Build
 import Geng.Front.Dependencies as Dependencies
 import Geng.Front.Lower.Module as Lower
 import Geng.Front.Nitpick.Debug as Debug
+import Geng.Front.Reach as Reach
 import Geng.Front.Report as Report
 import Geng.Front.Report.Exit as Exit
 import Geng.Front.Report.Modules as Modules
@@ -129,14 +130,17 @@ badDependency directories packages failure =
             Just (Exit.BD_DebugUses { package = name, version = Maybe.withDefault "" version, modules = modules })
 
 
-drift : String -> Target.Rule -> { derived : Array Target.Target, bound : Bool, refused : Array { target : Target.Target, refusals : Array Target.Refusal } } -> Exit.TargetDrift
-drift name rule { derived, bound, refused } =
-    when rule is
-        Target.Declared declared ->
+drift : String -> Target.Rule -> Reach.Finding -> Exit.TargetDrift
+drift name rule { derived, bound, refused, wrong } =
+    when { rule = rule, wrong = wrong } is
+        { rule = Target.Declared declared, wrong = [] } ->
             Exit.TargetDrift { package = name, declared = declared, derived = derived, bound = bound, refused = refused }
 
-        Target.Implied { runtime, targets } ->
+        { rule = Target.Implied { runtime, targets }, wrong = [] } ->
             Exit.TargetUndeclared { package = name, runtime = runtime, implied = targets, derived = derived, refused = refused }
+
+        _ ->
+            Exit.MarksNotTrue { package = name, targets = Target.asked rule, marks = wrong }
 
 
 -- THE PROJECT
@@ -158,10 +162,10 @@ roots { application, exposed } =
 
 {-| What is wrong with the project's modules as they were built, given the
 directory it is in and, for a package built from what it exposes, what its
-externs are held to and the Core of its modules, in the order of their
-names. A cycle is first, then a module it exposes and does not have, then
+exports are held to, the Core of its modules, in the order of their names,
+and what of its dependencies falls short of a target. A cycle is first, then a module it exposes and does not have, then
 the modules' errors, then its targets. -}
-project : String -> Build.Project -> Maybe { rule : Target.Rule, cores : Array Core.Module } -> Build.Outcome -> Maybe Exit.BuildProblem
+project : String -> Build.Project -> Maybe { rule : Target.Rule, cores : Array Core.Module, known : Array Reach.Short } -> Build.Outcome -> Maybe Exit.BuildProblem
 project root built targets outcome =
     let
         missing =
@@ -201,8 +205,8 @@ project root built targets outcome =
         _ ->
             targets
                 |> Maybe.andThen
-                    (\{ rule, cores } ->
-                        Target.drift rule (Array.map (\m -> { home = m.name, externs = Target.externsOf m }) cores)
+                    (\{ rule, cores, known } ->
+                        Reach.rule rule { exposed = built.roots, known = known, own = Reach.package known cores, cores = cores }
                             |> Maybe.map (\found -> Exit.BuildProjectProblem (Exit.BP_TargetDrift (drift built.package rule found)))
                     )
 
@@ -559,24 +563,20 @@ coreOf program name =
 -- WHAT IS GENERATED
 
 
-{-| What the program is refused for before it is linked: a module it is
-made of does not serve the target, a simulation of anything but JavaScript,
+{-| What the program is refused for before it is linked: something its roots
+reach does not work on the target, a simulation of anything but JavaScript,
 a root that is not one function to whoever calls it, or a target with no
 backend. -}
 generate : Program -> Maybe Exit.Generate
 generate program =
     let
-        own =
-            Array.keepIf (\m -> m.name.package == program.package) program.cores
-                |> Array.map .name
-
         refused =
-            Target.reached program.cores own
-                |> Array.map (\m -> { home = m.name, externs = Target.externsOf m })
-                |> Target.refusals program.target
+            rootValues program
+                |> Array.map (\{ modul, binder } -> { home = modul.name, name = binder.name })
+                |> Reach.program program.target program.cores
     in
     if not (Array.isEmpty refused) then
-        Just (Exit.GenerateTargetRefused { target = program.target, refusals = refused })
+        Just (Exit.GenerateTargetRefused { target = program.target, troubles = refused })
 
     else if program.simulate && program.target /= Core.TargetJs then
         Just (Exit.GenerateSimulateNotJs program.target)

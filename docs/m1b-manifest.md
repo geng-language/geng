@@ -1112,7 +1112,10 @@ byte the same.
   what the package builds for (K3). The other two shapes considered were a set
   of extern languages, whose values would not be targets, and K3's one string
   read as a claim that the target is in the derived set, which cannot catch a
-  package that serves more than it says. An application's `target` stays one
+  package that serves more than it says. *Since Dnene263
+  (`m6-availability.md` §AV7) the derived set is what every export with no
+  `@targets` serves, with what it calls in other packages counted.* An
+  application's `target` stays one
   string, `js` by default, because it is the build's choice and not a
   description (D308).
 - **D319** — amends D308, 2026-09-17. **A package may declare any of D24's nine
@@ -1137,13 +1140,15 @@ byte the same.
   refused today for whatever of `core`'s `Console`, `Time`, `Random`,
   `Process` and `Bytes` it uses before its own modules are looked at.
   `application-target-mismatch` is F8's direction, with a `main` that reaches
-  none of them.
+  none of them. *Amended 2026-12-29 by Dnene263 (`m6-availability.md` §AV5): the
+  gate is over what the program's roots reach, a value at a time.*
 - **D321** — 2026-09-17. **A declared `target` is checked wherever the
   package's Core is in hand**: when it is compiled as a dependency, when its
   cached artifacts are read, and when it is the project. The artifacts are named
   for a package's sources and not its manifest, so a check only at compile time
   let a `target` edited afterwards through, which checking a manual edit found
-  (§MF9.4).
+  (§MF9.4). *Since Dnene263 the target is in the artifacts' fingerprint, so an
+  edited one is compiled again and checked then.*
 - **D322** — 2026-09-17. **A target the compiler has no backend for is refused
   after the gate, not before**, so an application that asks for `beam` first
   learns what it uses that could never build there. Only `wasm` gets past the

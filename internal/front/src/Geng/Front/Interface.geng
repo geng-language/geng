@@ -27,6 +27,7 @@ compiled (`fromModule`, P4 step 4), with `toV1` to write it in the schema.
 import Dict exposing (Dict)
 import Geng.Front.Canonical as Can
 import Geng.Front.Effect as Effect
+import Geng.Front.Target as Target
 import Geng.Interface.V1 as V1
 import Geng.Solve.Type as T
 import UInt32
@@ -274,6 +275,7 @@ unionEntry (V1.UnionEntry e) =
                                 , index = UInt32.toInt c.index
                                 , arity = UInt32.toInt c.arity
                                 , args = Array.map (\arg -> type_ (Just arg)) c.arguments
+                                , targets = Target.fromNames c.targets
                                 }
                             )
                             x.alternatives
@@ -879,6 +881,7 @@ unionEntryV1 name union =
                                     , index = UInt32.fromInt c.index
                                     , arity = UInt32.fromInt c.arity
                                     , arguments = Array.map typeV1 c.args
+                                    , targets = Array.map Target.toString c.targets
                                     , unknown_fields = []
                                     }
                             )

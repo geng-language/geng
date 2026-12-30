@@ -286,6 +286,11 @@ message Ctor {
   // `fields` and `element` or `key` set, part of the constructor's contract.
   // A pure addition: an older reader sees none.
   repeated Named elements = 6;
+  // The targets its `@targets(…)` names, each once, in the order of their
+  // names (beam, js, jvm, native, wasm), which is not their codes'; none for
+  // a constructor with no mark, which exists on every target
+  // (m6-availability.md Dnene262). A pure addition.
+  repeated Target targets = 7;
 }
 
 // `classes.md` §2.5. An abstract type derives nothing implicitly.
@@ -483,6 +488,18 @@ message Module {
   // reads them. A pure addition at an unused tag, as `lemmas` was, so the
   // version stays 7.
   repeated ProofBudget proof_budgets = 25;
+  // The values with a `@targets(…)`, sorted by name (geng-lang
+  // `m6-availability.md` Dnene262), each a binding in `defs` or one of
+  // `externs`. The front reads them; no pass and no backend does. A pure
+  // addition at an unused tag, as `proof_budgets` was, so the version stays 7.
+  repeated Available available = 26;
+}
+
+// Where a value works, as its `@targets(…)` says: the value, and the targets,
+// one or more, ordered as a `Ctor`'s are.
+message Available {
+  uint32 name = 1;  // index into `names`
+  repeated Target targets = 2;
 }
 
 // A binding's proof budget (`m4-lemmas.md` §LM47): the binding, and the most

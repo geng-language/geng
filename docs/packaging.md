@@ -126,6 +126,11 @@ Core, checks a package's declaration whenever its Core is in hand (D321), and
 checks an application's `target`, `js` unless written, against every module the
 build is made of before any backend runs (D320).*
 
+*Dnene262 and Dnene263, built 2026-12-29 (`m6-availability.md`). `target` is what
+every unmarked export serves, counting what it calls in other packages, and an
+export that works on fewer says so with `@targets(…)`. An application is checked
+against what its `main` reaches, not against whole modules.*
+
 *Dgmk48, built 2026-12-04 (`geng-doc.md` §DC14). A package that declares no
 `target` is held to what its runtime implies: `any` every target, `browser`
 and `node` `js` and `wasm`, `beam` `beam`, and `os`, the systems under it and

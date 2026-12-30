@@ -13,6 +13,7 @@ commands, and everything under them (geng-lang `m4-self-host.md` §SH63,
 
 import Geng.Core as Core
 import Geng.Front.Doc as D exposing (Doc)
+import Geng.Front.Reach as Reach
 import Geng.Front.Report as Report
 import Geng.Front.Report.Doc as RD
 import Geng.Front.Semver as Semver
@@ -69,8 +70,9 @@ type DetailsBadDep
 
 {-| -}
 type TargetDrift
-    = TargetDrift { package : String, declared : Array Target.Target, derived : Array Target.Target, bound : Bool, refused : Array { target : Target.Target, refusals : Array Target.Refusal } }
-    | TargetUndeclared { package : String, runtime : String, implied : Array Target.Target, derived : Array Target.Target, refused : Array { target : Target.Target, refusals : Array Target.Refusal } }
+    = TargetDrift { package : String, declared : Array Target.Target, derived : Array Target.Target, bound : Bool, refused : Array { target : Target.Target, troubles : Array Reach.Trouble } }
+    | TargetUndeclared { package : String, runtime : String, implied : Array Target.Target, derived : Array Target.Target, refused : Array { target : Target.Target, troubles : Array Reach.Trouble } }
+    | MarksNotTrue { package : String, targets : Array Target.Target, marks : Array Reach.WrongMark }
 
 
 {-| -}
@@ -116,7 +118,7 @@ type BuildProjectProblem
 type Generate
     = GenerateCannotOptimizeDebugValues { first : String, rest : Array String }
     | GenerateSimulateNotJs Target.Target
-    | GenerateTargetRefused { target : Target.Target, refusals : Array Target.Refusal }
+    | GenerateTargetRefused { target : Target.Target, troubles : Array Reach.Trouble }
     | GenerateNoBackend Target.Target
     | GenerateConstrainedRoots (Array { home : String, name : String, classes : Array String })
     | GenerateExportsDoNotCross (Array { home : String, name : String, why : Array ExportProblem })
@@ -610,13 +612,8 @@ targetDriftReport arg1_ =
                     ++ " says its runtime is "
                     ++ runtime
                     ++ ", which builds for "
-                    ++ (if implied == Target.everything then
-                            "every target"
-
-                        else
-                            targetsToChars implied
-                       )
-                    ++ ", and its externs serve "
+                    ++ targetsToChars implied
+                    ++ ", and what it exposes serves "
                     ++ targetsToChars derived
                     ++ "."
                 )
@@ -626,10 +623,10 @@ targetDriftReport arg1_ =
                         (D.vcat
                             (Array.flatten
                                 (Array.map
-                                    (\{ target = target, refusals = refusals } ->
+                                    (\{ target = target, troubles = troubles } ->
                                         Array.pushFirst
                                             (RD.fromChars (Target.toString target ++ " is not served by:"))
-                                            (Array.map ((\x1_ -> D.indent 4 x1_) << refusalDoc) refusals)
+                                            (Array.map (D.indent 4) (Array.mapAndFlatten troubleDocs (byPath troubles)))
                                     )
                                     refused
                                 )
@@ -642,22 +639,27 @@ targetDriftReport arg1_ =
                  )
                     ++ wasmThroughJs derived
                     ++ [ RD.reflow
-                            ("A reader of the manifest would take the package to build wherever its runtime does. Write target = "
-                                ++ targetsToToml derived
-                                ++ " under [platform], so that it says what the externs serve and has it checked."
+                            (if Array.isEmpty derived then
+                                noTarget
+
+                             else
+                                "A reader of the manifest would take the package to build wherever its runtime does. Write target = "
+                                    ++ targetsToToml derived
+                                    ++ " under [platform], so that it says what the exports serve and has it checked."
+                                    ++ orMark refused
                             )
                        ]
                 )
 
         TargetDrift { package = pkg, declared = declared, derived = derived, bound = bound, refused = refused } ->
             Report.titled
-                "TARGET DOES NOT MATCH THE EXTERNS"
+                "TARGET DOES NOT MATCH THE EXPORTS"
                 Nothing
                 ("The geng.toml of "
                     ++ pkg
                     ++ " says its target is "
                     ++ targetsToChars declared
-                    ++ ", and its externs serve "
+                    ++ ", and what it exposes serves "
                     ++ targetsToChars derived
                     ++ "."
                 )
@@ -667,10 +669,10 @@ targetDriftReport arg1_ =
                         (D.vcat
                             (Array.flatten
                                 (Array.map
-                                    (\{ target = target, refusals = refusals } ->
+                                    (\{ target = target, troubles = troubles } ->
                                         Array.pushFirst
                                             (RD.fromChars (Target.toString target ++ " is not served by:"))
-                                            (Array.map ((\x1_ -> D.indent 4 x1_) << refusalDoc) refusals)
+                                            (Array.map (D.indent 4) (Array.mapAndFlatten troubleDocs (byPath troubles)))
                                     )
                                     refused
                                 )
@@ -688,12 +690,38 @@ targetDriftReport arg1_ =
                             []
                        )
                     ++ [ RD.reflow
-                            ("The target is derived from the externs, so writing it down only has it checked. Write target = "
-                                ++ targetsToToml derived
-                                ++ ", or leave it out."
+                            (if Array.isEmpty derived then
+                                noTarget
+
+                             else
+                                "The target is derived from what the exports reach, so writing it down only has it checked. Write target = "
+                                    ++ targetsToToml derived
+                                    ++ ", or leave it out."
+                                    ++ orMark refused
                             )
                        ]
                 )
+
+        MarksNotTrue { package = pkg, targets = targets, marks = marks } ->
+            Report.titled
+                "MARK IS NOT TRUE"
+                Nothing
+                ("The package " ++ pkg ++ " is for " ++ targetsToChars targets ++ ", and these marks do not say what their values work on:")
+                [ D.indent
+                    4
+                    (D.vcat
+                        (Array.mapAndFlatten
+                            (\m ->
+                                [ RD.fromChars (valueName m.name ++ " says @targets(" ++ String.join ", " (Array.map Target.toString m.says) ++ ")")
+                                , D.indent 4 (RD.fromChars ("and works on " ++ targetsToChars m.serves))
+                                ]
+                            )
+                            marks
+                        )
+                    )
+                , RD.reflow
+                    "A value works on a target when everything it reaches does, and a mark names each of the package's targets its value works on. Correct the mark, or remove it if the value works on every one."
+                ]
 
 
 wasmThroughJs : Array Target.Target -> Array Doc
@@ -710,7 +738,7 @@ wasmThroughJs derived =
 targetsToChars : Array Target.Target -> String
 targetsToChars targets =
     if targets == Target.everything then
-        "any"
+        "every target"
 
     else if Array.isEmpty targets then
         "no target"
@@ -733,35 +761,122 @@ targetsToToml targets =
         "[" ++ String.join ", " (Array.map (quoted << Target.toString) targets) ++ "]"
 
 
-refusalDoc : Target.Refusal -> Doc
-refusalDoc arg1_ =
-    when arg1_ is
-        { home = home, externs = externs } ->
-            let
-                languageToChars language =
-                    when language is
-                        Core.ExternJs ->
-                            "js"
+{-| What does not work, and below it the way to it from a root, when it is
+not a root itself. -}
+troubleDocs : Reach.Trouble -> Array Doc
+troubleDocs { path, cause } =
+    let
+        languageToChars language =
+            when language is
+                Core.ExternJs ->
+                    "js"
 
-                        Core.ExternErlang ->
-                            "erlang"
+                Core.ExternErlang ->
+                    "erlang"
 
-                        Core.ExternC ->
-                            "c"
+                Core.ExternC ->
+                    "c"
 
-                        Core.ExternJava ->
-                            "java"
-            in
-            RD.fromChars
-                (home.module_
-                    ++ ": "
-                    ++ String.join
-                        ", "
-                        (Array.map
-                            (\{ name = name, languages = languages } -> name ++ " (" ++ String.join ", " (Array.map languageToChars languages) ++ ")")
-                            externs
-                        )
+                Core.ExternJava ->
+                    "java"
+
+        name =
+            Array.last path |> Maybe.map valueName |> Maybe.withDefault ""
+
+        -- an instance's dictionary and its method are one step
+        steps =
+            Array.foldl
+                (\q acc ->
+                    if Array.last acc == Just (valueName q) then
+                        acc
+
+                    else
+                        Array.pushLast (valueName q) acc
                 )
+                []
+                path
+    in
+    Array.pushFirst
+        (RD.fromChars
+            (when cause is
+                Reach.Rows languages ->
+                    name ++ " has rows for " ++ String.join ", " (Array.map languageToChars languages)
+
+                Reach.WorksOn { ctor = True, targets = targets } ->
+                    "the constructor " ++ name ++ " works on " ++ targetsToChars targets
+
+                Reach.WorksOn { targets = targets } ->
+                    name ++ " works on " ++ targetsToChars targets
+            )
+        )
+        (if Array.length steps < 2 then
+            []
+
+         else
+            [ D.indent 4 (RD.fromChars (String.join " -> " steps)) ]
+        )
+
+
+{-| The other way out, when what falls short is some of the exports. -}
+orMark : Array a -> String
+orMark refused =
+    if Array.isEmpty refused then
+        ""
+
+    else
+        " If only some of the exports fall short, put @targets above the type of each one instead, naming the targets it works on."
+
+
+noTarget : String
+noTarget =
+    "There is no target that everything the package exposes works on. Put @targets above the type of each export that works on some targets only, naming them."
+
+
+isRows : Reach.Cause -> Bool
+isRows cause =
+    when cause is
+        Reach.Rows _ ->
+            True
+
+        Reach.WorksOn _ ->
+            False
+
+
+{-| A value's module and name. A method of an instance is its instance, whose
+name is before the `$`. -}
+valueName : Core.QualName -> String
+valueName q =
+    q.home.module_
+        ++ "."
+        ++ (when String.split "$" q.name is
+                [ one ] ->
+                    one
+
+                parts ->
+                    when Array.first parts is
+                        Just "" ->
+                            q.name
+
+                        Just instance_ ->
+                            instance_
+
+                        Nothing ->
+                            q.name
+           )
+
+
+{-| In the order of what does not work, by package and then name. -}
+byPath : Array Reach.Trouble -> Array Reach.Trouble
+byPath =
+    Array.sortBy
+        (\t ->
+            when Array.last t.path is
+                Just q ->
+                    q.home.package ++ "\u{0000}" ++ valueName q
+
+                Nothing ->
+                    ""
+        )
 
 
 addingMain : Array Doc
@@ -1141,18 +1256,27 @@ toGenerateReport problem =
                     "A program for the beam target can be checked with Concuerror instead: build it with --debug-info (geng-lang m4-simulation.md SM8)."
                 ]
 
-        GenerateTargetRefused { target = target, refusals = refusals } ->
+        GenerateTargetRefused { target = target, troubles = troubles } ->
             Report.titled
-                "EXTERNS DO NOT SERVE THE TARGET"
+                "NOT AVAILABLE ON THIS TARGET"
                 Nothing
                 ("This program is built for the "
                     ++ Target.toString target
-                    ++ " target, and these modules it is made of have externs with no implementation for it:"
+                    ++ " target, and it uses what does not work there:"
                 )
-                [ D.indent 4 (D.vcat (refusalDocs refusals))
-                , RD.reflow
-                    "An extern serves the targets of the languages it has rows for: js serves js and wasm, erlang serves beam, c serves native, and java serves jvm. One with a Geng body as well serves every target."
-                ]
+                (Array.pushFirst
+                    (D.indent 4 (D.vcat (Array.mapAndFlatten troubleDocs (byPath troubles))))
+                    (if Array.any (\t -> isRows t.cause) troubles then
+                        [ RD.reflow
+                            "An extern serves the targets of the languages it has rows for: js serves js and wasm, erlang serves beam, c serves native, and java serves jvm. One with a Geng body as well works wherever its body does."
+                        ]
+
+                     else
+                        [ RD.reflow
+                            "Its package says it works nowhere else. Write the program without it, or build for a target it works on."
+                        ]
+                    )
+                )
 
         GenerateNoBackend target ->
             Report.titled
@@ -1217,46 +1341,6 @@ toGenerateReport problem =
 
 
 -- WHAT THE REPORTS CALL
-
-
-{-| The modules that refuse a target, under their packages. Ported by
-hand. -}
-refusalDocs : Array Target.Refusal -> Array Doc
-refusalDocs refusals =
-    Array.sortWith
-        (\a b ->
-            when compare a.home.package b.home.package is
-                EQ ->
-                    compare a.home.module_ b.home.module_
-
-                order ->
-                    order
-        )
-        refusals
-        |> Array.foldl
-            (\r acc ->
-                { package = r.home.package
-                , docs =
-                    (if acc.package == r.home.package then
-                        acc.docs
-
-                     else
-                        Array.pushLast (D.text (packageName r.home.package)) acc.docs
-                    )
-                        |> Array.pushLast (D.indent 4 (refusalDoc r))
-                }
-            )
-            { package = "", docs = [] }
-        |> .docs
-
-
-packageName : String -> String
-packageName package =
-    if package == "app" then
-        "the application"
-
-    else
-        package
 
 
 {-| `List.sort` of what a program's values are named with: no two have

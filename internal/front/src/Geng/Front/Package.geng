@@ -60,6 +60,7 @@ import Geng.Front.Docs as Docs
 import Geng.Front.Json as Json
 import Geng.Front.Make as Make
 import Geng.Front.Nitpick.Debug as Debug
+import Geng.Front.Reach as Reach
 import Geng.Front.Report as Report
 import Geng.Front.Report.Exit as Exit
 import Geng.Front.Semver as Semver
@@ -88,10 +89,11 @@ type Problem
 
 
 {-| What came of building a version: `root` is the project's directory, `rule`
-what its manifest says of its targets, and `cores` the Core of its modules. -}
-built : { root : String, rule : Target.Rule, cores : Array Core.Module } -> Build.Project -> Build.Outcome -> Result Problem Built
-built { root, rule, cores } project outcome =
-    when Make.project root project (Just { rule = rule, cores = cores }) outcome is
+what its manifest says of its targets, `cores` the Core of its modules, and
+`known` what of its dependencies falls short of a target. -}
+built : { root : String, rule : Target.Rule, cores : Array Core.Module, known : Array Reach.Short } -> Build.Project -> Build.Outcome -> Result Problem Built
+built { root, rule, cores, known } project outcome =
+    when Make.project root project (Just { rule = rule, cores = cores, known = known }) outcome is
         Just problem ->
             Err (BadBuild problem)
 

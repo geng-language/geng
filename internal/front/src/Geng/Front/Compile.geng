@@ -29,6 +29,7 @@ import Geng.Front.Lower.Module as Lower
 import Geng.Front.Lower.Type as LowerType
 import Geng.Front.Nitpick as Nitpick
 import Geng.Front.Nitpick.Main as NitpickMain
+import Geng.Front.Nitpick.Marks as Marks
 import Geng.Front.Nitpick.PatternMatches as PatternMatches
 import Geng.Front.Parser.Error as E
 import Geng.Front.Parser.Module as PModule
@@ -60,6 +61,7 @@ type Error
     | Capabilities (Array Nitpick.CapabilityError)
     | Types { errors : Array T.Error, localizer : RT.Localizer, nominals : TypeError.Nominals }
     | Instances { errors : Array Resolve.Error, localizer : RT.Localizer }
+    | Marks (Array Marks.Error)
     | Patterns (Array PatternMatches.Error)
     | Literals (Array Nitpick.LiteralError)
     | Main { error : NitpickMain.Error, localizer : RT.Localizer }
@@ -78,11 +80,11 @@ parse package source =
 
 
 {-| One module of `package` compiled for `platform`, given the interfaces of
-the modules it may import by name; `application` when the project is one,
-which may mint any capability a package declares.
+the modules it may import by name; `code` says what it is part of and the
+targets it is for.
 -}
-compile : Lower.Platform -> Bool -> String -> Dict String I.Interface -> Src.Module -> Result Error Artifacts
-compile platform application package ifaces src =
+compile : Lower.Platform -> Marks.Code -> String -> Dict String I.Interface -> Src.Module -> Result Error Artifacts
+compile platform code package ifaces src =
     when (Module.canonicalize package ifaces src).outcome is
         R.Bad errors ->
             Err (Names errors)
@@ -92,11 +94,17 @@ compile platform application package ifaces src =
                 canonical =
                     NodeId.number unnumbered
 
+                misplaced =
+                    Marks.check code canonical
+
                 minted =
-                    Nitpick.capabilities application package ifaces canonical
+                    Nitpick.capabilities code.application package ifaces canonical
             in
             if not (Array.isEmpty minted) then
                 Err (Capabilities minted)
+
+            else if not (Array.isEmpty misplaced) then
+                Err (Marks misplaced)
 
             else
                 let
@@ -121,7 +129,7 @@ compile platform application package ifaces src =
                                         Err (Instances { errors = errors, localizer = RT.fromModule src })
 
                                     Ok r ->
-                                        after platform src canonical effects solved r
+                                        after platform code src canonical effects solved r
 
                             errors ->
                                 refused errors
@@ -214,14 +222,14 @@ topLevel decls acc =
             acc
 
 
-after : Lower.Platform -> Src.Module -> Can.Module -> Dict String Effect.Summary -> Solve.Solved -> Resolve.Resolved -> Result Error Artifacts
-after platform src canonical effects solved r =
+after : Lower.Platform -> Marks.Code -> Src.Module -> Can.Module -> Dict String Effect.Summary -> Solve.Solved -> Resolve.Resolved -> Result Error Artifacts
+after platform code src canonical effects solved r =
     let
         annotations =
             Resolve.withContexts canonical r.elaboration.inferred r.annotations
 
         patterns =
-            PatternMatches.check canonical
+            PatternMatches.check code canonical
 
         literals =
             Nitpick.literals solved.literalWidths

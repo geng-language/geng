@@ -48,8 +48,10 @@ import Geng.Front.Fingerprint as FP
 import Geng.Front.Graph as Graph
 import Geng.Front.Interface as I
 import Geng.Front.Lower.Module as Lower
+import Geng.Front.Nitpick.Marks as Marks
 import Geng.Front.Parser.Error as E
 import Geng.Front.Src as Src
+import Geng.Front.Target exposing (Target)
 import Geng.Interface.V1 as V1
 import Protobuf.Decode as Decode
 import Protobuf.Encode as Encode
@@ -81,6 +83,8 @@ type alias Io =
     module of `sources` as well. With `exposed`, a package's build of its
     exposed modules (`Build.fromExposed`): the roots are crawled as any
     module is.
+  - `exposes`: the modules a package exposes, and `targets`: what its code is
+    for (`Nitpick.Marks.Code`).
   - `docs`: whether the roots' documentation is wanted, when the record never
     vouches for them.
   - `foreigns`: for each module name a direct dependency exposes, the
@@ -100,6 +104,8 @@ type alias Project =
     , roots : Array String
     , wholeProject : Bool
     , exposed : Bool
+    , exposes : Array String
+    , targets : Array Target
     , docs : DocsNeed
     , foreigns : Dict String (Array String)
     , interfaces : Dict String (Dict String I.Interface)
@@ -1071,6 +1077,15 @@ importsOf env deps state =
 -- COMPILE
 
 
+{-| What a module of the project is part of. -}
+codeOf : Project -> String -> Marks.Code
+codeOf project name =
+    { application = project.application
+    , exposed = Array.member name project.exposes
+    , targets = project.targets
+    }
+
+
 {-| `Build.compile`: the module compiled, its Core written, and its
 interface written unless the file is already the one the record has. -}
 compile : Env -> String -> DocsNeed -> Local -> Dict String I.Interface -> Src.Module -> State -> Task String { result : Result_, state : State }
@@ -1082,7 +1097,7 @@ compile env name docsNeed local ifaces modul state =
         refused error =
             Task.succeed { result = RProblem { name = name, path = local.path, error = error }, state = state }
     in
-    when Compile.compile project.platform project.application project.package ifaces modul is
+    when Compile.compile project.platform (codeOf project name) project.package ifaces modul is
         Err err ->
             refused (BadCompile err)
 

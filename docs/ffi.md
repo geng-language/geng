@@ -97,6 +97,13 @@ module *is* the import object. A WasmGC host with no JS — a future
 `runtime` on D24's axis — would need its own extern language, and adding one
 is additive. Nothing is reserved.
 
+**Amended 2026-12-29, Dnene263** (`m6-availability.md` §AV5): what decides is a
+value and not its module. A program is refused when something its roots reach has
+no row for the target, whatever else is in the modules it imports. A declaration
+with a Geng body serves, where it has no row, what the body reaches, and not
+`"any"` whatever it calls. A package's `target` is what each export with no
+`@targets(…)` serves.
+
 ### Implementation file convention — **DECIDED**
 
 | target | file | note |
@@ -1018,7 +1025,11 @@ here.
   level. `corpus/reject/extern-target-gating-beam` is this bullet as written,
   added 2026-09-20 (`m2-beam.md` §BM23.5) once `core` had `erlang` rows and a
   BEAM build had a backend: until then a BEAM build was refused whatever the
-  module said, so the case would have passed without testing anything.*
+  module said, so the case would have passed without testing anything.
+  Amended 2026-12-29 (Dnene263, `m6-availability.md` §AV7.1): importing the
+  module is no refusal, and calling what has no row is. The three
+  `extern-target-gating` cases and `application-target-mismatch` call it now,
+  and the refusal names the extern and the path from `main`.*
 - `corpus/accept/embed-crash` — `Debug.todo` inside an exported entry returns
   `GENG_CRASH` and never aborts the host (D21).
 - `corpus/accept/embed-reentrant` — a call made from inside a Geng callback

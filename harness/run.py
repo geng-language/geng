@@ -1640,14 +1640,16 @@ class GengC(GengJs):
         # program does reads the count.
         return ["sh", "-c", f'ulimit -v 4000000; MALLOC_ARENA_MAX=8 exec ./{output} "$@"', "sh"]
 
-    GATE = "-- EXTERNS DO NOT SERVE THE TARGET"
+    GATE = "-- NOT AVAILABLE ON THIS TARGET"
 
     def unbuilt(self, built: "Compile") -> str | None:
         text = built.proc.stdout + built.proc.stderr
         if self.GATE not in text:
             return None
+        # Each export the program reaches and may not is a line four in, and the
+        # path to it is eight in, under it.
         body = text.split(self.GATE, 1)[1].split("An extern serves", 1)[0]
-        rows = [line.strip() for line in body.splitlines() if ": " in line and line.startswith("        ")]
+        rows = [line.strip() for line in body.splitlines() if re.match(r"    \S", line)]
         return "no c row: " + "; ".join(rows)
 
 
@@ -1656,7 +1658,7 @@ class GengJvm(GengC):
 
     A case is an application for `jdk` with `target = "jvm"`, and `geng make`
     writes its JAR (§JV21). A case that reaches an extern with no `java` row is
-    refused at D320's gate, and one that needs the `os` package at its runtime; both
+    refused for what its `main` reaches (Dnene263), and one that needs the `os` package at its runtime; both
     are skipped, naming what is missing, so the list shortens as rows are
     written. `harness/jvm.py`, the `jvm` gate, runs this target's accept
     cases, and hands their JARs to D8.

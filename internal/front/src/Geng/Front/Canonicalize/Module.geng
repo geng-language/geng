@@ -502,9 +502,9 @@ canonicalizeBody hiddenMethods pkg ifaces modul =
                                                                     |> R.andThen (\_ -> Candidate.check home cexports modul.candidates (Measure.defs cvalues) (Instance.toPairs cinstances |> Array.mapAndFlatten (\i -> Array.map .value i.value.methods)))
                                                                     |> R.andThen (\_ -> Trusted.check (isStandardName pkg) modul.trusted (Measure.defs cvalues))
                                                                     |> R.andThen (\_ -> Lemma.check modul.lemmas (Measure.defs cvalues))
-                                                                    |> R.andThen (\_ -> R.traverse proofBudget modul.proofBudgets)
+                                                                    |> R.andThen (\_ -> R.map2 (\budgets marks -> { budgets = budgets, marks = marks }) (R.traverse proofBudget modul.proofBudgets) (R.traverse markOf (marksIn modul)))
                                                                     |> R.map
-                                                                        (\budgets ->
+                                                                        (\{ budgets, marks } ->
                                                                             { name = home
                                                                             , exports = cexports
                                                                             , docs = docs modul.docs
@@ -527,6 +527,7 @@ canonicalizeBody hiddenMethods pkg ifaces modul =
                                                                             , trusted = nameSet (Array.map .value modul.trusted)
                                                                             , lemmas = nameSet (Array.map .value modul.lemmas)
                                                                             , proofBudgets = toPairs (Array.foldl (\b acc -> Dict.set b.key b.value acc) Dict.empty budgets)
+                                                                            , marks = marks
                                                                             }
                                                                         )
                                                             )
@@ -992,6 +993,25 @@ proofBudget given =
 
         Nothing ->
             R.throw (Error.ProofBudgetOutOfRange { region = given.budget.region, name = given.name.value, integer = given.budget.value, integer2 = String.fromInt mostProofBudget })
+
+
+{-| Each `@targets(…)` of the module, on a value and on a variant, as the
+parser has them (geng-lang `m6-availability.md` Dnene262). -}
+marksIn : Src.Module -> Array { name : Can.Located String, ctor : Bool, targets : Array (Can.Located String) }
+marksIn modul =
+    Array.map (\m -> { name = m.name, ctor = False, targets = m.targets }) modul.targets
+        ++ Array.mapAndFlatten
+            (\u ->
+                Array.keepIf (\v -> not (Array.isEmpty v.targets)) u.value.value.variants
+                    |> Array.map (\v -> { name = v.name, ctor = True, targets = v.targets })
+            )
+            modul.unions
+
+
+markOf : { name : Can.Located String, ctor : Bool, targets : Array (Can.Located String) } -> Res Can.Mark
+markOf m =
+    Local.canonicalizeTargets m.targets
+        |> R.map (\targets -> { region = m.name.region, name = m.name.value, ctor = m.ctor, targets = targets })
 
 
 {-| The most a `@proofBudget` may give, 32 times the checker's own 2048. -}

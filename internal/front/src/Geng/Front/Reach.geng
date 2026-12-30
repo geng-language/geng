@@ -1,0 +1,637 @@
+module Geng.Front.Reach exposing
+    ( Cause(..)
+    , Finding
+    , Short
+    , Trouble
+    , WrongMark
+    , package
+    , program
+    , rule
+    )
+
+{-| What a value serves: the targets everything it reaches works on (geng-lang
+`m6-availability.md` §AV5, Dnene263). A program is refused for what its roots
+reach, and a package is held to what each of its exports serves.
+
+An `@extern` works on the targets of its rows, and on another as its Geng body
+does, if it has one. Building a constructor under `@targets(…)` works on those;
+matching one limits nothing, and its branch is not followed on a target outside
+them, where no value of it can be. The Core is as the front wrote it, before
+any pass, so what a pass does never decides whether a program is accepted.
+
+A set of targets is a mask here, a bit for each target.
+
+@docs Short, Trouble, Cause, program
+
+@docs package, Finding, WrongMark, rule
+
+-}
+
+import Bitwise
+import Dict exposing (Dict)
+import Geng.Core as Core
+import Geng.Core.Link as Link
+import Geng.Front.Target as Target exposing (Target)
+
+
+{-| A value that does not serve every target, or a constructor with a mark, and
+the targets it does: what the record of a built package keeps, so that one that
+depends on it is worked out without its Core. -}
+type alias Short =
+    { name : Core.QualName
+    , ctor : Bool
+    , targets : Array Target
+    }
+
+
+{-| Something reached that does not work on a target: the path to it from a
+root, both ends in it, and why. -}
+type alias Trouble =
+    { path : Array Core.QualName
+    , cause : Cause
+    }
+
+
+{-| An extern, by the languages it has rows for; or what works elsewhere, a
+constructor or a value, by its mark or by its package's record. -}
+type Cause
+    = Rows (Array Core.ExternLanguage)
+    | WorksOn { ctor : Bool, targets : Array Target }
+
+
+-- MASKS
+
+
+bit : Target -> Int
+bit target =
+    when target is
+        Core.TargetBeam ->
+            1
+
+        Core.TargetJs ->
+            2
+
+        Core.TargetJvm ->
+            4
+
+        Core.TargetNative ->
+            8
+
+        Core.TargetWasm ->
+            16
+
+
+every : Int
+every =
+    31
+
+
+mask : Array Target -> Int
+mask targets =
+    Array.foldl (\t acc -> Bitwise.or (bit t) acc) 0 targets
+
+
+has : Target -> Int -> Bool
+has target set =
+    Bitwise.and (bit target) set /= 0
+
+
+members : Int -> Array Target
+members set =
+    Array.keepIf (\t -> has t set) Target.everything
+
+
+rows : Core.Extern -> Int
+rows extern_ =
+    mask (Array.keepIf (\t -> Array.any (\i -> i.language == Target.language t) extern_.impls) Target.everything)
+
+
+-- WHAT THERE IS
+
+
+type alias World =
+    { defs : Dict String Core.Expr
+    , externs : Dict String Core.Extern
+    , ctors : Dict String Int
+    , marks : Dict String Int
+    , known : Dict String Int
+    }
+
+
+worldOf : Array Short -> Array Core.Module -> World
+worldOf known cores =
+    { defs = Array.foldl (\m acc -> Array.foldl (\b inner -> Dict.set (Link.keyOf m.name b.binder.name) b.value inner) acc m.defs) Dict.empty cores
+    , externs = Array.foldl (\m acc -> Array.foldl (\e inner -> Dict.set (Link.keyOf m.name e.binder.name) e inner) acc m.externs) Dict.empty cores
+    , ctors =
+        Array.foldl
+            (\m acc -> Array.foldl (\d inner -> Array.foldl marked inner d.ctors) acc m.dataDecls)
+            (table (Array.keepIf .ctor known))
+            cores
+    , marks = Array.foldl (\m acc -> Array.foldl (\a inner -> Dict.set (Link.key a.name) (mask a.targets) inner) acc m.available) Dict.empty cores
+    , known = table (Array.keepIf (\s -> not s.ctor) known)
+    }
+
+
+marked : Core.Ctor -> Dict String Int -> Dict String Int
+marked c acc =
+    if Array.isEmpty c.targets then
+        acc
+
+    else
+        Dict.set (Link.key c.name) (mask c.targets) acc
+
+
+table : Array Short -> Dict String Int
+table =
+    Array.foldl (\s acc -> Dict.set (Link.key s.name) (mask s.targets) acc) Dict.empty
+
+
+-- WHAT AN EXPRESSION REACHES
+
+
+{-| Each value an expression names and each marked constructor it builds, with
+the targets on which the place it does is reached. -}
+type alias Refs =
+    Dict String { name : Core.QualName, on : Int }
+
+
+refs : World -> Int -> Core.Expr -> Refs -> Refs
+refs world on e acc =
+    when e.node is
+        Core.EGlobal q ->
+            refer on q acc
+
+        Core.ECtor c ->
+            Array.foldl (refs world on)
+                (if Dict.member (Link.key c.name) world.ctors then
+                    refer on c.name acc
+
+                 else
+                    acc
+                )
+                c.args
+
+        Core.ECase c ->
+            let
+                branches =
+                    Array.foldl
+                        (\alt inner ->
+                            when Bitwise.and on (possible world alt.pattern) is
+                                0 ->
+                                    inner
+
+                                there ->
+                                    refs world there alt.body inner
+                        )
+                        (refs world on c.scrutinee acc)
+                        c.alts
+            in
+            when c.fallback is
+                Just other ->
+                    refs world on other branches
+
+                Nothing ->
+                    branches
+
+        _ ->
+            Array.foldl (refs world on) acc (Link.kids e)
+
+
+refer : Int -> Core.QualName -> Refs -> Refs
+refer on name acc =
+    let
+        key =
+            Link.key name
+    in
+    when Dict.get key acc is
+        Just before ->
+            Dict.set key { before | on = Bitwise.or before.on on } acc
+
+        Nothing ->
+            Dict.set key { name = name, on = on } acc
+
+
+{-| The targets on which a value can match a pattern. -}
+possible : World -> Core.Pattern -> Int
+possible world pattern =
+    let
+        both parts =
+            Array.foldl (\p acc -> Bitwise.and acc (possible world p)) every parts
+    in
+    when pattern is
+        Core.PCtor c ->
+            Bitwise.and (Dict.get (Link.key c.name) world.ctors |> Maybe.withDefault every) (both c.args)
+
+        Core.PRecord r ->
+            both (Array.map .pattern r.fields)
+
+        Core.PArray a ->
+            both a.items
+
+        Core.PAs a ->
+            possible world a.pattern
+
+        _ ->
+            every
+
+
+-- A PROGRAM
+
+
+{-| What the roots reach that does not work on the target, each once with a
+shortest path to it, in the order it is come to. -}
+program : Target -> Array Core.Module -> Array Core.QualName -> Array Trouble
+program target cores roots =
+    if servedByAll target cores then
+        []
+
+    else
+        troubles target (worldOf [] cores) roots
+
+
+{-| Whether nothing in the modules falls short of the target, reached or not:
+true of most programs, and then there is nothing to walk. -}
+servedByAll : Target -> Array Core.Module -> Bool
+servedByAll target cores =
+    Array.all
+        (\m ->
+            Array.all (\e -> e.hasBody || has target (rows e)) m.externs
+                && Array.all (\d -> Array.all (\c -> Array.isEmpty c.targets || Array.member target c.targets) d.ctors) m.dataDecls
+        )
+        cores
+
+
+type alias Step =
+    { name : Core.QualName
+    , from : Maybe String
+    }
+
+
+troubles : Target -> World -> Array Core.QualName -> Array Trouble
+troubles target world roots =
+    walk target world (Array.map (\name -> { name = name, from = Nothing }) roots) Dict.empty []
+
+
+{-| One generation of the walk after another, so that the first path to
+anything is a shortest one. `seen` is each thing's step. -}
+walk : Target -> World -> Array Step -> Dict String Step -> Array Trouble -> Array Trouble
+walk target world generation seen found =
+    if Array.isEmpty generation then
+        found
+
+    else
+        let
+            after =
+                Array.foldl
+                    (\step acc ->
+                        let
+                            key =
+                                Link.key step.name
+                        in
+                        if Dict.member key acc.seen then
+                            acc
+
+                        else
+                            let
+                                nowSeen =
+                                    Dict.set key step acc.seen
+                            in
+                            when visit target world step is
+                                Stops cause ->
+                                    { acc | seen = nowSeen, found = Array.pushLast { path = pathTo nowSeen step [], cause = cause } acc.found }
+
+                                Reaches names ->
+                                    { acc | seen = nowSeen, next = acc.next ++ Array.map (\name -> { name = name, from = Just key }) names }
+                    )
+                    { seen = seen, next = [], found = found }
+                    generation
+        in
+        walk target world after.next after.seen after.found
+
+
+type Visit
+    = Stops Cause
+    | Reaches (Array Core.QualName)
+
+
+visit : Target -> World -> Step -> Visit
+visit target world step =
+    let
+        key =
+            Link.key step.name
+
+        short from =
+            when Dict.get key from is
+                Just set ->
+                    if has target set then
+                        Nothing
+
+                    else
+                        Just (members set)
+
+                Nothing ->
+                    Nothing
+
+        body =
+            when Dict.get key world.defs is
+                Just e ->
+                    refs world every e Dict.empty
+                        |> Dict.values
+                        |> Array.keepIf (\r -> has target r.on)
+                        |> Array.map .name
+
+                Nothing ->
+                    []
+    in
+    when { ctor = short world.ctors, known = short world.known, mark = short world.marks } is
+        { ctor = Just targets } ->
+            Stops (WorksOn { ctor = True, targets = targets })
+
+        { known = Just targets } ->
+            Stops (WorksOn { ctor = False, targets = targets })
+
+        { mark = Just targets } ->
+            -- A root is asked about itself, its mark notwithstanding.
+            if step.from == Nothing then
+                through target (Dict.get key world.externs) body
+
+            else
+                Stops (WorksOn { ctor = False, targets = targets })
+
+        _ ->
+            through target (Dict.get key world.externs) body
+
+
+through : Target -> Maybe Core.Extern -> Array Core.QualName -> Visit
+through target extern_ body =
+    when extern_ is
+        Just e ->
+            if has target (rows e) then
+                Reaches []
+
+            else if e.hasBody then
+                Reaches body
+
+            else
+                Stops (Rows (Array.map .language e.impls))
+
+        Nothing ->
+            Reaches body
+
+
+pathTo : Dict String Step -> Step -> Array Core.QualName -> Array Core.QualName
+pathTo seen step after =
+    let
+        path =
+            Array.pushFirst step.name after
+    in
+    when step.from |> Maybe.andThen (\key -> Dict.get key seen) is
+        Just before ->
+            pathTo seen before path
+
+        Nothing ->
+            path
+
+
+-- A PACKAGE
+
+
+{-| What of a package's modules falls short, given what does of the packages
+it depends on: each value that does not serve every target, whether or not it
+is exposed, since an importer can reach it through an instance; and each
+constructor with a mark. -}
+package : Array Short -> Array Core.Module -> Array Short
+package known cores =
+    let
+        world =
+            worldOf known cores
+
+        ctors =
+            Array.mapAndFlatten
+                (\m ->
+                    Array.mapAndFlatten
+                        (\d ->
+                            Array.keepIf (\c -> not (Array.isEmpty c.targets)) d.ctors
+                                |> Array.map (\c -> { name = c.name, ctor = True, targets = c.targets })
+                        )
+                        m.dataDecls
+                )
+                cores
+
+        limits =
+            Dict.count world.ctors + Dict.count world.known > 0 || Array.any (\m -> Array.any (\e -> rows e /= every) m.externs) cores
+    in
+    if not limits then
+        ctors
+
+    else
+        let
+            served =
+                settle world cores
+
+            named m name =
+                { home = m.name, name = name }
+
+            shorts m =
+                (Array.map (\b -> b.binder.name) m.defs ++ Array.map (\e -> e.binder.name) (Array.keepIf (\e -> not e.hasBody) m.externs))
+                    |> Array.mapAndKeepJust
+                        (\name ->
+                            Dict.get (Link.keyOf m.name name) served
+                                |> Maybe.map (\set -> { name = named m name, ctor = False, targets = members set })
+                        )
+        in
+        ctors ++ Array.mapAndFlatten shorts cores
+
+
+{-| What each value that falls short serves, by its key: the largest answer in
+which every value serves no more than what it reaches does. A value starts as
+serving everything, and one that comes to serve less has those that reach it
+asked again. -}
+settle : World -> Array Core.Module -> Dict String Int
+settle world cores =
+    let
+        reached =
+            Dict.map
+                (\key e ->
+                    -- On a target it has a row for, an extern's body is not there.
+                    refs world
+                        (when Dict.get key world.externs is
+                            Just extern_ ->
+                                Bitwise.and every (Bitwise.complement (rows extern_))
+
+                            Nothing ->
+                                every
+                        )
+                        e
+                        Dict.empty
+                )
+                world.defs
+
+        callers =
+            Dict.foldl
+                (\key found acc ->
+                    Dict.foldl
+                        (\to r inner ->
+                            Dict.set to (Array.pushLast { from = key, on = r.on } (Dict.get to inner |> Maybe.withDefault [])) inner
+                        )
+                        acc
+                        found
+                )
+                Dict.empty
+                reached
+
+        externs =
+            Dict.foldl
+                (\key e acc ->
+                    if e.hasBody || rows e == every then
+                        acc
+
+                    else
+                        Dict.set key (rows e) acc
+                )
+                Dict.empty
+                world.externs
+
+        starts =
+            Dict.union externs (Dict.union world.ctors world.known)
+
+        own =
+            Dict.union (Dict.map (\_ _ -> {}) world.defs) (Dict.map (\_ _ -> {}) externs)
+    in
+    spread callers (Dict.keys starts) starts
+        |> Dict.keepIf (\key set -> set /= every && Dict.member key own)
+
+
+spread : Dict String (Array { from : String, on : Int }) -> Array String -> Dict String Int -> Dict String Int
+spread callers pending served =
+    when Array.popLast pending is
+        Nothing ->
+            served
+
+        Just { last, initial } ->
+            let
+                set =
+                    Dict.get last served |> Maybe.withDefault every
+
+                next =
+                    Array.foldl
+                        (\call acc ->
+                            let
+                                before =
+                                    Dict.get call.from acc.served |> Maybe.withDefault every
+
+                                -- where the call is not reached it takes nothing away
+                                after =
+                                    Bitwise.and before (Bitwise.or set (Bitwise.and every (Bitwise.complement call.on)))
+                            in
+                            if after == before then
+                                acc
+
+                            else
+                                { served = Dict.set call.from after acc.served, pending = Array.pushLast call.from acc.pending }
+                        )
+                        { served = served, pending = initial }
+                        (Dict.get last callers |> Maybe.withDefault [])
+            in
+            spread callers next.pending next.served
+
+
+{-| What is wrong with a package's targets: `derived` is what its unmarked
+exports all serve; `bound`, whether anything in it limits that; `refused`, for
+each target its rule asks for and they do not all serve, what is why; and
+`wrong`, each mark on a value that is not what the value serves. -}
+type alias Finding =
+    { derived : Array Target
+    , bound : Bool
+    , refused : Array { target : Target, troubles : Array Trouble }
+    , wrong : Array WrongMark
+    }
+
+
+{-| A mark, what it says, and what the value serves of the package's targets. -}
+type alias WrongMark =
+    { name : Core.QualName
+    , says : Array Target
+    , serves : Array Target
+    }
+
+
+{-| Hold a package to its rule (D318, D320, Dnene263): a declared `target` is
+exactly what its unmarked exports all serve, and with none declared they serve
+at least what the package's runtime implies. An instance in a module it exposes
+is an unmarked export, since it cannot have a mark. -}
+rule : Target.Rule -> { exposed : Array String, known : Array Short, own : Array Short, cores : Array Core.Module } -> Maybe Finding
+rule asked { exposed, known, own, cores } =
+    let
+        shorts =
+            table (Array.keepIf (\s -> not s.ctor) own)
+
+        world =
+            worldOf known cores
+
+        serves name =
+            Dict.get (Link.key name) shorts |> Maybe.withDefault every
+
+        exports =
+            Array.keepIf (\m -> Array.member m.name.module_ exposed) cores
+                |> Array.mapAndFlatten
+                    (\m ->
+                        m.exports
+                            ++ (Array.keepIf (\b -> String.contains "$" b.binder.name) m.defs
+                                    |> Array.map (\b -> { home = m.name, name = b.binder.name })
+                               )
+                    )
+
+        unmarked =
+            Array.keepIf (\name -> not (Dict.member (Link.key name) world.marks)) exports
+
+        derived =
+            Array.foldl (\name acc -> Bitwise.and acc (serves name)) every unmarked
+
+        wanted =
+            when asked is
+                Target.Declared targets ->
+                    mask targets
+
+                Target.Implied { targets } ->
+                    mask targets
+
+        wrong =
+            Array.mapAndFlatten .available cores
+                |> Array.mapAndKeepJust
+                    (\a ->
+                        let
+                            here =
+                                Bitwise.and wanted (serves a.name)
+                        in
+                        if here == mask a.targets then
+                            Nothing
+
+                        else
+                            Just { name = a.name, says = a.targets, serves = members here }
+                    )
+
+        missing =
+            Array.keepIf (\t -> has t wanted && not (has t derived)) Target.everything
+
+        holds =
+            when asked is
+                Target.Declared _ ->
+                    wanted == derived
+
+                Target.Implied _ ->
+                    Array.isEmpty missing
+    in
+    if holds && Array.isEmpty wrong then
+        Nothing
+
+    else
+        Just
+            { derived = members derived
+            , bound = derived /= every
+            , refused =
+                Array.map
+                    (\t -> { target = t, troubles = troubles t world (Array.keepIf (\name -> not (has t (serves name))) unmarked) })
+                    missing
+            , wrong = wrong
+            }
