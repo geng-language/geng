@@ -943,6 +943,28 @@ Array.pushLast 1 acc) [] xs` keeps `total acc == the turns`, so its
 `total` is `Array.length xs`. Of an array the checker does not see built,
 `Array.map`'s or a `filter`'s, nothing is known.
 
+An array written out has the measure of its elements, `total [ x, 3 ] ==
+x + 3`, up to 64 of them.
+
+`Bytes.totalLength` is `core`'s own such measure: how many bytes an `Array
+Bytes` holds. `Bytes.flatten` promises an answer that long, and
+`Bytes.slice from to b` one of `to - from` bytes where
+`0 <= from <= to <= Bytes.length b`, and never one longer than `b`, nor than
+a `to` of 0 or more:
+
+```geng
+import Bytes exposing (Bytes)
+
+
+-- proved: no byte is lost
+halves :
+    (n : Int where 0 <= n)
+    -> (b : Bytes where n <= Bytes.length b)
+    -> (r : Array Bytes where Bytes.totalLength r == Bytes.length b)
+halves n b =
+    [ Bytes.slice 0 n b, Bytes.slice n (Bytes.length b) b ]
+```
+
 A measure may also fold an array to a sequence, a `Bytes` or an `Array` of
 integers, from the empty one, by a step that appends to what the fold has
 made: `Array.append`, `Array.pushLast`, `Bytes.fromUInt8s`, or

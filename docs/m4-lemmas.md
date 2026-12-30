@@ -40,6 +40,8 @@ visited, §LM50 reads a measure's answer as an integer, exactly, held to
 no `Int` range, §LM51 has code's call of a measure owe that its answer
 stays within `Int`, a count's held at least 0, and §LM52 has a recursive
 measure's body owe what it looks at, or code's call of it is not its value.
+§LM53 keeps a branch's sum's range in that branch, §LM54 knows a measure
+that adds up sizes is at least 0, and §LM55 has `Bytes` promise its lengths.
 
 ## LM1 · The answer
 
@@ -4001,6 +4003,52 @@ four of `core`'s sizes, a fold, and a queue of two lists whose count bounds
 each, all with no lemma; and five claims that are not so, refused.
 `Test.Width` holds the bound itself. `corpus/refine/fold-measures` refuses
 `packWrong` with other values, as `size` is known to be at least 0.
+
+## LM55 · What `Bytes` promises of its lengths (2026-12-30, on gmktec7)
+
+The same survey of puritty found that nothing could be proved about a queue of
+bytes, since `core` said nothing of how long a slice, or what `flatten` joins,
+is. A `Bytes.slice n (Bytes.length b) b`, the rest of a piece the system took
+`n` bytes of, was of any length at all.
+
+- **Dgmk149 · `Bytes.slice`, `Bytes.empty` and `Bytes.flatten` promise their
+  lengths.**
+  - **`slice from to b`** is no longer than `b`, nor than a `to` of 0 or more,
+    and is `to - from` long where `0 <= from <= to <= Bytes.length b`: what
+    `Array.slice` promises. Proved from its body. An end counted
+    from the end, or past it, is promised only the first: the clamped length
+    as a formula has an `if` for each end, and every question about any slice
+    would carry them.
+  - **`empty`** is 0 long. Proved.
+  - **`flatten pieces`** is `Bytes.totalLength pieces` long, a new public
+    `@measure` that folds the array. This one is `@trusted`: the body adds the
+    lengths in a loop that stops at the largest `Int` and answers -1, which is
+    not the fold, and copies in a second loop. Where the total is past an `Int`
+    the program ends, so no answer breaks the promise. The core suite holds it
+    to the bytes, over random pieces, and `slice`'s with it.
+  - **What it asks of programs.** An end that is a sum, `Bytes.slice at (at +
+    len) data`, owes that it does not wrap where a goal needs the slice's
+    promise, as `Array.slice`'s has. The compiler and the standard packages
+    build as they were. puritty has two such, both true: a PNG chunk's length,
+    read from the file, and a character's at the end of 2 GB of bytes.
+- **An array written out has its fold measures** (`Invariants.foldLiteral`).
+  `Bytes.flatten [ header, body ]` is how `flatten` is mostly called, and a
+  literal had only its length: §LM43 defined a measure at a push and nowhere
+  else. The steps make one sum, `Bytes.length a + Bytes.length b ==
+  totalLength (the array at 97:19)`. A step with an `if` names the arrays of
+  the elements before it, as a fold's turns are. A `foldr` that is not
+  additive is stepped from the last element. Past 64 elements nothing is known.
+- **A measure is shown by what it is asked of**, where that is one value. A
+  callee's promise showed `totalLength arrayOfBytes`, `flatten`'s own name for
+  its argument, and `offOf b == 5` was of `{ b | off = 5 }`. Six projects'
+  reports in `corpus/refine/` name their measures so now: `total (pushLast's
+  result at 67:5)` for `total r`, `size done.runs` for `size acc.runs`. No goal
+  of theirs is judged otherwise.
+
+**Held by** `corpus/refine/bytes-lengths`: 15 definitions whose claims are
+proved, and 7 whose claims are refused. One of those is code's own sum of the
+lengths, which may wrap; `Bytes.length (Bytes.flatten pieces)` says the same and
+is proved.
 
 ## Dbee1 · Beelink1's work is on `proofs`, its decisions `Dbee<N>`
 

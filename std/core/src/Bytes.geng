@@ -24,6 +24,7 @@ module Bytes exposing
     , toString
     , toStringLossy
     , toStringLossyChecked
+    , totalLength
     )
 
 {-| Functions for working with sequences of bytes.
@@ -46,7 +47,7 @@ byte. Each cost is per call, n being the length in bytes.
 @docs fromString, fromCodePoints, fromUInt8s, toString, toStringLossy, toStringLossyChecked, toHexString, toHexStringChecked, toHexStringProven
 
 ## Combine
-@docs flatten, flattenChecked
+@docs flatten, flattenChecked, totalLength
 
 ## Reading
 @docs get, getProven, slice, spanWithin
@@ -209,10 +210,14 @@ its bytes with what it was cut from, so it copies nothing.
     slice 1 3 (fromString "abcd") == fromString "bc"
     slice 0 -1 (fromString "abcd") == fromString "abc"
 
+The refinement checker knows, as of an `Array`'s, that a slice is no longer
+than what it was cut from nor than an `end` at least 0, and that one whose ends
+are in order and inside the bytes is `end - start` long.
+
 It costs O(1), a view that keeps all of the bytes it was cut from alive.
 
 -}
-slice : Int -> Int -> Bytes -> Bytes
+slice : (from : Int) -> (to : Int) -> (bytes : Bytes) -> (r : Bytes where Bytes.length r <= Bytes.length bytes && (to < 0 || Bytes.length r <= to) && (from < 0 || to < from || Bytes.length bytes < to || Bytes.length r == to - from))
 slice from to bytes =
     let
         count =
@@ -231,7 +236,7 @@ slice from to bytes =
         empty
 
 
-sliceBound : Int -> (count : Nat) -> (r : Int where 0 <= r && r <= count)
+sliceBound : (index : Int) -> (count : Nat) -> (r : Int where 0 <= r && r <= count && (index < 0 || count < index || r == index))
 sliceBound index count =
     if index < 0 then
         max 0 (count + index)
@@ -262,7 +267,7 @@ toArrayFrom bytes count index builder =
 It costs O(1).
 
 -}
-empty : Bytes
+empty : (r : Bytes where Bytes.length r == 0)
 empty =
     primToBytes (Bytes.Transient.new 0)
 
@@ -915,8 +920,15 @@ piece ]` in a loop is quadratic; to append bytes a piece at a time, collect the
 pieces in an array and flatten it once, or build a
 [`Bytes.Encode.sequence`](Bytes-Encode#sequence) and encode it once.
 
+The refinement checker knows that the answer is [`totalLength`](#totalLength)
+of the pieces long.
+
 -}
-flatten : Array Bytes -> Bytes
+-- The total is a loop's that stops at the largest `Int`, and the checker does
+-- not see that such a loop is the fold: trusted (geng-lang `m4-lemmas.md`
+-- §LM55). Where the total is past an `Int` there is no answer to be wrong.
+@trusted
+flatten : (arrayOfBytes : Array Bytes) -> (r : Bytes where Bytes.length r == totalLength arrayOfBytes)
 flatten arrayOfBytes =
     let
         count =
@@ -945,6 +957,24 @@ flattenChecked arrayOfBytes =
 
     else
         Just (primToBytes (flattenFrom arrayOfBytes count 0 0 (Bytes.Transient.new total) total))
+
+
+{-| How many bytes the pieces hold together, which is how long
+[`flatten`](#flatten)'s answer is.
+
+    totalLength [ fromString "ab", fromString "", fromString "cde" ] == 5
+
+It is a measure, so a refinement can say it of an array of pieces:
+
+    joined : (pieces : Array Bytes) -> (r : Bytes where Bytes.length r == Bytes.totalLength pieces)
+
+It costs O(n) in the number of pieces.
+
+-}
+@measure
+totalLength : Array Bytes -> Int
+totalLength pieces =
+    Array.foldl (\piece total -> total + length piece) 0 pieces
 
 
 {-| The pieces' lengths from `index` on added to `sum`, or -1 past the largest

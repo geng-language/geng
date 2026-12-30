@@ -196,7 +196,9 @@ SUITES = [
     # own, so its 19 tests are 18 through String.graphemes, and Geng's 3.
     # 1060 since Dgmk108 (unicode.md U3): Unicode 18.0.0's GB9c, a linker
     # with no consonant before it, and a linker that is not an Extend.
-    Suite("core", "std/core/tests", [Run("Main", {"passed": 1060, "failed": 0})], beam=True, native=True),
+    # 1062 since Dgmk149 (m4-lemmas.md §LM55): the lengths of flatten and
+    # slice, which their refinements promise.
+    Suite("core", "std/core/tests", [Run("Main", {"passed": 1062, "failed": 0})], beam=True, native=True),
     Suite(
         "test",
         "std/test/tests",

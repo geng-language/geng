@@ -1,0 +1,173 @@
+module Main exposing (Weight, after, afterWrong, both, bothWrong, clamped, framed, fromEnd, fromEndWrong, joined, main, nothing, pushed, pushedFirst, short, split, steps, summed, summedWrong, taken, weighed, weighedWrong, weight, window, wrapped)
+
+{-| What `Bytes.slice`, `Bytes.empty` and `Bytes.flatten` promise of lengths
+(`docs/m4-lemmas.md` §LM55, Dgmk149): a slice whose ends are in order and
+inside the bytes is as long as they are apart, any slice is no longer than what
+it was cut from, and flattened pieces are `Bytes.totalLength` of them long.
+-}
+
+import Bytes exposing (Bytes)
+import Task exposing (Task)
+
+
+main : Task Never {}
+main =
+    Task.succeed {}
+
+
+{-| What is left after `n` bytes are written. -}
+after : (n : Int where 0 <= n) -> (b : Bytes where n <= Bytes.length b) -> (r : Bytes where Bytes.length r == Bytes.length b - n)
+after n b =
+    Bytes.slice n (Bytes.length b) b
+
+
+{-| Refuted: `n` may be past the end, where the slice is empty. -}
+afterWrong : (n : Int where 0 <= n) -> (b : Bytes) -> (r : Bytes where Bytes.length r == Bytes.length b - n)
+afterWrong n b =
+    Bytes.slice n (Bytes.length b) b
+
+
+taken : (n : Int where 0 <= n) -> Bytes -> (r : Bytes where Bytes.length r <= n)
+taken n b =
+    Bytes.slice 0 n b
+
+
+{-| Whatever the ends are. -}
+clamped : Int -> Int -> (b : Bytes) -> (r : Bytes where Bytes.length r <= Bytes.length b)
+clamped from to b =
+    Bytes.slice from to b
+
+
+{-| No byte lost and none twice. -}
+split : (n : Int where 0 <= n) -> (b : Bytes where n <= Bytes.length b) -> (r : { head : Bytes, tail : Bytes } where Bytes.length r.head + Bytes.length r.tail == Bytes.length b)
+split n b =
+    { head = Bytes.slice 0 n b, tail = Bytes.slice n (Bytes.length b) b }
+
+
+{-| Refused: an end counted from the end is not promised, only that the slice is
+no longer than the bytes. -}
+fromEnd : (b : Bytes where 0 < Bytes.length b) -> (r : Bytes where Bytes.length r == Bytes.length b - 1)
+fromEnd b =
+    Bytes.slice 0 -1 b
+
+
+{-| Refuted, in a program that could have one too many. -}
+fromEndWrong : (b : Bytes where 0 < Bytes.length b) -> (r : Bytes where Bytes.length r == Bytes.length b)
+fromEndWrong b =
+    Bytes.slice 1 (Bytes.length b) b
+
+
+{-| A window moved along the bytes a turn at a time. -}
+window : Nat -> Bytes -> (r : Bytes where Bytes.length r <= 16)
+window at b =
+    if at <= Bytes.length b - 16 then
+        Bytes.slice at (at + 16) b
+
+    else
+        nothing {}
+
+
+steps : Bytes -> Nat -> Int
+steps b count =
+    if Bytes.length b > 3 && count < 1000 then
+        steps (Bytes.slice 4 (Bytes.length b) b) (count + 1)
+
+    else
+        Bytes.length b + count
+
+
+nothing : {} -> (r : Bytes where Bytes.length r == 0)
+nothing _ =
+    Bytes.empty
+
+
+joined : (pieces : Array Bytes) -> (r : Bytes where Bytes.length r == Bytes.totalLength pieces)
+joined pieces =
+    Bytes.flatten pieces
+
+
+both : (a : Bytes) -> (b : Bytes) -> (r : Bytes where Bytes.length r == Bytes.length a + Bytes.length b)
+both a b =
+    Bytes.flatten [ a, b ]
+
+
+{-| Refuted: `b` may have bytes. -}
+bothWrong : (a : Bytes) -> Bytes -> (r : Bytes where Bytes.length r == Bytes.length a)
+bothWrong a b =
+    Bytes.flatten [ a, b ]
+
+
+pushed : (pieces : Array Bytes) -> (b : Bytes) -> (r : Array Bytes where Bytes.totalLength r == Bytes.totalLength pieces + Bytes.length b)
+pushed pieces b =
+    Array.pushLast b pieces
+
+
+pushedFirst : (pieces : Array Bytes) -> (b : Bytes) -> (r : Bytes where Bytes.length r == Bytes.totalLength pieces + Bytes.length b)
+pushedFirst pieces b =
+    Bytes.flatten (Array.pushFirst b pieces)
+
+
+{-| A header of four bytes before what it frames. -}
+framed : (header : Bytes where Bytes.length header == 4) -> Bytes -> (r : Bytes where 4 <= Bytes.length r)
+framed header body =
+    Bytes.flatten [ header, Bytes.empty, body ]
+
+
+{-| Refuted: the pieces may hold none. -}
+short : (pieces : Array Bytes where 0 < Array.length pieces) -> (r : Bytes where 0 < Bytes.length r)
+short pieces =
+    Bytes.flatten pieces
+
+
+{-| Refused: code adds the lengths in `Int`, and the pieces can hold more, one
+`Bytes` being in an array many times (§LM51). -}
+summedWrong : (pieces : Array Bytes) -> (r : Int where r == Bytes.totalLength pieces)
+summedWrong pieces =
+    Bytes.totalLength pieces
+
+
+{-| A `Bytes` as long as the pieces says what they hold, with no sum. -}
+summed : (pieces : Array Bytes) -> (r : Int where r == Bytes.totalLength pieces)
+summed pieces =
+    Bytes.length (Bytes.flatten pieces)
+
+
+{-| An array written out, at both ends of one that is not. -}
+wrapped : (pieces : Array Bytes) -> (r : Array Bytes where Bytes.totalLength r == Bytes.totalLength pieces + 3)
+wrapped pieces =
+    pieces
+        |> Array.pushFirst (Bytes.fromUInt8s [ 1, 2 ])
+        |> Array.pushLast (Bytes.fromUInt8s [ 3 ])
+
+
+type alias Weight =
+    { heavy : Bool, count : Int }
+
+
+{-| A `foldr` whose step is not additive, so that a written array's is known
+from its last element on. -}
+@measure
+weight : Array Weight -> Int
+weight ws =
+    Array.foldr
+        (\w n ->
+            if w.heavy then
+                n * 2 + w.count
+
+            else
+                n + w.count
+        )
+        1
+        ws
+
+
+{-| `(1 * 2 + 5) + k`, the last element first. -}
+weighed : (k : Int) -> (r : Array Weight where weight r == k + 7)
+weighed k =
+    [ { heavy = False, count = k }, { heavy = True, count = 5 } ]
+
+
+{-| Refuted: the elements in the other order, `(1 + k) * 2 + 5`. -}
+weighedWrong : (k : Int) -> (r : Array Weight where weight r == k + 7)
+weighedWrong k =
+    [ { heavy = True, count = 5 }, { heavy = False, count = k } ]
