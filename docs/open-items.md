@@ -13023,6 +13023,12 @@ encoding for now.
 - [ ] **A library build's class names** (§JV4.1): Ghidra loads every extension
       in one class loader. Before step 6.
 - [ ] **The Android SDK's license**, Gilbert's to accept, before step 7.
+- [ ] **A method of over 8,000 bytes is never compiled by HotSpot, and a loop past
+      32 KB is refused** (§JV29). puritty's core is 5 to 70 times slower than
+      native for the first, and its app does not build for the second. Before
+      puritty on Android.
+- [ ] **`argparse-os` on `jdk`** (§JV29), and `Os.Env.standardOutputTerminal` and
+      `standardErrorTerminal` in Java.
 
 ### Standing constraint — keeping the JVM reachable (D173)
 

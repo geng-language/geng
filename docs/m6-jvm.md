@@ -1380,3 +1380,38 @@ item. The walk now goes into an array for Java alone, so C's headers are as they
 were. `harness/jvm-library`'s `Board` holds it, with a record, an enumeration and a
 custom type that only arrays have. It turned up when `ghidra-geng` read its symbol file
 (`native-symbols.md`).
+
+## JV29 · puritty surveyed: a function has to be shorter
+
+2026-12-30. puritty is the first Android program, and its own survey is
+`docs/android.md` on its `android` branch. This is what it asks of Geng.
+Nothing is built yet.
+
+**puritty's terminal core gives native's screen on Java**, on all 13 of its
+throughput inputs, with no change to its source: a JAR of 0.9 MB, and 0.8 MB
+after D8.
+
+**It is 5 to 70 times slower than native, for one reason.** HotSpot does not
+compile a method of over 8,000 bytes, and the parser's loop, functions that call
+each other made into one method, is 21,683. A second, `dispatchRare`, is 10,989,
+and the next is 7,233. With `-XX:-DontCompileHugeMethods` the same JAR takes 1.5
+to 2.6 times native's time. §JV11 said that nothing was so long; puritty is.
+
+**The whole app is refused.** All 96 modules compile, and two of these loops are
+past the 32 KB a branch can cross: 44,658 bytes in `Main` and 52,157 in the
+parser. With the inliner off they are 33,788 and 46,827, so inlining less is not
+enough.
+
+**So a method needs a bound of 8,000 bytes that the backend keeps**, by moving
+arms of a long `when` into methods of their own. A loop's arm that goes round
+again has to say so to the loop, which is the part to design. Android's limit is
+10,000 of its own instructions (`kDefaultHugeMethodThreshold` in ART's
+`compiler_options.h`); 21,683 bytes of Java's were 4,364 of those.
+
+**The C backend's output runs on arm64**: the same 13 screens under QEMU, built by
+`zig cc` against musl. It is the first time it has run there. The collector
+needed `NO_GETCONTEXT`, which it sets itself for Android.
+
+**`argparse-os` does not list `jdk`**, so a program on Java that uses `Argparse` is
+refused, with a message that offers `argparse-beam`. It asks `Os.Env` whether
+output is a terminal, which has no `java` row.
