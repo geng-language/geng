@@ -1,6 +1,10 @@
 module Library exposing
-    ( Color(..)
+    ( Board
+    , Cell
+    , Color(..)
     , Counter
+    , Mark(..)
+    , Move(..)
     , Point
     , Shape(..)
     , Tree(..)
@@ -9,8 +13,10 @@ module Library exposing
     , answer
     , area
     , big
+    , board
     , count
     , crash
+    , crosses
     , deep
     , depth
     , each
@@ -75,6 +81,29 @@ type Tree
     | Node { left : Tree, right : Tree }
 
 
+{-| `Cell`, `Mark` and `Spot` are named by no export: only an array has them. -}
+type alias Board =
+    { cells : Array Cell, moves : Array Move }
+
+
+type alias Cell =
+    { at : Int, mark : Mark }
+
+
+type Mark
+    = Cross
+    | Nought
+
+
+type Move
+    = To { spots : Array Spot }
+    | Pass
+
+
+type alias Spot =
+    { row : Int }
+
+
 type Wrapped
     = Wrapped String
 
@@ -109,6 +138,16 @@ area shape =
 
         Empty ->
             0
+
+
+board : Int -> Board
+board n =
+    { cells = [ { at = n, mark = Cross }, { at = n + 1, mark = Nought } ], moves = [ To { spots = [ { row = n } ] }, Pass ] }
+
+
+crosses : Board -> Int
+crosses b =
+    Array.length (Array.keepIf (\c -> c.mark == Cross) b.cells)
 
 
 big : BigInt -> BigInt

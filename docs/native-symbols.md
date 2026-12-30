@@ -2,7 +2,7 @@
 
 *Status: designed 2026-12-30, and all of §NS10 agreed by Gilbert the same day, after
 a file of our own in protobuf. §NS9's step 1 is built,
-and Windows with it (§NS11); the analyzer does not read the file yet.*
+and Windows with it (§NS11). `ghidra-geng` reads the file, step 2.*
 
 `geng make --symbols` writes a file beside a native program that says what each
 address in it is, in Geng's terms: a function's name and type, a type's
@@ -186,7 +186,8 @@ their arguments, which giving every function one should mend.
 ## NS9 · The order
 
 1. The schema, `Low`'s table, the assertions, the ELF reader and the option. **Done.**
-2. The analyzer reads it, for programs with symbols and without.
+2. The analyzer reads it, for programs with symbols and without. **Done**, a Windows
+   program's too (`ghidra-geng`, `docs/types.md`).
 3. Windows, then Mach-O. **The compiler's part for Windows is done**, since its reader
    is small.
 4. `geng help native` (done, with step 1), and a guide in `docs/user/` once the analyzer

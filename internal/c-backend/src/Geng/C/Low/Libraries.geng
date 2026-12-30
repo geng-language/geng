@@ -36,8 +36,8 @@ whole type's arguments whatever arity the root was written at. For each type
 that crosses as a handle, what looks inside it: a record's maker and readers, a
 custom type's tag, makers and readers (D631), a function's caller (D632).
 -}
-libraryOf : Tables -> Link.Program -> { library : Library, bindings : Array TopBinding }
-libraryOf t program =
+libraryOf : { items : Bool } -> Tables -> Link.Program -> { library : Library, bindings : Array TopBinding }
+libraryOf looking t program =
     let
         typed =
             program.roots
@@ -69,7 +69,8 @@ libraryOf t program =
         -- types in order: a function's arguments and answer, a record's fields
         -- and a transparent custom type's constructors' fields cross too.
         handleTypes =
-            handlesFrom t
+            handlesFrom looking
+                t
                 (Array.mapAndFlatten
                     (\r ->
                         let
@@ -188,7 +189,7 @@ libraryOf t program =
                     []
 
         fieldTypesOf ty =
-            childTypes t ty
+            childTypes looking t ty
 
         types =
             Array.map2
@@ -535,8 +536,8 @@ isFunction type_ =
 
 {-| The types that cross as handles, from these, in the order first met
 breadth first, each once. -}
-handlesFrom : Tables -> Array Core.Type -> Array Core.Type
-handlesFrom t start =
+handlesFrom : { items : Bool } -> Tables -> Array Core.Type -> Array Core.Type
+handlesFrom looking t start =
     let
         go queue seen found =
             when Array.popFirst queue is
@@ -555,7 +556,7 @@ handlesFrom t start =
                         go rest seen found
 
                     else
-                        go (rest ++ childTypes t ty) (Set.set key seen) (Array.pushLast ty found)
+                        go (rest ++ childTypes looking t ty) (Set.set key seen) (Array.pushLast ty found)
     in
     go start Set.empty []
 
@@ -563,11 +564,13 @@ handlesFrom t start =
 {-| The types a value of this type is made of, as far as a host can look inside
 it: a function's arguments and answer, a record's fields, and a transparent
 custom type's constructors' fields, a flat constructor's record's fields in its
-place (D443). `String`, an `Array`, a type the runtime provides and a type its
-module keeps abstract have none.
+place (D443). `String`, a type the runtime provides and a type its module keeps
+abstract have none. Nor has an `Array` in C, where a host has no items of one;
+Java's is an array of its items' class (`looking.items`), so there the item's type
+is one.
 -}
-childTypes : Tables -> Core.Type -> Array Core.Type
-childTypes t type_ =
+childTypes : { items : Bool } -> Tables -> Core.Type -> Array Core.Type
+childTypes looking t type_ =
     when unforall type_ is
         Core.TFun _ ->
             let
@@ -579,13 +582,17 @@ childTypes t type_ =
         Core.TRecord r ->
             Array.map .type_ r.fields
 
-        Core.TCon _ ->
+        Core.TCon c ->
             when dataOf t type_ is
                 Just d ->
-                    Array.mapAndFlatten (\c -> Array.map .type_ c.fields) d.ctors
+                    Array.mapAndFlatten (\k -> Array.map .type_ k.fields) d.ctors
 
                 Nothing ->
-                    []
+                    if looking.items && c.name == { home = { package = "core", module_ = "Array" }, name = "Array" } then
+                        c.args
+
+                    else
+                        []
 
         _ ->
             []

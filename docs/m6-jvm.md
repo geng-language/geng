@@ -1369,3 +1369,14 @@ Ghidra's 2 minutes. One call hands over every name, as an `Array String`.
 
 Not done: Java's generics for `Maybe` and arrays of one type parameter (each use is a
 class of its own, as in C); `equals`; a `Task` in an export (D620).
+
+### Found by its first user
+
+**A type that only an array had was not found**, and the library was refused with "has
+an array of {}, which Java has no type for": a `Board` with `cells : Array Cell`, when no export
+names `Cell`. `Low` looks for the types that cross by walking from the exports, and an
+`Array` had nothing inside it, which is right for C, where a host cannot reach an
+item. The walk now goes into an array for Java alone, so C's headers are as they
+were. `harness/jvm-library`'s `Board` holds it, with a record, an enumeration and a
+custom type that only arrays have. It turned up when `ghidra-geng` read its symbol file
+(`native-symbols.md`).

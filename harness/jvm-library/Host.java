@@ -63,6 +63,15 @@ public class Host {
     mine[0] = 9;
     is("each kept", same, new int[] {1, 2, 3});
 
+    // Types no export names, which only an array of another has.
+    Board board = Library.board(5);
+    Cell cell = board.cells()[1];
+    is("a cell's", cell.at(), 6);
+    is("a cell's mark", cell.mark(), Mark.Nought);
+    is("a move's spot", ((Move.To) board.moves()[0]).spots()[0].row(), 5);
+    is("no move", board.moves()[1] instanceof Move.Pass, true);
+    is("crosses", Library.crosses(new Board(new Cell[] {new Cell(1, Mark.Cross), cell, new Cell(2, Mark.Cross)}, new Move[0])), 2);
+
     // Records.
     Point p = new Point(3, 4);
     is("Point", p.x() * 10 + p.y(), 34);
