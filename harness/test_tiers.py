@@ -7,12 +7,14 @@ from __future__ import annotations
 
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import gates  # noqa: E402
+import jobsched as sched  # noqa: E402
 import tiers  # noqa: E402
 
 SCRIPTS = {argv[0]: g for g, argv in reversed(list(gates.GATES.items())) if argv[0] != "run.py"}
@@ -25,6 +27,27 @@ def select(*paths: str) -> tiers.Selection:
 def families(sel: tiers.Selection) -> set[str]:
     """The families whose main target a selection runs."""
     return {f for f, d in tiers.FAMILIES.items() if d["main"][0] in sel.jobs}
+
+
+class Memory(unittest.TestCase):
+    def test_a_job_killed_at_its_cap_gets_a_higher_one(self) -> None:
+        """`simulation` came to need 10 GB, was killed at the 6 GB its history
+        gave it, and left no record (m4-self-host.md §SH99)."""
+        with tempfile.TemporaryDirectory() as d:
+            where = Path(d)
+            history = sched.History(where / "history.json")
+            history.data["eater"] = [{"code": 0, "wall": 1.0, "cpu": 1.0, "peak_mb": 10}]
+            job = sched.Job("eater", [sys.executable, "-c", "x = bytearray(900 << 20)"], where / "log", cores=1, mem_mb=10, wall=1, cwd=where)
+            floor, sched.CAP_FLOOR_MB = sched.CAP_FLOOR_MB, 200
+            try:
+                first = sched.run([job], history, ncpu=1, mem_budget_mb=8000, on_done=None, stats_dir=where)[0]
+                self.assertTrue(first.oom)
+                self.assertGreater(first.code, 0)
+                again = history.need(job, 1)
+                self.assertGreater(again.mem_mb * sched.CAP_FACTOR, 1000)
+                self.assertEqual(sched.run([job], history, ncpu=1, mem_budget_mb=8000, on_done=None, stats_dir=where)[0].code, 0)
+            finally:
+                sched.CAP_FLOOR_MB = floor
 
 
 class Tiers(unittest.TestCase):

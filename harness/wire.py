@@ -2117,7 +2117,12 @@ def main() -> int:
 
     # check 3
     bad = WORK / "malformed"
-    bad.mkdir(parents=True, exist_ok=True)
+    # Made again each run: the codecs read these files, and ones an earlier
+    # run left would hide that this one wrote none (m4-self-host.md §SH99).
+    shutil.rmtree(bad, ignore_errors=True)
+    bad.mkdir(parents=True)
+    for name, data, *_ in [*VALID, *VALID_PROGRAMS, *MALFORMED]:
+        (bad / f"{name}.corepb").write_bytes(data)
     # Files every reader must accept: the smallest Core file, one holding an
     # extern (D196), and one holding an extern with a Geng body beside its
     # binding (D222).

@@ -191,8 +191,10 @@ for p in hello-beam hello-native; do
     # erlc does not always compile geng_rt.erl to the same bytes (OTP 27;
     # erlang/otp#11748, closed since), so a BEAM recording's .beam files and
     # the escript that holds them, and the .app and .app.src whose geng_build
-    # is a hash of them, are compared by name, not content.
-    want "the recording of $p is what the programs do now" "" "$(diff -rq "$here/backend/recordings/$p" "$work/recorded-$p" 2>&1 | grep -v -e '\.beam and .* differ$' -e '^Files .*-beam/[0-9]*/written/app and .* differ$' -e '^Files .*-beam/[0-9]*/written/app\.otp/\(ebin/app\.app\|src/app\.app\.src\) and .* differ$')"
+    # is a hash of them, are compared by name, not content. A native
+    # program is too: the linker writes the machine's own library directories
+    # into it where it has them, and beelink1 has none (m4-self-host.md §SH99).
+    want "the recording of $p is what the programs do now" "" "$(diff -rq "$here/backend/recordings/$p" "$work/recorded-$p" 2>&1 | grep -v -e '\.beam and .* differ$' -e '^Files .*-beam/[0-9]*/written/app and .* differ$' -e '^Files .*-native/[0-9]*/written/app and .* differ$' -e '^Files .*-beam/[0-9]*/written/app\.otp/\(ebin/app\.app\|src/app\.app\.src\) and .* differ$')"
 done
 # A program the front end runs with arguments nobody recorded is refused. In
 # a copy, so that both can be built at once.

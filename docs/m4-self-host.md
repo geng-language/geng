@@ -7698,3 +7698,36 @@ types. `internal/front/tests` holds SHA-256 to Python's at the lengths where its
 padding changes, the numbers' parser, the escapes, and the distance between
 names. It is a start, on the pieces with an answer known from outside; the
 unifier and the exhaustiveness check are next (`open-items.md`).
+
+## SH99 · The nightly run's first five reds with the compiler in Geng (2026-12-29, on gmktec7)
+
+beelink1's run of `692eaa79a` failed five gates of 26, none by a fault of the
+compiler:
+
+- **`wire`** read 71 authored files that nothing wrote. The function that
+  wrote each one also put it to the Haskell reader, and went with it (§SH94).
+  It passed on machines where an earlier run had left them in `/tmp`. The gate
+  writes them itself now, into a directory it empties first.
+- **`simulation`** held a recorded native program byte for byte, and the linker
+  writes the machine's own library directories into its run path where the
+  machine has C's development files. A native program is compared by name, as
+  a BEAM one is; its arguments and output are still held.
+- **`run`**: `accept/string-promoted` passed 180 s under `geng-c-gc`. It takes
+  195 s on gmktec7 beside the gates. That target's programs may take three
+  times the limit.
+- **`native`** wants a gcc on the machine, which had none.
+- **`suites`**: npm packages, toml-test's corpus and its runner were not
+  there, and puritty was a day old, from before its recursions were seen to
+  end. `scripts/nightly/inputs.sh` brings all of it, at setup and before each
+  run; puritty only forward, and only with nothing changed in it. One bound on
+  time, a million concurrent sleeps in 2,410 ms, was missed by 43 ms and is
+  4,810 now: what it holds is that the time is not quadratic.
+
+**On the way: a job killed at its memory cap was given the same cap again.**
+`simulation` runs the compiler inside the simulator's process, and with the
+compiler in Geng it peaks at 10 GB where it had 1.8. Its cap on gmktec7, from
+its history, was 6 GB; it was killed, `gates.py` printed "skip", and nothing
+was recorded, so each run would have ended so. A job killed at its cap is a
+failure now, recorded with the cap as what it used, and its next cap is three
+times that (`test_tiers.py` holds it). What the simulator keeps of a compiler's
+run is in the register.

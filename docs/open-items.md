@@ -12382,6 +12382,10 @@ the way to build the first Geng-written compiler from source.
       and an unannotated `when` on 2,000 numbers takes 10.7 s to be refused,
       four times as long for twice the branches (annotated, it is in
       proportion). Neither is a program anyone wrote.
+- [ ] **Two simulated native builds hold 4 to 5 GB each** (2026-12-29,
+      §SH99): `geng simulate` of `geng make` building a native program, with a
+      budget of 4 and of 20 runs. Whether the runs' memory is let go between
+      one and the next is the first thing to measure.
 - [ ] **Suites for the unifier and the exhaustiveness check** (§SH98): unify
       against a model on random types, and `PatternMatches.check` against
       every value of small types.

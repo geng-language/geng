@@ -52,6 +52,9 @@ step "the devbox"
 devbox install
 (cd compiler && devbox install && devbox run build)
 
+step "what the suites read beside the checkout"
+scripts/nightly/inputs.sh
+
 step "the Windows cross toolchain"
 devbox run -- scripts/windows-toolchain.sh >/dev/null
 

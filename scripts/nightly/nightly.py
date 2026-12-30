@@ -176,6 +176,9 @@ def test(commit: str, source: str) -> dict:
         *([(["bash", "-c", "scripts/stage0.sh check || scripts/stage0.sh fetch"], REPO, 3600)]
           if stage0_version() != "none" else []),
         (["devbox", "install"], REPO, BUILD_TIMEOUT),
+        # What the suites read beside the checkout; a commit from before the
+        # script has none.
+        (["bash", "-c", "! [ -x scripts/nightly/inputs.sh ] || scripts/nightly/inputs.sh"], REPO, 3600),
         (["devbox", "run", "build"], REPO / "compiler", BUILD_TIMEOUT),
     ]  # fmt: skip
     for cmd, cwd, limit in steps:
