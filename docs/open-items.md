@@ -12117,6 +12117,13 @@ the way to build the first Geng-written compiler from source.
       `RECURSION MAY NOT END`, nothing going down on the way round, and so
       is the same pair inside a `let`. Not on `main` until Gilbert ports it
       (Dbee2).
+- [x] **A sum in one branch said something of every value**
+      (`m4-lemmas.md` §LM53, found 2026-12-29 by nene's `fuzz`): `atLeast a =
+      5 + (if a < 0 then a + 2147483642 else 0)` was proved to be at least
+      `a`. Closed by Dgmk147. **Geng 0.1.0 and 0.1.1 have it**, and 0.1's
+      branch has not been changed. The seed that found it (20261229) had two
+      more programs of the kind; run again on the merge with `jvm`, its 627
+      programs prove nothing false.
 - [x] **A termination line proved under an inferred invariant its path
       contradicts** (`m4-lemmas.md` §LM13, found 2026-12-23 on `proofs`):
       McCarthy's 91 function, unattributed, is read as a loop with `n > 100`
@@ -12380,26 +12387,6 @@ the way to build the first Geng-written compiler from source.
       (`internNode`) could answer the type it has instead of its number, and
       every type would be one copy. Measure what of the 2.8 GB still live in
       puritty's `app` is that before building it.
-- [ ] **The checker proves something false: a branch's sum is held to fit
-      outside its branch** (2026-12-29, found by `fuzz`'s `sound`, seed
-      20261229, on nene). Geng 0.1.0 has it too. This compiles, and
-      `atLeast 100` is 5:
-
-      ```geng
-      atLeast : (a : Int) -> (r : Int where a <= r)
-      atLeast a =
-          5 + (if a < 0 then a + 2147483642 else 0)
-      ```
-
-      What the tries say: `a + 2147483642` stays within `Int` where it is
-      done, since `a < 0` there, and that it does is then taken as known of
-      the whole result, where it says `a <= 5`. With `a + 1000` in its place,
-      whose range says nothing of use, the build is refused as it should be.
-      The code that gives a sum its range has not been read yet to confirm it.
-      The seed's three programs are of this kind to look at: `f22` is reduced
-      to this, and `f8` and `f23` are not reduced, though each has arithmetic
-      in one branch of an `if`. A sum's range should be known only where the
-      sum is done, or under its branch's condition.
 - [ ] **Two shapes the compiler is slow on** (2026-12-29, §SH96): a chain of
       4,000 nested lambdas takes 6.4 s and 1.3 GB, in more than proportion,
       and an unannotated `when` on 2,000 numbers takes 10.7 s to be refused,

@@ -1,0 +1,140 @@
+module Main exposing (atLeast, bounded, inDivision, inElse, inLet, inProduct, inTest, main, nested, opaque, under)
+
+{-| A sum's range is known where the sum is done, and nowhere else
+(`docs/m4-lemmas.md` §LM53, Dgmk147): `a + 2147483642` stays within `Int`
+only under the `a < 0` it is written under, so it says nothing of `a` after
+the `if`. Each claim refused here was proved before, and is false.
+-}
+
+import Task exposing (Task)
+
+
+main : Task Never {}
+main =
+    Task.succeed {}
+
+
+{-| Refused: `atLeast 100` is 5. -}
+atLeast : (a : Int) -> (r : Int where a <= r)
+atLeast a =
+    5
+        + (if a < 0 then
+            a + 2147483642
+
+           else
+            0
+          )
+
+
+{-| Refused: the same through a `let`. -}
+inLet : (a : Int) -> (r : Int where a <= r)
+inLet a =
+    let
+        n =
+            if a < 0 then
+                a + 2147483642
+
+            else
+                0
+    in
+    n + 5
+
+
+{-| Refused: the sum inside a division. -}
+inDivision : (a : Int) -> (r : Int where a <= r)
+inDivision a =
+    5
+        + (if a < 0 then
+            (a + 2147483642) // 2
+
+           else
+            0
+          )
+
+
+{-| Refused: a product by a constant. -}
+inProduct : (a : Int) -> (r : Int where a <= r)
+inProduct a =
+    5
+        + (if 0 <= a && a < 3 then
+            a * 700000000
+
+           else
+            0
+          )
+
+
+{-| Refused: the sum done in an `else`. -}
+inElse : (a : Int) -> (r : Int where a <= r)
+inElse a =
+    5
+        + (if a >= 0 then
+            0
+
+           else
+            a + 2147483642
+          )
+
+
+{-| Refused at the last branch: the sum is in the test, after `&&`. -}
+inTest : (a : Int) -> (r : Int where a <= r)
+inTest a =
+    if a < 0 && a + 2147483642 > 3 then
+        a
+
+    else
+        5
+
+
+{-| Refused: the sum is done where a `Just` is, too. -}
+under : Maybe Int -> (a : Int) -> (r : Int where a <= r)
+under m a =
+    5
+        + (when m is
+            Just _ ->
+                if a < 0 then
+                    a + 2147483642
+
+                else
+                    0
+
+            Nothing ->
+                0
+          )
+
+
+{-| Refused: the branch's own condition is one the checker cannot state. -}
+opaque : String -> (a : Int) -> (r : Int where a <= r)
+opaque s a =
+    5
+        + (if s == "low" && a < 0 then
+            a + 2147483642
+
+           else
+            0
+          )
+
+
+{-| Proved: the branch's value is in range where the branch is taken, and a
+sum in it of a sum. -}
+nested : (a : Int where -1000 <= a) -> (r : Int where -1000 <= r)
+nested a =
+    0
+        + (if a < 1000 then
+            (a + 1) + 5
+
+           else
+            0
+          )
+
+
+{-| Proved. -}
+bounded : Int -> (r : Int where 0 - 10 <= r && r <= 11)
+bounded a =
+    1
+        + (if 0 <= a && a < 10 then
+            a + 1
+
+           else
+            0
+          )

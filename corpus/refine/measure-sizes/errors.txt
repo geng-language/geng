@@ -1,0 +1,158 @@
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`creditOf` promises this of its result:
+
+    total r < q.size
+
+and I cannot show it here:
+
+175|     q.front
+         ^^^^^^^
+
+Here, with this value for its result, that is:
+
+    total q.front < q.size
+
+What I know here:
+
+    total q.back + total q.front == q.size    from the invariant of `Queue`
+    (q.back is Nil && total q.back == 0)
+        || (q.back is Cons && q.back is not Nil && total q.back.Cons.0.tail +
+            Bytes.length q.back.Cons.0.head == total q.back)
+        from the measure `total`
+    (q.front is Nil && total q.front == 0)
+        || (q.front is Cons && q.front is not Nil && total q.front.Cons.0.tail +
+            Bytes.length q.front.Cons.0.head == total q.front)
+        from the measure `total`
+
+With `Bytes.length q.back.Cons.0.head = 0`, `Bytes.length q.front.Cons.0.head =
+0`, `q.size = 0`, `total q.back = 0`, `total q.back.Cons.0.tail = 0`, `total
+q.front = 0` and `total q.front.Cons.0.tail = 0`, it is False.
+
+These values give `total q.back.Cons.0.tail`, `total q.back`, `total
+q.front.Cons.0.tail`, `total q.front` results I do not check the calls can
+answer, so they may be values the program cannot have.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`leastOf` promises this of its result:
+
+    0 <= least r
+
+and I cannot show it here:
+
+157|     pieces
+         ^^^^^^
+
+What I know here:
+
+    0 < Array.length pieces || least r + 1 == 0    from the measure `least`
+
+With `Array.length pieces = 0` and `least r = -1`, it is False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`owedOf` promises this of its result:
+
+    0 <= owed r
+
+and I cannot show it here:
+
+151|     p
+         ^
+
+Here, with this value for its result, that is:
+
+    0 <= owed p
+
+What I know here:
+
+    (p is Nil && owed p == 0)
+        || (p is Cons && p is not Nil && owed p.Cons.0.tail == owed p +
+            Bytes.length p.Cons.0.head)
+        from the measure `owed`
+
+With `Bytes.length p.Cons.0.head = 1`, `owed p = -1` and `owed p.Cons.0.tail =
+0`, it is False.
+
+These values give `owed p.Cons.0.tail`, `owed p` results I do not check the
+calls can answer, so they may be values the program cannot have.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`sumOf` promises this of its result:
+
+    0 <= summed r
+
+and I cannot show it here:
+
+145|     xs
+         ^^
+
+Here, with this value for its result, that is:
+
+    0 <= summed xs
+
+What I know here:
+
+    (xs is End && summed xs == 0)
+        || (xs is More && xs is not End && summed xs.More.0.rest +
+            xs.More.0.head == summed xs)
+        from the measure `summed`
+
+With `summed xs = -1`, `summed xs.More.0.rest = -1` and `xs.More.0.head = 0`, it
+is False.
+
+These values give `summed xs.More.0.rest`, `summed xs` results I do not check
+the calls can answer, so they may be values the program cannot have.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`totalOf` promises this of its result:
+
+    1 <= total r
+
+and I cannot show it here:
+
+169|     p
+         ^
+
+Here, with this value for its result, that is:
+
+    0 < total p
+
+What I know here:
+
+    (p is Nil && total p == 0)
+        || (p is Cons && p is not Nil && total p.Cons.0.tail + Bytes.length
+            p.Cons.0.head == total p)
+        from the measure `total`
+
+With `Bytes.length p.Cons.0.head = 0`, `total p = 0` and `total p.Cons.0.tail =
+0`, it is False.
+
+These values give `total p.Cons.0.tail`, `total p` results I do not check the
+calls can answer, so they may be values the program cannot have.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`weighedOf` promises this of its result:
+
+    0 <= weighed r
+
+and I cannot show it here:
+
+163|     xs
+         ^^
+
+What I know here:
+
+    0 < Array.length xs || weighed r == 0    from the measure `weighed`
+
+With `Array.length xs = 1` and `weighed r = -1`, it is False.
+

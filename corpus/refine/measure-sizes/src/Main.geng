@@ -1,0 +1,175 @@
+module Main exposing (Pieces(..), Queue, bytesOf, bytesOfNone, countedAll, creditOf, factsOf, frontWithin, least, leastOf, main, owed, owedOf, steps, sumOf, summed, taken, total, totalOf, waiting, weighed, weighedOf)
+
+{-| A measure that adds up sizes is at least 0 (`docs/m4-lemmas.md` §LM54,
+Dgmk148), with no lemma: a list's bytes, a fold of an array's, `core`'s sizes
+of each kind, and a queue's count then bounds each of its two lists. One that
+adds elements, takes something away or starts below 0 is not, and each claim
+that it is is refused.
+-}
+
+import Bytes exposing (Bytes)
+import Dict exposing (Dict)
+import Set exposing (Set)
+import Task exposing (Task)
+
+
+main : Task Never {}
+main =
+    Task.succeed {}
+
+
+type Pieces
+    = Nil
+    | Cons { head : Bytes, tail : Pieces }
+
+
+type Facts
+    = None
+    | Fact { names : Array String, text : String, by : Dict String Int, seen : Set Int, rest : Facts }
+
+
+type Ints
+    = End
+    | More { head : Int, rest : Ints }
+
+
+@measure
+total : Pieces -> Int
+total p =
+    when p is
+        Nil ->
+            0
+
+        Cons { head, tail } ->
+            Bytes.length head + total tail
+
+
+@measure
+countedAll : Facts -> Int
+countedAll f =
+    when f is
+        None ->
+            0
+
+        Fact { names, text, by, seen, rest } ->
+            Array.length names * 2 + String.count text + Dict.count by + Set.count seen + countedAll rest
+
+
+@measure
+waiting : Array Bytes -> Int
+waiting pieces =
+    Array.foldl (\p n -> n + Bytes.length p) 0 pieces
+
+
+@measure
+summed : Ints -> Int
+summed xs =
+    when xs is
+        End ->
+            0
+
+        More { head, rest } ->
+            head + summed rest
+
+
+@measure
+owed : Pieces -> Int
+owed p =
+    when p is
+        Nil ->
+            0
+
+        Cons { head, tail } ->
+            owed tail - Bytes.length head
+
+
+@measure
+least : Array Bytes -> Int
+least pieces =
+    Array.foldl (\p n -> n + Bytes.length p) -1 pieces
+
+
+@measure
+weighed : Array Int -> Int
+weighed xs =
+    Array.foldl (\x n -> n + x) 0 xs
+
+
+type alias Queue =
+    { front : Pieces
+    , back : Pieces
+    , size : Int where size == total front + total back
+    }
+
+
+{-| Proved: each piece adds a length. -}
+bytesOf : Pieces -> (r : Pieces where 0 <= total r)
+bytesOf p =
+    p
+
+
+{-| Proved: a sum and a product of `core`'s sizes. -}
+factsOf : Facts -> (r : Facts where 0 <= countedAll r)
+factsOf f =
+    f
+
+
+{-| Proved: a fold's step adds a length, from 0. -}
+steps : Array Bytes -> (r : Array Bytes where 0 <= waiting r)
+steps pieces =
+    pieces
+
+
+{-| Proved: the back holds at least 0 bytes, so the front is all there are
+at the most. -}
+frontWithin : (q : Queue) -> (r : Pieces where total r <= q.size)
+frontWithin q =
+    q.front
+
+
+{-| Proved: nothing waits in either list when the count is 0. -}
+bytesOfNone : (q : Queue where q.size == 0) -> (r : Pieces where total r == 0)
+bytesOfNone q =
+    q.back
+
+
+{-| Proved: what is taken from the front leaves a count at least 0. -}
+taken : (n : Int where 0 <= n) -> (q : Queue where n <= total q.front && q.size <= 2147483647) -> (r : Int where 0 <= r)
+taken n q =
+    q.size - n
+
+
+{-| Refused: an element may be negative. -}
+sumOf : Ints -> (r : Ints where 0 <= summed r)
+sumOf xs =
+    xs
+
+
+{-| Refused: a length is taken away. -}
+owedOf : Pieces -> (r : Pieces where 0 <= owed r)
+owedOf p =
+    p
+
+
+{-| Refused: the fold starts at -1. -}
+leastOf : Array Bytes -> (r : Array Bytes where 0 <= least r)
+leastOf pieces =
+    pieces
+
+
+{-| Refused: a fold of elements. -}
+weighedOf : Array Int -> (r : Array Int where 0 <= weighed r)
+weighedOf xs =
+    xs
+
+
+{-| Refused: at least 0 is not at least 1. -}
+totalOf : Pieces -> (r : Pieces where 1 <= total r)
+totalOf p =
+    p
+
+
+{-| Refused: the front may be all of it. -}
+creditOf : (q : Queue) -> (r : Pieces where total r < q.size)
+creditOf q =
+    q.front

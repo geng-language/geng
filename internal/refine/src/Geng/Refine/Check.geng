@@ -97,7 +97,7 @@ import Geng.Refine.Check.Recursion exposing (follow, promisesResult, report)
 import Geng.Refine.Check.Results exposing (asksOf, buildsInvariant, buildsRefined, callsRefined, constantOf, isCandidate, isFallback, isInvariantLost, isMeasureLooksAt, isOverflow, isTopLevel, isTrusted, isUnusedReason, mergeRepeats, outcomeText, owingDefs, queryText, unusedReasons)
 import Geng.Refine.Check.Table
 import Geng.Refine.Check.Types exposing (Constant, CtorContract, FoldMeasure, MeasureDef, Operation(..), PrimWrapper, Walker(..))
-import Geng.Refine.Check.Values exposing (measureNames, widthOf)
+import Geng.Refine.Check.Values exposing (measureNames, measureTable, widthOf)
 import Geng.Refine.Check.Walk exposing (definition, emptyEnv, emptyState, eval)
 import Geng.Refine.Formula as F
 import Geng.Refine.Goal exposing (About(..), Goal, Outcome(..), Query, TypeInvariant, aboutText)
@@ -772,37 +772,44 @@ sharing defs failed =
 
 
 {-| Each measure's `nonNegative` (`m4-lemmas.md` §LM51, Dbee37): whether
-every arm of its body answers a constant at least 0, a call of itself or of
-another measure that is non-negative, or a sum or product of those, so that
-each answer it gives is at least 0. A call of itself is at least 0 by
-induction on the argument, which goes down at each call: the recursion's
-own goal says so (§LM19). `length xs` and `size t` are; `last xs`, whose
-answer is an element, and `total xs`, a sum of elements, are not.
+every arm of its body answers a constant at least 0, one of `core`'s sizes
+(`measureTable`, §LM54, Dgmk148), a call of itself or of another measure that
+is non-negative, or a sum or product of those, so that each answer it gives
+is at least 0. A call of itself is at least 0 by induction on the argument,
+which goes down at each call: the recursion's own goal says so (§LM19). A
+fold is where its start is and its step is of what it has made so far, by
+induction on the array. `length xs`, `size t` and a list's bytes, `Bytes.length
+head + bytes tail`, are; `last xs`, whose answer is an element, and `total xs`,
+a sum of elements, are not.
 -}
 nonNegatives : Dict String MeasureDef -> Dict String MeasureDef
 nonNegatives defs =
     let
-        answers self current e =
+        -- `made`, the name a fold's step has for what it has made
+        answers self made current e =
             when (stripTypes e).node is
                 ELit (Core.LInt n) ->
                     n >= 0
 
+                EVar v ->
+                    made == Just v
+
                 ECase c ->
-                    Array.all (\alt -> answers self current alt.body) c.alts
-                        && (c.fallback |> Maybe.map (answers self current) |> Maybe.withDefault True)
+                    Array.all (\alt -> answers self made current alt.body) c.alts
+                        && (c.fallback |> Maybe.map (answers self made current) |> Maybe.withDefault True)
 
                 ELet l ->
-                    answers self current l.body
+                    answers self made current l.body
 
                 EApp app ->
                     when numMethod (headOf app.fn) is
                         Just m ->
-                            (m.method == "add" || m.method == "mul") && Array.all (answers self current) app.args
+                            (m.method == "add" || m.method == "mul") && Array.all (answers self made current) app.args
 
                         Nothing ->
                             when (stripTypes app.fn).node is
                                 EGlobal q ->
-                                    qualKey q == self || (Dict.get (qualKey q) current |> Maybe.map .nonNegative |> Maybe.withDefault False)
+                                    qualKey q == self || isSize q || (Dict.get (qualKey q) current |> Maybe.map .nonNegative |> Maybe.withDefault False)
 
                                 _ ->
                                     False
@@ -810,8 +817,21 @@ nonNegatives defs =
                 _ ->
                     False
 
+        isSize q =
+            Array.any (\m -> isCore m.module_ m.function q) measureTable
+
+        -- a fold's start is its body's second argument, as `foldMeasureOf`
+        -- read it
+        folds key current def =
+            when { fold = def.fold, body = (stripTypes def.body).node } is
+                { fold = Just f, body = EApp { args = [ _, start, _ ] } } ->
+                    answers key Nothing current start && answers key (Just f.made) current f.step
+
+                _ ->
+                    False
+
         step current =
-            Dict.map (\key def -> { def | nonNegative = def.nonNegative || answers key current def.body }) current
+            Dict.map (\key def -> { def | nonNegative = def.nonNegative || answers key Nothing current def.body || folds key current def }) current
 
         settle n current =
             if n <= 0 then
@@ -1381,8 +1401,8 @@ productsHold =
 
 {-| What every problem knows of its atoms (`Check.Predicate.atomBounds`),
 `exact` saying which calls' functions are recursive measures (`m4-lemmas.md`
-§LM50), for a test. -}
-atomBounds : (String -> Maybe { nonNegative : Bool }) -> Array String -> Array F.Formula
+§LM50) and `nonNegative` which measures' answers are at least 0, for a test. -}
+atomBounds : { exact : String -> Bool, nonNegative : String -> Bool } -> Array String -> Array F.Formula
 atomBounds =
     Geng.Refine.Check.Predicate.atomBounds
 

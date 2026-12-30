@@ -927,8 +927,8 @@ sequence a predicate or a fold measure makes to at least 0. A recursive
 measure whose every answer is at least 0 by its body, `length xs`, is held
 to at least 0 (§LM51, Dbee37).
 -}
-atomBounds : (String -> Maybe { nonNegative : Bool }) -> Array String -> Array Formula
-atomBounds exact atoms =
+atomBounds : { exact : String -> Bool, nonNegative : String -> Bool } -> Array String -> Array Formula
+atomBounds measures atoms =
     Array.mapAndFlatten
         (\a ->
             let
@@ -942,18 +942,22 @@ atomBounds exact atoms =
 
             else if Atom.classify a == Atom.UserMeasure then
                 -- exact, as its step is: `total [2147483647, 1]` passes
-                -- Int's top where no value of the program does (Dbee36)
-                []
+                -- Int's top where no value of the program does (Dbee36);
+                -- at least 0 where the measure's body says so (§LM54)
+                if Atom.foldAtomParts a |> Maybe.map (\f -> measures.nonNegative f.measure) |> Maybe.withDefault False then
+                    [ F.ge atom (Lin.fromInt 0) ]
 
-            else if Atom.callParts a |> Maybe.andThen (\c -> exact c.function) |> (/=) Nothing then
+                else
+                    []
+
+            else if Atom.callParts a |> Maybe.map (\c -> measures.exact c.function) |> Maybe.withDefault False then
                 -- exact too, `size (Node t t)`, and at least 0 where its
                 -- body says so (§LM51)
-                when Atom.callParts a |> Maybe.andThen (\c -> exact c.function) is
-                    Just { nonNegative = True } ->
-                        [ F.ge atom (Lin.fromInt 0) ]
+                if Atom.callParts a |> Maybe.map (\c -> measures.nonNegative c.function) |> Maybe.withDefault False then
+                    [ F.ge atom (Lin.fromInt 0) ]
 
-                    _ ->
-                        []
+                else
+                    []
 
             else if Atom.lengthSequence a /= Nothing then
                 [ F.ge atom (Lin.fromInt 0) ]
