@@ -240,3 +240,34 @@ outside the file answers 0, so the build says it cannot read the program, or wri
 wrong file; it was just written by the linker. The compiler building itself takes 1.1 GB
 in that gate, where 0.9 is recorded, inside its limit; how much of that is this was
 not measured.
+
+## NS12 · How often clang changes a function's parameters, measured
+
+2026-12-30, on the compiler's own C (212 MB) and `test/hello`'s. clang's final IR, with its
+parameters' names kept (`-fno-discard-value-names -S -emit-llvm`, `-O2` as `geng make` has
+it), says what each function takes once it is optimized, and the C what it was written to.
+16,910 functions of the compiler take something:
+
+| | functions | as written | only `geng_self` dropped | more dropped |
+|---|---|---|---|---|
+| with a closure, `geng_clo_…` | 7,573 | 7,573 | 0 | 0 |
+| no closure, but its address is taken in the C | 6,383 | 6,110 | 262 | 11 |
+| only called | 2,954 | 0 | 2,645 | 309 |
+
+- **What `ghidra-geng` does now is right**: a function with a closure is always as written.
+- **It is too careful with the rest.** Of the 9,337 it leaves to a comment, 6,110 (65%) are
+  as written, and 2,907 (31%) differ by `geng_self` alone. 320 (3%) lost more.
+- Nothing else changes: no parameter moved past another, none changed type, and every
+  result stayed.
+
+**The C nearly says it.** Take a function whose address is taken to be as written, and any
+other to have lost the parameters its body never names: that is right for 8,780 of the
+9,337 (94%). The 557 it gets wrong all have fewer parameters than guessed, never
+more: clang also drops one a function only hands to itself (`mapHelp`'s index), and
+one whose address was taken only by code that clang removed.
+
+So a guess has to be checked, since a wrong signature is worse than a comment. **The check
+looked at next**, not tried: a function that lost a parameter does not read the last of the
+registers the guess gives it, which the analyzer can see in the machine code. Where it does
+not read it, the type stays a comment. The exact way is to ask clang for its IR in every
+`--symbols` build: 57 s more of processor time for the compiler, and only with clang.
