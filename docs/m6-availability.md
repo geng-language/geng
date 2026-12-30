@@ -1,9 +1,10 @@
 # M6 · Leaving an export out on a target
 
-Status: **a design, agreed by Gilbert 2026-12-29. Steps 1 to 4 of §AV10 are
-built: the mark's syntax (§AV4.1), the rule for programs and packages with
-what a `when` has to cover (§AV7.1), more than one runtime (§AV8.1), and the
-documentation and `geng package diff` (§AV9.1).** Written
+Status: **a design, agreed by Gilbert 2026-12-29, and built: the mark's syntax
+(§AV4.1), the rule for programs and packages with what a `when` has to cover
+(§AV7.1), more than one runtime (§AV8.1), and the documentation and `geng
+package diff` (§AV9.1). Every gate passes with them (§AV10). `os`'s marks come
+with its `java` rows.** Written
 2026-12-29 on nene, on the branch `jvm`. The direction was agreed the same day:
 an export is marked with the targets it works on, and a package may name more
 than one runtime. Dnene261 to Dnene265 are its decisions.
@@ -444,6 +445,9 @@ can have none until a release that knows them is stage 0. `os` is not one.
 3. The array of runtimes.
 4. Documentation, `geng doc` and `geng package diff`.
 5. Every gate. Then `os`'s `java` rows.
+
+All five are done. The last ran 2026-12-30 on nene, on `jvm` at `f6aeee124`: 30 of
+30 gates in 6,427 s, `fuzz` at seed 20261230 and `fmt-fuzz` among them.
 
 **To be measured** in step 2: the time the walk adds to building `geng` itself,
 and to a warm build of a small program. The link does the same walk, so if it is
