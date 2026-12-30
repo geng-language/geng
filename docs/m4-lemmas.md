@@ -42,6 +42,7 @@ stays within `Int`, a count's held at least 0, and §LM52 has a recursive
 measure's body owe what it looks at, or code's call of it is not its value.
 §LM53 keeps a branch's sum's range in that branch, §LM54 knows a measure
 that adds up sizes is at least 0, and §LM55 has `Bytes` promise its lengths.
+§LM56 looks for false proofs with random programs over data.
 
 ## LM1 · The answer
 
@@ -4049,6 +4050,42 @@ is. A `Bytes.slice n (Bytes.length b) b`, the rest of a piece the system took
 proved, and 7 whose claims are refused. One of those is code's own sum of the
 lengths, which may wrap; `Bytes.length (Bytes.flatten pieces)` says the same and
 is proved.
+
+## LM56 · Random programs over data look for a false proof (2026-12-30, on gmktec7)
+
+**Why.** The last false proof (§LM53) was found by random programs and by no
+case anyone wrote. Those programs, `fuzz.py`'s `sound`, have two `Int`s, tests,
+arithmetic and a loop. Nothing random reached what is newest in the checker:
+measures, lemmas, contents, elements, and one function relying on another's
+promise.
+
+**Dgmk151: a fourth part of the `fuzz` gate, `data`** (`harness/fuzz_data.py`).
+A function takes an `Int`, an `Array Int`, a list of the program's own, `Bytes`,
+a `Dict Int Int` and an array whose elements are promised to be 0 to 99, and
+answers one of those or a record with an invariant. Its body matches, folds,
+loops, updates records, hands an index to a callback, uses lemmas and calls the
+functions before it. What it claims is of lengths, sums, counts, membership or
+contents.
+
+- **What is proved is evaluated**, by the generator, on ordinary arguments and
+  on the edges of `Int`. An answer its claim refuses is a false proof. So is an
+  index, an argument, an element or an invariant that is not what it must be
+  where an accepted function reaches it.
+- **Claims are fitted to what a function answers**, most of them to edges as
+  well, so that a claim is true or is false where few look. Fitted to small
+  arguments alone, nine in ten were false and refused, and little was tried.
+- **A module is made in four rounds.** What a round proved is kept for the next
+  one's functions to call. A function that relies on one refused is not judged.
+- `--unchecked` builds with the checker off, and every module then fails.
+
+**Measured.** In 600 s with five jobs, 1,039 programs: 13,319 functions
+proved, none of them false, and 40,824 not proved. 38 of the programs were
+skipped, for an empty array whose elements' type nothing says, which the
+compiler refuses before the checker sees it. With `--unchecked`, 60 s: 307
+programs, 4 skipped, and all 303 others fail.
+
+**Not covered**: `Set`, `BigInt`, the narrow and wide widths, recursion that is
+not a loop, a refined function handed as an argument, and `@trusted`.
 
 ## Dbee1 · Beelink1's work is on `proofs`, its decisions `Dbee<N>`
 
