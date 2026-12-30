@@ -545,6 +545,46 @@ def checks(case: Path) -> tuple[str | None, str]:
     return f"exit {'0' if proc.returncode == 0 else 'non-zero'}\n{text}", ""
 
 
+OVERFLOW = CORPUS / "overflow"
+
+
+def overflow(case: Path) -> tuple[str | None, str]:
+    """`geng report overflow Main` in an overflow case's `app`
+    (m4-refine-wrap.md §WR104, Dgmk144), its text with the exit status, and
+    `--json` held to it: as many entries as lines, each at its line's place.
+    None and why, when it could not run."""
+    work = WORK / "overflow" / case.name
+    shutil.rmtree(work, ignore_errors=True)
+    shutil.copytree(case, work)
+    subprocess.run(["git", "init", "-q"], cwd=work, check=True, capture_output=True)
+    app = work / "app"
+    e = env(work)
+    for name in ("GENG_UNCHECKED_REFINEMENTS", "GENG_REFINE_REPORT", "GENG_REFINE_ERRORS"):
+        e.pop(name, None)
+    try:
+        proc = subprocess.run(
+            [str(FORK / "app"), "report", "overflow", "Main", "--json", "out.json"],
+            cwd=app, env=e, stdin=subprocess.DEVNULL, capture_output=True, timeout=600,
+        )
+    except (subprocess.SubprocessError, OSError) as failed:
+        return None, str(failed)
+    text = (proc.stdout + proc.stderr).decode("utf-8", "replace")
+    text = "\n".join(line.split("\r")[-1].rstrip() for line in text.split("\n"))
+    text = re.sub(r"(?m)^(Compiling \.\.\.|Success! Compiled \d+ modules?\.)$\n?", "", text).replace(str(work), "<work>").strip("\n") + "\n"
+    try:
+        listed = [f"{o['definition']}:{o['row']} {o['sum']}" for o in json.loads((app / "out.json").read_text())["overflows"]]
+    except (OSError, ValueError, KeyError) as bad:
+        return None, f"out.json: {bad}\n{text}"
+    lines = [re.sub(r"\s+", " ", l.strip()) for l in text.splitlines() if re.match(r"  \S+:\d+ +.* overflows ", l)]
+    if len(lines) != len(listed) or any(not l.startswith(o + " overflows ") for l, o in zip(lines, listed)):
+        return None, f"out.json lists {listed} where the text has\n{text}"
+    return f"exit {'0' if proc.returncode == 0 else 'non-zero'}\n{text}", ""
+
+
+def overflow_cases() -> list[Path]:
+    return sorted(p for p in OVERFLOW.iterdir() if (p / "app").is_dir()) if OVERFLOW.is_dir() else []
+
+
 def checks_cases() -> list[Path]:
     return sorted(p for p in CHECKS.iterdir() if (p / "app").is_dir()) if CHECKS.is_dir() else []
 
@@ -615,6 +655,10 @@ def main() -> int:
         name = args.show or args.show_errors
         if name.startswith("package/"):
             text, errors = package(CORPUS / name)
+            sys.stdout.write(text if text is not None else errors)
+            return 0 if text is not None else 1
+        if name.startswith("overflow/"):
+            text, errors = overflow(CORPUS / name)
             sys.stdout.write(text if text is not None else errors)
             return 0 if text is not None else 1
         if name.startswith("checks/"):
@@ -811,12 +855,11 @@ def main() -> int:
         else:
             refused = text.count("\n-- ")
             print(f"[  ok  ] {name}: {refused} errors over four commands")
-    reports = checks_cases()
+    reports = [(f"checks/{c.name}", checks, c) for c in checks_cases()] + [(f"overflow/{c.name}", overflow, c) for c in overflow_cases()]
     if args.filter:
-        reports = [c for c in reports if any(f in f"checks/{c.name}" for f in args.filter)]
-    for case in reports:
-        text, why = checks(case)
-        name = f"checks/{case.name}"
+        reports = [r for r in reports if any(f in r[0] for f in args.filter)]
+    for name, ran, case in reports:
+        text, why = ran(case)
         path = case / "expected.txt"
         want = path.read_text() if path.exists() else None
         if text is None or text != want:

@@ -15,6 +15,7 @@ import Compiler.Runtime as Runtime exposing (Runtime)
 import Dict exposing (Dict)
 import FileSystem
 import FileSystem.Path as Path exposing (Path)
+import Geng.Refine.Goal as Goal
 import Git
 import HttpServer
 import Json.Decode as Decode
@@ -48,6 +49,7 @@ import Terminal.Jvm
 import Terminal.Machine
 import Terminal.Native
 import Terminal.Output as Output exposing (Output)
+import Terminal.Overflow
 import Terminal.PackageBump
 import Terminal.PackageDiff
 import Terminal.PackageInstall
@@ -289,8 +291,8 @@ findCore fsPermission env envVars =
 
 {-| A command run in a workspace (geng-lang `workspaces.md` Dnene124).
 `--member=<dir>`, from the root or any member, runs it in that member's
-directory. At the root without one, `test`, `report proofs` and `fmt` with no paths
-run in every member in turn, each under a heading, and fail if any fails;
+directory. At the root without one, `test`, `report proofs`, `report overflow`
+and `fmt` with no paths run in every member in turn, each under a heading, and fail if any fails;
 any other command that needs a project asks for a member. Each run is this
 program again, in the member's directory, so a member's command is the same
 whether it was run there or from the root.
@@ -332,7 +334,7 @@ parseUserArgs context =
                 |> Array.any (\arg -> Basics.not (String.startsWith "-" arg))
 
         everyMember =
-            Array.member command [ "test", "report proofs" ]
+            Array.member command [ "test", "report overflow", "report proofs" ]
                 || (command == "fmt" && Basics.not positional)
 
         needsMember =
@@ -347,13 +349,13 @@ parseUserArgs context =
         rerun every directory =
             rerunWith every directory rest
 
-        -- `report proofs` over every member names an application's `Main`
+        -- `report proofs` or `report overflow` over every member names an application's `Main`
         -- when the command names no module, since an application's proofs
         -- are of what it builds
         rerunMember one =
             when one.outline is
                 Outline.App _ ->
-                    if command == "report proofs" && Basics.not positional then
+                    if Array.member command [ "report overflow", "report proofs" ] && Basics.not positional then
                         rerunWith True one.path (Array.pushLast "Main" rest)
 
                     else
@@ -550,6 +552,14 @@ parseCommand context =
                     resolveProject context
                         |> Task.andThen (verifyEntryPoints opts.entryPoints)
                         |> Task.andThen (\resolved -> checksCommand context opts resolved)
+                        |> Task.onError (endWithErrorReport (Report.Terminal printOpts))
+
+                CliParser.Overflow opts ->
+                    -- `geng report overflow` (geng-lang `m4-refine-wrap.md`
+                    -- §WR104, Dgmk144): held at the same cut, asked of sums.
+                    resolveProject context
+                        |> Task.andThen (verifyEntryPoints opts.entryPoints)
+                        |> Task.andThen (\resolved -> overflowCommand context opts resolved)
                         |> Task.onError (endWithErrorReport (Report.Terminal printOpts))
 
                 CliParser.Decisions opts ->
@@ -2789,6 +2799,55 @@ it are libraries, read for what they promise and not reported.
 -}
 checksCommand : Context -> CliParser.ChecksOptions -> Terminal.PackageInstall.PackageResolution -> Task Report Int
 checksCommand context opts resolved =
+    checkedReport context
+        opts.entryPoints
+        Terminal.Refine.proofsAsk
+        (\on ->
+            Terminal.Checks.report
+                { fs = context.fsPermission
+                , stdout = context.stdout
+                , fromString = context.pathFromString
+                , toString = context.pathToString
+                , program = on.program
+                , source = on.source
+                , json = opts.json
+                , html = opts.html
+                , baseline = opts.baseline
+                , update = opts.update
+                }
+        )
+        resolved
+
+
+{-| `geng report overflow`: `checksCommand`'s build, asked which sums overflow
+with values of ordinary size (geng-lang `m4-refine-wrap.md` §WR104, Dgmk144). -}
+overflowCommand : Context -> CliParser.OverflowOptions -> Terminal.PackageInstall.PackageResolution -> Task Report Int
+overflowCommand context opts resolved =
+    checkedReport context
+        opts.entryPoints
+        Terminal.Refine.overflowAsk
+        (\on ->
+            Terminal.Overflow.report
+                { fs = context.fsPermission
+                , stdout = context.stdout
+                , fromString = context.pathFromString
+                , program = on.program
+                , json = opts.json
+                }
+        )
+        resolved
+
+
+{-| The program built up to the refinement cut and asked `asking`, with what
+the checker answers of its own code given to `reporting`. -}
+checkedReport :
+    Context
+    -> Array ModuleName
+    -> (Dict String String -> Array String -> Terminal.Refine.Ask)
+    -> ({ program : String, source : { package : String, module_ : String } -> Maybe { path : Path, data : String } } -> Array Goal.Goal -> Task Report {})
+    -> Terminal.PackageInstall.PackageResolution
+    -> Task Report Int
+checkedReport context entryPoints asking reporting resolved =
     let
         command =
             Compiler.Backend.Make
@@ -2798,7 +2857,7 @@ checksCommand context opts resolved =
                 , output = Just Compiler.Backend.DevNull
                 , report = Nothing
                 , projectPath = resolved.projectPath
-                , entryPoints = opts.entryPoints
+                , entryPoints = entryPoints
                 , outline = resolved.outline
                 , rootSources = resolved.rootSources
                 , dependencies = resolved.dependencies
@@ -2835,25 +2894,14 @@ checksCommand context opts resolved =
                         refineConfig context { sources | own = Dict.map (\_ _ -> {}) found.own }
 
                     report =
-                        Terminal.Checks.report
-                            { fs = context.fsPermission
-                            , stdout = context.stdout
-                            , fromString = context.pathFromString
-                            , toString = context.pathToString
-                            , program = programIn found.repo
-                            , source = Terminal.Refine.locate sources
-                            , json = opts.json
-                            , html = opts.html
-                            , baseline = opts.baseline
-                            , update = opts.update
-                            }
+                        reporting { program = programIn found.repo, source = Terminal.Refine.locate sources }
 
                     talk =
                         { headless = True, encodedCommand = Compiler.Backend.encodeCommand { interactiveSession = False, pathToString = context.pathToString } command }
                 in
                 frontBuild context
                     Dict.empty
-                    { ask = Terminal.Refine.proofsAsk context.envVars notOwn, stopAtChecks = True }
+                    { ask = asking context.envVars notOwn, stopAtChecks = True }
                     talk
                     (\found_ -> Terminal.Refine.proofs config notOwn report found_.goals)
             )

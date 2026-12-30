@@ -1,0 +1,50 @@
+module Main exposing (main)
+
+{-| Two numbers packed into one to sort by, which `geng report overflow` lists
+(`docs/m4-refine-wrap.md` §WR104): a place with a default past every other,
+and one whose parts are clamped while their product is not. `byParts` sorts
+by both and packs nothing.
+-}
+
+import Console
+import Task exposing (Task)
+
+
+type alias Tab =
+    { id : Int, index : Int }
+
+
+order : Array Tab -> Int -> Int
+order tabs id =
+    Array.findFirst (\t -> t.id == id) tabs |> Maybe.map (\found -> found.value.index) |> Maybe.withDefault 1000000
+
+
+byDefault : Array Tab -> Array Int -> Array Int
+byDefault tabs ids =
+    Array.sortBy (\id -> order tabs id * 1000000 + id) ids
+
+
+byClamped : Array Tab -> Array Tab
+byClamped tabs =
+    Array.sortBy (\t -> clamp 0 100000 t.index * 100000 + clamp 0 99999 t.id) tabs
+
+
+byParts : Array Tab -> Array Int -> Array Int
+byParts tabs ids =
+    Array.sortBy (\id -> [ order tabs id, id ]) ids
+
+
+main : Task Never {}
+main =
+    let
+        tabs =
+            [ { id = 1, index = 1 }, { id = 2, index = 2 } ]
+
+        show ids =
+            String.join " " (Array.map String.fromInt ids) ++ "\n"
+    in
+    Console.write
+        (show (byDefault tabs [ 9, 2, 1 ])
+            ++ show (byParts tabs [ 9, 2, 1 ])
+            ++ show (Array.map .id (byClamped tabs))
+        )

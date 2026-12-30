@@ -72,7 +72,8 @@ is reported with its errors, then `PROBLEM BUILDING DEPENDENCIES` naming it
 - **Commit straight to `main`.** No task branches unless asked.
 - **Commit at good checkpoints** — a coherent, self-contained step, not at the
   end of a session and not after every edit. A checkpoint is a point where the
-  corpus still passes and the documents still describe what the code does.
+  commit tier passes (`./harness/gates.py --changed`, below) and the documents
+  still describe what the code does.
 - When one change spans this repository and a sibling (puritty, the saloon,
   the site), commit both at the same checkpoint with messages that name the
   same work.
@@ -142,7 +143,7 @@ work is committed to the branch `proofs`, not `main`. The plain `D<N>` numbers u
 ## The gate
 
 `./harness/run.py` is the criterion: one corpus program, every target, compare
-observable output. Twenty-seven gates, and two more before a release, each with its section in
+observable output. Twenty-seven gates, and three more before a release, each with its section in
 `harness/README.md` (which says what it holds and why):
 
 | gate | holds |
@@ -160,7 +161,7 @@ observable output. Twenty-seven gates, and two more before a release, each with 
 | `quad` | the quadratic shapes report |
 | `browser` | `corpus/browser/` in Chromium, Firefox and WebKit |
 | `docs` | `geng generate docs` on every standard package, `corpus/docs/`, `geng generate ast` on `corpus/ast/` and every standard module, `geng doc` on `corpus/doc/` and every standard module, `geng package preview` on `rough`, and `geng help`'s pages, examples and `--llm` budget |
-| `suites` | the ported packages' own suites, their counts and give-ups (D356) |
+| `suites` | the ported packages' own suites and puritty's `vt`, on node and where they run on the BEAM and natively, their counts and give-ups (D356) |
 | `beam` | the BEAM runtime, linker, prims, `-file` rows and `dialyzer` |
 | `embed` | every pure case as a host library, from C and Go |
 | `jvm` | the accept corpus on Java 21, the JVM runtime, `geng make` with and without a JDK, and every JAR through Android's D8 |
@@ -174,9 +175,28 @@ observable output. Twenty-seven gates, and two more before a release, each with 
 | `fmt-fuzz` | the formatter's fuzzers, 35 minutes: only when Geng's syntax changed |
 | `gen` | release set: 200 generated programs on geng-hs, geng-beam, geng-c with Core.Lint |
 | `semver-oracle` | release set: `geng package diff` held to a consumer of every exposed thing |
+| `suites-optimize` | release set: every suite a `make` builds, `vt`'s too, with `--optimize`, held to the same counts |
 
-`./harness/gates.py` runs them all but the release set (`suites` alone first,
-since some suites time themselves; `--release` adds `gen` and `semver-oracle`,
-which run before a release, Dgmk139), each into `.harness-work/gates/<gate>.log`; `--remote
+`./harness/gates.py` runs them all but the release set (the ones that fail
+under load, `suites`, `scaling`, `simulation` and Wine's
+`os-terminal-windows`, each alone; `--release` adds `gen`, `semver-oracle` and
+`suites-optimize`, which run before a release, Dgmk139 and Dgmk142), each into `.harness-work/gates/<gate>.log`; `--remote
 gmktec7` runs them there. A change that moves any of them without an
 explanation in the same commit is not finished.
+
+**Three tiers** (`harness/README.md`, Dgmk143), since the whole set is about
+37 core-hours, two to three hours here:
+
+- **Before a commit: `./harness/gates.py --changed`.** It reads the
+  uncommitted change's paths against `harness/tiers.py` and runs only what they
+  can move: one backend's code runs that backend's family; code every backend
+  reads runs every backend's main target, with and without `--optimize`, and
+  `core-golden`; a corpus case runs only itself; a document runs nothing. It
+  prints each job and why. That is the gate for a commit; do not run the whole
+  set for one. Add `--plan` to see the jobs without running them.
+- **The nightly run, on beelink1**, every gate but the release set, on each
+  new `main` of gmktec7 and nene, pushed or not, mailed to Gilbert.
+  `scripts/nightly/status.sh` shows its last runs: **read it at the start of
+  a session**, and a red run is the first work, before anything new.
+- **Before a release: `./harness/gates.py --release`**, on a commit the nightly
+  run found green (`last-green` on beelink1).

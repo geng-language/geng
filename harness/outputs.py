@@ -216,7 +216,7 @@ def check_reject(project, case) -> list[str]:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("-f", "--filter", default="")
+    parser.add_argument("-f", "--filter", action="append", default=[], help="only cases whose name contains this; given more than once, any of them")
     parser.add_argument("-v", "--verbose", action="store_true")
     parser.add_argument("-j", "--jobs", type=int, default=max(1, (os.cpu_count() or 2) // 2))
     args = parser.parse_args()
@@ -232,7 +232,7 @@ def main() -> int:
 
     todo = [(case, check_accept if case.kind == "accept" else check_reject)
             for case in harness.load_cases(["accept", "reject"])
-            if args.filter in case.name and all(f in target.features for f in case.requires)]  # fmt: skip
+            if (not args.filter or any(f in case.name for f in args.filter)) and all(f in target.features for f in case.requires)]  # fmt: skip
     workers = max(1, min(args.jobs, len(todo) or 1))
     projects: queue.Queue = queue.Queue()
     for k in range(workers):

@@ -1,4 +1,4 @@
-module Terminal.Refine exposing (Ask, Checked, Config, Sources, askDecoder, askJson, askOf, checkCores, checkedDecoder, decideValues, goalsOf, judged, locate, proofs, proofsAsk, shorter, sourcesOf)
+module Terminal.Refine exposing (Ask, Checked, Config, Sources, askDecoder, askJson, askOf, checkCores, checkedDecoder, decideValues, goalsOf, judged, locate, overflowAsk, proofs, proofsAsk, shorter, sourcesOf)
 
 {-| A build checked by the refinement checker (geng-lang `m4-refine.md`
 §RF24, D833).
@@ -114,13 +114,24 @@ sourcesOf resolution =
     }
 
 
+{-| What `geng report overflow` asks of the check: its sums, and no goal
+(geng-lang `m4-refine-wrap.md` §WR104, Dgmk144). -}
+overflowAsk : Dict String String -> Array String -> Ask
+overflowAsk envVars skip =
+    let
+        ask =
+            proofsAsk envVars skip
+    in
+    { ask | fallbacks = False, overflow = True }
+
+
 {-| What `geng report proofs` asks of the check. -}
 proofsAsk : Dict String String -> Array String -> Ask
 proofsAsk envVars skip =
-    { everyModule = True, fallbacks = True, explain = False, queries = Dict.member "GENG_REFINE_QUERIES" envVars, profile = False, core = False, skip = skip }
+    { everyModule = True, fallbacks = True, overflow = False, explain = False, queries = Dict.member "GENG_REFINE_QUERIES" envVars, profile = False, core = False, skip = skip }
 
 
-{-| What `geng report proofs` does with the check's answer: its questions
+{-| What `geng report proofs` and `geng report overflow` do with the check's answer: its questions
 written where they are asked for, and the report of the program's own goals.
 -}
 proofs : Config -> Array String -> (Array Goal.Goal -> Task Report {}) -> Checked -> Task Report {}
@@ -184,6 +195,7 @@ askOf envVars =
     in
     { everyModule = asked "GENG_REFINE_EVERY_MODULE"
     , fallbacks = False
+    , overflow = False
     , explain = asked "GENG_REFINE_EXPLAIN"
     , queries = asked "GENG_REFINE_QUERIES"
     , profile = asked "GENG_REFINE_PROFILE"
@@ -213,7 +225,8 @@ reportGoals config checked =
 
 
 {-| What the worker is asked to check: every module or only those that owe
-a goal (D875), whether fallbacks are asked about, whether each error says
+a goal (D875), whether fallbacks are asked about, whether only the sums that
+overflow are (§WR104), whether each error says
 what its goal's facts left out, whether the questions and the profile are
 answered, and which modules: `core`'s only when `core` is set, and none of a
 package in `skip`.
@@ -221,6 +234,7 @@ package in `skip`.
 type alias Ask =
     { everyModule : Bool
     , fallbacks : Bool
+    , overflow : Bool
     , explain : Bool
     , queries : Bool
     , profile : Bool
@@ -245,6 +259,7 @@ askJson ask =
     Encode.object
         [ { key = "everyModule", value = Encode.bool ask.everyModule }
         , { key = "fallbacks", value = Encode.bool ask.fallbacks }
+        , { key = "overflow", value = Encode.bool ask.overflow }
         , { key = "explain", value = Encode.bool ask.explain }
         , { key = "queries", value = Encode.bool ask.queries }
         , { key = "profile", value = Encode.bool ask.profile }
@@ -260,9 +275,10 @@ askDecoder =
         flag name =
             Decode.field name Decode.bool
     in
-    Decode.map7 (\everyModule fallbacks explain queries profile core skip -> { everyModule = everyModule, fallbacks = fallbacks, explain = explain, queries = queries, profile = profile, core = core, skip = skip })
+    Decode.map8 (\everyModule fallbacks overflow explain queries profile core skip -> { everyModule = everyModule, fallbacks = fallbacks, overflow = overflow, explain = explain, queries = queries, profile = profile, core = core, skip = skip })
         (flag "everyModule")
         (flag "fallbacks")
+        (flag "overflow")
         (flag "explain")
         (flag "queries")
         (flag "profile")
@@ -322,6 +338,7 @@ checkCores ask modules =
                     , everyModule = ask.everyModule
                     , explain = ask.explain
                     , fallbacks = ask.fallbacks
+                    , overflow = ask.overflow
                     }
                     (\name -> (ask.core || name.package /= "core") && Basics.not (Array.member name.package ask.skip))
                     modules

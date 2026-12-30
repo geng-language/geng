@@ -1,0 +1,89 @@
+module Main exposing (main)
+
+{-| A sum in a branch of what a loop passes itself, whose test is what keeps
+it within `Int` (`docs/m4-refine-wrap.md` §WR105): `doubled` and `upTo` keep
+their invariants, and owe nothing open. `unbounded`'s test bounds nothing, and
+`otherBranch`'s sum is in the branch its test does not bound: each costs its
+loop an invariant, and is open.
+-}
+
+import Bitwise
+import Console
+import Task exposing (Task)
+
+
+doubled : Int -> Int -> Int -> Int
+doubled done size turns =
+    if done <= 0 || done >= size then
+        turns
+
+    else
+        doubled
+            (if done > size - done then
+                size
+
+             else
+                done * 2
+            )
+            size
+            (Bitwise.and 63 turns + 1)
+
+
+upTo : Int -> Array Int -> Int -> Int
+upTo count steps got =
+    if got >= count then
+        got
+
+    else
+        when Array.popFirst steps is
+            Just { first, rest } ->
+                upTo count
+                    rest
+                    (if first < 0 then
+                        got
+
+                     else if first > count - got then
+                        count
+
+                     else
+                        got + first
+                    )
+
+            Nothing ->
+                got
+
+
+unbounded : Int -> Int -> Int
+unbounded turns at =
+    if turns <= 0 || at < 0 then
+        at
+
+    else
+        unbounded (turns - 1)
+            (if turns > 3 then
+                at + 65
+
+             else
+                at
+            )
+
+
+otherBranch : Int -> Int -> Int
+otherBranch done size =
+    if done <= 0 || done >= size then
+        done
+
+    else
+        otherBranch
+            (if done > size - done then
+                done * 2
+
+             else
+                size
+            )
+            size
+
+
+main : Task Never {}
+main =
+    Console.write (String.fromInt (doubled 1 100 0 + upTo 10 [ 3, 4, 5 ] 0 + unbounded 4 0 + otherBranch 3 5) ++ "\n")

@@ -456,6 +456,11 @@ functions it may call, with their operand counts, from one module,
 signatures, and the canonicalizer's types for `BigInt`'s functions to
 `core`'s (`m4-refine-wrap.md` §WR85, review-2026-11-21 §8.8).
 
+The cases in `corpus/refine/overflow/` are applications that `geng report
+overflow Main` runs in (`m4-refine-wrap.md` §WR104, Dgmk144). `expected.txt`
+is what it prints, with the exit status, and its `--json` must list the same
+sums as the text.
+
 Each case is built a second time with `GENG_REFINE_EVERY_MODULE=1`, which
 stages and walks every module, and its refusals outside `core` must be the
 default build's (review-2026-11-21 §8.2): the compiler decides which modules
@@ -786,6 +791,22 @@ The same five are built as native executables and run as `NAME-native`
 the runner `test-runner-os` through `harness/os-runner/`, and the program is
 compiled as `run.py`'s `geng-c` compiles the corpus, clang under UBSan with
 `-Werror` and `GENG_MONO_STRICT=1`, and run capped at 4 GB.
+Since Dgmk142 (`docs/m4-test-gaps.md` §TG6.18) the BEAM and native set has
+twelve more: `own`'s, `beam-backend`'s, `unicode`'s and `civil-time`'s on both,
+`bigint`'s on the BEAM (natively it is `bigint-native`), and `cli`'s and
+`browse`'s on both. `cli` and `browse` hold node-only modules beside what they
+run, and a BEAM build reads every module of its project, so they are
+`beam_reachable`: their BEAM project is a copy of only the modules their runs
+reach by imports, as a native build reads them. And puritty's `vt`, the
+terminal core's 271 tests, is a suite on all three targets, from
+`$GENG_PURITTY` (default `~/prj/puritty`, which `scripts/pull.sh` keeps), and
+skipped, saying so, where it is not checked out. Its project is a member of
+puritty's workspace, so `derive` gives its BEAM and native projects the
+workspace's Geng range and `vt` by path at a range of its version.
+`suites.py --optimize` is the release set's `suites-optimize`: every suite a
+`make` builds, with `--optimize`, into `.harness-work/suites-optimize/`, held
+to the same counts. `test`'s suite is left out (`optimize=False`): it calls
+`Debug`, which `--optimize` refuses.
 `geng test` is held here too (D461, `docs/m2-beam-toptier.md` §TT34): the
 `geng-test` kind runs the command in `harness/geng-test/beam` and
 `harness/geng-test/node`, each held to its count, and the `beam` fixture's tree
@@ -1375,10 +1396,14 @@ Run it by itself: `suites.py`'s timing tests are among what it runs.
 
 ### The release set (Dgmk139, 2026-12-28)
 
-Two gates are for a release, not for every change: `gen`, the generated
+Three gates are for a release, not for every change: `gen`, the generated
 programs (`gen.py`: 200 of seed 3 on `geng-hs`, `geng-beam` and `geng-c` with
 `Core.Lint`, about 40 minutes at `-j 3`, §TG6.12), and `semver-oracle`
-(`semver_oracle.py`, about 90 s, §TG6.13). `gates.py` leaves them out unless
+(`semver_oracle.py`, about 90 s, §TG6.13), and since Dgmk142 `suites-optimize`
+(`suites.py --optimize`: every suite a `make` builds, `vt`'s too, with
+`--optimize` and held to its count, `test`'s left out since its suite calls
+`Debug`, which the flag refuses; it runs alone, as `suites` does,
+`docs/m4-test-gaps.md` §TG6.18). `gates.py` leaves them out unless
 `--release` asks for the set or `-g` names one. `./harness/gen.py --seed N
 --count M` is the long run on new seeds.
 
@@ -1645,6 +1670,128 @@ runtime code at all.
 (`docs/m1b-bracket.md` §E4, D104). That is what `Target.core()` and
 `Target.shell()` are for, and every gate here builds its project shell from the
 target's rather than from `PROJECT_SHELL` directly.
+
+### Dgmk143 · Three tiers: a commit, the nightly machine, a release (2026-12-29)
+
+**Why.** The gates' history on gmktec7 (`history.json`, each job's last good
+run) adds up to about 37 core-hours without `fmt-fuzz`: on its 16 cores no
+schedule finishes under 2 h 20 min, and runs took two to three hours. Most of
+it is the same corpus again and again: four C targets at about 2 core-hours
+each (`geng-c`, `-gc`, `-gcc`, `-windows`), `optimize:geng-c` 1.8, `embed`
+2.6, `fmt` 2.4, `cache` 2.1, `core-golden` 1.7, and the thirteen `geng-hs`
+variants 5 to 6 together. `rehearse` was 72 minutes of wall time: it runs
+`resolve`, `docs`, `simulation` and `cache` again at two versions. The
+scheduler was already at its floor, so the only lever left was what runs.
+
+**The tiers.**
+
+| tier | what | where, when |
+|---|---|---|
+| commit | `./harness/gates.py --changed`: the gates, targets and cases the change's paths can move | the machine the work is on, before each commit |
+| nightly | `./harness/gates.py`: every gate but the release set | `scripts/nightly/` on beelink1, on each new `main` |
+| release | `./harness/gates.py --release`: and `gen`, `semver-oracle`, `suites-optimize` | before a release (Dgmk139) |
+
+**The commit tier** is `harness/tiers.py`'s table, read path by path, the
+first rule a path matches:
+
+- A **family** is a backend and what holds only it: `js` (`geng-hs`,
+  `browser`, `geng-hs-node20`), `beam` (`geng-beam`, `beam`), `c`
+  (`geng-c`, `native`, `embed`, `geng-c-windows`), each with its main target
+  under `run` and `optimize`, and `jvm`, whose gate runs `geng-jvm`'s accept
+  cases itself (`m6-jvm.md` §JV22). A change inside one backend (its code, its
+  runtime, a package's `.js`, `.erl`, `.c` or `.java` externs, a package for one
+  platform) runs that family and no other.
+- A change to **code every backend reads** (the front end, Core and its
+  passes, a package's Geng source, `run.py`, anything no rule names) runs
+  `common`: every family's main target, with and without `--optimize`, with
+  `core-golden` and `outputs`. Every platform, not every variant: the C GC
+  stress, gcc, the thirteen `geng-hs` variants are named by the paths they
+  exist for (a Core pass runs the pass targets, the C runtime `geng-c-gc` and
+  `-gcc`, the wire format `geng-hs-wire` and `-staged`), and the nightly run
+  has all of them.
+- **A corpus case** runs only itself: `run.py`, `core-golden.py`,
+  `outputs.py` and `fmt.py` take `-f` more than once, so a change to two
+  cases is one job per gate, narrowed to them. A narrowed job writes no
+  history (`Job.narrowed`), so the whole job is still scheduled by whole runs.
+- A gate's own script or data is that gate; the runner itself
+  (`gates.py`, `jobsched.py`, `tiers.py`) runs `harness/test_tiers.py`.
+  Documents run nothing, `devbox.json` and its lock run the nightly set, and
+  the parser runs `fmt` and `fmt-fuzz`.
+- **The compiler is one of the programs** since the one in Haskell went
+  (`m4-self-host.md` §SH94): its sources (`compiler/`, `internal/front`,
+  `solve`, `passes`, `core-wire`) and `std/core` are common code that runs
+  `suites`, `reports` and `stage0` too, and so does the C backend, with its
+  runtime, for `stage0`: it is what the compiler is built by. The JavaScript
+  backend is `internal/js-backend`, whose family has the `js` gate.
+  `test_tiers.py` fails when a rule names a path no file has, which the
+  merge that brought this in would otherwise have left to the common rule.
+
+`--changed` prints each job it chose and why, and the paths no gate reads,
+before it schedules: a wrong guess shows in the log. It compares the working
+tree, untracked files too, with `HEAD`; `--changed HEAD~1` asks what the last
+commit needed. A fifth backend is a row in `FAMILIES` and its paths in
+`RULES`: `test_tiers.py` fails if the table names a gate or target that does
+not exist, and checks each kind of change above, so a family added
+without its target fails there rather than running nothing.
+
+**Measured**, on gmktec7 with nothing else running, for this decision's own
+change: it touches `run.py` and the scripts of `core-golden`, `fmt` and
+`outputs`, so it is the common set and those three whole, nearly the heaviest
+a commit can be. 12 jobs, 12.1 core-hours, 3,306 s, every gate passing; the
+whole set is about 37 core-hours. `fmt` was the longest job (3,306 s), and
+`run`'s three targets were done at 2,913 s. A change to one backend, one case
+or a document is a fraction of that. One case through `fmt` and `outputs`
+narrowed (`-f accept/annotated-literals/`, `-f annotated-literals`) formats
+one source and reads one source map.
+
+**Jobs that fail under load run alone.** `suites` and `suites-optimize`
+already did. `scaling` (3 of its last 5 runs failed), `simulation` (2 of 5)
+and `accept/os-terminal-windows` under Wine (4 of 5, §TU38's timeout) join
+them: `QUIET` for the gates, and `QUIET_CASES` for a case, which its
+target's job leaves out (`run.py -x`) and a `run:<target>:quiet` job of one
+worker runs alone, its log in the gate's.
+
+**What a checkpoint is now.** A commit needs its commit tier to pass. A
+nightly failure is the next session's first work: the commit range since the
+last green run is small, and `status.sh` names it. The cost is a `main` that
+can be red for up to a day without anyone knowing, which one person and no
+users can carry; `last-green` (below) marks the commit a release or a branch
+should start from.
+
+### Dgmk143 · The nightly machine
+
+beelink1 runs the nightly tier, since gmktec7 and nene are busy day and night
+with the work itself. It is a Ryzen 7 5700U (16 threads), 28.9 GB, Windows 11,
+and the gates run in its WSL (Ubuntu 22.04), given 24 GB by `.wslconfig`
+where WSL's default was half the memory: `core-golden` and `fmt` peak near
+8 GB each. A whole run there on 2026-12-26 took 31,724 s and 64.4 core-hours
+(gmktec7's 37 is about 1.7 times faster); five of its six failures were the
+setup (no `explore` checkout, no Go, no Playwright, and `scaling` skipped for
+`suites`), which `setup.sh` now does.
+
+- **`scripts/nightly/setup.sh`**, run there once: clones this repository from
+  gmktec7 by ssh, with gmktec7 and nene as remotes, not from GitHub, so what is
+  tested is what was committed, pushed or not. It copies `vendor/` and Go
+  from gmktec7, downloads the pinned stage 0 from its GitHub release
+  (`scripts/stage0.sh fetch`, into `~/opt`, which `GENG_STAGE0` names), installs the devbox, builds the compiler, the Windows cross
+  toolchain and Playwright's browsers.
+- **`scripts/nightly/loop.sh`**, started at logon by a scheduled task,
+  runs `nightly.py` again and again, from a copy outside the checkout.
+- **`scripts/nightly/nightly.py`**, one pass: fetch both `main`s; pick a
+  head not tested yet (a head another one contains is not tested on its
+  own); check it out, copy `vendor/` from that head's machine, download
+  stage 0 if its pin is not installed yet, build, run `gates.py --local` with the devbox's Python (the machine's own
+  is 3.10, which has no `tomllib`: on 2026-12-29 fifteen gates failed so); keep the logs in `~/nightly/runs/<when>-<commit>/`
+  with `summary.json`; tag a green commit `last-green`; and mail the result
+  and each failed gate's last lines. A pass with nothing new waits half an
+  hour.
+- **`scripts/nightly/status.sh`**, from gmktec7 or nene: the last runs, and
+  whether one is going.
+
+The mail goes by Postmark's API (an HTTPS post with a server token, from a
+Postmark server kept for this alone), with its sender, reader and token file
+in `~/.config/geng-nightly/mail.ini` on that machine, never in the
+repository. `nightly.py --mail-test` sends one.
 
 ## Case layout
 

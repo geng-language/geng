@@ -12369,12 +12369,21 @@ the way to build the first Geng-written compiler from source.
       `Builder.update` and `swap`. A fix is an element place with its index
       or a "take out" primitive. Each is large, and the pattern reaches four
       functions in puritty, none hot. Not built until a hot path needs it.
-- [ ] **An opt-in to owe every sum** (`m4-refine-wrap.md` §WR99, Dnene74):
-      a `geng.toml` setting under which every `Int` `+`, `-` and `*` in the
-      project's own code must be shown not to wrap, or the build is refused.
-      Today a sum owes only where it feeds a refinement, and `geng checks`
-      shows the ones that cost a loop an invariant. Measure puritty's count
-      under it before deciding.
+- [x] **A cold build of a large module held 7.5 GB, and its process 17 to
+      21** (2026-12-29): it was the type solver's node types, a record alias
+      written out again at each use, and not the refinement checker. One copy
+      of each now, and puritty's cold check peaks at 6.2 GB
+      (`m4-self-host.md` §SH95).
+- [ ] **Lowering writes out types the solver already has**
+      (`m4-self-host.md` §SH95): `Lower.Type.lowerType` makes a new Core type
+      for each binder and signature. The table that numbers Core types
+      (`internNode`) could answer the type it has instead of its number, and
+      every type would be one copy. Measure what of the 2.8 GB still live in
+      puritty's `app` is that before building it.
+- [x] **An opt-in to owe every sum** (`m4-refine-wrap.md` §WR99, Dnene74):
+      measured, about 2,350 sums in puritty, and not built. In its place
+      `geng report overflow` lists the ones that ordinary values overflow,
+      15 lines there, and refuses nothing (§WR104, Dgmk144).
 - [ ] **The refinement checker reads a class method by its first witness,
       and `a == a` by `Eq` being reflexive** (review-2026-11-21 R19g,
       `m4-refine-wrap.md` §WR92): `operation` (`Check/Ops.geng`) identifies
@@ -12840,6 +12849,33 @@ below, as D439 put it, stays the bar for a release past alpha.
       as well as *yes* and *no* (§TU5.3). `core`'s Unicode is 17.0.0 and
       puritty's width table 18.0.0 (§TU6). Five questions for Gilbert in §TU11.
       Widgets from other packages are closure records (Dgmk107).
+
+### The gate tiers and the nightly machine — 2026-12-29 (Dgmk143)
+
+`harness/README.md`'s "Three tiers" and "The nightly machine". Built:
+`gates.py --changed` over `harness/tiers.py`, the quiet jobs, and
+`scripts/nightly/` set up on beelink1. Left:
+
+- [x] **Playwright's system libraries on beelink1.** Installed by Gilbert
+      2026-12-29 with `setup.sh`'s command (root); Chromium 156, Firefox 157
+      and WebKit 27.2 each load a page there in the gate's environment. A
+      check under `devbox run` still reports GTK and libstdc++ missing, as
+      on Linux Mint: Nix's `ldd`, which `browser.py` already steps past.
+- [ ] **An interrupted `gates.py` leaves its jobs running.** Seen
+      2026-12-29: a SIGINT ended `gates.py`, and the four jobs in their
+      systemd scopes went on until stopped by hand. `jobsched.run` should
+      stop its scopes when it is interrupted.
+- [ ] **The table is a first guess.** Each rule says what a path's change
+      can move, as read from the layout, not from a measured miss. A nightly
+      failure whose commit tier passed is a rule to correct: write which path
+      and which gate here.
+- [ ] **Real Windows on the nightly machine.** beelink1 is Windows 11, and
+      `geng-c-windows` runs under Wine there as here. The
+      `bench/windows-kit` cases ran on it by hand (`m4-terminal.md` §TU16.5);
+      as a nightly target they would hold what Wine only approximates.
+- [ ] **The JVM's family** (D173): a row in `tiers.FAMILIES` and its paths in
+      `RULES` when its backend and target exist; `test_tiers.py` fails on a
+      family whose target `run.py` does not have.
 
 ### Held for later — existential types (Dgmk107)
 

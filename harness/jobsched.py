@@ -91,6 +91,10 @@ class Job:
     # It may start beside a job that runs alone: it is light enough not to
     # disturb what that job measures (a sync, mostly the network).
     beside_alone: bool = False
+    # It runs only some of its gate's cases (`gates.py --changed`): its
+    # memory is read from its history, but not its time, and it writes none,
+    # so that the whole job is still scheduled by whole runs.
+    narrowed: bool = False
 
 
 @dataclass
@@ -192,6 +196,8 @@ class History:
         mem = int(peak * MEM_MARGIN) + 256
         if job.escapes:
             cores, mem = max(cores, job.cores), max(mem, job.mem_mb)
+        if job.narrowed:
+            return Need(min(job.cores, ncpu), mem, job.wall, False)
         return Need(cores, mem, wall, True)
 
     def wall_for(self, name: str, workers: int) -> float | None:
@@ -211,7 +217,7 @@ class History:
         return total
 
     def record(self, o: Outcome) -> None:
-        if o.code < 0:
+        if o.code < 0 or o.job.narrowed:
             return
         entry = {"code": o.code, "wall": round(o.wall, 1), "when": int(time.time())}
         if o.cpu is not None:

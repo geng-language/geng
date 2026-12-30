@@ -349,7 +349,7 @@ def known() -> dict[str, tuple[str, str]]:
 def fixtures(
     fmt: Formatter,
     pool: concurrent.futures.Executor,
-    only: str | None,
+    only: list[str] | None,
     verbose: bool,
 ) -> list[str]:
     """Check 5: every fixture pair, as `geng fmt` sees it. The failures' names.
@@ -365,7 +365,7 @@ def fixtures(
     for dirty in sorted(FIXTURES.glob("*/*.dirty.geng")):
         base = dirty.name[: -len(".dirty.geng")]
         name = f"fixtures/{dirty.parent.name}/{base}"
-        if only and only not in name:
+        if not picked(only, name):
             continue
         formatted = dirty.with_name(f"{base}.formatted.geng")
         if not formatted.is_file():
@@ -382,7 +382,7 @@ def fixtures(
     for formatted in sorted(FIXTURES.glob("*/*.formatted.geng")):
         base = formatted.name[: -len(".formatted.geng")]
         name = f"fixtures/{formatted.parent.name}/{base}"
-        if (only and only not in name) or formatted.with_name(f"{base}.dirty.geng").is_file():
+        if not picked(only, name) or formatted.with_name(f"{base}.dirty.geng").is_file():
             continue
         failures.append(name)
         print(f"[ FAIL ] {name}  has no .dirty.geng")
@@ -443,7 +443,13 @@ NOT_CHECKED = (
 )
 
 
-def own_sources(fmt: Formatter, only: str | None) -> list[str]:
+def picked(only: list[str] | None, name: str) -> bool:
+    """Whether `-f` takes NAME: no filter takes every name, and several take
+    a name any one of them is in."""
+    return not only or any(o in name for o in only)
+
+
+def own_sources(fmt: Formatter, only: list[str] | None) -> list[str]:
     """Check 6: the tracked `.geng` files outside `corpus/` and templates that
     `geng fmt --check` says are not formatted, read back off its report."""
     listed = subprocess.run(
@@ -459,7 +465,7 @@ def own_sources(fmt: Formatter, only: str | None) -> list[str]:
         if not f.startswith("corpus/")
         and "/tools/templates/" not in f
         and not f.startswith(NOT_CHECKED)
-        and (only is None or only in f)
+        and picked(only, f)
     ]
     if not files:
         return []
@@ -480,7 +486,7 @@ def own_sources(fmt: Formatter, only: str | None) -> list[str]:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("-f", "--filter", help="only sources whose path contains this")
+    ap.add_argument("-f", "--filter", action="append", help="only sources whose path contains this; given more than once, any of them")
     ap.add_argument("-v", "--verbose", action="store_true", help="show the diffs")
     ap.add_argument("--fmt-bin", type=Path, default=DEFAULT_FMT)
     ap.add_argument(
@@ -526,10 +532,10 @@ def main() -> int:
     roots = mirror(WORK / "first")
     files = sources(roots)
     if args.filter:
-        files = [(t, f) for t, f in files if args.filter in rel(roots, t, f)]
+        files = [(t, f) for t, f in files if picked(args.filter, rel(roots, t, f))]
     if not files:
         if args.filter and any(
-            args.filter in f"fixtures/{d.parent.name}/{d.name[: -len('.dirty.geng')]}"
+            picked(args.filter, f"fixtures/{d.parent.name}/{d.name[: -len('.dirty.geng')]}")
             for d in FIXTURES.glob("*/*.dirty.geng")
         ):
             # A filter that names only fixtures runs check 5 alone.

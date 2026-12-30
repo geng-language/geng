@@ -991,14 +991,15 @@ the largest `Int`, and the sum can wrap.
 ### `Int` is 32 bits
 
 Where the program's `+` or `-` feeds a refined fact, the checker must also
-show that it does not wrap. This is the check that finds the
-`Bytes.Decode` crash. Arithmetic that feeds no refinement wraps as it
-always has and is checked for nothing. A sum in what a call promised,
-`Array.get (a + b) arr`'s answer, owes only when a goal needs that
-promise: a goal that holds without it asks nothing of the sum. Lengths are
-not capped, so two positions or two lengths added together can wrap, and
-the checker says so. Each of these is refused, since it may wrap, and the
-rewrite after it says the same and is accepted:
+show that it does not wrap. This is the check that finds the `Bytes.Decode`
+crash. Arithmetic that feeds no refinement wraps as it always has and is
+checked for nothing; `geng report overflow` lists what of it overflows with
+values of ordinary size (`geng help overflow`). A sum in what a call
+promised, `Array.get (a + b) arr`'s answer, owes only when a goal needs
+that promise: a goal that holds without it asks nothing of the sum. Lengths
+are not capped, so two positions or two lengths added together can wrap,
+and the checker says so. Each of these is refused, since it may wrap, and
+the rewrite after it says the same and is accepted:
 
 - `at + 8 <= Bytes.length b`, with only `at <= Bytes.length b` known:
   write `at <= Bytes.length b - 8`;

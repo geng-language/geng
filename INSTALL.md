@@ -14,8 +14,12 @@ A checkout has no `app`. The first one is built by a released Geng, **stage
 the release's binary tarball, outside the checkout:
 
 ```sh
-scripts/stage0.sh install geng-0.1.0-linux-x64.tar.xz /opt/geng-0.1.0
+scripts/stage0.sh fetch /opt/geng-0.1.0
 ```
+
+That downloads the tarball from the release on GitHub and checks its hash. With
+a tarball you already have, `scripts/stage0.sh install TARBALL DIR` does the
+rest.
 
 `build_front_end.sh` looks for it at `/opt/geng-<version>`, or at
 `$GENG_STAGE0`, and refuses to build if it is missing or is not the pinned

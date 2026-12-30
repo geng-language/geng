@@ -91,9 +91,10 @@ import Geng.Refine.Check.Invariants exposing (aliasKey, aliasesIn, fieldTypeOf, 
 import Geng.Refine.Check.Lemmas exposing (misused)
 import Geng.Refine.Check.Loops exposing (infer, refs)
 import Geng.Refine.Check.Ops exposing (numMethod, operation, primOperation, primWrapper)
+import Geng.Refine.Check.Overflow exposing (overflows)
 import Geng.Refine.Check.Predicate
 import Geng.Refine.Check.Recursion exposing (follow, promisesResult, report)
-import Geng.Refine.Check.Results exposing (asksOf, buildsInvariant, buildsRefined, callsRefined, constantOf, isCandidate, isFallback, isInvariantLost, isMeasureLooksAt, isTopLevel, isTrusted, isUnusedReason, mergeRepeats, outcomeText, owingDefs, queryText, unusedReasons)
+import Geng.Refine.Check.Results exposing (asksOf, buildsInvariant, buildsRefined, callsRefined, constantOf, isCandidate, isFallback, isInvariantLost, isMeasureLooksAt, isOverflow, isTopLevel, isTrusted, isUnusedReason, mergeRepeats, outcomeText, owingDefs, queryText, unusedReasons)
 import Geng.Refine.Check.Table
 import Geng.Refine.Check.Types exposing (Constant, CtorContract, FoldMeasure, MeasureDef, Operation(..), PrimWrapper, Walker(..))
 import Geng.Refine.Check.Values exposing (measureNames, widthOf)
@@ -308,7 +309,7 @@ read for their signatures.
 -}
 check : (Core.ModuleName -> Bool) -> Array Core.Module -> Array Goal
 check own modules =
-    (checkWith { recording = False, everyModule = False, explain = False, fallbacks = False } own modules).goals
+    (checkWith { recording = False, everyModule = False, explain = False, fallbacks = False, overflow = False } own modules).goals
 
 
 {-| `check`, and with `recording` every question it put to the solver. With
@@ -316,7 +317,7 @@ check own modules =
 signature or a call to a refined function, so that a gate can put the
 questions a whole package's loops raise to the oracle.
 -}
-checkWith : { recording : Bool, everyModule : Bool, explain : Bool, fallbacks : Bool } -> (Core.ModuleName -> Bool) -> Array Core.Module -> { goals : Array Goal, queries : Array Query }
+checkWith : { recording : Bool, everyModule : Bool, explain : Bool, fallbacks : Bool, overflow : Bool } -> (Core.ModuleName -> Bool) -> Array Core.Module -> { goals : Array Goal, queries : Array Query }
 checkWith options own modules =
     let
         globals =
@@ -440,7 +441,7 @@ checkWith options own modules =
                         []
 
                     else
-                        (checkModule { options | recording = False, fallbacks = False } { ctorDocs = ctorDocs, globals = globals, constants = constants, prims = prims, ctorTags = ctorTags, ctorContracts = ctorContracts, measureDefs = firstDefs, invariants = invariants, rowResults = rowResults, lemmas = lemmas } { m | defs = looked }).goals
+                        (checkModule { options | recording = False, fallbacks = False, overflow = False } { ctorDocs = ctorDocs, globals = globals, constants = constants, prims = prims, ctorTags = ctorTags, ctorContracts = ctorContracts, measureDefs = firstDefs, invariants = invariants, rowResults = rowResults, lemmas = lemmas } { m | defs = looked }).goals
                             |> Array.keepIf (\g -> isMeasureLooksAt g.about && g.outcome /= Proved)
                             |> Array.map (\g -> qualKey { home = m.name, name = g.definition })
                 )
@@ -646,6 +647,12 @@ refused goals =
                 -- m4-lemmas.md §LM52, Dbee38): one that may wrap makes code's
                 -- call of the measure a value of its own, which the goals
                 -- that reach it say; the measure is not refused
+                False
+
+            else if isOverflow g.about then
+                -- a sum that overflows with values of ordinary size
+                -- (geng-lang m4-refine-wrap.md §WR104) is only listed, by
+                -- the command that asks
                 False
 
             else if isFallback g.about || isUnusedReason g.about then
@@ -939,8 +946,8 @@ walked to infer their invariants, with goals off, and then walked again
 knowing them; the second walk's atoms start where the first's stopped, so the
 loops' parameters keep the atoms their invariants are about.
 -}
-checkModule : { recording : Bool, everyModule : Bool, explain : Bool, fallbacks : Bool } -> { ctorDocs : Dict String String, globals : Dict String Core.Signature, constants : Dict String Constant, prims : Dict String PrimWrapper, ctorTags : Dict String { lo : Int, hi : Int }, ctorContracts : Dict String CtorContract, measureDefs : Dict String MeasureDef, invariants : Dict String TypeInvariant, rowResults : Dict String {}, lemmas : Dict String {} } -> Core.Module -> { goals : Array Goal, queries : Array Query }
-checkModule { recording, everyModule, explain, fallbacks } { ctorDocs, globals, constants, prims, ctorTags, ctorContracts, measureDefs, invariants, rowResults, lemmas } m =
+checkModule : { recording : Bool, everyModule : Bool, explain : Bool, fallbacks : Bool, overflow : Bool } -> { ctorDocs : Dict String String, globals : Dict String Core.Signature, constants : Dict String Constant, prims : Dict String PrimWrapper, ctorTags : Dict String { lo : Int, hi : Int }, ctorContracts : Dict String CtorContract, measureDefs : Dict String MeasureDef, invariants : Dict String TypeInvariant, rowResults : Dict String {}, lemmas : Dict String {} } -> Core.Module -> { goals : Array Goal, queries : Array Query }
+checkModule { recording, everyModule, explain, fallbacks, overflow } { ctorDocs, globals, constants, prims, ctorTags, ctorContracts, measureDefs, invariants, rowResults, lemmas } m =
     let
         exported =
             Array.foldl (\q acc -> Dict.set (qualKey q) {} acc) Dict.empty m.exports
@@ -1119,7 +1126,7 @@ checkModule { recording, everyModule, explain, fallbacks } { ctorDocs, globals, 
             }
 
         initial =
-            measureNames m.name.package { blank | measureDefs = measureDefs, invariants = invariants, fallbacks = fallbacks, meantAt = meantAt, reasonWords = reasonWords, budgets = budgets }
+            measureNames m.name.package { blank | measureDefs = measureDefs, invariants = invariants, fallbacks = fallbacks, overflow = overflow, meantAt = meantAt, reasonWords = reasonWords, budgets = budgets }
 
         -- each definition's `@proofBudget`, by name (`m4-lemmas.md` §LM47)
         budgets =
@@ -1165,7 +1172,11 @@ checkModule { recording, everyModule, explain, fallbacks } { ctorDocs, globals, 
                         walked =
                             definition c emptyEnv bind { started | budget = Dict.get bind.binder.name budgets |> Maybe.withDefault F.branchBudget }
                     in
-                    { walked | budget = F.branchBudget }
+                    if overflow then
+                        overflows started.fresh { walked | budget = F.branchBudget }
+
+                    else
+                        { walked | budget = F.branchBudget }
                 )
                 (start first)
                 defs

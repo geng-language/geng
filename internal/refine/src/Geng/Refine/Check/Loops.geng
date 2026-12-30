@@ -93,7 +93,14 @@ infer probed key captured =
                     -- (`decideQuietly` in `Walk.Call`). What it costs is an
                     -- invariant reported inferred and then refuted
                     -- (review-2026-11-21 R27).
-                    holds index goal queries =
+                    -- A sum in a branch of the call's argument is asked again
+                    -- where it is written when the facts at the call do not
+                    -- bound it: `done * 2` in the `else` of `done > size -
+                    -- done` stays within `Int` by that test, which is no fact
+                    -- of the call (`m4-refine-wrap.md` §WR105). It is what the
+                    -- final walk asks of the sum (`oweSum`), the invariant
+                    -- tried a fact there as it will be then.
+                    holds { index, extra } goal queries =
                         let
                             problem =
                                 gatherFrom index probed goal
@@ -114,8 +121,15 @@ infer probed key captured =
                                                     -- a range, as an obligation's is: a product
                                                     -- in it is bounded from its factors' bounds
                                                     -- (§WR100)
-                                                    bounded =
+                                                    atCall =
                                                         solve "range" key (gatherFrom index probed range) range { probed | queries = acc.queries }
+
+                                                    bounded =
+                                                        if isProved atCall.outcome then
+                                                            atCall
+
+                                                        else
+                                                            solve "range" key (gatherFrom (whereWritten sum.sum extra) probed range) range { probed | queries = atCall.state.queries }
                                                 in
                                                 if isProved bounded.outcome then
                                                     { acc | queries = bounded.state.queries }
@@ -145,10 +159,14 @@ infer probed key captured =
                         else
                             { ok = False, queries = asked.state.queries, wrap = Nothing }
 
+                    whereWritten sum extra =
+                        coneIndex True (sum.facts ++ Array.map (\f -> factOf f "") extra ++ visible sum.scope probed.known)
+
                     sitesIndexed among extra =
                         Array.map
                             (\site ->
                                 { args = site.args
+                                , extra = extra
                                 , index = coneIndex True (Array.map (\f -> factOf f "") (site.facts ++ extra) ++ visible site.scope probed.known)
                                 }
                             )
@@ -160,7 +178,7 @@ infer probed key captured =
                                 if acc.ok then
                                     when substitute values site.args c.formula is
                                         Just f ->
-                                            holds site.index f acc.queries
+                                            holds { index = site.index, extra = site.extra } f acc.queries
 
                                         Nothing ->
                                             { ok = False, queries = acc.queries, wrap = Nothing }

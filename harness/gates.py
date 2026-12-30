@@ -2,11 +2,13 @@
 """Run every gate at once, each into a log of its own.
 
     ./harness/gates.py                    # all twenty-six, fmt-fuzz among them
-    ./harness/gates.py --release          # and the release set: gen, semver-oracle
+    ./harness/gates.py --release          # and the release set: gen, semver-oracle, suites-optimize
     ./harness/gates.py --build            # `devbox run build` in the fork first
     ./harness/gates.py -g core-golden -g fmt
     ./harness/gates.py -j 4               # each job's own worker count (default 3)
     ./harness/gates.py --plan             # the jobs, what each needs, run nothing
+    ./harness/gates.py --changed          # the commit tier: what the uncommitted change needs
+    ./harness/gates.py --changed HEAD~1   # what the last commit needed
 
 `CLAUDE.md` names the gates, and a change is not finished until all of them
 agree. Each gate is a job, and `run` and `optimize` are a job per target,
@@ -53,6 +55,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import jobsched as sched  # noqa: E402
+import tiers  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
@@ -134,14 +137,22 @@ GATES = {
     # ships to (§TG6.12), and `geng package diff` held to a consumer (§TG6.13).
     "gen": ["gen.py"],
     "semver-oracle": ["semver_oracle.py"],
+    "suites-optimize": ["suites.py", "--optimize"],
 }
 # The gates a run leaves out unless `--release` or `-g` names them.
-RELEASE = ("gen", "semver-oracle")
-TAKES_JOBS = {"run", "optimize", "core-golden", "fmt", "wire", "cache", "suites", "beam", "embed", "jvm", "scaling", "reports", "js", "outputs", "rehearse", "fmt-fuzz", "gen"}
+RELEASE = ("gen", "semver-oracle", "suites-optimize")
+TAKES_JOBS = {"run", "optimize", "core-golden", "fmt", "wire", "cache", "suites", "beam", "embed", "jvm", "scaling", "reports", "js", "outputs", "rehearse", "fmt-fuzz", "gen", "suites-optimize"}
 
 
-# Gates that measure wall-clock time, and so run alone before the rest.
-QUIET = ("suites",)
+# Gates that fail under load, and so run alone (Dgmk143): `suites` and
+# `suites-optimize` measure wall-clock time, `scaling` counts instructions
+# and its sweep's limits are times, and `simulation` failed two runs in five
+# beside the others and passed alone.
+QUIET = ("suites", "suites-optimize", "scaling", "simulation")
+# Cases that fail under load, each run alone in a job of its own, and left
+# out of its target's job: `os-terminal-windows` times out under Wine at a
+# load near the machine's cores (m4-terminal.md §TU38), four runs in five.
+QUIET_CASES = {"geng-c-windows": ["accept/os-terminal-windows"]}
 
 
 def last_line(path: Path) -> str:
@@ -157,7 +168,7 @@ FIRST_WALL = {
     "wire": 1182, "cache": 1692, "proto": 16, "resolve": 62, "refine": 211,
     "oracle": 214, "own": 207, "quad": 50, "browser": 310, "docs": 120, "suites": 135,
     "beam": 1080, "embed": 2137, "jvm": 600, "scaling": 2113, "simulation": 600, "stage0": 70, "reports": 110, "js": 1500, "outputs": 600, "rehearse": 3800, "fmt-fuzz": 2100,
-    "gen": 1500, "semver-oracle": 90,
+    "gen": 1500, "semver-oracle": 90, "suites-optimize": 600,
 }  # fmt: skip
 
 # The two gates split into a job per target: `run.py` runs its targets one
@@ -187,7 +198,7 @@ WARMED_BY = {
 # The gates whose work runs in systemd scopes of their own, outside their
 # job's cgroup (`scaling`'s measured runs are `sweep.capped`'s), so what their
 # history says they used is less than they use.
-ESCAPES = {"native", "jvm", "oracle", "own", "suites", "scaling"}
+ESCAPES = {"native", "jvm", "oracle", "own", "suites", "suites-optimize", "scaling"}
 
 # A job that would take more than about half the shortest run the machine
 # allows gets more workers, as many as bring it under that, up to this many:
@@ -204,7 +215,7 @@ PARTS = LOGS / "parts"
 # Playwright's browsers, installed here. Every other gate, and each part of
 # `run` and `optimize`, reads the repository and writes only its work
 # directory and its log, so it may run in a mirror there (Dnene28).
-LOCAL_ONLY = {"suites", "scaling", "wire", "browser"}
+LOCAL_ONLY = {"suites", "suites-optimize", "scaling", "wire", "browser"}
 # What the mirror leaves out: the vendored checkouts' git history (this one's
 # is kept, 51 MB: `fmt` lists its files with `git ls-files`), the compilers'
 # caches, the gates' work, and this machine's devbox: the mirror has its own,
@@ -275,9 +286,25 @@ def workers_for(name: str, default: int, history: sched.History, aim: float) -> 
     return max(default, min(MAX_WORKERS, math.ceil(default * wall / aim)))
 
 
+def narrow(job: str, cases: list[str]) -> list[str]:
+    """The `-f`s that narrow JOB to CASES (`kind/name`), in each gate's own
+    terms: `run.py` and `core-golden.py` match a case's id, `outputs.py` its
+    name, and `fmt.py` a source's path, `corpus/kind/name/...`."""
+    gate = job.split(":", 1)[0]
+    if gate == "outputs":
+        cases = [c.split("/", 1)[1] for c in cases]
+    elif gate == "fmt":
+        cases = [f"{c}/" for c in cases]
+    return [a for c in sorted(cases) for a in ("-f", c)]
+
+
 def jobs_for(names: list[str], default_workers: int, build: bool, history: sched.History, ncpu: int,
-             hosts: list[sched.Host] | None = None) -> list[sched.Job]:  # fmt: skip
+             hosts: list[sched.Host] | None = None, targets: dict[str, list[str]] | None = None,
+             filters: dict[str, list[str]] | None = None) -> list[sched.Job]:  # fmt: skip
+    """The jobs for NAMES. TARGETS narrows a split gate to some of its
+    targets, and FILTERS a job to some cases (`--changed`)."""
     jobs: list[sched.Job] = []
+    filters = filters or {}
     hosts = hosts or []
     aim = max(600.0, history.cpu_total() / ncpu / 2)
     first = ["build"] if build else []
@@ -305,23 +332,42 @@ def jobs_for(names: list[str], default_workers: int, build: bool, history: sched
                     for t in skipped:
                         print(f"run: skipping target {t}, which is not ready here")
                 # `jvm` runs `geng-jvm`'s.
-                targets = [t for t in ready if t != "geng-jvm"]
+                targets_here = [t for t in ready if t != "geng-jvm"]
             else:
-                targets = OPTIMIZE_TARGETS
-            for t in targets:
-                workers = workers_for(f"{g}:{t}", default_workers, history, aim)
+                targets_here = OPTIMIZE_TARGETS
+            if targets and g in targets:
+                for t in targets[g]:
+                    if t not in targets_here:
+                        print(f"{g}: target {t} is not ready here, so it is left out")
+                targets_here = [t for t in targets_here if t in targets[g]]
+            for t in targets_here:
+                name = f"{g}:{t}"
+                cases = filters.get(name)
+                workers = default_workers if cases else workers_for(name, default_workers, history, aim)
                 cmd = [sys.executable, script, *GATES[g][1:]]
                 # `optimize`'s own `-t`s name all three; this job is one.
                 cmd = [c for i, c in enumerate(cmd) if not (c == "-t" or (i > 0 and cmd[i - 1] == "-t"))]
-                cmd += ["-t", t, "-j", str(workers)]
-                jobs.append(sched.Job(f"{g}:{t}", cmd, PARTS / f"{g}-{t}.log", cores=workers, mem_mb=4096,
-                                      wall=FIRST_WALL[g] / max(1, len(targets)), after=[*first, *([warm(t)] if t != "stock-gren" else [])], group=g, cwd=REPO,
-                                      workers=workers))  # fmt: skip
+                cmd += ["-t", t, "-j", str(workers), *(narrow(name, cases) if cases else [])]
+                after = [*first, *([warm(t)] if t != "stock-gren" else [])]
+                quiet = [c for c in QUIET_CASES.get(t, []) if g == "run" and (not cases or c in cases)]
+                cmd += [a for c in quiet for a in ("-x", c)]
+                wall = FIRST_WALL[g] / max(1, len(targets_here))
+                if not cases or set(cases) - set(quiet):
+                    jobs.append(sched.Job(name, cmd, PARTS / f"{g}-{t}.log", cores=workers, mem_mb=4096,
+                                          wall=60 if cases else wall, after=after, group=g, cwd=REPO,
+                                          workers=workers, narrowed=bool(cases)))  # fmt: skip
+                if quiet:
+                    qcmd = [sys.executable, script, "-t", t, "-j", "1", *(a for c in quiet for a in ("-f", c))]
+                    jobs.append(sched.Job(f"{name}:quiet", qcmd, PARTS / f"{g}-{t}-quiet.log", cores=1,
+                                          mem_mb=4096, wall=120, after=after, alone=True, group=g, cwd=REPO))  # fmt: skip
             continue
         cmd = [sys.executable, script, *GATES[g][1:]]
-        workers = workers_for(g, default_workers, history, aim) if g in TAKES_JOBS else None
+        cases = filters.get(g)
+        workers = (default_workers if cases else workers_for(g, default_workers, history, aim)) if g in TAKES_JOBS else None
         if workers:
             cmd += ["-j", str(workers)]
+        if cases:
+            cmd += narrow(g, cases)
         after = list(first)
         # `scaling` builds the CLI's `app`, which `suites`' `format-cli` builds too.
         if g == "scaling" and "suites" in names:
@@ -329,8 +375,8 @@ def jobs_for(names: list[str], default_workers: int, build: bool, history: sched
         if g in WARMED_BY:
             after.append(warm(WARMED_BY[g]))
         jobs.append(sched.Job(g, cmd, LOGS / f"{g}.log", cores=workers if g in TAKES_JOBS else 1, mem_mb=4096,
-                              wall=FIRST_WALL.get(g, 300), after=after, alone=g in QUIET, group=g, cwd=REPO,
-                              workers=workers, escapes=g in ESCAPES))  # fmt: skip
+                              wall=120 if cases else FIRST_WALL.get(g, 300), after=after, alone=g in QUIET,
+                              group=g, cwd=REPO, workers=workers, escapes=g in ESCAPES, narrowed=bool(cases)))  # fmt: skip
     # Each host's mirror is synced once the build is done, and every job that
     # may run there waits for it.
     syncs = [sync_job(h, ["build"] if build else []) for h in hosts]
@@ -368,6 +414,51 @@ def combine(group: str, outcomes: list[sched.Outcome]) -> None:
         out.write("\n" + line + "\n")
 
 
+def changed_paths(base: str) -> list[str]:
+    """Every path the working tree changes against BASE, untracked files too."""
+    def git(*a: str) -> list[str]:
+        out = subprocess.run(["git", *a], capture_output=True, text=True, cwd=REPO)
+        if out.returncode != 0:
+            sys.exit(f"gates.py: git {' '.join(a)}: {out.stderr.strip()}")
+        return [l for l in out.stdout.splitlines() if l]
+    return sorted(set(git("diff", "--name-only", base)) | set(git("ls-files", "--others", "--exclude-standard")))
+
+
+def commit_tier(base: str) -> tuple[list[str], dict[str, list[str]] | None, dict[str, list[str]], bool]:
+    """The gates, split gates' targets and case filters the change against
+    BASE needs (harness/tiers.py), printed with the reasons; and whether the
+    gate runner's own test is among them."""
+    paths = changed_paths(base)
+    scripts: dict[str, str] = {}
+    for g, argv in GATES.items():
+        if argv[0] != "run.py" and argv[0] not in scripts:
+            scripts[argv[0]] = g
+    sel = tiers.select(paths, scripts)
+    print(f"--changed against {base}: {len(paths)} path(s)")
+    if sel.all:
+        print("  the whole nightly set: " + "; ".join(sel.all))
+        return [g for g in GATES if g not in RELEASE], None, {}, "tiers" in sel.jobs
+    for job, why in sorted(sel.jobs.items()):
+        cases = sel.filters.get(job)
+        what = f" ({len(cases)} case(s))" if cases else ""
+        more = f" (and {len(why) - 2} more)" if len(why) > 2 else ""
+        print(f"  {job + what:34} {'; '.join(why[:2])}{more}")
+    for path in sel.quiet:
+        print(f"  {'-':34} {path}: no gate reads it")
+    names: list[str] = []
+    targets: dict[str, list[str]] = {}
+    for job in sel.jobs:
+        if job == "tiers":
+            continue
+        gate, _, target = job.partition(":")
+        if gate not in names:
+            names.append(gate)
+        if target:
+            targets.setdefault(gate, []).append(target)
+    names.sort(key=list(GATES).index)
+    return names, targets, {j: sorted(c) for j, c in sel.filters.items()}, "tiers" in sel.jobs
+
+
 def fmt_mb(mb: int | None) -> str:
     return "?" if mb is None else f"{mb / 1024:.1f}G"
 
@@ -386,14 +477,33 @@ def main() -> int:
     ap.add_argument("--remote", action="append", metavar="HOST",
                     help="another machine to run jobs on, by ssh (default: $GENG_GATES_REMOTE, comma-separated)")  # fmt: skip
     ap.add_argument("--local", action="store_true", help="no remote host, whatever $GENG_GATES_REMOTE says")
+    ap.add_argument("--changed", nargs="?", const="HEAD", metavar="BASE",
+                    help="the commit tier: only the gates, targets and cases the change against BASE "
+                         "(default HEAD, uncommitted work) can move (harness/tiers.py)")  # fmt: skip
     args = ap.parse_args()
+    if args.changed is not None and (args.gate or args.release):
+        sys.exit("gates.py: --changed chooses the gates itself, so -g and --release do not go with it")
     remotes = [] if args.local else (args.remote or [r for r in os.environ.get("GENG_GATES_REMOTE", "").split(",") if r])
     hosts = [remote_host(r) for r in remotes]
 
     LOGS.mkdir(parents=True, exist_ok=True)
-    names = args.gate or [g for g in GATES if args.release or g not in RELEASE]
+    targets: dict[str, list[str]] | None = None
+    filters: dict[str, list[str]] = {}
+    if args.changed is not None:
+        names, targets, filters, self_test = commit_tier(args.changed)
+        if self_test and not args.plan:
+            print("\n=== the gate runner's own test (harness/test_tiers.py)")
+            sys.stdout.flush()
+            if subprocess.run([sys.executable, str(HERE / "test_tiers.py")], cwd=REPO).returncode != 0:
+                return 1
+        if not names:
+            print("\nno gate can be moved by this change")
+            return 0
+        print()
+    else:
+        names = args.gate or [g for g in GATES if args.release or g not in RELEASE]
     history = sched.History(HISTORY)
-    jobs = jobs_for(names, args.jobs, args.build, history, args.cpus, hosts)
+    jobs = jobs_for(names, args.jobs, args.build, history, args.cpus, hosts, targets, filters)
 
     if args.plan:
         needs = {j.name: history.need(j, args.cpus) for j in jobs}

@@ -7089,6 +7089,122 @@ a bound of 8, a negative operand to `or`, and a branch writing 256 into
 elements below 256, refuted, each with its counterexample. `core`'s own
 goals in `toInt` and `toIntProven` proved (the refine gate's `core` case).
 
+## WR104 · `geng report overflow`: the sums that overflow with values of ordinary size (2026-12-29)
+
+Puritty sorted its panes by `order w * 1000000 + pane`, where a window not
+yet known has the order 1,000,000. That key is 10^12, which is -727,379,967
+in an `Int`, so the pane meant to be last sorted first. It did no harm, since
+the panes are walked in a circle, until a session has 3,568 windows. The
+checker knew the sum and said nothing: nothing refined is made from it, and a
+sum owes only where a goal reaches it (D800). §WR99 left the opt-in that
+would owe every sum to be measured first. This is that measurement, and what
+was built instead of it.
+
+**Every sum is too many.** Asked of every sum of a program's own code, "does
+this stay inside `Int`?" fails nearly everywhere a value has no bound, since
+`selected + 1` does not when `selected` is the largest `Int`. Puritty has
+about 2,350 such sums (1,791 in the app; Vt.Kitty and Vt.View not counted,
+stopped at nine minutes), Oh No! Type! 47. Refusing them, §WR99's opt-in,
+would ask for a bound at each.
+
+**Bounded, and only when proved.** The question that separates the bug from
+`selected + 1` is whether ordinary values do it. Each value a sum is made of,
+the answers of calls among them, is held between `-n` and `n`, and the solver
+asked again:
+
+| puritty | listed |
+|---|---|
+| no bound, not shown to fit | about 2,350 sums |
+| `n` = 1,000,000, not shown to fit | 341 sums on 210 lines |
+| `n` = 32,768, shown not to fit | 18 sums on 15 lines |
+
+Most of the 341 are products of two values, pixels by pixels, which the
+solver does not decide or which a million squared does pass. At 32,768 two
+values multiplied fit, and one of them times 100,000 does not. Of the 15
+lines three are the bug above and its second place, `TmuxFind.hits`, whose
+key is `clamp 0 100000 index * 100000 + …`: each part is clamped and their
+product is not. Eleven are kept small by something the checker does not see,
+such as a setting's range where it is read; one, in the JPEG decoder, is not
+settled. Oh No! Type! has one line.
+
+**Dgmk144: `geng report overflow` lists them, and refuses nothing.** For
+each `+`, `-`, `*` and negation of `Int` or `Int64` in the project's own
+code, the sum is asked with every value in it within 32,768 of 0, under the
+facts where it was done, and listed only when refuted, with the values of
+what it is made of. It is a report and not a check: a line may be a false
+alarm, so nothing depends on there being none, and there is no `meant` for
+it. A `make` asks none of this and gives what it gave.
+
+- `Geng.Refine.Check.Overflow` asks, at the end of each definition, about the
+  sums its walk made (`State.sums`); a loop's trial walks keep none, so no
+  sum is asked twice for them. The goal is `About`'s `Overflow`, which
+  `refused` leaves out.
+- `checkWith`'s `overflow` turns every other goal off, since the command shows
+  none. What a goal's answer leaves for later code is not lost: a refined
+  argument's fact is assumed after it whether or not it was proved.
+- A sum whose size, added up from its parts' (32,768 each, products
+  multiplied), is inside the type is not asked of the solver. That is only
+  arithmetic on the bound the question already has, so it drops nothing.
+- The narrow and the unsigned types are left out: a checksum's `UInt8` sum
+  passes its range on purpose, and `a - b` of two `UInt32`s passes at any
+  size.
+- Not listed, and said so in `geng help overflow`: a sum only larger values
+  overflow, a question the solver does not decide (`a * b * c`), and a
+  generic function's arithmetic, a `let` function's without an annotation
+  among them, which is a call of `Num`'s method and not a sum.
+
+**Measured.** On puritty the report lists the survey's 18 sums, and 15 once
+its three bad keys are arrays (`[ order w, pane ]`): the app, with `vt` and the
+other packages it takes by path, in 215 s with 21.4 GB at its peak. The
+memory was the type solver's, before any check, and is 6.2 GB since
+`m4-self-host.md` §SH95. `vt` alone took 71 s and
+0.8 GB, and Oh No! Type! 2.4 s.
+
+**Held by.** The `refine` gate's `overflow/` cases, the text and `--json`
+together: `packed-keys`, puritty's two shapes, listed, and the array key that
+replaces them, not; `kinds`, each operator, `Int64`, a fold's step and a
+`let` function; `ordinary`, which lists nothing. `Overflow` round-trips in
+the checker's `Test.Report`.
+
+## WR105 · A loop's own argument, and the test its sum is under (2026-12-29)
+
+Puritty's `geng report proofs`, all proved or `meant` by 0.1.1, had seven open
+sums and a stale `meant` by this compiler. Two of the seven were wrong.
+`Vt.Sixel.doubled` passes itself
+
+```
+if done > size - done then size else done * 2
+```
+
+and `done * 2` was open, "can wrap when done = 1073741824, size =
+1073741825", values for which the first branch is the one taken.
+
+**The cause.** Inference tries a candidate `0 <= done` at the loop's call to
+itself, and asks that each sum the answer reads stay within `Int` (D848).
+It asked under the facts of the call. A branch's test is no fact of the call,
+and that was no matter while the probe walk merged no branches: the argument
+was unknown, the candidate not proved, and no sum read. Since §LM42 the walk
+merges a loop's argument (`State.probeMerges`), so the candidate is proved
+through `done * 2`, and the sum's range is asked without its test.
+
+**The fix.** A sum the call's facts do not bound is asked again under its
+own, those where it is written, with the invariant being tried, and is lost
+only if that fails too. They are the facts the final walk asks the sum under
+(`oweSum`), and that walk still asks each kept invariant again and owes the
+sums it reaches, so nothing is accepted that was not before. The second
+question is asked only where the first failed.
+
+**What is left is true.** Of the other five, each names values that do wrap,
+and nothing in the program rules them out: a DQT table at 2,147,483,519 of a
+`Bytes`, a list of 2,147,483,645 hosts, a page of -2^31 rows. They are seen
+now because the merge and the turns of a fold (§LM42) let more candidates be
+proved but for a sum, and such a sum is what §WR99 reports.
+
+**Held by.** `corpus/refine/checks/branch-sums`: `doubled` and a clamp
+written as an `if`, open before and proved now; and a sum in a branch whose
+test does not bound it, and one in the other branch of the right test, open
+before and after.
+
 ## Decisions
 
 - **Dgmk5** — the plan and its answers (above).
@@ -7189,3 +7305,7 @@ goals in `toInt` and `toIntProven` proved (the refine gate's `core` case).
   under its condition; past 32 an `Int` or a container is one of the
   branches' with no condition, and a record or a custom type unknown
   (§WR103).
+- **Dgmk144** — `geng report overflow` lists the `Int` and `Int64` sums
+  shown to pass their type with every value in them within 32,768 of 0, and
+  refuses nothing; §WR99's opt-in to owe every sum is not built, at about
+  2,350 of them in puritty (§WR104).

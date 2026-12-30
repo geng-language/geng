@@ -1,0 +1,196 @@
+module Geng.Refine.Check.Overflow exposing (limit, overflows)
+
+{-| The sums a definition did that overflow with values of ordinary size: what
+`geng report overflow` lists (geng-lang `m4-refine-wrap.md` §WR104, Dgmk144).
+Part of `Geng.Refine.Check`.
+
+Every sum a walk does is kept (`State.sums`), and owes its type's range only
+where a goal reaches it (D800). Asked of every sum, that question is refuted
+nearly everywhere, `selected + 1` at the largest `Int`, and nobody reads such
+a list. The question here is narrower: each value the sum is made of, a
+call's answer among them, is held within `limit` of 0, and only a sum the
+solver then shows to pass its type's range is listed, with the values that
+do it. One it cannot decide, a product of two values nothing bounds, is left
+out.
+-}
+
+import BigInt
+import Dict exposing (Dict)
+import Geng.Refine.Atom exposing (isProduct, isSum, productFactors)
+import Geng.Refine.Check.Facts exposing (newGoal)
+import Geng.Refine.Check.Goals exposing (gatherFrom, indexKnown, solve, sumIndex)
+import Geng.Refine.Check.Show exposing (displayOf)
+import Geng.Refine.Check.Types exposing (State, Sum)
+import Geng.Refine.Formula as F
+import Geng.Refine.Goal exposing (About(..), Outcome(..))
+import Geng.Refine.Lin as Lin exposing (Lin)
+import Geng.Refine.Width as Width
+
+
+{-| The size of an ordinary value: 2^15, a count of rows, a pixel, an index.
+Two of them multiplied stay inside `Int`; one of them times a hundred
+thousand does not. Measured on puritty, a limit of a million listed its
+pixel arithmetic (§WR104). -}
+limit : Int
+limit =
+    32768
+
+
+{-| The state with a goal for each sum made since `from` that overflows. The
+sums of a measure unfolded are its own definition's, and are not asked here. -}
+overflows : Int -> State -> State
+overflows from state =
+    let
+        made =
+            state.sums
+                |> Dict.foldl
+                    (\key sum acc ->
+                        if sum.index >= from && sum.unfolded == "" then
+                            Array.pushLast { key = key, sum = sum } acc
+
+                        else
+                            acc
+                    )
+                    []
+                |> Array.sortBy (\m -> m.sum.index)
+    in
+    Array.foldl
+        (\{ key, sum } acc ->
+            when { exact = sum.exact, range = signedRange sum } is
+                { exact = Just l, range = Just range } ->
+                    let
+                        most =
+                            magnitude acc.sizes l
+                    in
+                    if BigInt.compare most range.hi /= GT then
+                        -- the sizes alone show that it fits, and most do
+                        { acc | sizes = Dict.set key most acc.sizes }
+
+                    else
+                        { sizes = Dict.set key (absolute range.lo) acc.sizes, state = ask sum l acc.state }
+
+                _ ->
+                    acc
+        )
+        { sizes = Dict.empty, state = state }
+        made
+        |> .state
+
+
+{-| The range of a sum this report asks about: a signed type of 32 bits or
+more, `Int` and `Int64`. A narrower type's sums pass its range at ordinary
+values by design, a checksum's bytes, and an unsigned one's difference does
+whenever the second value is the larger. -}
+signedRange : Sum -> Maybe Width.Fixed
+signedRange sum =
+    sum.width.fixed
+        |> Maybe.andThen
+            (\fixed ->
+                if fixed.bits >= 32 && BigInt.compare fixed.lo BigInt.zero == LT then
+                    Just fixed
+
+                else
+                    Nothing
+            )
+
+
+{-| The most a sum can be either side of 0, when each value in it is within
+`limit`: `sizes` are the sums' it is made of. -}
+magnitude : Dict String BigInt -> Lin -> BigInt
+magnitude sizes l =
+    Dict.foldl
+        (\key c acc -> BigInt.add acc (BigInt.mul (absolute c) (atomSize sizes key)))
+        (absolute l.const)
+        l.coeffs
+
+
+atomSize : Dict String BigInt -> String -> BigInt
+atomSize sizes key =
+    when Dict.get key sizes is
+        Just size ->
+            size
+
+        Nothing ->
+            when productFactors key is
+                Just { left, right } ->
+                    BigInt.mul (atomSize sizes left) (atomSize sizes right)
+
+                Nothing ->
+                    if isSum key then
+                        -- a sum whose exact value is not known: any `Int64`
+                        BigInt.shiftLeftBy 63 BigInt.one
+
+                    else
+                        BigInt.fromInt limit
+
+
+absolute : BigInt -> BigInt
+absolute n =
+    if BigInt.compare n BigInt.zero == LT then
+        BigInt.negate n
+
+    else
+        n
+
+
+{-| The question, asked of the solver under the facts where the sum was done.
+Only the goal and the recorded question are kept of the answer. -}
+ask : Sum -> Lin -> State -> State
+ask sum l unindexed =
+    let
+        state =
+            indexKnown unindexed
+
+        within =
+            Width.within sum.width l
+
+        problem =
+            gatherFrom (sumIndex sum state) state within
+
+        held atom =
+            if isSum atom || isProduct atom then
+                []
+
+            else
+                [ F.ge (Lin.variable atom) (Lin.fromInt (0 - limit)), F.le (Lin.variable atom) (Lin.fromInt limit) ]
+
+        solved =
+            solve "obligation" sum.definition { problem | hypotheses = problem.hypotheses ++ Array.mapAndFlatten held problem.atoms } within state
+    in
+    when solved.outcome is
+        Refuted _ ->
+            let
+                model =
+                    Maybe.withDefault Dict.empty solved.model
+
+                values =
+                    leaves state l
+                        |> Array.mapAndKeepJust (\atom -> Dict.get atom model |> Maybe.map (\v -> { name = displayOf state atom, value = BigInt.toString v }))
+            in
+            { state
+                | queries = solved.state.queries
+                , goals = Array.pushLast (newGoal sum.definition sum.span (Overflow { kind = sum.kind, text = sum.text, width = sum.width.name }) "" (Refuted (Array.sortBy .name values))) state.goals
+            }
+
+        _ ->
+            { state | queries = solved.state.queries }
+
+
+{-| The values a sum is made of, each once, through the sums and products in
+it. A goal's own refutation names every value the facts there mention, which
+says nothing about a sum. -}
+leaves : State -> Lin -> Array String
+leaves state l =
+    let
+        within atom acc =
+            when { factors = productFactors atom, sum = Dict.get atom state.sums |> Maybe.andThen .exact } is
+                { factors = Just { left, right } } ->
+                    acc |> within left |> within right
+
+                { sum = Just inner } ->
+                    Array.foldl within acc (Dict.keys inner.coeffs)
+
+                _ ->
+                    Dict.set atom {} acc
+    in
+    Array.foldl within Dict.empty (Dict.keys l.coeffs) |> Dict.keys

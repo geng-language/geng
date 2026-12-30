@@ -337,15 +337,15 @@ def check(driver: Path, runtime: Path, java: Path, program: native.Program) -> t
     return None, f"{path.stat().st_size} bytes" + (f", {len(long)} methods past 8,000 bytes: {'; '.join(long)}" if long else "")
 
 
-def corpus(jobs: int, only: str | None, jars: Path) -> subprocess.CompletedProcess:
+def corpus(jobs: int, only: list[str] | None, jars: Path) -> subprocess.CompletedProcess:
     """`run.py`'s accept cases on `geng-jvm`, each JAR left in `jars`."""
     cmd = [sys.executable, str(HERE / "run.py"), "-t", "geng-jvm", "-k", "accept", "-j", str(jobs)]
-    return native.sh([*cmd, *(["-f", only] if only else [])], REPO, {**os.environ, "GENG_JVM_JARS": str(jars)}, 3600)
+    return native.sh([*cmd, *(a for f in only or [] for a in ("-f", f))], REPO, {**os.environ, "GENG_JVM_JARS": str(jars)}, 3600)
 
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("-f", "--filter")
+    parser.add_argument("-f", "--filter", action="append", help="only cases and programs whose name contains this; given more than once, any of them")
     parser.add_argument("-j", "--jobs", type=int, default=min(20, os.cpu_count() or 4))
     parser.add_argument("--embed", action="store_true", help="write the runtime's classes into Geng.Jvm.Runtime, and stop")
     args = parser.parse_args()
@@ -358,7 +358,7 @@ def main() -> int:
         print(f"{EMBEDDED.relative_to(REPO)} written: {EMBEDDED.stat().st_size:,} bytes")
         return 0
     r8 = r8_jar()
-    programs = native.collect(args.filter)
+    programs = [p for p in native.collect(None) if not args.filter or any(f in p.name for f in args.filter)]
     jars = WORK / "jars"
     shutil.rmtree(jars, ignore_errors=True)
     jars.mkdir()
