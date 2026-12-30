@@ -23,6 +23,24 @@ public final class Process {
   /** Os.Process.start's numbers. */
   private static final int INTEGRATED = 0, EXTERNAL = 1, IGNORED = 2, CAPTURED = 3;
 
+  /** Redirect.DISCARD, which Android does not have, by its own definition. */
+  private static final ProcessBuilder.Redirect NOWHERE = ProcessBuilder.Redirect.to(new java.io.File(Row.WINDOWS ? "NUL" : "/dev/null"));
+
+  /** What to do when a child has ended. Android has no onExit, so there a thread waits. */
+  private static void whenOver(java.lang.Process process, java.util.function.Consumer<java.lang.Process> then) {
+    try { process.onExit().thenAccept(then); }
+    catch (NoSuchMethodError e) {
+      Thread waits = new Thread(() -> {
+        while (true) {
+          try { process.waitFor(); break; } catch (InterruptedException again) { /* nothing asks it to stop */ }
+        }
+        then.accept(process);
+      }, "geng child");
+      waits.setDaemon(true);
+      waits.start();
+    }
+  }
+
   static final class Child {
     final java.lang.Process process;
     private final List<Task.Wait> waiting = new ArrayList<>();
@@ -33,7 +51,7 @@ public final class Process {
       this.process = process;
       // A child nobody waits for does not keep the program from having stalled (D774).
       post.quiet(true);
-      process.onExit().thenAccept(it -> {
+      whenOver(process, it -> {
         int status = it.exitValue();
         post.send(() -> {
           ended = true;
@@ -71,7 +89,7 @@ public final class Process {
         try { Files.deleteIfExists(dir); } catch (IOException e) { /* likewise */ }
       }));
       try {
-        if (new ProcessBuilder(command).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start().waitFor() != 0) throw new IOException("mkfifo made no pipe");
+        if (new ProcessBuilder(command).redirectErrorStream(true).redirectOutput(NOWHERE).start().waitFor() != 0) throw new IOException("mkfifo made no pipe");
       } catch (IOException e) {
         READY.clear();
         throw e;
@@ -246,7 +264,7 @@ public final class Process {
         if (piped) for (int k = connection == EXTERNAL ? 0 : 1; k < 3; k++) pipes[k] = new Joint(k == 0 ? StandardOpenOption.WRITE : StandardOpenOption.READ);
         builder.redirectInput(connection == INTEGRATED ? ProcessBuilder.Redirect.INHERIT : pipes[0] != null ? ProcessBuilder.Redirect.from(pipes[0].path.toFile()) : ProcessBuilder.Redirect.from(new java.io.File("/dev/null")));
         for (int k = 1; k < 3; k++) {
-          ProcessBuilder.Redirect to = connection == INTEGRATED ? ProcessBuilder.Redirect.INHERIT : pipes[k] != null ? ProcessBuilder.Redirect.to(pipes[k].path.toFile()) : ProcessBuilder.Redirect.DISCARD;
+          ProcessBuilder.Redirect to = connection == INTEGRATED ? ProcessBuilder.Redirect.INHERIT : pipes[k] != null ? ProcessBuilder.Redirect.to(pipes[k].path.toFile()) : NOWHERE;
           if (k == 1) builder.redirectOutput(to); else builder.redirectError(to);
         }
         java.lang.Process process;
@@ -287,6 +305,18 @@ public final class Process {
   public static Task kill(Object child) { return Row.now(() -> { ((Child) child).process.destroy(); return null; }); }
   public static Task killForcibly(Object child) { return Row.now(() -> { ((Child) child).process.destroyForcibly(); return null; }); }
 
-  public static Task currentId() { return Row.now(() -> (int) ProcessHandle.current().pid()); }
-  public static Task running(int id) { return Row.now(() -> id > 0 && ProcessHandle.of(id).map(ProcessHandle::isAlive).orElse(false) ? 1 : 0); }
+  /** Android has no ProcessHandle, and has /proc, where an app sees its own processes and no other. */
+  public static Task currentId() {
+    return Row.now(() -> {
+      try { return (int) ProcessHandle.current().pid(); }
+      catch (NoClassDefFoundError e) { return Integer.parseInt(Files.readSymbolicLink(Paths.get("/proc/self")).toString()); }
+    });
+  }
+  public static Task running(int id) {
+    return Row.now(() -> {
+      if (id <= 0) return 0;
+      try { return ProcessHandle.of(id).map(ProcessHandle::isAlive).orElse(false) ? 1 : 0; }
+      catch (NoClassDefFoundError e) { return Files.exists(Paths.get("/proc/" + id)) ? 1 : 0; }
+    });
+  }
 }

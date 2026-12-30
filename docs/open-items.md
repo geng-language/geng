@@ -13033,11 +13033,11 @@ encoding for now.
 - [x] **`argparse-os` on `jdk`** (§JV29), and `Os.Env.standardOutputTerminal` and
       `standardErrorTerminal` in Java. *Done 2026-12-30, Dnene290 (§JV31), and
       `test-runner-os` with it.*
-- [ ] **What `os` and the JVM runtime call that Android lacks** (§JV31). `Path.of`,
-      Android 14's, is `Paths.get` since 2026-12-30. Left: `ProcessHandle`,
-      `Process.onExit`, `Redirect.DISCARD` and Java's Unix sockets (an ssh agent's),
-      which Android has not or only since 14. A gate should hold the list, and it
-      needs the SDK's `api-versions.xml`.
+- [ ] **What `os` and the JVM runtime call that Android lacks** (§JV31, §JV32).
+      Each call of `os` that Android has not is answered there since 2026-12-30.
+      Left: children and listening have not been run on Android; `geng/Core`'s
+      `OperatingSystemMXBean`; and a gate that holds the list, which needs the SDK's
+      `api-versions.xml`.
 
 ### Standing constraint — keeping the JVM reachable (D173)
 

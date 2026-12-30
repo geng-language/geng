@@ -130,10 +130,18 @@ public final class Net {
     }
   }
 
+  /** One of the address's family; Android, whose channel serves both, has no call that names one. */
+  private static SocketChannel open(byte[] entry) throws IOException {
+    try { return SocketChannel.open(family(entry)); } catch (NoSuchMethodError e) { return SocketChannel.open(); }
+  }
+  private static ServerSocketChannel openServer(byte[] entry) throws IOException {
+    try { return ServerSocketChannel.open(family(entry)); } catch (NoSuchMethodError e) { return ServerSocketChannel.open(); }
+  }
+
   public static Task attempt(byte[] entry, int port) {
     return Row.now(() -> {
       SocketChannel channel;
-      try { channel = SocketChannel.open(family(entry)); } catch (UnsupportedOperationException e) { throw familyless(); }
+      try { channel = open(entry); } catch (UnsupportedOperationException e) { throw familyless(); }
       try {
         channel.configureBlocking(false);
         Attempt it = new Attempt(channel);
@@ -195,6 +203,8 @@ public final class Net {
       if (Row.at(at) == null) throw new Row.Failed(Row.NOT_FOUND, "No such file or directory");
       SocketAddress to;
       try { to = UnixDomainSocketAddress.of(at); } catch (IllegalArgumentException e) { throw tooLong(); }
+      // Android has none.
+      catch (NoClassDefFoundError e) { throw familyless(); }
       SocketChannel channel = SocketChannel.open(StandardProtocolFamily.UNIX);
       try {
         channel.configureBlocking(false);
@@ -344,7 +354,7 @@ public final class Net {
   public static Task listen(byte[] entry, int port) {
     return Row.now(() -> {
       ServerSocketChannel channel;
-      try { channel = ServerSocketChannel.open(family(entry)); } catch (UnsupportedOperationException e) { throw familyless(); }
+      try { channel = openServer(entry); } catch (UnsupportedOperationException e) { throw familyless(); }
       try {
         // On Windows it would let another program take the port.
         if (!Row.WINDOWS) channel.setOption(StandardSocketOptions.SO_REUSEADDR, true);

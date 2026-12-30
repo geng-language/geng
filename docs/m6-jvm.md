@@ -1535,9 +1535,33 @@ looked up in the SDK's `api-versions.xml`, for those newer than API 26.
 | what | Android | |
 |---|---|---|
 | `Path.of` | 14 | now `Paths.get`, which every version has |
-| `ProcessHandle`, `Process.onExit`, `Redirect.DISCARD` | not listed | `Os.Process` only |
-| `UnixDomainSocketAddress`, `SocketChannel.open(ProtocolFamily)` | not listed | `Os.Net`'s Unix sockets only |
+| `ProcessHandle`, `Process.onExit`, `Redirect.DISCARD` | not listed | `Os.Process` only; answered since (§JV32) |
+| `UnixDomainSocketAddress`, `SocketChannel.open(ProtocolFamily)` | not listed | the second is TCP's too, which this table first missed (§JV32) |
 | `OperatingSystemMXBean` | not listed | `geng/Core` |
 | lambdas, string `+`, records, `List.of`, `String.repeat` | D8's to rewrite | the timing app and the vectors ran on 13 |
 
 This reads names, not behavior: a call that is there may still do otherwise.
+
+## JV32 · A whole app on Android
+
+puritty, 6.5 MB of JAR, runs on Android 13 (its `docs/android.md` AN14). Two calls the
+table in §JV31 had passed over as rare ended it at once:
+
+- `Os.Process.currentId`, which a program that writes a file safely asks for;
+- `SocketChannel.open(ProtocolFamily)`, which every TCP connection made, and
+  `ServerSocketChannel`'s.
+
+**Dnene291 · Where Android lacks a call of Java's, the row asks for it and answers its
+absence.** `NoSuchMethodError` and `NoClassDefFoundError` are caught at the call, so Java
+runs what it did before, and no row asks which system it is on.
+
+| what | without it |
+|---|---|
+| `ProcessHandle` | `/proc/self`, and `/proc/<id>` for whether one runs |
+| `Process.onExit` | a thread of its own waits for the child |
+| `Redirect.DISCARD` | a redirect to `/dev/null`, now on every system |
+| `open(ProtocolFamily)` | `open()`, whose channel serves both families there |
+| Unix sockets | a failure, as for an address family that is not supported |
+
+The first, and TCP's `open`, have run on Android. Children, listening and the Unix
+sockets' failure have not.
