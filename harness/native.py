@@ -662,8 +662,8 @@ def check_symbols() -> str | None:
     DWARF has; every entry's address and size are its name's in the symbol
     table; the hash is of the code, before `strip` and after; the types read as
     `native-symbols/src/Main.geng` writes them; each signature says the
-    parameters the C function's body names, and no other (§NS12); and another
-    target refuses it.
+    parameters the C function's body names, and no other (§NS12), and what the
+    source calls each; and another target refuses it.
     Returns the failure, or None."""
     target = run.TARGETS["geng-c"]
     project = WORK / "symbols"
@@ -765,11 +765,28 @@ def check_symbols() -> str | None:
         strings[e["symbol"]].removeprefix("g_app__Main__"): (list(map(shown, e["signature"]["params"])), shown(e["signature"]["result"]))
         for e in read["entries"] if e["signature"]
     }
+    # -- each parameter's name: what the C calls it, which is from the source's
+    # too, and none for one the compiler made
+    program = (project / "debug.native-build" / "program.c").read_text()
+    named = {
+        strings[e["symbol"]]: [strings[n] if n else None for n in e["signature"]["names"]]
+        for e in read["entries"] if e["signature"]
+    }
+    for name, names in SYMBOL_PARAMETERS.items():
+        if named.get(f"g_app__Main__{name}") != names:
+            wrong.append(f"{name}'s parameters are {named.get(f'g_app__Main__{name}')}, not {names}")
+    for name, names in named.items():
+        if m := re.search(rf"^(?:GENG_\w+ )*static [^\n]*?\b{name}\(([^\n]*)\) \{{$", program, re.M):
+            there = [p.split()[-1].lstrip("*") for p in m[1].split(", ")][1:]
+            for said, c in zip(names, there, strict=True):
+                made = c.startswith("v__d")
+                if made != (said is None) or said and not c.startswith("v_" + said.replace("_", "_u") + "_"):
+                    wrong.append(f"{name}: {c} is said to be {said}")
     for name, signature in SYMBOL_SIGNATURES.items():
         if signatures.get(name) != signature:
             wrong.append(f"{name} is {signatures.get(name)}, not {signature}")
     # -- the parameters a function reads, against the C that was kept
-    reads = c_reads((project / "debug.native-build" / "program.c").read_text())
+    reads = c_reads(program)
     held = 0
     for e in read["entries"]:
         name = strings[e["symbol"]]
@@ -816,6 +833,15 @@ SYMBOL_SIGNATURES = {
     "label": (["Tagged"], "String"),
     "loose": (["{depth : Int, name : String}"], "String"),
     "only": (["Only"], "Int64"),
+}
+
+
+# What some of its functions call their parameters. A pattern has no name.
+SYMBOL_PARAMETERS = {
+    "describe": ["shape"],
+    "swap": ["pair"],
+    "second": [None, "count"],
+    "only": [None],
 }
 
 

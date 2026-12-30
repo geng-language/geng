@@ -307,3 +307,13 @@ one of whose parameters nothing reads. Once by hand on the compiler's C: the sam
 16,907. The compiler's program is the same bytes, and its symbol file 7.4 MB.
 
 Left: parameters on the stack are not checked; arm64 was not tried.
+
+### Parameters' names
+
+`names` in `Signature` is what the source calls each parameter, 0 for one the compiler
+made, whose name in Core has a `$` first: a pattern's (`\{ x, y } ->`), and what a pass added.
+In `ghidra-geng`, `param_2` in `Shapes.describe` is `shape`.
+
+Of the 25,088 parameters in the compiler's 16,537 signatures, 19,897 (79%) have a name, and
+each is the one its C name was made from, as clang's IR has it. The file is 7.5 MB, 1.2%
+larger. `native.py` holds each name to the kept C's.

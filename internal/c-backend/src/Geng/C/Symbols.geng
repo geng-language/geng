@@ -82,11 +82,14 @@ tables given =
                         result =
                             typeAt t types.result params.st
 
+                        names =
+                            each parameterName types.names result.st
+
                         name =
-                            text f.name result.st
+                            text f.name names.st
                     in
                     { st = name.st
-                    , entries = Array.pushLast (entry name.at (Just (V1.Signature { params = params.at, result = result.at, used = Array.map UInt32.fromIntWrap (Size.reads f), unknown_fields = [] })) 0) acc.entries
+                    , entries = Array.pushLast (entry name.at (Just (V1.Signature { params = params.at, result = result.at, used = Array.map UInt32.fromIntWrap (Size.reads f), names = names.at, unknown_fields = [] })) 0) acc.entries
                     }
 
         value b acc =
@@ -151,6 +154,17 @@ text str st =
                     UInt32.fromIntWrap (Array.length st.texts + 1)
             in
             { at = at, st = { st | strings = Dict.set str at st.strings, texts = Array.pushLast str st.texts } }
+
+
+{-| A parameter's name in the source, and 0 for one a pass or the front end
+made, which has a `$` first. -}
+parameterName : String -> St -> { at : UInt32, st : St }
+parameterName name st =
+    if String.startsWith "$" name then
+        { at = 0, st = st }
+
+    else
+        text name st
 
 
 {-| A type's place in the table, which it has before what it holds is looked
