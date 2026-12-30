@@ -14,6 +14,7 @@ module Geng.C.Low exposing
     , ExternRow
     , Field
     , Fun
+    , FunTypes
     , Gate
     , Global(..)
     , Group
@@ -74,7 +75,7 @@ node it could not lower stood, with the reason, and [`cannots`](#cannots)
 collects them; a build refuses a program holding any, naming each, as the BEAM
 backend refuses one holding what it has no Erlang for.
 
-@docs Shape, Field, Ctor, Lit, Expr, Arm, Crash, Param, Fun, Group
+@docs Shape, Field, Ctor, Lit, Expr, Arm, Crash, Param, Fun, FunTypes, Group
 @docs Entry, Library, Inside, Gate, HostFn, Cross, Program, RowRecords, Cannot, shapeCode
 
 What the lowering's modules (`Geng.C.Low.*`) hand each other:
@@ -333,7 +334,15 @@ type alias Fun =
     , params : Array Param
     , result : Shape
     , body : Expr
+    , types : Maybe FunTypes
     }
+
+
+{-| A function's Geng types, for one that a program's own code is: what
+`--symbols` writes (`docs/native-symbols.md` Dnene283). A wrapper or a part
+`Low` made has none. No printer reads them. -}
+type alias FunTypes =
+    { params : Array Core.Type, result : Core.Type }
 
 
 {-| A mutually recursive group whose members tail-call each other: D14's

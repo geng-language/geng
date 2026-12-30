@@ -1,0 +1,245 @@
+module Geng.C.Image exposing
+    ( Image
+    , read
+    )
+
+{-| A linked program's own symbol table, and its code: what `geng make
+--symbols` needs of the file the linker wrote (`docs/native-symbols.md` §NS4).
+An ELF file of Linux's, and a Windows program with the COFF symbols a GNU or
+LLVM linker leaves in one.
+
+@docs Image, read
+
+-}
+
+import Bitwise
+import Bytes exposing (Bytes)
+import UInt32
+import UInt64
+import UInt8
+
+
+{-| Addresses are from where the image starts. A Windows program's symbols have
+no size, so theirs is 0. -}
+type alias Image =
+    { symbols : Array { name : String, address : UInt64, size : UInt64 }
+    , code : Bytes
+    }
+
+
+{-| The program's symbols and code, or why they cannot be read. -}
+read : Bytes -> Result String Image
+read file =
+    if Bytes.slice 0 4 file == Bytes.fromString "\u{007F}ELF" then
+        if u8 4 file == 2 && u8 5 file == 1 then
+            elf file
+
+        else
+            Err "it is an ELF file of 32 bits, or a big-endian one"
+
+    else if Bytes.slice 0 2 file == Bytes.fromString "MZ" then
+        pe file
+
+    else
+        Err "it is neither an ELF file nor a Windows program"
+
+
+{-| A file's section: where it is in memory and in the file. -}
+type alias Section =
+    { name : String, address : UInt64, offset : Int, size : Int, link : Int }
+
+
+elf : Bytes -> Result String Image
+elf file =
+    let
+        table =
+            word 40 file
+
+        width =
+            u16 58 file
+
+        header index =
+            let
+                at =
+                    table + index * width
+            in
+            { name = u32 at file
+            , address = u64 (at + 16) file
+            , offset = word (at + 24) file
+            , size = word (at + 32) file
+            , link = u32 (at + 40) file
+            }
+
+        headers =
+            Array.initialize (u16 60 file) 0 header
+
+        names =
+            Array.get (u16 62 file) headers |> Maybe.map .offset |> Maybe.withDefault 0
+
+        sections =
+            Array.map (\h -> { name = nameAt (names + h.name) file, address = h.address, offset = h.offset, size = h.size, link = h.link }) headers
+
+        named name =
+            Array.findFirst (\s -> s.name == name) sections |> Maybe.map .value
+    in
+    when { code = named ".text", symbols = named ".symtab" } is
+        { code = Just code, symbols = Just symbols } ->
+            let
+                strings =
+                    Array.get symbols.link sections |> Maybe.map .offset |> Maybe.withDefault 0
+
+                symbol index =
+                    let
+                        at =
+                            symbols.offset + index * 24
+                    in
+                    { name = nameAt (strings + u32 at file)
+                    , kind = Bitwise.and 15 (u8 (at + 4) file)
+                    , section = u16 (at + 6) file
+                    , address = u64 (at + 8) file
+                    , size = u64 (at + 16) file
+                    }
+            in
+            Ok
+                { symbols =
+                    Array.initialize (symbols.size // 24) 0 symbol
+                        |> Array.keepIf (\s -> s.section /= 0 && (s.kind == 1 || s.kind == 2))
+                        |> Array.map (\s -> { name = s.name file, address = s.address, size = s.size })
+                , code = Bytes.slice code.offset (code.offset + code.size) file
+                }
+
+        { code = Nothing } ->
+            Err "it has no .text section"
+
+        _ ->
+            Err "it has no symbols, so something stripped it as it was linked"
+
+
+pe : Bytes -> Result String Image
+pe file =
+    let
+        start =
+            u32 60 file
+
+        symbols =
+            u32 (start + 12) file
+
+        count =
+            u32 (start + 16) file
+
+        strings =
+            symbols + count * 18
+
+        sections =
+            Array.initialize (u16 (start + 6) file) 0 <| \index ->
+                let
+                    at =
+                        start + 24 + u16 (start + 20) file + index * 40
+                in
+                { name = upTo8 at file, size = min (u32 (at + 8) file) (u32 (at + 16) file), address = UInt64.fromInt (u32 (at + 12) file), offset = u32 (at + 20) file, link = 0 }
+
+        symbol at =
+            { name =
+                if u32 at file == 0 then
+                    nameAt (strings + u32 (at + 4) file) file
+
+                else
+                    upTo8 at file
+            , value = u32 (at + 8) file
+            , section = u16 (at + 12) file
+            }
+
+        -- An entry may be followed by others that say more of it.
+        from index found =
+            if index >= count then
+                found
+
+            else
+                let
+                    at =
+                        symbols + index * 18
+
+                    s =
+                        symbol at
+                in
+                from (index + 1 + u8 (at + 17) file) <|
+                    when Array.get (s.section - 1) sections is
+                        Just section ->
+                            if s.section >= 1 && s.section < 65000 then
+                                Array.pushLast { name = s.name, address = section.address + UInt64.fromInt s.value, size = 0 } found
+
+                            else
+                                found
+
+                        Nothing ->
+                            found
+    in
+    if Bytes.slice start (start + 4) file /= Bytes.fromString "PE\u{0000}\u{0000}" then
+        Err "it is no Windows program"
+
+    else if count == 0 then
+        Err "it has no symbols, so something stripped it as it was linked"
+
+    else
+        when Array.findFirst (\s -> s.name == ".text") sections is
+            Just { value = code } ->
+                Ok { symbols = from 0 [], code = Bytes.slice code.offset (code.offset + code.size) file }
+
+            Nothing ->
+                Err "it has no .text section"
+
+
+-- READING
+
+
+u8 : Int -> Bytes -> Int
+u8 at file =
+    Bytes.get at file |> Maybe.map UInt8.toInt |> Maybe.withDefault 0
+
+
+u16 : Int -> Bytes -> Int
+u16 at file =
+    u8 at file + u8 (at + 1) file * 256
+
+
+{-| 32 bits that are an offset or a count here, so one past an `Int` is a file
+no build makes. -}
+u32 : Int -> Bytes -> Int
+u32 at file =
+    Bitwise.or (u16 at file) (Bitwise.shiftLeftBy 16 (u16 (at + 2) file))
+
+
+u64 : Int -> Bytes -> UInt64
+u64 at file =
+    let
+        half from =
+            UInt64.fromUInt32 (UInt32.fromIntWrap (u32 from file))
+    in
+    half at + half (at + 4) * 4294967296
+
+
+{-| The low half of 64 bits, for an offset in a file of less than 2 GiB. -}
+word : Int -> Bytes -> Int
+word at file =
+    u32 at file
+
+
+{-| A name to its zero. -}
+nameAt : Int -> Bytes -> String
+nameAt at file =
+    Bytes.toStringLossy (Bytes.slice at (zeroFrom at file) file)
+
+
+zeroFrom : Int -> Bytes -> Int
+zeroFrom at file =
+    if u8 at file == 0 then
+        at
+
+    else
+        zeroFrom (at + 1) file
+
+
+{-| A name in eight bytes, with no zero when it fills them. -}
+upTo8 : Int -> Bytes -> String
+upTo8 at file =
+    Bytes.toStringLossy (Bytes.slice at (min (at + 8) (zeroFrom at file)) file)

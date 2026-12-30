@@ -74,6 +74,7 @@ type alias MakeFlags =
     , erlc : Maybe String
     , escript : Maybe String
     , debugInfo : Bool
+    , symbols : Bool
     , platform : Maybe Runtime
     , profileGenerate : Bool
     , profileUse : Maybe String
@@ -360,7 +361,7 @@ parser =
                 , arguments = Argparse.Parser.zeroOrMoreArgs { value = moduleNameParser, help = "A module to build, as Main or My.Module. Each is an entry point of the program." }
                 , flags =
                     Argparse.Parser.initFlags
-                        (\optimize sourcemaps output report erlc escript debugInfo platform profileGenerate profileUse simulate ->
+                        (\optimize sourcemaps output report erlc escript debugInfo symbols platform profileGenerate profileUse simulate ->
                             { optimize = optimize
                             , sourcemaps = sourcemaps
                             , output = output
@@ -368,6 +369,7 @@ parser =
                             , erlc = erlc
                             , escript = escript
                             , debugInfo = debugInfo
+                            , symbols = symbols
                             , platform = platform
                             , profileGenerate = profileGenerate
                             , profileUse = profileUse
@@ -381,6 +383,7 @@ parser =
                         |> Argparse.Parser.flag (Argparse.Parser.LongOnly "erlc") programParser "The Erlang compiler a beam build runs. Without this I look for GENG_ERLC, and then for erlc on your PATH."
                         |> Argparse.Parser.flag (Argparse.Parser.LongOnly "escript") programParser "The escript runner a beam build writes its program with. Without this I look for GENG_ESCRIPT, and then for escript on your PATH."
                         |> Argparse.Parser.toggle (Argparse.Parser.LongOnly "debug-info") "Put debug information in the program. A native program is for gdb, perf and gcov: the C is compiled with -g, and the directory holding the C and the runtime's sources is kept beside the program. A beam program's modules are compiled with +debug_info, which tools such as Concuerror, dialyzer and the debugger read."
+                        |> Argparse.Parser.toggle (Argparse.Parser.LongOnly "symbols") "Write a symbol file beside a native program, named after it with .gengsym on the end: each function's Geng type, each type's constructors and fields, and where each is in the program, for a tool such as the Ghidra analyzer. The program is the same with it or without, and may be stripped afterwards. Only the native target has one."
                         |> Argparse.Parser.flag (Argparse.Parser.LongOnly "platform") platformParser "The operating system a native program is built for, linux or windows. Without this it is the one I am running on. A build for another is a cross build: for windows I run x86_64-w64-mingw32-clang, unless GENG_CC names another compiler. Only the native target reads this."
                         |> Argparse.Parser.toggle (Argparse.Parser.LongOnly "profile-generate") "Build a native program that counts where it goes as it runs, for --profile-use: its runs write the counts into a directory beside it named after it, with .profile on the end. It runs slower; train it on the work the program is for. The C compiler has to be clang. Only the native target reads this."
                         |> Argparse.Parser.flag (Argparse.Parser.LongOnly "profile-use") profileParser "Compile a native program with the counts runs of a --profile-generate build wrote: the .profile directory, a .profraw file, or a .profdata file. A directory or .profraw file is merged with llvm-profdata, or the one GENG_LLVM_PROFDATA names. Code the runs never reached is laid out as rarely run, so train on every kind of work that matters. Only the native target reads this."
@@ -416,6 +419,7 @@ parser =
                             , erlc = flags.erlc
                             , escript = flags.escript
                             , debugInfo = flags.debugInfo
+                            , symbols = flags.symbols
                             , platform = flags.platform
                             , profileGenerate = flags.profileGenerate
                             , profileUse = flags.profileUse

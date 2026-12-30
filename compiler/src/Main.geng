@@ -1008,7 +1008,10 @@ commandMake context flags =
                 -- `m2-beam.md` §BM23). With no entry points there
                 -- is nothing to generate for any target, so that
                 -- build is the ordinary one.
-                if Terminal.Beam.isTarget resolved.outline && Array.length flags.entryPoints /= 0 then
+                if flags.symbols && not (Terminal.Native.isTarget resolved.outline) then
+                    Task.fail Terminal.Native.noSymbolsHere
+
+                else if Terminal.Beam.isTarget resolved.outline && Array.length flags.entryPoints /= 0 then
                     beamMake context
                         { encodedCommand = encodeFor command
                         , headless = False
@@ -1041,6 +1044,7 @@ commandMake context flags =
                                 , output = flags.output
                                 , optimization = "-O2"
                                 , debugInfo = flags.debugInfo
+                                , symbols = flags.symbols
                                 , profile = profile
                                 , platform = Maybe.withDefault context.host flags.platform
                                 }
@@ -1349,6 +1353,7 @@ commandRun context opts =
                                             , output = Just compiling.output
                                             , optimization = "-O0"
                                             , debugInfo = opts.debugInfo
+                                            , symbols = False
                                             , profile = Terminal.Native.NoProfile
                                             , platform = context.host
                                             }
@@ -1457,6 +1462,7 @@ commandProfile context opts =
                                     , output = Just compiling.output
                                     , optimization = "-O2"
                                     , debugInfo = True
+                                    , symbols = False
                                     , profile = Terminal.Native.NoProfile
                                     , platform = context.host
                                     }
@@ -1576,6 +1582,7 @@ commandTest context opts =
                                         , output = Just compiling.output
                                         , optimization = "-O0"
                                         , debugInfo = False
+                                        , symbols = False
                                         , profile = Terminal.Native.NoProfile
                                         , platform = context.host
                                         }
@@ -2578,7 +2585,7 @@ run` at `-O0` (§NA28), and either with `-g` when `--debug-info` asks (D512).
 -}
 nativeMake :
     Context
-    -> { encodedCommand : Bytes, headless : Bool, output : Maybe Compiler.Backend.MakeOutput, optimization : String, debugInfo : Bool, profile : Terminal.Native.Profile, platform : Runtime }
+    -> { encodedCommand : Bytes, headless : Bool, output : Maybe Compiler.Backend.MakeOutput, optimization : String, debugInfo : Bool, symbols : Bool, profile : Terminal.Native.Profile, platform : Runtime }
     -> Terminal.PackageInstall.PackageResolution
     -> Task Report Int
     -> Task Report Int
@@ -2595,7 +2602,7 @@ nativeMake context flags resolved ordinary =
 
 nativeMakeBuild :
     Context
-    -> { encodedCommand : Bytes, headless : Bool, output : Maybe Compiler.Backend.MakeOutput, optimization : String, debugInfo : Bool, profile : Terminal.Native.Profile, platform : Runtime }
+    -> { encodedCommand : Bytes, headless : Bool, output : Maybe Compiler.Backend.MakeOutput, optimization : String, debugInfo : Bool, symbols : Bool, profile : Terminal.Native.Profile, platform : Runtime }
     -> Terminal.PackageInstall.PackageResolution
     -> Task Report Int
     -> Task Report Int
@@ -2659,6 +2666,7 @@ nativeMakeBuild context flags resolved ordinary =
                                                     , platform = flags.platform
                                                     , optimization = flags.optimization
                                                     , debugInfo = flags.debugInfo
+                                                    , symbols = flags.symbols
                                                     , profile = flags.profile
                                                     , packages = beamPackages context resolved
                                                     , linked = linked

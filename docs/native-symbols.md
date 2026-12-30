@@ -1,8 +1,8 @@
 # A symbol file for native programs
 
-*Status: design, 2026-12-30, for Gilbert's review. Gilbert agreed the same day to
-a file of our own in protobuf. Nothing is built, and Dnene281 to
-Dnene286 are proposals until the review.*
+*Status: designed 2026-12-30, and all of §NS10 agreed by Gilbert the same day, after
+a file of our own in protobuf. §NS9's step 1 is built,
+and Windows with it (§NS11); the analyzer does not read the file yet.*
 
 `geng make --symbols` writes a file beside a native program that says what each
 address in it is, in Geng's terms: a function's name and type, a type's
@@ -50,50 +50,56 @@ a reader refuses a version it does not know. In outline:
 
 ```proto
 message Symbols {
-  repeated string strings = 1;     // every name once; the rest are indexes
-  repeated Type types = 2;         // every type once, children first
-  repeated Struct structs = 3;
+  repeated string strings = 1;     // every name once; the rest are indexes, from 1
+  repeated Type types = 2;         // every type once; one may hold itself
+  repeated Layout layouts = 3;
   repeated Entry entries = 4;      // by address
   bytes code = 5;                  // NS5
   string geng = 6;                 // the version that built it
 }
 
 message Type {
-  oneof type {
-    Named named = 1;               // Maybe Int: its name, its arguments, its Layout
-    Function function = 2;
-    Record record = 3;             // its fields' types, its struct, its alias
-    uint32 any = 4;                // a copy's shape: a value of some type
+  Shape shape = 1;                 // what C holds it as
+  oneof type {                     // none for a copy's shape: some type of it
+    Named named = 2;               // its package, module, name, arguments, constructors
+    Function function = 3;
+    Record record = 4;             // its layout, and its alias
   }
 }
 
-message Struct { uint32 size = 1; repeated Field fields = 2; }
-message Field { uint32 name = 1; uint32 offset = 2; Shape shape = 3; uint32 type = 4; }
-
-message Constructor { uint32 name = 1; uint32 tag = 2; uint32 struct = 3; }
+message Constructor { uint32 name = 1; uint32 tag = 2; uint32 layout = 3; }
+message Layout { uint32 size = 1; bool tagged = 2; repeated Field fields = 3; }
+message Field { uint32 name = 1; uint32 offset = 2; uint32 type = 3; }
 
 message Entry {
   uint64 address = 1;              // from the image's base
-  uint64 size = 2;
-  Kind kind = 3;                   // function, value, closure, string, ...
-  uint32 module = 4; uint32 name = 5; uint32 inside = 6;
-  repeated Parameter params = 7;   // as the C has them, in order
-  uint32 result = 8;
+  uint64 size = 2;                 // 0 in a Windows program, whose symbols have none
+  uint32 symbol = 3;               // the C name
+  optional Signature signature = 4;
+  uint32 type = 5;                 // a top-level value's
 }
 ```
 
 - A type is written **at its shapes**: `Maybe Int` and `Maybe String` are two
   types with two layouts, and both say `Maybe`.
-- An entry's parameters are the C function's, the closure `geng_self` among them, each
-  with its Geng type when it has one.
-- A lambda says the function it is in, and its captures are a struct.
-- **Left out of version 1**: local variables, source lines (`--debug-info` has them)
+- **An entry has the C name and not its parts**: the package, the module, the name and
+  what kind of thing it is are all in that name, and `ghidra-geng` already reads them
+  from it.
+- A signature has the Geng function's parameters. The C function has `geng_self`, its
+  closure, before them.
+- **Left out of version 1**: a lambda's captures, local variables, source lines (`--debug-info` has them)
   and the C runtime's types.
 
 **Dnene282: a record has its alias's name where the compiler can be sure of it**: from the
 declared type, when erasing that gives the type the function has now; else when
 just one alias in the program has those fields. Otherwise it is
 written by its fields. A wrong name would be worse than none.
+
+**Only the second half is built**: just one alias fits the record's fields at their
+types, its own type variables standing for any. The declared type is no help as the
+Core is, since the front end expands every alias before it writes a type down, a
+declared one too. Of the 3,455 records in the compiler's own
+file, 1,030 have a name.
 
 ## NS4 · Where it comes from
 
@@ -179,12 +185,14 @@ their arguments, which giving every function one should mend.
 
 ## NS9 · The order
 
-1. The schema, `Low`'s table, the assertions, the ELF reader and the option.
+1. The schema, `Low`'s table, the assertions, the ELF reader and the option. **Done.**
 2. The analyzer reads it, for programs with symbols and without.
-3. Windows, then Mach-O.
-4. `geng help native`, and a guide in `docs/user/`.
+3. Windows, then Mach-O. **The compiler's part for Windows is done**, since its reader
+   is small.
+4. `geng help native` (done, with step 1), and a guide in `docs/user/` once the analyzer
+   reads the file.
 
-## NS10 · For the review
+## NS10 · What the review asked, each agreed
 
 1. **The name**: `--symbols` and `.gengsym`.
 2. **Off by default** (Dnene285).
@@ -192,3 +200,42 @@ their arguments, which giving every function one should mend.
    program's records will not have the name its author gave them.
 4. **Dnene286: the format is not promised yet.** Until a second reader exists, a new
    version may drop the old one, and a file is read by the analyzer of its own Geng.
+
+## NS11 · What was built, 2026-12-30
+
+`Geng.C.Layout` works out each offset, `Geng.C.Symbols` makes the tables in the backend's
+part of a build, and `Geng.C.Image` reads the linked program's symbols and code, which
+`Terminal.Native` joins to them.
+
+The compiler's own native build, both at once on one machine:
+
+| | without | with `--symbols` |
+|---|---|---|
+| time | 201.9 s | 201.4 s |
+| most memory | 7.5 GB | 7.9 GB |
+| the program | 27,248,368 bytes | the same bytes |
+| the file | | 7.3 MB |
+
+The file has 74,490 entries, 10,863 types and 12,302 layouts.
+
+**A signature is not always what the registers hold.** clang drops an argument a
+function never reads, `geng_self` first, and moves the rest, where it knows every caller. In
+`ghidra-geng`'s `test/hello` DWARF marks 13 of the 21 Geng functions it lists so
+(`DW_CC_nocall`). None of the 13 has a closure, `geng_clo_…`, whose callers clang cannot
+know. So the analyzer may give a function its signature as C has it only when the
+function has a closure, and has to look at the rest or say the type in a comment.
+
+**A Windows program** built from `test/hello` has the same functions and types; its
+addresses are from the image's base, as its symbols are read. Not checked against
+DWARF, and not in a gate yet. **A library** gets a file too. No Mac was tried, and a
+Mach-O program is refused as neither.
+
+**What `-s` does**: the linker leaves no symbols, so the build refuses with
+`NO SYMBOL FILE FOR THIS PROGRAM`, the program itself already written.
+
+**`self`'s list of what is not proved has 13 more**, all sums of file offsets in
+`Geng.C.Image` and an index in `Geng.C.Symbols`. A damaged program could wrap one, and a read
+outside the file answers 0, so the build says it cannot read the program, or writes a
+wrong file; it was just written by the linker. The compiler building itself takes 1.1 GB
+in that gate, where 0.9 is recorded, inside its limit; how much of that is this was
+not measured.

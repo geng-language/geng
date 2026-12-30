@@ -1,0 +1,122 @@
+// What `geng make --symbols` writes beside a native program, as
+// `<output>.gengsym`: what each of its addresses is, in Geng's terms
+// (geng-lang `docs/native-symbols.md`, Dnene281).
+// generates: internal/c-backend/src/Geng/Symbols/V1.geng
+//
+//     "GENGSYMB"   8 bytes
+//     version      1, a minimal varint
+//     Symbols
+//
+// The format is not promised yet (Dnene286): another version may drop this one.
+//
+// INDEXES. `strings`, `types` and `layouts` are tables, and what refers to an
+// entry holds its position and one more, so that 0, which is not written, is
+// none. A type may refer to one after it: a custom type holds itself.
+syntax = "proto3";
+
+package geng.symbols.v1;
+
+message Symbols {
+  repeated string strings = 1;
+  repeated Type types = 2;
+  repeated Layout layouts = 3;
+  // In the order of their addresses.
+  repeated Entry entries = 4;
+  // The SHA-256 of the program's code section, `.text` or Mach-O's `__text`,
+  // as it is in the file. `strip` leaves it alone.
+  bytes code = 5;
+  // The version of Geng that built the program.
+  string geng = 6;
+}
+
+// How a value is held.
+enum Shape {
+  SHAPE_POINTER = 0;
+  SHAPE_INT32 = 1;
+  SHAPE_INT64 = 2;
+  SHAPE_INT16 = 3;
+  SHAPE_INT8 = 4;
+  SHAPE_FLOAT64 = 5;
+  SHAPE_FLOAT32 = 6;
+  // `{}`, a byte that says nothing.
+  SHAPE_UNIT = 7;
+}
+
+message Type {
+  Shape shape = 1;
+  oneof type {
+    Named named = 2;
+    Function function = 3;
+    Record record = 4;
+  }
+  // None of the three: a value of some type of this shape, which code several
+  // types share does not know.
+}
+
+// `Maybe Int`. One with no constructors is the runtime's own, as `String` is,
+// or a number.
+message Named {
+  uint32 package = 1;
+  uint32 module = 2;
+  uint32 name = 3;
+  repeated uint32 args = 4;
+  repeated Constructor constructors = 5;
+}
+
+// A type whose shape is not a pointer is its constructors' tags, and they have
+// no layout. A tag is the first 32 bits of a layout that is tagged.
+message Constructor {
+  uint32 name = 1;
+  uint32 tag = 2;
+  uint32 layout = 3;
+}
+
+message Function {
+  repeated uint32 args = 1;
+  uint32 result = 2;
+}
+
+// `name`, with `package` and `module`, is the alias the record is known by, when
+// just one is (Dnene282).
+message Record {
+  uint32 layout = 1;
+  uint32 package = 2;
+  uint32 module = 3;
+  uint32 name = 4;
+}
+
+message Layout {
+  uint32 size = 1;
+  bool tagged = 2;
+  // As the source has them, and not by offset.
+  repeated Field fields = 3;
+}
+
+// A constructor's one field that is a record is the record's fields; any
+// other's is named by where it is, `0` first.
+message Field {
+  uint32 name = 1;
+  uint32 offset = 2;
+  uint32 type = 3;
+}
+
+// A symbol of the program that Geng code made. `symbol` is its C name, as
+// `Geng.C.Low.Names` spells it: `g_<package>__<module>__<name>`, with `__l` and a
+// path for a function inside, and `geng_<kind>_` before one that is not code.
+message Entry {
+  // From where the image starts.
+  uint64 address = 1;
+  // 0 when the program's own table does not say, as a Windows program's does not.
+  uint64 size = 2;
+  uint32 symbol = 3;
+  // A function's, and none for one the compiler made up. The C function takes
+  // its closure before `params`.
+  Signature signature = 4;
+  // A top-level value's.
+  uint32 type = 5;
+}
+
+message Signature {
+  repeated uint32 params = 1;
+  uint32 result = 2;
+}

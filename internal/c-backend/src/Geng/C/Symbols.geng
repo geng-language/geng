@@ -1,0 +1,574 @@
+module Geng.C.Symbols exposing
+    ( Tables
+    , link
+    , magic
+    , tables
+    , write
+    )
+
+{-| What `geng make --symbols` writes beside a native program
+(`docs/native-symbols.md` Dnene281 to Dnene286, `schema/geng/symbols/v1.proto`):
+each function's Geng type, each type's constructors and fields and where they
+are, and the address of each.
+
+It is made in two parts, since a build's backend knows the types and only the
+linked program the addresses. [`tables`](#tables) is the first, with an entry for
+each function and top-level value and no address in any.
+[`link`](#link) reads the program's own symbols and gives each its entry.
+
+@docs Tables, tables, link, magic, write
+
+-}
+
+import Bytes exposing (Bytes)
+import Dict exposing (Dict)
+import Geng.C.Layout as Layout
+import Geng.C.Low as Low
+import Geng.C.Low.Names as Names
+import Geng.Core as Core
+import Geng.Core.Link as Link
+import Geng.Symbols.V1 as V1
+import Protobuf.Encode
+import Set
+import UInt32
+import UInt64
+
+
+{-| A file with no address yet. -}
+type alias Tables =
+    V1.Symbols
+
+
+-- THE TYPES
+
+
+type alias St =
+    { strings : Dict String UInt32
+    , texts : Array String
+    , types : Dict Int UInt32
+    , count : Int
+    , made : Dict Int V1.Type
+    , layouts : Array V1.Layout
+    , aliases : Dict String (Array Core.Alias)
+    }
+
+
+{-| A type deeper than this is written as its shape. Only a type that holds
+itself at a larger argument each time gets there, and it has no end. -}
+deepest : Int
+deepest =
+    64
+
+
+{-| The program's functions, as printed, and its top-level values, each at its
+type. -}
+tables : { program : Link.Program, aliases : Array Core.Alias, functions : Array Low.Fun, geng : String } -> Tables
+tables given =
+    let
+        t =
+            Names.tables Core.ExternC given.program
+
+        fun f acc =
+            when f.types is
+                Nothing ->
+                    acc
+
+                Just types ->
+                    let
+                        params =
+                            each (typeAt t) types.params acc.st
+
+                        result =
+                            typeAt t types.result params.st
+
+                        name =
+                            text f.name result.st
+                    in
+                    { st = name.st
+                    , entries = Array.pushLast (entry name.at (Just (V1.Signature { params = params.at, result = result.at, unknown_fields = [] })) 0) acc.entries
+                    }
+
+        value b acc =
+            when Names.funParts b.bind.value is
+                Just _ ->
+                    acc
+
+                Nothing ->
+                    let
+                        type_ =
+                            typeAt t b.bind.binder.type_ acc.st
+
+                        name =
+                            text (Names.globalName b.name) type_.st
+                    in
+                    { st = name.st, entries = Array.pushLast (entry name.at Nothing type_.at) acc.entries }
+
+        all =
+            { st = { strings = Dict.empty, texts = [], types = Dict.empty, count = 0, made = Dict.empty, layouts = [], aliases = byFields given.aliases }, entries = [] }
+                |> (\acc -> Array.foldl fun acc given.functions)
+                |> (\acc -> Array.foldl value acc given.program.bindings)
+    in
+    V1.Symbols
+        { strings = all.st.texts
+        , types = Dict.values all.st.made
+        , layouts = all.st.layouts
+        , entries = all.entries
+        , code = Bytes.empty
+        , geng = given.geng
+        , unknown_fields = []
+        }
+
+
+entry : UInt32 -> Maybe V1.Signature -> UInt32 -> V1.Entry
+entry symbol signature type_ =
+    V1.Entry { address = 0, size = 0, symbol = symbol, signature = signature, type_ = type_, unknown_fields = [] }
+
+
+each : (a -> St -> { at : b, st : St }) -> Array a -> St -> { at : Array b, st : St }
+each one items st =
+    Array.foldl
+        (\item acc ->
+            let
+                made =
+                    one item acc.st
+            in
+            { at = Array.pushLast made.at acc.at, st = made.st }
+        )
+        { at = [], st = st }
+        items
+
+
+text : String -> St -> { at : UInt32, st : St }
+text str st =
+    when Dict.get str st.strings is
+        Just at ->
+            { at = at, st = st }
+
+        Nothing ->
+            let
+                at =
+                    UInt32.fromIntWrap (Array.length st.texts + 1)
+            in
+            { at = at, st = { st | strings = Dict.set str at st.strings, texts = Array.pushLast str st.texts } }
+
+
+{-| A type's place in the table, which it has before what it holds is looked
+at, since it may hold itself. -}
+typeAt : Low.Tables -> Core.Type -> St -> { at : UInt32, st : St }
+typeAt t type_ st =
+    when type_ is
+        Core.TForall f ->
+            typeAt t f.body st
+
+        _ ->
+            when Dict.get (Core.typeId type_) st.types is
+                Just at ->
+                    { at = at, st = st }
+
+                Nothing ->
+                    let
+                        index =
+                            st.count + 1
+
+                        at =
+                            UInt32.fromIntWrap index
+
+                        made =
+                            described t type_ { st | count = index, types = Dict.set (Core.typeId type_) at st.types }
+
+                        done =
+                            made.st
+                    in
+                    { at = at
+                    , st =
+                        { done
+                            | made =
+                                Dict.set index
+                                    (V1.Type { shape = shape (Names.shapeOf t type_), type_ = made.type_, unknown_fields = [] })
+                                    done.made
+                        }
+                    }
+
+
+described : Low.Tables -> Core.Type -> St -> { type_ : Maybe V1.Type_Type, st : St }
+described t type_ st =
+    if Core.typeHeight type_ > deepest then
+        { type_ = Nothing, st = st }
+
+    else
+        when type_ is
+            Core.TCon c ->
+                if String.startsWith "$" c.name.name then
+                    { type_ = Nothing, st = st }
+
+                else
+                    named t type_ c st
+
+            Core.TFun f ->
+                let
+                    args =
+                        each (typeAt t) f.args st
+
+                    result =
+                        typeAt t f.result args.st
+                in
+                { type_ = Just (V1.Type_Function (V1.Function { args = args.at, result = result.at, unknown_fields = [] })), st = result.st }
+
+            Core.TRecord r ->
+                if r.row /= Nothing then
+                    { type_ = Nothing, st = st }
+
+                else
+                    let
+                        fields =
+                            Array.map (\f -> { field = f.field, shape = Names.shapeOf t f.type_ }) r.fields
+
+                        made =
+                            layout t False (Layout.record fields) r.fields st
+                    in
+                    when aliasOf r.fields made.st.aliases is
+                        Nothing ->
+                            { type_ = Just (V1.Type_Record (V1.Record { layout = made.at, package = 0, module_ = 0, name = 0, unknown_fields = [] })), st = made.st }
+
+                        Just q ->
+                            let
+                                package =
+                                    text q.home.package made.st
+
+                                module_ =
+                                    text q.home.module_ package.st
+
+                                name =
+                                    text q.name module_.st
+                            in
+                            { type_ = Just (V1.Type_Record (V1.Record { layout = made.at, package = package.at, module_ = module_.at, name = name.at, unknown_fields = [] })), st = name.st }
+
+            _ ->
+                { type_ = Nothing, st = st }
+
+
+-- THE RECORDS' NAMES
+
+
+{-| The program's record aliases by their fields' names. -}
+byFields : Array Core.Alias -> Dict String (Array Core.Alias)
+byFields aliases =
+    Array.foldl
+        (\a acc ->
+            when a.type_ is
+                Core.TRecord r ->
+                    let
+                        key =
+                            fieldsKey r.fields
+                    in
+                    Dict.set key (Array.pushLast a (Maybe.withDefault [] (Dict.get key acc))) acc
+
+                _ ->
+                    acc
+        )
+        Dict.empty
+        aliases
+
+
+fieldsKey : Array Core.FieldType -> String
+fieldsKey fields =
+    String.join " " (Array.map .field fields)
+
+
+{-| The alias a record is of, when just one in the program has its fields at
+their types (Dnene282). Every type in Core has its aliases expanded, so nothing
+says which of two was written, and a wrong name is worse than none. -}
+aliasOf : Array Core.FieldType -> Dict String (Array Core.Alias) -> Maybe Core.QualName
+aliasOf fields aliases =
+    let
+        fits a =
+            when a.type_ is
+                Core.TRecord r ->
+                    matchFields r.fields fields Dict.empty /= Nothing
+
+                _ ->
+                    False
+    in
+    when Array.keepIf fits (Maybe.withDefault [] (Dict.get (fieldsKey fields) aliases)) is
+        [ a ] ->
+            Just a.name
+
+        _ ->
+            Nothing
+
+
+{-| What an alias's type variables stand for in a type of its form, by the
+type's id, or `Nothing` when it is not of that form. -}
+match : Core.Type -> Core.Type -> Dict String Int -> Maybe (Dict String Int)
+match pattern type_ bound =
+    when { pattern = pattern, type_ = type_ } is
+        { pattern = Core.TVar v } ->
+            when Dict.get v.name bound is
+                Just id ->
+                    if id == Core.typeId type_ then
+                        Just bound
+
+                    else
+                        Nothing
+
+                Nothing ->
+                    Just (Dict.set v.name (Core.typeId type_) bound)
+
+        { pattern = Core.TCon a, type_ = Core.TCon b } ->
+            if a.name == b.name then
+                matchAll a.args b.args bound
+
+            else
+                Nothing
+
+        { pattern = Core.TFun a, type_ = Core.TFun b } ->
+            matchAll (Array.pushLast a.result a.args) (Array.pushLast b.result b.args) bound
+
+        { pattern = Core.TRecord a, type_ = Core.TRecord b } ->
+            if a.row == Nothing && b.row == Nothing then
+                matchFields a.fields b.fields bound
+
+            else
+                Nothing
+
+        _ ->
+            if Core.typeId pattern == Core.typeId type_ then
+                Just bound
+
+            else
+                Nothing
+
+
+matchFields : Array Core.FieldType -> Array Core.FieldType -> Dict String Int -> Maybe (Dict String Int)
+matchFields patterns fields bound =
+    if fieldsKey patterns == fieldsKey fields then
+        matchAll (Array.map .type_ patterns) (Array.map .type_ fields) bound
+
+    else
+        Nothing
+
+
+matchAll : Array Core.Type -> Array Core.Type -> Dict String Int -> Maybe (Dict String Int)
+matchAll patterns types bound =
+    if Array.length patterns /= Array.length types then
+        Nothing
+
+    else
+        Array.map2 (\p t -> { p = p, t = t }) patterns types
+            |> Array.foldl (\pair acc -> Maybe.andThen (match pair.p pair.t) acc) (Just bound)
+
+
+named : Low.Tables -> Core.Type -> { c | name : Core.QualName, args : Array Core.Type } -> St -> { type_ : Maybe V1.Type_Type, st : St }
+named t type_ c st =
+    let
+        package =
+            text c.name.home.package st
+
+        module_ =
+            text c.name.home.module_ package.st
+
+        name =
+            text c.name.name module_.st
+
+        args =
+            each (typeAt t) c.args name.st
+
+        decl =
+            if Set.member (Link.key c.name) Names.provided || isNumber c.name then
+                Nothing
+
+            else
+                Dict.get (Link.key c.name) t.datas
+
+        ctors =
+            when decl is
+                Just d ->
+                    each (constructor t type_ d c.args) d.ctors args.st
+
+                Nothing ->
+                    { at = [], st = args.st }
+    in
+    { type_ =
+        Just
+            (V1.Type_Named
+                (V1.Named { package = package.at, module_ = module_.at, name = name.at, args = args.at, constructors = ctors.at, unknown_fields = [] })
+            )
+    , st = ctors.st
+    }
+
+
+{-| `core` declares each number with a constructor nothing builds. -}
+isNumber : Core.QualName -> Bool
+isNumber q =
+    q.home.package == "core"
+        && ((q.home.module_ == "Basics" && Names.scalar q.name /= Nothing) || (q.home.module_ == "Char" && q.name == "Char"))
+
+
+constructor : Low.Tables -> Core.Type -> Core.DataDecl -> Array Core.Type -> Core.Ctor -> St -> { at : V1.Constructor, st : St }
+constructor t type_ decl args ctor st =
+    let
+        name =
+            text ctor.name.name st
+
+        -- an enumeration's constructor is its tag, and no struct
+        none =
+            { at = 0, st = name.st }
+
+        made =
+            if Names.shapeOf t type_ /= Low.P then
+                none
+
+            else
+                when Dict.get (Link.key ctor.name) t.ctors is
+                    Just info ->
+                        let
+                            low =
+                                Names.ctorAt t info type_
+
+                            subst =
+                                Array.map2 (\p a -> { p = p, a = a }) decl.params args
+                                    |> Array.foldl (\pair d -> Dict.set pair.p pair.a d) Dict.empty
+
+                            fields =
+                                Array.map2 (\field f -> { field = field, type_ = Names.substitute subst f })
+                                    (Maybe.withDefault (Array.indexedMap (\i _ -> String.fromInt i) info.fields) info.flat)
+                                    info.fields
+                        in
+                        layout t low.tagged (Layout.ctor low) fields name.st
+
+                    Nothing ->
+                        none
+    in
+    { at = V1.Constructor { name = name.at, tag = ctor.tag, layout = made.at, unknown_fields = [] }, st = made.st }
+
+
+layout : Low.Tables -> Bool -> Layout.Placed -> Array Core.FieldType -> St -> { at : UInt32, st : St }
+layout t tagged placed fields st =
+    let
+        field pair acc =
+            let
+                name =
+                    text pair.field.field acc
+
+                type_ =
+                    typeAt t pair.field.type_ name.st
+            in
+            { at = V1.Field { name = name.at, offset = UInt32.fromIntWrap pair.offset, type_ = type_.at, unknown_fields = [] }, st = type_.st }
+
+        all =
+            each field (Array.map2 (\f offset -> { field = f, offset = offset }) fields placed.offsets) st
+
+        done =
+            all.st
+
+        layouts =
+            Array.pushLast (V1.Layout { size = UInt32.fromIntWrap placed.size, tagged = tagged, fields = all.at, unknown_fields = [] }) done.layouts
+    in
+    { at = UInt32.fromIntWrap (Array.length layouts), st = { done | layouts = layouts } }
+
+
+shape : Low.Shape -> V1.Shape
+shape s =
+    when s is
+        Low.I1 ->
+            V1.ShapeInt8
+
+        Low.I2 ->
+            V1.ShapeInt16
+
+        Low.I4 ->
+            V1.ShapeInt32
+
+        Low.I8 ->
+            V1.ShapeInt64
+
+        Low.F4 ->
+            V1.ShapeFloat32
+
+        Low.F8 ->
+            V1.ShapeFloat64
+
+        Low.U ->
+            V1.ShapeUnit
+
+        _ ->
+            V1.ShapePointer
+
+
+-- THE ADDRESSES
+
+
+{-| The tables with the program's own symbols: an entry for each that Geng code
+made, by address, with what the first part says of the function or value it is
+of. `code` is the hash of the program's code. -}
+link : { symbols : Array { name : String, address : UInt64, size : UInt64 }, code : Bytes } -> Tables -> Tables
+link program (V1.Symbols given) =
+    let
+        nameAt at =
+            Array.get (UInt32.toIntWrap at - 1) given.strings |> Maybe.withDefault ""
+
+        known =
+            Array.foldl (\(V1.Entry e) acc -> Dict.set (nameAt e.symbol) (V1.Entry e) acc) Dict.empty given.entries
+
+        start =
+            { strings = Array.foldl (\s acc -> { d = Dict.set s (UInt32.fromIntWrap acc.next) acc.d, next = acc.next + 1 }) { d = Dict.empty, next = 1 } given.strings |> .d
+            , texts = given.strings
+            , types = Dict.empty
+            , count = 0
+            , made = Dict.empty
+            , layouts = []
+            , aliases = Dict.empty
+            }
+
+        one symbol acc =
+            let
+                name =
+                    text symbol.name acc.st
+
+                of_ =
+                    if String.startsWith "geng_slot_" symbol.name then
+                        Dict.get (String.dropFirst 10 symbol.name) known
+
+                    else
+                        Dict.get symbol.name known
+
+                said =
+                    when of_ is
+                        Just (V1.Entry e) ->
+                            { signature = e.signature, type_ = e.type_ }
+
+                        Nothing ->
+                            { signature = Nothing, type_ = 0 }
+            in
+            { st = name.st
+            , entries =
+                Array.pushLast
+                    (V1.Entry { address = symbol.address, size = symbol.size, symbol = name.at, signature = said.signature, type_ = said.type_, unknown_fields = [] })
+                    acc.entries
+            }
+
+        all =
+            program.symbols
+                |> Array.keepIf (\s -> Array.any (\p -> String.startsWith p s.name) prefixes)
+                |> Array.sortBy .address
+                |> Array.foldl one { st = start, entries = [] }
+    in
+    V1.Symbols { given | strings = all.st.texts, entries = all.entries, code = program.code }
+
+
+{-| What a symbol Geng code made starts with. The runtime's own names are not
+here. -}
+prefixes : Array String
+prefixes =
+    [ "g_", "geng_slot_g_", "geng_done_g_", "geng_clo_g_", "geng_info_g_", "geng_mk_g_", "geng_pap_g_", "geng_papc_g_", "geng_papm_g_", "geng_paps_g_", "geng_sl_", "geng_new_geng_", "geng_static_geng_" ]
+
+
+{-| What the file starts with. -}
+magic : Bytes
+magic =
+    Bytes.fromString "GENGSYMB\u{0001}"
+
+
+write : Tables -> Bytes
+write given =
+    Bytes.flatten [ magic, Protobuf.Encode.encode V1.encodeSymbols given ]

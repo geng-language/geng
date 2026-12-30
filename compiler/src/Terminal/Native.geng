@@ -8,6 +8,7 @@ module Terminal.Native exposing
     , checkDirectories
     , expandLinked
     , isTarget
+    , noSymbolsHere
     , nurseryOf
     , otherPlatform
     , plan
@@ -151,10 +152,18 @@ import Dict exposing (Dict)
 import FileSystem
 import FileSystem.Path as Path exposing (Path)
 import Geng.C.Build as Build
+import Geng.C.Image as Image
 import Geng.C.Runtime as Carried
+import Geng.C.Symbols as Symbols
 import Geng.Core as Core
+import Geng.Front.Sha256 as Sha256
+import Geng.Symbols.V1 as V1
 import Json.Decode as Decode
 import Json.Encode as Encode
+import Meta
+import Protobuf.Decode
+import Protobuf.Encode
+import SemanticVersion
 import Task exposing (Task)
 import Terminal.BackendWorker as BackendWorker
 import Terminal.Ending as Ending
@@ -230,6 +239,7 @@ type alias Config =
     , platform : Runtime.Runtime
     , optimization : String
     , debugInfo : Bool
+    , symbols : Bool
     , profile : Profile
     , packages : Array Path
     , linked : Array Linked
@@ -1202,6 +1212,7 @@ buildStage config thePlan =
                                                     |> Task.andThen (\linked -> compile profiled thePlan linked)
                                             )
                                 )
+                            |> Task.andThen (\_ -> writeSymbols config thePlan)
                             |> Task.andThen (\_ -> finish config thePlan)
                             |> Task.map (\_ -> 0)
             )
@@ -1388,13 +1399,90 @@ passesEnv config thePlan =
         kept name =
             config.toString (Path.append (Path.fromPosixString name) thePlan.work)
     in
-    if config.debugInfo then
+    (if config.debugInfo then
         Dict.empty
             |> Dict.set "GENG_INLINE_REPORT" (kept "inline.tsv")
             |> Dict.set "GENG_INPLACE_REPORT" (kept "inplace.tsv")
 
-    else
+     else
         Dict.empty
+    )
+        |> (\env ->
+                if config.symbols then
+                    Dict.set symbolsAsked "1" env
+
+                else
+                    env
+           )
+
+
+{-| What asks the backend's part for the symbol tables, in the request and in
+no process's environment. -}
+symbolsAsked : String
+symbolsAsked =
+    "GENG_C_SYMBOLS"
+
+
+{-| Where the backend's part leaves them, with no address in them. -}
+tablesFile : Plan -> Path
+tablesFile thePlan =
+    Path.append (Path.fromPosixString "symbols.pb") thePlan.work
+
+
+{-| The symbol file beside the program (`docs/native-symbols.md` Dnene285): the
+tables the backend's part left, with the addresses the linked program's own
+symbols say. -}
+writeSymbols : Config -> Plan -> Task Report {}
+writeSymbols config thePlan =
+    if not config.symbols then
+        Task.succeed {}
+
+    else
+        FileSystem.readFile config.fs (tablesFile thePlan)
+            |> Task.mapError (failure "I cannot read the symbol tables")
+            |> Task.andThen
+                (\tables ->
+                    FileSystem.readFile config.fs thePlan.exe
+                        |> Task.mapError (failure "I cannot read the program")
+                        |> Task.map (\program -> { tables = tables, program = program })
+                )
+            |> Task.andThen
+                (\files ->
+                    when { tables = Protobuf.Decode.decode V1.decodeSymbols files.tables, image = Image.read files.program } is
+                        { tables = Ok tables, image = Ok image } ->
+                            FileSystem.writeFile config.fs
+                                (Symbols.write (Symbols.link { symbols = image.symbols, code = Sha256.hash image.code } tables))
+                                (Path.fromPosixString (Path.toPosixString thePlan.exe ++ ".gengsym"))
+                                |> Task.mapError (failure "I cannot write the symbol file")
+                                |> Task.map (\_ -> {})
+
+                        { image = Err why } ->
+                            Task.fail (noSymbols (config.toString thePlan.exe) why)
+
+                        _ ->
+                            Task.fail (failureText "I cannot read the symbol tables" "they are not what the backend writes")
+                )
+
+
+noSymbols : String -> String -> Report
+noSymbols program why =
+    Report.create
+        "NO SYMBOL FILE FOR THIS PROGRAM"
+        Nothing
+        (PP.verticalBlock
+            [ PP.words ("I built " ++ program ++ ", and --symbols needs the addresses in it, but " ++ why ++ ".")
+            , PP.empty
+            , PP.words "A -s in GENG_CFLAGS or in a package's flags takes a program's symbols out. Strip the program after the build instead: the symbol file is still right for it."
+            ]
+        )
+
+
+noSymbolsHere : Report
+noSymbolsHere =
+    Report.create
+        "ONLY A NATIVE PROGRAM HAS A SYMBOL FILE"
+        Nothing
+        (PP.words "--symbols writes what each address in a native program is, and this project is built for another target. Build it without the flag.")
 
 
 requestEnv : Decode.Value -> Dict String String
@@ -1416,6 +1504,9 @@ serve fs fromString request =
                 thePlan =
                     paths (fromString exe)
 
+                wanted =
+                    Dict.member symbolsAsked (requestEnv request)
+
                 asked =
                     Dict.get "GENG_C_PARTS" (requestEnv request)
                         |> Maybe.andThen partsOf
@@ -1426,17 +1517,25 @@ serve fs fromString request =
                 |> Task.andThen
                     (\p ->
                         Passes.linked fs { language = Core.ExternC, bodies = False } p
-                            |> Task.map (\program -> { program = program, library = p.program.runtime == Core.RuntimeHost })
+                            |> Task.map (\program -> { program = program, aliases = Array.mapAndFlatten .aliases p.front, library = p.program.runtime == Core.RuntimeHost })
                     )
                 |> Task.andThen
                     (\linked ->
-                        when Build.generate { primPrototypes = False, parts = asked.parts, smallest = asked.smallest } linked is
+                        when Build.generate { primPrototypes = False, parts = asked.parts, smallest = asked.smallest, layouts = wanted } { program = linked.program, library = linked.library } is
                             Err why ->
                                 Task.succeed (answer "refused" (Encode.string why))
 
                             Ok out ->
                                 FileSystem.writeFile fs (Bytes.fromString out.text) (Path.append (Path.fromPosixString "program.c") thePlan.work)
                                     |> Task.andThen (\_ -> FileSystem.writeFile fs (Bytes.fromString out.rows) (Path.append (Path.fromPosixString "geng_rows.h") thePlan.work))
+                                    |> Task.andThen
+                                        (\done ->
+                                            if wanted then
+                                                FileSystem.writeFile fs (Protobuf.Encode.encode V1.encodeSymbols (Symbols.tables { program = linked.program, aliases = linked.aliases, functions = out.functions, geng = SemanticVersion.toString Meta.version })) (tablesFile thePlan)
+
+                                            else
+                                                Task.succeed done
+                                        )
                                     |> Task.mapError (\e -> { what = "I cannot write the C", why = FileSystem.errorToString e })
                                     |> Task.map
                                         (\_ ->
@@ -1517,6 +1616,7 @@ buildLibrary config thePlan header =
                                         |> Task.andThen (\linked -> compileLibrary withIncludes thePlan name linked)
                                 )
                     )
+                |> Task.andThen (\_ -> writeSymbols config thePlan)
                 |> Task.andThen (\_ -> finish config thePlan)
                 |> Task.map (\_ -> 0)
 

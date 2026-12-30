@@ -68,11 +68,18 @@ with it, and its line table read with readelf. Every file the table names has
 to be on disk, which is the claim that every `#line` name was mapped to a real
 file, and the rows a person would break on have to have code, which is the
 claim that the passes kept the call site.
+
+**Then `--symbols`** (`docs/native-symbols.md` §NS8): `native-symbols/`'s
+program built with it and without, the same bytes; its symbol file read by the
+schema and none of the compiler's code; each layout held to DWARF's, each
+address to the symbol table's, and the hash to the code before and after
+`strip`.
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -88,6 +95,7 @@ WORK = REPO / ".harness-work" / "native"
 
 sys.path.insert(0, str(HERE))
 import run  # noqa: E402
+import wire  # noqa: E402
 
 UBSAN = ["-fsanitize=undefined,float-cast-overflow", "-fno-sanitize-recover=all"]
 
@@ -558,6 +566,235 @@ def check_lines() -> str | None:
     return None
 
 
+# A program with a constructor of every layout, and records with one alias, two
+# and none (`docs/native-symbols.md` §NS8).
+SYMBOLS = HERE / "native-symbols"
+SYMBOLS_SCHEMA = run.REPO / "schema" / "geng" / "symbols" / "v1.proto"
+SHAPE_LETTERS = {"POINTER": "P", "INT32": "I4", "INT64": "I8", "INT16": "I2", "INT8": "I1", "FLOAT64": "F8", "FLOAT32": "F4", "UNIT": "U"}
+
+
+def read_symbols(file: Path) -> dict:
+    """A `.gengsym`, by the schema and no code of the compiler's: each message
+    a dictionary with every field in it, an absent one as its default."""
+    schema = wire.parse_schema(SYMBOLS_SCHEMA)
+
+    def message(name: str, data: bytes) -> dict:
+        fields = schema.messages[name].by_tag()
+        out: dict = {
+            f.name: [] if f.label == "repeated" else None if f.type_name in schema.messages else b"" if f.type_name in ("string", "bytes") else 0
+            for f in fields.values()
+        }
+        i = 0
+        while i < len(data):
+            key, i = wire.read_varint(data, i)
+            f = fields[key >> 3]
+            value: object
+            number, i = wire.read_varint(data, i)
+            if key & 7 == 2:
+                part, i = data[i : i + number], i + number
+                if f.type_name in schema.messages:
+                    value = message(f.type_name, part)
+                elif f.type_name in ("string", "bytes"):
+                    value = part
+                else:
+                    j = 0
+                    while j < len(part):
+                        one, j = wire.read_varint(part, j)
+                        out[f.name].append(one)
+                    continue
+            else:
+                value = schema.enums[f.type_name][number] if f.type_name in schema.enums else number
+            if f.label == "repeated":
+                out[f.name].append(value)
+            else:
+                out[f.name] = value
+        for f in fields.values():
+            if f.type_name in schema.enums and out[f.name] == 0:
+                out[f.name] = schema.enums[f.type_name][0]
+        return out
+
+    data = file.read_bytes()
+    if data[:9] != b"GENGSYMB\x01":
+        raise ValueError(f"{file.name} starts with {data[:9]!r}")
+    read = message("Symbols", data[9:])
+    read["strings"] = [""] + [text.decode() for text in read["strings"]]
+    return read
+
+
+def dwarf_structs(exe: Path) -> dict[str, dict]:
+    """Each named struct of `exe`'s DWARF: its size and its members' offsets."""
+    dump = subprocess.run([readelf(), "--debug-dump=info", str(exe)], capture_output=True, text=True, check=True).stdout
+    structs: dict[str, dict] = {}
+    current: dict | None = None
+    tag = member = ""
+    for line in dump.splitlines():
+        if at := re.match(r" <(\d+)><\w+>: .*\((DW_TAG_\w+)\)", line):
+            tag = at[2]
+            if tag == "DW_TAG_structure_type":
+                current = {"size": 0, "members": {}}
+            elif at[1] in "01":
+                current = None
+        elif current is not None and (at := re.search(r"(DW_AT_\w+)\s*: (.*)", line)):
+            value = at[2].split("): ")[-1].strip()
+            if tag == "DW_TAG_structure_type" and at[1] == "DW_AT_name":
+                structs[value] = current
+            elif tag == "DW_TAG_structure_type" and at[1] == "DW_AT_byte_size":
+                current["size"] = int(value, 0)
+            elif tag == "DW_TAG_member" and at[1] == "DW_AT_name":
+                member = value
+            elif tag == "DW_TAG_member" and at[1] == "DW_AT_data_member_location":
+                current["members"][member] = int(value, 0)
+    return structs
+
+
+def text_of(exe: Path) -> bytes:
+    """The bytes of an ELF file's `.text`."""
+    for line in subprocess.run([readelf(), "-SW", str(exe)], capture_output=True, text=True, check=True).stdout.splitlines():
+        if at := re.search(r"\] \.text\s+\S+\s+\w+\s+(\w+)\s+(\w+)", line):
+            start, size = int(at[1], 16), int(at[2], 16)
+            return exe.read_bytes()[start : start + size]
+    raise ValueError(f"{exe.name} has no .text")
+
+
+def check_symbols() -> str | None:
+    """`geng make --symbols` (`docs/native-symbols.md` §NS8): the program is the
+    same with it and without; each constructor's and record's layout is the one
+    DWARF has; every entry's address and size are its name's in the symbol
+    table; the hash is of the code, before `strip` and after; the types read as
+    `native-symbols/src/Main.geng` writes them; and another target refuses it.
+    Returns the failure, or None."""
+    target = run.TARGETS["geng-c"]
+    project = WORK / "symbols"
+    shutil.rmtree(project, ignore_errors=True)
+    shutil.copytree(SYMBOLS / "src", project / "src")
+    target.write_manifest(project)
+    env = {**target.env(), "GENG_CFLAGS": ""}
+    for args in (["--output=plain"], ["--symbols", "--output=app"], ["--symbols", "--debug-info", "--output=debug"]):
+        made = sh(target.gren() + ["make", "Main"] + args, project, env)
+        if made.returncode != 0:
+            return f"geng make {' '.join(args)} refused it:\n" + indent(made.stdout + made.stderr)
+    if (project / "plain").read_bytes() != (project / "app").read_bytes():
+        return "the program is another with --symbols"
+    if (project / "plain.gengsym").exists():
+        return "a build without --symbols wrote a symbol file"
+
+    wrong: list[str] = []
+    for name in ("app", "debug"):
+        exe = project / name
+        read = read_symbols(project / f"{name}.gengsym")
+        table = {}
+        for line in subprocess.run([str(run.devbox_bin() / "nm"), "-S", str(exe)], capture_output=True, text=True, check=True).stdout.splitlines():
+            parts = line.split()
+            if len(parts) == 4:
+                table.setdefault(parts[3], set()).add((int(parts[0], 16), int(parts[1], 16)))
+        for entry in read["entries"]:
+            symbol = read["strings"][entry["symbol"]]
+            if (entry["address"], entry["size"]) not in table.get(symbol, set()):
+                wrong.append(f"{name}: {symbol} is not at {entry['address']:#x}, {entry['size']} bytes")
+        ours = {n for n in table if re.match(r"(geng_(slot|done|clo|info|mk|papc?|papm|paps)_)?g_|geng_sl_", n)}
+        if absent := ours - {read["strings"][e["symbol"]] for e in read["entries"]}:
+            wrong.append(f"{name}: no entry for {sorted(absent)[:5]}")
+        if read["code"] != hashlib.sha256(text_of(exe)).digest():
+            wrong.append(f"{name}: the hash is not of its code")
+        stripped = project / f"{name}.stripped"
+        subprocess.run([str(run.devbox_bin() / "strip"), "-o", str(stripped), str(exe)], check=True)
+        if read["code"] != hashlib.sha256(text_of(stripped)).digest():
+            wrong.append(f"{name}: the hash is another once it is stripped")
+
+    strings, types, layouts = read["strings"], read["types"], read["layouts"]
+
+    def shown(index: int) -> str:
+        if index == 0:
+            return "?"
+        type_ = types[index - 1]
+        if type_["named"]:
+            return " ".join([strings[type_["named"]["name"]]] + [f"({a})" if " " in a else a for a in map(shown, type_["named"]["args"])])
+        if type_["function"]:
+            return f"({', '.join(map(shown, type_['function']['args']))}) -> {shown(type_['function']['result'])}"
+        if type_["record"]:
+            return strings[type_["record"]["name"]] or "{" + ", ".join(strings[f["name"]] + " : " + shown(f["type"]) for f in layouts[type_["record"]["layout"] - 1]["fields"]) + "}"
+        return type_["shape"]
+
+    # -- the layouts, against DWARF: an application's constructors by the name
+    # the C gives each struct, and records by the set of their offsets
+    structs = dwarf_structs(project / "debug")
+    held = 0
+    constructors = {}
+    for type_ in types:
+        named = type_["named"]
+        if named and strings[named["module"]] == "Main":
+            base = f"geng_d_{strings[named['package']]}__Main__{strings[named['name']]}"
+            for ctor in named["constructors"]:
+                layout = layouts[ctor["layout"] - 1] if ctor["layout"] else None
+                constructors[strings[ctor["name"]]] = {strings[f["name"]]: shown(f["type"]) for f in layout["fields"]} if layout else None
+                if layout is None:
+                    continue
+                struct = structs.get(f"{base}__c{ctor['tag']}")
+                if struct is None:
+                    continue
+                offsets = {f"f{i}": f["offset"] for i, f in enumerate(layout["fields"])}
+                there = {k: v for k, v in struct["members"].items() if k != "tag"}
+                if there != offsets or struct["size"] != layout["size"] or ("tag" in struct["members"]) != bool(layout["tagged"]):
+                    wrong.append(f"{strings[ctor['name']]}: {offsets} of {layout['size']}, and DWARF has {there} of {struct['size']}")
+                held += 1
+        elif type_["record"]:
+            layout = layouts[type_["record"]["layout"] - 1]
+            name = "geng_r_" + "__".join(f"{strings[f['name']]}_{SHAPE_LETTERS[types[f['type'] - 1]['shape'].removeprefix('SHAPE_')]}" for f in layout["fields"])
+            struct = structs.get(name)
+            if struct is None:
+                continue
+            offsets = {f"f_{strings[f['name']]}": f["offset"] for f in layout["fields"]}
+            if struct["members"] != offsets or struct["size"] != layout["size"]:
+                wrong.append(f"{shown(types.index(type_) + 1)}: {offsets} of {layout['size']}, and DWARF has {struct['members']} of {struct['size']}")
+            held += 1
+    if held < 8:
+        wrong.append(f"only {held} layouts are in DWARF to hold")
+    want = {
+        "Circle": {"0": "Float"},
+        "Rect": {"height": "Float", "width": "Float"},
+        "Named": {"0": "String"},
+        "Group": {"at": "Point", "count": "Int", "open": "Bool", "shapes": "Array Shape", "wide": "Int64"},
+        "Empty": {},
+    }
+    for name, fields in want.items():
+        if constructors.get(name) != fields:
+            wrong.append(f"{name} is {constructors.get(name)}")
+    signatures = {
+        strings[e["symbol"]].removeprefix("g_app__Main__"): (list(map(shown, e["signature"]["params"])), shown(e["signature"]["result"]))
+        for e in read["entries"] if e["signature"]
+    }
+    for name, signature in SYMBOL_SIGNATURES.items():
+        if signatures.get(name) != signature:
+            wrong.append(f"{name} is {signatures.get(name)}, not {signature}")
+    slots = {strings[e["symbol"]]: shown(e["type"]) for e in read["entries"] if e["type"]}
+    if slots.get("geng_slot_g_app__Main__points") != "Array Point":
+        wrong.append(f"points is {slots.get('geng_slot_g_app__Main__points')}")
+
+    # -- what has no file
+    made = sh(target.gren() + ["make", "Main", "--symbols", "--output=gone"], project, {**env, "GENG_CFLAGS": "-s"})
+    if made.returncode == 0 or "NO SYMBOL FILE" not in made.stdout + made.stderr or (project / "gone.gengsym").exists():
+        wrong.append("a program linked with -s was not refused:\n" + indent(made.stdout + made.stderr))
+    node = WORK / "symbols-node"
+    shutil.rmtree(node, ignore_errors=True)
+    shutil.copytree(SYMBOLS / "src", node / "src")
+    run.TARGETS["geng-hs"].write_manifest(node)
+    made = sh(target.gren() + ["make", "Main", "--symbols"], node, env)
+    if made.returncode == 0 or "ONLY A NATIVE PROGRAM" not in made.stdout + made.stderr:
+        wrong.append("a node program was not refused:\n" + indent(made.stdout + made.stderr))
+    return "\n".join(wrong) or None
+
+
+# What functions of `native-symbols/src/Main.geng` say: a record by its alias
+# when just one has its fields, and by its fields otherwise.
+SYMBOL_SIGNATURES = {
+    "describe": (["Shape"], "String"),
+    "swap": (["{left : Int, right : Int}"], "{left : Int, right : Int}"),
+    "label": (["Tagged"], "String"),
+    "loose": (["{depth : Int, name : String}"], "String"),
+    "only": (["Only"], "Int64"),
+}
+
+
 # An application's `nursery-mib` and what each build starts with (Dnene198,
 # m4-self-host.md §SH34): bytes as `GENG_NURSERY_STATS` reports them.
 NURSERY_SCENARIOS = [
@@ -941,6 +1178,13 @@ def main() -> int:
             print(indent(failure))
         else:
             print(f"[  ok  ] --debug-info: every file the line table names is there, and Main.geng rows {sorted(LINE_ROWS)} have code")
+        failure = check_symbols()
+        if failure:
+            failures += 1
+            print("[ FAIL ] --symbols")
+            print(indent(failure))
+        else:
+            print("[  ok  ] --symbols: the same program, each layout as DWARF has it, each address as the symbol table does")
     print()
     print(f"{len(programs)} programs, {len(CONFIGS)} compiles each: {len(programs) - program_failures} pass, {program_failures} fail"
           + ("" if failures == program_failures else "; the primitives, the loop or geng run FAIL"))

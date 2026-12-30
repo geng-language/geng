@@ -1,0 +1,136 @@
+module Geng.C.Layout exposing
+    ( Placed
+    , ctor
+    , ctorOrder
+    , packed
+    , record
+    , recordOrder
+    )
+
+{-| Where a struct's members are. [`Geng.C.Print`](Geng-C-Print) writes each
+struct's members in this order, and C's own compiler places them; a build that
+writes the layouts down (`docs/native-symbols.md` Dnene283) has the C compiler
+hold the offsets worked out here to its own.
+
+@docs packed, recordOrder, ctorOrder, Placed, record, ctor
+
+-}
+
+import Geng.C.Low as Low
+
+
+{-| A struct's members in the order that leaves the least padding (D523): by
+the alignment of their shapes, in the order given, and otherwise as they came.
+Every member is read and written by name, so only the declaration moves. A
+record takes its eight-byte members first; a constructor its four-byte ones,
+which fill the four bytes after its tag, then the smaller, then the
+eight-byte ones; the only constructor of its type, which has no tag (Dnene7),
+a record's order. A `Dict` node, a tag, a colour, an `Int` key and value and
+two subtrees, is 32 bytes where it was 40, one of Boehm's 16-byte size classes
+less.
+-}
+packed : Array Int -> (a -> Low.Shape) -> Array a -> Array a
+packed order shapeOf items =
+    Array.foldl (\align acc -> acc ++ Array.keepIf (\x -> alignment (shapeOf x) == align) items) [] order
+
+
+alignment : Low.Shape -> Int
+alignment shape =
+    when shape is
+        Low.I1 ->
+            1
+
+        Low.U ->
+            1
+
+        Low.I2 ->
+            2
+
+        Low.I4 ->
+            4
+
+        Low.F4 ->
+            4
+
+        _ ->
+            8
+
+
+{-| A record's alignments, in the order its members are written. -}
+recordOrder : Array Int
+recordOrder =
+    [ 8, 4, 2, 1 ]
+
+
+{-| A constructor's, with a tag before them or not. -}
+ctorOrder : Bool -> Array Int
+ctorOrder tagged =
+    if tagged then
+        [ 4, 2, 1, 8 ]
+
+    else
+        recordOrder
+
+
+{-| A struct's size, and each member's offset, in the order the members came
+and not the order they are written. -}
+type alias Placed =
+    { size : Int, offsets : Array Int }
+
+
+record : Array Low.Field -> Placed
+record layout =
+    place 0 recordOrder (Array.map .shape layout)
+
+
+ctor : Low.Ctor -> Placed
+ctor c =
+    place
+        (if c.tagged then
+            4
+
+         else
+            0
+        )
+        (ctorOrder c.tagged)
+        c.fields
+
+
+place : Int -> Array Int -> Array Low.Shape -> Placed
+place start order shapes =
+    let
+        placed =
+            Array.indexedMap (\index shape -> { index = index, shape = shape }) shapes
+                |> packed order .shape
+                |> Array.foldl
+                    (\m acc ->
+                        let
+                            at =
+                                up (alignment m.shape) acc.at
+                        in
+                        { at = at + sizeOf m.shape
+                        , widest = max (alignment m.shape) acc.widest
+                        , members = Array.pushLast { index = m.index, offset = at } acc.members
+                        }
+                    )
+                    { at = start, widest = max 1 start, members = [] }
+    in
+    { size = up placed.widest placed.at
+    , offsets = Array.sortBy .index placed.members |> Array.map .offset
+    }
+
+
+up : Int -> Int -> Int
+up align at =
+    (at + align - 1) // align * align
+
+
+{-| A slot is a word and its shape; every other shape is as wide as it is
+aligned. -}
+sizeOf : Low.Shape -> Int
+sizeOf shape =
+    if shape == Low.S then
+        16
+
+    else
+        alignment shape

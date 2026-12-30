@@ -162,6 +162,19 @@ copy into their caller, and why, a line a call, and `inplace.tsv` its
 account of each update of an affine record, written in place or why it
 copies. `geng help profile` reads both.
 
+*A symbol file.* `geng make Main --symbols --output=app` writes `app.gengsym`
+beside the program: each function's Geng type, each type's constructors and
+fields, and where each is. It is for a tool that reads the program with no
+source, such as a Ghidra analyzer; gdb and perf read `--debug-info`'s, and a
+build may have both. The program is the same, byte for byte, with it or
+without. `strip app` afterwards leaves the file right for the program, which
+it knows by a hash of its code, so a stripped program can be shipped and its
+`.gengsym` kept. The file names every function and type, so to ship it is to
+ship those names. Its format may change from one version of Geng to the next.
+A program linked with `-s` has nothing to read the addresses from, and
+`--symbols` refuses it. A function the C compiler copied into its callers is
+not in the program, so it is not in the file.
+
 ## How a native program ends
 
 | what happens | natively | on node |

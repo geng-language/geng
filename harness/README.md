@@ -173,6 +173,10 @@ directory holding `node` and shims for clang, gcc and cc (each logs its name
 and runs a real compiler), then gcc and cc, then cc alone, and each build has
 to run the first and only it; with no compiler the build has to be refused as
 `I CANNOT FIND A C COMPILER`.
+And `geng make --symbols` (`docs/native-symbols.md` §NS8): the program is the
+same with it and without, and its symbol file, read here from the schema alone,
+has each layout as DWARF does, each address as the program's symbol table does,
+and the hash of its code, stripped or not.
 
 It also runs `compiler/host-tests/run.py`: the modules the native command line
 has in place of node's, each asked the same on both (`docs/m4-self-host.md`

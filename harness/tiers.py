@@ -87,6 +87,7 @@ RULES: list[tuple[list[str], list[str], str]] = [
     # The harness: a gate's own script or data is that gate.
     (["harness/core-golden/*"], ["core-golden"], "the Core goldens"),
     (["harness/simulation/*"], ["simulation"], "the simulation gate's checks"),
+    (["harness/native-symbols/*"], ["native"], "the program `--symbols` is checked on"),
     (["harness/wire/*"], ["wire"], "the wire gate's second codec"),
     (["harness/self/*"], ["self"], "the compiler's own proofs list and limits"),
     (["harness/browser-runner/*"], ["browser"], "the browser runner"),
@@ -100,6 +101,7 @@ RULES: list[tuple[list[str], list[str], str]] = [
     (["internal/beam-backend/*"], ["beam", "suites"], "the BEAM backend"),
     (["internal/js-backend/*"], ["js"], "the JavaScript backend"),
     (["internal/jvm-backend/*"], ["jvm"], "the JVM backend and its runtime"),
+    (["schema/geng/symbols/*"], ["native", "proto"], "a native program's symbol file"),
     (["internal/core-wire/*", "schema/*"],
      ["compiler", "wire", "run:geng-hs-wire", "run:geng-hs-staged", "cache"],
      "the Core wire format every Geng backend reads"),

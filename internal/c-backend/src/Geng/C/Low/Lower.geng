@@ -82,6 +82,7 @@ lower how linked =
                             , params = params
                             , result = shapeOf t lam.body.type_
                             , body = rooted inner (lowerExpr inner lam.body)
+                            , types = Just { params = Array.map .type_ lam.binders, result = lam.body.type_ }
                             }
                     , caf = Nothing
                     }
@@ -524,6 +525,7 @@ liftedFun ctx binders body =
         , params = params
         , result = shapeOf ctx.tables body.type_
         , body = rooted inner (lowerExpr inner body)
+        , types = Just { params = Array.map .type_ binders, result = body.type_ }
         }
     , captures =
         Array.map

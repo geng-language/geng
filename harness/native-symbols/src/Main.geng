@@ -1,0 +1,146 @@
+module Main exposing (main)
+
+{-| What `native.py`'s `--symbols` check builds (`docs/native-symbols.md` §NS8):
+constructors of every layout, a record with an alias, one with two and one with
+none, an alias with a parameter, and a type that holds itself. -}
+
+import Console
+import Int16
+import Int64
+import Int8
+import Task exposing (Task)
+
+
+type alias Point =
+    { x : Float, y : Float }
+
+
+type alias Same =
+    { left : Int, right : Int }
+
+
+type alias Twin =
+    { left : Int, right : Int }
+
+
+type alias Tagged a =
+    { tag : String, value : a }
+
+
+type Shape
+    = Circle Float
+    | Rect { height : Float, width : Float }
+    | Named String
+    | Group { shapes : Array Shape, count : Int, wide : Int64, open : Bool, at : Point }
+    | Empty
+
+
+type Only
+    = Only { small : Int8, big : Int64, medium : Int16 }
+
+
+type Color
+    = Red
+    | Green
+
+
+points : Array Point
+points =
+    [ { x = 1.5, y = 2 }, { x = 3, y = 4 } ]
+
+
+describe : Shape -> String
+describe shape =
+    when shape is
+        Circle r ->
+            "circle " ++ String.fromFloat r
+
+        Rect r ->
+            "rect " ++ String.fromFloat (r.height * r.width)
+
+        Named n ->
+            n
+
+        Group g ->
+            String.fromInt (g.count + Array.length g.shapes)
+                ++ String.fromFloat g.at.x
+                ++ String.fromInt (Int64.toIntWrap g.wide)
+                ++ (if g.open then
+                        "open"
+
+                    else
+                        "shut"
+                   )
+                ++ String.join "," (Array.map describe g.shapes)
+
+        Empty ->
+            "empty"
+
+
+swap : Same -> Twin
+swap pair =
+    if pair.left > 100 then
+        swap { left = pair.left - 100, right = pair.right }
+
+    else
+        { left = pair.right, right = pair.left }
+
+
+label : Tagged Int -> String
+label t =
+    if t.value > 1000 then
+        label { tag = t.tag ++ "!", value = t.value - 1000 }
+
+    else
+        t.tag ++ String.fromInt t.value
+
+
+loose : { depth : Int, name : String } -> String
+loose r =
+    if r.depth > 0 then
+        loose { depth = r.depth - 1, name = r.name ++ "." }
+
+    else
+        r.name
+
+
+only : Only -> Int64
+only (Only o) =
+    if o.big > 100 then
+        only (Only { small = o.small, big = o.big - 100, medium = o.medium })
+
+    else
+        o.big + Int64.fromInt (Int8.toInt o.small + Int16.toInt o.medium)
+
+
+color : Color -> String
+color c =
+    when c is
+        Red ->
+            "red"
+
+        Green ->
+            "green"
+
+
+{-| Each function is passed as a value, so the C compiler keeps it. -}
+main : Task Never {}
+main =
+    let
+        n =
+            Array.length points
+
+        shapes =
+            [ Circle 2, Rect { height = 2, width = 3 }, Named "n", Empty ]
+                ++ Array.map (\p -> Group { shapes = [ Circle p.y ], count = n, wide = 7, open = n > 3, at = p }) points
+    in
+    [ Array.map describe shapes
+    , Array.map (\pair -> String.fromInt pair.left) (Array.map swap [ { left = n + 300, right = 2 } ])
+    , Array.map label [ { tag = "t", value = n + 5000 } ]
+    , Array.map loose [ { depth = n, name = "loose" } ]
+    , Array.map (\big -> String.fromInt (Int64.toIntWrap big)) (Array.map only [ Only { small = 1, big = 700, medium = 3 } ])
+    , Array.map color [ Red, Green ]
+    ]
+        |> Array.map (String.join " ")
+        |> String.join "\n"
+        |> Console.write

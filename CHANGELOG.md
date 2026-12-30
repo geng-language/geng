@@ -18,6 +18,9 @@ Each release's notes, with what it adds and what it breaks, are in
   a `java-package`. Records and custom types are Java classes, and a crash is an
   exception (`docs/user/java.md`). So a package whose
   runtime is `host` and whose rows are only C now says `target = ["native"]`.
+- `geng make --symbols` writes a symbol file beside a native program: its
+  functions' types, and its types' constructors and fields, by address
+  (`geng help native`).
 - `geng package diff` compares the targets each function and constructor works
   on, and the package's runtimes. `docs.json` has a value's targets where they
   differ from its module's, and no longer has `limitedBy`.
