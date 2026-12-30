@@ -725,6 +725,7 @@ type Signature
     = Signature
         { params : Array.Array Basics.UInt32
         , result : Basics.UInt32
+        , used : Array.Array Basics.UInt32
         , unknown_fields : Array.Array Protobuf.Unknown.Field
         }
 
@@ -734,6 +735,7 @@ defaultSignature =
     Signature
         { params = []
         , result = 0
+        , used = []
         , unknown_fields = []
         }
 
@@ -751,6 +753,9 @@ decodeSignature =
                     2 ->
                         Maybe.Just (Protobuf.Decode.field Protobuf.Decode.uint32 (\v (Signature m) -> Signature { m | result = v }))
 
+                    3 ->
+                        Maybe.Just (Protobuf.Decode.repeated Protobuf.Decode.uint32 (\(Signature m) -> m.used) (\v (Signature m) -> Signature { m | used = v }))
+
                     _ ->
                         Maybe.Nothing
         , unknown = \u (Signature m) -> Signature { m | unknown_fields = Array.pushLast u m.unknown_fields }
@@ -763,6 +768,7 @@ encodeSignature =
         (\(Signature m) ->
             [ Protobuf.Encode.repeated Protobuf.Encode.uint32 1 m.params
             , Protobuf.Encode.field Protobuf.Encode.uint32 2 m.result
+            , Protobuf.Encode.repeated Protobuf.Encode.uint32 3 m.used
             , Protobuf.Encode.unknown m.unknown_fields
             ]
         )

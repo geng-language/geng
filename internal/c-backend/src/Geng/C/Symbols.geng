@@ -25,6 +25,7 @@ import Dict exposing (Dict)
 import Geng.C.Layout as Layout
 import Geng.C.Low as Low
 import Geng.C.Low.Names as Names
+import Geng.C.Low.Size as Size
 import Geng.Core as Core
 import Geng.Core.Link as Link
 import Geng.Symbols.V1 as V1
@@ -85,7 +86,7 @@ tables given =
                             text f.name result.st
                     in
                     { st = name.st
-                    , entries = Array.pushLast (entry name.at (Just (V1.Signature { params = params.at, result = result.at, unknown_fields = [] })) 0) acc.entries
+                    , entries = Array.pushLast (entry name.at (Just (V1.Signature { params = params.at, result = result.at, used = Array.map UInt32.fromIntWrap (Size.reads f), unknown_fields = [] })) 0) acc.entries
                     }
 
         value b acc =

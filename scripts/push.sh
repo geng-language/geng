@@ -33,7 +33,8 @@ backup_remote="gilramir"
 # what gets pushed. puritty, the Story Point Saloon and Oh No! Type!, whose
 # apps are built against this repository's compiler, and the site, geng-language.github.io,
 # whose pages document it, and packages.geng-lang.org, the standard library's
-# documentation; `scripts/pull.sh` pulls the same list.
+# documentation, and ghidra-geng, the Ghidra analyzer that reads what
+# `geng make --symbols` writes; `scripts/pull.sh` pulls the same list.
 # This repository's branches beside the one checked out, pushed by name: the
 # 0.1.x releases' `0.1_fixes` (`releasing.md` §RL23 on that branch, Dgmk113).
 # `terminal` was one until it went into `main` (`m4-terminal.md` §TU44). A
@@ -41,7 +42,7 @@ backup_remote="gilramir"
 # scratch branch never goes out by accident.
 branches=("0.1_fixes")
 
-siblings=("$HOME/prj/puritty" "$HOME/prj/story-point-saloon" "$HOME/prj/ohnotype" "$HOME/prj/geng-language.github.io" "$HOME/prj/packages.geng-lang.org")
+siblings=("$HOME/prj/puritty" "$HOME/prj/story-point-saloon" "$HOME/prj/ohnotype" "$HOME/prj/geng-language.github.io" "$HOME/prj/packages.geng-lang.org" "$HOME/prj/ghidra-geng")
 
 dry_run=0
 do_siblings=1

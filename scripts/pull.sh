@@ -35,9 +35,10 @@ backup_remote="gilramir"
 # Point Saloon and Oh No! Type!, whose apps are built against this
 # repository's compiler, and
 # the site, geng-language.github.io, whose pages document it, and
-# packages.geng-lang.org, the standard library's documentation. Ordinary clones;
+# packages.geng-lang.org, the standard library's documentation, and
+# ghidra-geng, the Ghidra analyzer. Ordinary clones;
 # their current branch is what is pulled.
-siblings=("$HOME/prj/puritty" "$HOME/prj/story-point-saloon" "$HOME/prj/ohnotype" "$HOME/prj/geng-language.github.io" "$HOME/prj/packages.geng-lang.org")
+siblings=("$HOME/prj/puritty" "$HOME/prj/story-point-saloon" "$HOME/prj/ohnotype" "$HOME/prj/geng-language.github.io" "$HOME/prj/packages.geng-lang.org" "$HOME/prj/ghidra-geng")
 
 dry_run=0
 do_siblings=1

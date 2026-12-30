@@ -113,6 +113,23 @@ only (Only o) =
         o.big + Int64.fromInt (Int8.toInt o.small + Int16.toInt o.medium)
 
 
+{-| Its first parameter is one that nothing reads. -}
+second : String -> Int -> String
+second _ n =
+    when n is
+        1 ->
+            "one"
+
+        2 ->
+            String.fromInt n ++ String.repeat n "two"
+
+        3 ->
+            String.repeat n "three" ++ "!"
+
+        _ ->
+            String.join "," [ String.fromInt n, String.repeat 2 "many", String.fromInt (n * n) ]
+
+
 color : Color -> String
 color c =
     when c is
@@ -140,6 +157,7 @@ main =
     , Array.map loose [ { depth = n, name = "loose" } ]
     , Array.map (\big -> String.fromInt (Int64.toIntWrap big)) (Array.map only [ Only { small = 1, big = 700, medium = 3 } ])
     , Array.map color [ Red, Green ]
+    , Array.map2 second [ "first" ] [ n + 500 ]
     ]
         |> Array.map (String.join " ")
         |> String.join "\n"

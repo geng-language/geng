@@ -119,4 +119,10 @@ message Entry {
 message Signature {
   repeated uint32 params = 1;
   uint32 result = 2;
+  // Which of the C function's parameters its C reads, in order: 0 for its
+  // closure, and 1 for the first of `params`. The C compiler may take away the
+  // others, and more than those, from a function whose every caller it knows;
+  // so this is what to expect, and the program's code says whether it is so
+  // (geng-lang `docs/native-symbols.md` §NS12).
+  repeated uint32 used = 3;
 }

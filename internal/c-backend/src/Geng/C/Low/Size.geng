@@ -1,6 +1,7 @@
 module Geng.C.Low.Size exposing
     ( nonTailOf
     , ordered
+    , reads
     , shallow
     , shallowFun
     , splitFuns
@@ -333,7 +334,7 @@ its own, which it cannot when it jumps to a join it does not hold or bounces.
 A lifted lambda's body is its own function and is not walked; what it
 captures is.
 -}
-freeOf : Expr -> { vars : Dict String Shape, captures : Dict String Shape, ok : Bool }
+freeOf : Expr -> { vars : Dict String Shape, captures : Dict String Shape, read : Set String, ok : Bool }
 freeOf expr =
     let
         walk e acc =
@@ -389,8 +390,26 @@ freeOf expr =
             Dict.empty
             found.uses
     , captures = found.captures
+    , read = Set.fromArray (Dict.keys found.uses)
     , ok = not found.bounces && Set.isEmpty (Set.diff found.jumps found.labels)
     }
+
+
+{-| Which of a function's C parameters its body reads: 0 for its closure, which
+it reads its captured variables from, and 1 for the first of its own. One whose
+name is a local's too is taken to be read. -}
+reads : Fun -> Array Int
+reads f =
+    let
+        free =
+            freeOf f.body
+
+        own =
+            Array.indexedMap (\i p -> { at = i + 1, read = Set.member p.name free.read }) f.params
+    in
+    Array.pushFirst { at = 0, read = not (Dict.isEmpty free.captures) } own
+        |> Array.keepIf .read
+        |> Array.map .at
 
 
 {-| An expression moved out of a lambda's body, reading its captured

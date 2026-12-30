@@ -661,7 +661,9 @@ def check_symbols() -> str | None:
     same with it and without; each constructor's and record's layout is the one
     DWARF has; every entry's address and size are its name's in the symbol
     table; the hash is of the code, before `strip` and after; the types read as
-    `native-symbols/src/Main.geng` writes them; and another target refuses it.
+    `native-symbols/src/Main.geng` writes them; each signature says the
+    parameters the C function's body names, and no other (§NS12); and another
+    target refuses it.
     Returns the failure, or None."""
     target = run.TARGETS["geng-c"]
     project = WORK / "symbols"
@@ -766,6 +768,17 @@ def check_symbols() -> str | None:
     for name, signature in SYMBOL_SIGNATURES.items():
         if signatures.get(name) != signature:
             wrong.append(f"{name} is {signatures.get(name)}, not {signature}")
+    # -- the parameters a function reads, against the C that was kept
+    reads = c_reads((project / "debug.native-build" / "program.c").read_text())
+    held = 0
+    for e in read["entries"]:
+        name = strings[e["symbol"]]
+        if e["signature"] and name in reads:
+            held += 1
+            if e["signature"]["used"] != reads[name]:
+                wrong.append(f"{name} says it reads {e['signature']['used']}, and its C names {reads[name]}")
+    if held < 5 or reads.get("g_app__Main__second") != [2]:
+        wrong.append(f"{held} functions are in the C to hold, and `second` reads {reads.get('g_app__Main__second')}")
     slots = {strings[e["symbol"]]: shown(e["type"]) for e in read["entries"] if e["type"]}
     if slots.get("geng_slot_g_app__Main__points") != "Array Point":
         wrong.append(f"points is {slots.get('geng_slot_g_app__Main__points')}")
@@ -782,6 +795,17 @@ def check_symbols() -> str | None:
     if made.returncode == 0 or "ONLY A NATIVE PROGRAM" not in made.stdout + made.stderr:
         wrong.append("a node program was not refused:\n" + indent(made.stdout + made.stderr))
     return "\n".join(wrong) or None
+
+
+def c_reads(program: str) -> dict[str, list[int]]:
+    """Which of its parameters each Geng function of this C names, by their
+    place, other than to say it does not use one."""
+    out = {}
+    for m in re.finditer(r"^(?:GENG_\w+ )*static [^\n]*?\b(g_\w+)\(([^\n]*)\) \{\n(.*?)^\}", program, re.M | re.S):
+        body = re.sub(r"^\s*\(void\) \w+;$", "", m[3], flags=re.M)
+        names = [p.split()[-1].lstrip("*") for p in m[2].split(", ")]
+        out[m[1]] = [i for i, n in enumerate(names) if re.search(rf"\b{n}\b", body)]
+    return out
 
 
 # What functions of `native-symbols/src/Main.geng` say: a record by its alias

@@ -87,6 +87,8 @@ message Entry {
   from it.
 - A signature has the Geng function's parameters. The C function has `geng_self`, its
   closure, before them.
+- Its `used` lists the C function's parameters that its C reads, 0 for `geng_self`
+  (Dnene287, §NS13).
 - **Left out of version 1**: a lambda's captures, local variables, source lines (`--debug-info` has them)
   and the C runtime's types.
 
@@ -224,7 +226,8 @@ function never reads, `geng_self` first, and moves the rest, where it knows ever
 `ghidra-geng`'s `test/hello` DWARF marks 13 of the 21 Geng functions it lists so
 (`DW_CC_nocall`). None of the 13 has a closure, `geng_clo_…`, whose callers clang cannot
 know. So the analyzer may give a function its signature as C has it only when the
-function has a closure, and has to look at the rest or say the type in a comment.
+function has a closure, and has to look at the rest or say the type in a comment. §NS13
+is how it looks.
 
 **A Windows program** built from `test/hello` has the same functions and types; its
 addresses are from the image's base, as its symbols are read. Not checked against
@@ -267,7 +270,40 @@ more: clang also drops one a function only hands to itself (`mapHelp`'s index), 
 one whose address was taken only by code that clang removed.
 
 So a guess has to be checked, since a wrong signature is worse than a comment. **The check
-looked at next**, not tried: a function that lost a parameter does not read the last of the
+looked at next**, and built since (§NS13): a function that lost a parameter does not read the last of the
 registers the guess gives it, which the analyzer can see in the machine code. Where it does
 not read it, the type stays a comment. The exact way is to ask clang for its IR in every
 `--symbols` build: 57 s more of processor time for the compiler, and only with clang.
+
+## NS13 · What a signature says of its parameters, built 2026-12-30
+
+**Dnene287: a signature lists the parameters its C reads, and the reader checks the
+program's code before it believes them.** `used` in `Signature` has them by place, 0 for
+`geng_self`: those the function's body in `Low` names (`Geng.C.Low.Size.reads`). It is
+what clang most likely keeps where it knows every caller, and not a promise.
+
+What the C says of a function's address is not in the file. The program shows that itself,
+and better: clang removes code that held an address, so 273 functions whose address the C
+takes lost a parameter all the same (§NS12).
+
+`ghidra-geng` gives a function a signature when one of these holds, on the compiler's own
+program:
+
+| | functions |
+|---|---|
+| it has a closure | 7,573 |
+| the program holds its address: all the C's parameters | 6,101 |
+| its code reads the last register `used` needs: those parameters | 2,863 |
+| none, so its type is a comment | 370 |
+
+**16,537 of 16,907 have one, 97.8%, where 7,573 did, and none is wrong**, each held to
+clang's IR by `ghidra-geng`'s `test/signatures.py`. For `test/hello` it is 20 of 22, and 19
+for Windows, none wrong. A first trial outside Ghidra had none wrong either, and Ghidra's
+own steps then spoiled some, which only the comparison showed (`ghidra-geng`,
+`docs/types.md`).
+
+Held by `native.py`: each signature's `used` is what the kept C names, with a function
+one of whose parameters nothing reads. Once by hand on the compiler's C: the same for all
+16,907. The compiler's program is the same bytes, and its symbol file 7.4 MB.
+
+Left: parameters on the stack are not checked; arm64 was not tried.
