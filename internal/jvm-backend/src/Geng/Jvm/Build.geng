@@ -13,11 +13,13 @@ extern language.
 
 import Bytes exposing (Bytes)
 import Geng.C.Build as C
+import Geng.C.Low as Low
 import Geng.C.Low.Lower as Lower
 import Geng.Core as Core
 import Geng.Jvm.ClassFile as ClassFile
 import Geng.Jvm.Emit as Emit
 import Geng.Jvm.Extern as Extern
+import Geng.Jvm.Library as Library
 
 
 {-| Each class by its path in a JAR, and each method's code by its size, which
@@ -32,16 +34,36 @@ type alias Output =
 generate : C.Linked -> Result String Output
 generate linked =
     let
+        low =
+            Lower.lower { library = linked.library, language = Core.ExternJava } linked.program
+
         out =
-            Emit.program (Extern.rows linked.program) (Lower.lower { library = linked.library, language = Core.ExternJava } linked.program)
+            Emit.program (Extern.rows linked.program) low
+
+        library =
+            when low.entry is
+                Low.EntryLibrary its ->
+                    Library.classes
+                        (Array.first linked.program.roots |> Maybe.map (\q -> q.home.module_) |> Maybe.withDefault "")
+                        out.entries
+                        its
+
+                _ ->
+                    { classes = [], cannot = [] }
 
         encoded =
-            Array.map (\c -> { name = c.name ++ ".class", class = ClassFile.encode c }) out.classes
+            Array.map (\c -> { name = c.name ++ ".class", class = ClassFile.encode c }) (out.classes ++ library.classes)
 
         problems =
             out.cannot ++ Array.mapAndFlatten (\e -> e.class.problems) encoded
     in
-    if Array.length problems > 0 then
+    if Array.length library.cannot > 0 then
+        Err
+            ("Java cannot call this library as it is. Its module is one class and each type another, all in one package, and an export is a method:\n"
+                ++ String.join "" (Array.map (\p -> "  " ++ p ++ "\n") library.cannot)
+            )
+
+    else if Array.length problems > 0 then
         Err ("the JVM backend cannot write " ++ String.fromInt (Array.length problems) ++ " things in this program:\n" ++ String.join "" (Array.map (\p -> "  " ++ p ++ "\n") problems))
 
     else

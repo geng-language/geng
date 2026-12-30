@@ -2548,15 +2548,21 @@ jvmMake context flags resolved ordinary =
                                 Terminal.Jvm.abandon context.fsPermission thePlan |> Task.map (\_ -> exitCode)
 
                             else
-                                Terminal.Jvm.build
-                                    { fs = context.fsPermission
-                                    , cp = context.cpPermission
-                                    , stderr = context.stderr
-                                    , toString = context.pathToString
-                                    , tools = Terminal.Jvm.toolchain context.envVars
-                                    , packages = beamPackages context resolved
-                                    }
-                                    thePlan
+                                Terminal.Jvm.libraryOf context.fsPermission resolved.projectPath
+                                    |> Task.andThen
+                                        (\library ->
+                                            Terminal.Jvm.build
+                                                { fs = context.fsPermission
+                                                , cp = context.cpPermission
+                                                , stderr = context.stderr
+                                                , toString = context.pathToString
+                                                , tools = Terminal.Jvm.toolchain context.envVars
+                                                , project = resolved.projectPath
+                                                , packages = Array.dropFirst 1 (beamPackages context resolved)
+                                                , library = library
+                                                }
+                                                thePlan
+                                        )
                         )
                     |> Task.onError
                         (\report ->

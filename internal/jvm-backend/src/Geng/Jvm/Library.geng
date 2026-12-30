@@ -1,0 +1,940 @@
+module Geng.Jvm.Library exposing (Entry, classes)
+
+{-| What Java calls a library by (`docs/m6-jvm.md` §JV28): the class of the
+module, with a static method for each value it exposes, and a class for each type
+that crosses and Java has none of. Nothing here computes. `Low` has a function
+for each of these (`Geng.C.Low.Library`), and what is written is the crossing
+to it and back.
+
+A class a host sees is written as `geng/api/Name` and one it does not as
+`geng/Name`, and [`Geng.Jvm.Move`](Geng-Jvm-Move) puts them where the manifest
+says.
+
+**A value of a type is held, not copied.** A record's class has the Geng value,
+and an accessor reads one field of it, so handing one over costs nothing by its
+size. An array is copied both ways, since Java may write to one.
+
+**An export runs on a thread of Geng's** (Dnene277), by the runtime's `Host`. A
+maker and a reader compute nothing, and run where they are called.
+
+@docs Entry, classes
+
+-}
+
+import Dict exposing (Dict)
+import Geng.C.Low as Low exposing (Part(..), Shape(..))
+import Geng.C.Low.Libraries exposing (typeKey)
+import Geng.Core as Core
+import Geng.Jvm.ClassFile exposing (Class, Ins(..), Kind(..), Nested, Type(..))
+import Geng.Jvm.Extern as Extern exposing (Cross)
+import Geng.Jvm.Stack exposing (Made, St, add, box, boxed, branch, cast, className, crossIn, crossOut, finished, fresh, int, invokeSpecial, javaType, load, mark, object, place, rank, signature, start, static, stop, typeOf, unbox, void, width)
+import Set exposing (Set)
+
+
+{-| A function the program has, or a top-level value, which takes nothing. -}
+type alias Entry =
+    { owner : String, params : Array Shape, result : Shape }
+
+
+{-| A type with a class of its own, numbered in the order of the list. -}
+type alias Known =
+    { class : String, shape : Shape, what : What }
+
+
+type What
+    = Record (Array Low.Gate)
+    | Custom { tagOf : String, ctors : Array Ctor }
+    | Enumeration (Array String)
+    | Function { args : Array Core.Type, result : Core.Type }
+    -- | One whose module keeps what is in it to itself, or the runtime's own.
+    | Opaque
+
+
+type alias Ctor =
+    { name : String, tag : Int, gates : Array Low.Gate }
+
+
+type alias Tables =
+    { entries : Dict String Entry
+    , known : Array Known
+    , numbers : Dict String Int
+    , home : String
+    }
+
+
+{-| The classes, or why there cannot be one. -}
+classes : String -> Dict String Entry -> Low.Library -> { classes : Array Class, cannot : Array String }
+classes module_ entries library =
+    let
+        home =
+            Array.last (String.split "." module_) |> Maybe.withDefault module_
+
+        types =
+            Array.keepIf (\ty -> not (isArray ty.type_) && not (isBig ty.type_)) library.types
+                |> Array.map (\ty -> { key = typeKey ty.type_, known = { class = classNamed ty.spelled, shape = P, what = whatOf ty } })
+
+        enums =
+            Array.map
+                (\e ->
+                    { key = typeKey e.type_
+                    , known = { class = classNamed e.spelled, shape = I4, what = Enumeration (Array.sortBy .tag e.ctors |> Array.map .name) }
+                    }
+                )
+                library.enums
+
+        every =
+            types ++ enums
+
+        t =
+            { entries = entries
+            , known = Array.map .known every
+            , numbers = Array.indexedFoldl (\i k acc -> Dict.set k.key i acc) Dict.empty every
+            , home = home
+            }
+
+        made =
+            Array.pushFirst (facade t library.exports) (Array.indexedMap (classesOf t) t.known)
+
+        named =
+            Array.mapAndFlatten .classes made
+    in
+    { classes = named ++ [ crossed t, exportsClass t library.exports ]
+    , cannot =
+        twice "classes" (Array.pushFirst "geng/api/GengException" (Array.map .name named))
+            ++ Array.mapAndFlatten (\c -> twice ("methods of " ++ String.dropFirst 9 c.name) (Array.map (\m -> m.name ++ " " ++ m.desc) c.methods)) named
+            ++ Array.mapAndFlatten (\c -> Array.keepIf (\m -> String.contains "[V" m.desc) c.methods |> Array.map (\m -> shown c.name ++ "." ++ m.name ++ " has an array of {}, which Java has no type for")) named
+            ++ Array.mapAndFlatten .cannot made
+    }
+
+
+twice : String -> Array String -> Array String
+twice what names =
+    Array.foldl
+        (\name acc ->
+            if Set.member name acc.seen then
+                { acc | found = Array.pushLast ("two " ++ what ++ " would be " ++ shown name) acc.found }
+
+            else
+                { acc | seen = Set.set name acc.seen }
+        )
+        { seen = Set.empty, found = [] }
+        names
+        |> .found
+
+
+shown : String -> String
+shown name =
+    if String.startsWith "geng/api/" name then
+        String.dropFirst 9 name
+
+    else
+        name
+
+
+api : String -> String
+api name =
+    "geng/api/" ++ name
+
+
+{-| A type's name in Java, which `Low` gives (D630): `Point`, `Maybe_Int`. A
+function's and a record's with no name begin with a small letter there. -}
+classNamed : String -> String
+classNamed spelled =
+    when String.popFirst spelled is
+        Just { first, rest } ->
+            String.toUpper (String.fromChar first) ++ rest
+
+        Nothing ->
+            spelled
+
+
+{-| A name Java can call a method by: its own words, and what every object has
+already, are given an underscore. -}
+methodNamed : String -> String
+methodNamed name =
+    if Set.member name taken then
+        name ++ "_"
+
+    else
+        name
+
+
+taken : Set String
+taken =
+    Set.fromArray
+        [ "abstract", "assert", "boolean", "break", "byte", "case", "catch", "char", "class", "const", "continue", "default", "do", "double", "else", "enum", "extends", "false", "final", "finally", "float", "for", "goto", "if", "implements", "import", "instanceof", "int", "interface", "long", "native", "new", "null", "package", "private", "protected", "public", "return", "short", "static", "strictfp", "super", "switch", "synchronized", "this", "throw", "throws", "transient", "true", "try", "void", "volatile", "while" ]
+        |> (\words -> Array.foldl Set.set words [ "clone", "equals", "finalize", "getClass", "hashCode", "notify", "notifyAll", "toString", "wait" ])
+
+
+isArray : Core.Type -> Bool
+isArray type_ =
+    coreNamed "Array" type_
+
+
+isBig : Core.Type -> Bool
+isBig type_ =
+    coreNamed "BigInt" type_
+
+
+coreNamed : String -> Core.Type -> Bool
+coreNamed name type_ =
+    when type_ is
+        Core.TCon c ->
+            c.name.home.package == "core" && c.name.name == name
+
+        _ ->
+            False
+
+
+whatOf : Low.Inside -> What
+whatOf ty =
+    let
+        makerOf gate =
+            when gate.part is
+                Maker { ctor = Just name } ->
+                    Just name
+
+                _ ->
+                    Nothing
+
+        ctorOf gate =
+            when gate.part is
+                Maker { ctor } ->
+                    ctor
+
+                Reader { ctor } ->
+                    ctor
+
+                _ ->
+                    Nothing
+    in
+    when { type_ = ty.type_, tag = Array.findFirst (\g -> g.part == TagOf) ty.gates } is
+        { type_ = Core.TFun _ } ->
+            when Array.findFirst (\g -> g.part == Caller) ty.gates is
+                Just { value } ->
+                    Function { args = Array.map .type_ (Array.dropFirst 1 value.params), result = value.answers }
+
+                Nothing ->
+                    Opaque
+
+        { type_ = Core.TRecord _ } ->
+            Record ty.gates
+
+        { tag = Just { value = tagOf } } ->
+            Custom
+                { tagOf = tagOf.call
+                , ctors =
+                    Array.mapAndKeepJust makerOf ty.gates
+                        |> Array.map
+                            (\name ->
+                                { name = name
+                                , tag = Array.findFirst (\k -> k.name == name) ty.tags |> Maybe.map (\k -> k.value.tag) |> Maybe.withDefault 0
+                                , gates = Array.keepIf (\g -> ctorOf g == Just name) ty.gates
+                                }
+                            )
+                }
+
+        _ ->
+            Opaque
+
+
+-- CROSSINGS
+
+
+{-| How a type crosses, and its shape: a class of the library's own, or as a
+row's does (Dnene258). -}
+crossing : Tables -> Core.Type -> Cross
+crossing t type_ =
+    Extern.crossBy
+        (\ty ->
+            if isBig ty then
+                Just { code = "g", desc = "Ljava/math/BigInteger;" }
+
+            else
+                Dict.get (typeKey ty) t.numbers
+                    |> Maybe.andThen (\n -> Array.get n t.known |> Maybe.map (\k -> { code = "L" ++ String.fromInt n ++ ";", desc = "L" ++ api k.class ++ ";" }))
+        )
+        type_
+
+
+{-| A shape by its descriptor: an enumeration is its tag, and a class of the
+library's own otherwise a value. -}
+shapeFor : Tables -> Core.Type -> Shape
+shapeFor t type_ =
+    when Dict.get (typeKey type_) t.numbers |> Maybe.andThen (\n -> Array.get n t.known) is
+        Just known ->
+            known.shape
+
+        Nothing ->
+            when (crossing t type_).desc is
+                "V" ->
+                    U
+
+                "J" ->
+                    I8
+
+                "F" ->
+                    F4
+
+                "D" ->
+                    F8
+
+                desc ->
+                    if desc == "I" || desc == "Z" then
+                        I4
+
+                    else
+                        P
+
+
+{-| Java's value on the stack as Geng has it, an array copied first. -}
+inward : Tables -> String -> Core.Type -> St -> St
+inward t label type_ st =
+    let
+        its =
+            crossing t type_
+    in
+    copied its st
+        |> crossIn label its
+        |> (\after ->
+                if String.startsWith "L" its.code && shapeFor t type_ == I4 then
+                    unbox I4 after
+
+                else
+                    after
+           )
+
+
+outward : Tables -> String -> Core.Type -> St -> St
+outward t label type_ st =
+    let
+        its =
+            crossing t type_
+    in
+    (if String.startsWith "L" its.code then
+        box (shapeFor t type_) st
+
+     else
+        st
+    )
+        |> crossOut label its
+        |> copied its
+
+
+copied : Cross -> St -> St
+copied its st =
+    if String.startsWith "[" its.desc then
+        add (Invoke { kind = Static, owner = "geng/Cross", name = "copy", desc = "(Ljava/lang/Object;)Ljava/lang/Object;" }) 1 [ TObject object ] st
+            |> cast its.desc
+
+    else
+        st
+
+
+{-| `{}` is not a parameter in Java, since there is only one. -}
+visible : Tables -> Array Core.Type -> Array Core.Type
+visible t types =
+    Array.keepIf (\ty -> (crossing t ty).desc /= "V") types
+
+
+descriptor : Tables -> Array Core.Type -> String -> String
+descriptor t args result =
+    "(" ++ String.join "" (Array.map (\ty -> (crossing t ty).desc) (visible t args)) ++ ")" ++ result
+
+
+{-| Java's locals for these, from a slot on. -}
+slots : Tables -> Int -> Array Core.Type -> Array { type_ : Core.Type, slot : Int, java : Type }
+slots t from types =
+    Array.foldl
+        (\ty acc ->
+            let
+                java =
+                    javaType (crossing t ty).desc
+            in
+            { next = acc.next + width java, out = Array.pushLast { type_ = ty, slot = acc.next, java = java } acc.out }
+        )
+        { next = from, out = [] }
+        types
+        |> .out
+
+
+answer : String -> St -> St
+answer desc st =
+    if desc == "V" then
+        stop (add (Op 177) 0 [] (add (Op 87) 1 [] st))
+
+    else
+        stop (add (Op (172 + rank (javaType desc))) 1 [] st)
+
+
+callEntry : Tables -> String -> St -> St
+callEntry t name st =
+    when Dict.get name t.entries is
+        Just e ->
+            static e.owner name e.params e.result st
+
+        Nothing ->
+            missing name st
+
+
+missing : String -> St -> St
+missing name st =
+    { st | cannot = Array.pushLast ("the library's " ++ name ++ ", which is not among its functions") st.cannot }
+
+
+{-| `Host.apply`, for a function and its arguments, boxed, which are on the
+stack. -}
+applied : St -> St
+applied =
+    add (Invoke { kind = Static, owner = "geng/Host", name = "apply", desc = "(Lgeng/Fn;[Ljava/lang/Object;)Ljava/lang/Object;" }) 2 [ TObject object ]
+
+
+-- THE CLASSES
+
+
+type alias Written =
+    { classes : Array Class, cannot : Array String }
+
+
+plain : Class
+plain =
+    { name = ""
+    , super = object
+    , access = 49
+    , interfaces = []
+    , source = Nothing
+    , signature = Nothing
+    , permitted = []
+    , nested = []
+    , fields = []
+    , methods = []
+    }
+
+
+written : Class -> Array Made -> Written
+written class_ made =
+    { classes = [ { class_ | methods = Array.map .method made } ], cannot = Array.mapAndFlatten .cannot made }
+
+
+{-| The module's class. An export is called by its number in `geng/Exports`. -}
+facade : Tables -> Array Low.Gate -> Written
+facade t exports =
+    let
+        export i gate =
+            let
+                args =
+                    visible t (Array.map .type_ gate.params)
+
+                its =
+                    slots t 0 args
+
+                label =
+                    t.home ++ "." ++ gate.name ++ ": the caller"
+
+                desc =
+                    (crossing t gate.answers).desc
+            in
+            start (Array.map .java its)
+                |> new "geng/Exports" (int i) "(I)V"
+                |> boxed (Array.map (\a -> { shape = shapeFor t a.type_, load = \st -> load a.java a.slot st |> inward t label a.type_ }) its)
+                |> applied
+                |> unbox (shapeFor t gate.answers)
+                |> outward t label gate.answers
+                |> answer desc
+                |> finished 9 (methodNamed gate.name) (descriptor t args desc)
+    in
+    written { plain | name = api t.home } (Array.indexedMap export exports)
+
+
+new : String -> (St -> St) -> String -> St -> St
+new name arguments desc st =
+    let
+        begun =
+            add (OfClass { op = 187, name = name }) 0 [ TObject name ] st
+                |> add (Op 89) 0 [ TObject name ]
+
+        given =
+            arguments begun
+    in
+    invokeSpecial name desc (Array.length given.stack - Array.length begun.stack) given
+
+
+{-| The exports as one function value, by number: what runs on Geng's thread. -}
+exportsClass : Tables -> Array Low.Gate -> Class
+exportsClass t exports =
+    let
+        name =
+            "geng/Exports"
+
+        args =
+            TObject "[Ljava/lang/Object;"
+
+        begun =
+            start [ TObject name, args ]
+
+        one i gate st =
+            { value = i
+            , body =
+                Array.foldl
+                    (\p acc ->
+                        if (crossing t p.type_).desc == "V" then
+                            { acc | st = int 0 acc.st }
+
+                        else
+                            { next = acc.next + 1
+                            , st = load args 1 acc.st |> int acc.next |> add (Op 50) 2 [ TObject object ] |> unbox (shapeFor t p.type_)
+                            }
+                    )
+                    { next = 0, st = st }
+                    gate.params
+                    |> .st
+                    |> callEntry t gate.call
+                    |> box (shapeFor t gate.answers)
+                    |> answer "Ljava/lang/Object;"
+            }
+    in
+    { plain
+        | name = name
+        , super = "geng/Entry"
+        , methods =
+            Array.map .method
+                [ load (TObject name) 0 (start [ TObject name, TInt ]) |> load TInt 1 |> invokeSpecial "geng/Entry" "(I)V" 1 |> void |> finished 1 "<init>" "(I)V"
+                , choose (\st -> load (TObject name) 0 st |> add (OfField { op = 180, owner = name, name = "n", desc = "I" }) 1 [ TInt ]) (Array.indexedMap (\i gate -> \st -> (one i gate st).body) exports) begun
+                    |> finished 1 "applyBoxed" "([Ljava/lang/Object;)Ljava/lang/Object;"
+                ]
+    }
+
+
+{-| A switch over a number from 0, whose arms each answer, and null past them. -}
+choose : (St -> St) -> Array (St -> St) -> St -> St
+choose number arms begun =
+    let
+        m =
+            mark begun
+
+        labeled =
+            Array.foldl
+                (\arm acc ->
+                    let
+                        l =
+                            fresh acc.st
+                    in
+                    { st = l.st, arms = Array.pushLast { label = l.label, arm = arm } acc.arms }
+                )
+                { st = begun, arms = [] }
+                arms
+
+        other =
+            fresh labeled.st
+
+        switched =
+            number other.st
+                |> add (Switch { cases = Array.indexedMap (\i a -> { value = i, to = a.label }) labeled.arms, other = other.label }) 1 []
+
+        aimed =
+            { switched | aimed = Array.foldl (\a acc -> Set.set a.label acc) (Set.set other.label switched.aimed) labeled.arms, live = False }
+    in
+    Array.foldl (\a acc -> place a.label m acc |> a.arm) aimed labeled.arms
+        |> place other.label m
+        |> add (Op 1) 0 [ TObject object ]
+        |> answer "Ljava/lang/Object;"
+
+
+{-| `geng/Crossed`, which the runtime's `Cross` asks for a type by its number:
+its class, a value of it made Java's, and a function of Java's made Geng's. -}
+crossed : Tables -> Class
+crossed t =
+    let
+        methodOf name desc locals arms =
+            choose (load TInt 0) arms (start locals) |> finished 9 name desc |> .method
+
+        o =
+            TObject object
+    in
+    { plain
+        | name = "geng/Crossed"
+        , methods =
+            [ methodOf "type" "(I)Ljava/lang/Class;" [ TInt ] (Array.map (\k -> \st -> add (PushClass (api k.class)) 0 [ TObject "java/lang/Class" ] st |> answer "Ljava/lang/Object;") t.known)
+            , methodOf "wrap"
+                "(ILjava/lang/Object;)Ljava/lang/Object;"
+                [ TInt, o ]
+                (Array.map
+                    (\k ->
+                        \st ->
+                            (when k.what is
+                                Function _ ->
+                                    new (outClass k) (\inner -> load o 1 inner |> cast "geng/Fn") "(Lgeng/Fn;)V" st
+
+                                _ ->
+                                    load o 1 st |> add (Invoke { kind = Static, owner = api k.class, name = "of", desc = "(Ljava/lang/Object;)L" ++ api k.class ++ ";" }) 1 [ o ]
+                            )
+                                |> answer "Ljava/lang/Object;"
+                    )
+                    t.known
+                )
+            , methodOf "function"
+                "(ILjava/lang/Object;)Ljava/lang/Object;"
+                [ TInt, o ]
+                (Array.map
+                    (\k ->
+                        \st ->
+                            (when k.what is
+                                Function _ ->
+                                    new (inClass k) (\inner -> load o 1 inner |> cast (api k.class)) ("(L" ++ api k.class ++ ";)V") st
+
+                                _ ->
+                                    add (Op 1) 0 [ o ] st
+                            )
+                                |> answer "Ljava/lang/Object;"
+                    )
+                    t.known
+                )
+            ]
+    }
+
+
+inClass : Known -> String
+inClass k =
+    "geng/in/" ++ k.class
+
+
+outClass : Known -> String
+outClass k =
+    "geng/out/" ++ k.class
+
+
+classesOf : Tables -> Int -> Known -> Written
+classesOf t _ k =
+    when k.what is
+        Record gates ->
+            valueClass t { name = api k.class, super = "geng/Value", access = 49, label = k.class, nested = [] } gates [ ofMethod k (new (api k.class) (load (TObject object) 0) privately) ]
+
+        Custom { ctors = [ only ] } ->
+            -- A type with one constructor is that constructor.
+            valueClass t { name = api k.class, super = "geng/Value", access = 49, label = k.class, nested = [] } only.gates [ ofMethod k (new (api k.class) (load (TObject object) 0) privately) ]
+
+        Custom custom ->
+            sealedClasses t k custom
+
+        Enumeration names ->
+            enumClass k names
+
+        Function f ->
+            functionClasses t k f
+
+        Opaque ->
+            valueClass t { name = api k.class, super = "geng/Value", access = 49, label = k.class, nested = [] } [] [ ofMethod k (new (api k.class) (load (TObject object) 0) privately) ]
+
+
+{-| The constructor a value of Geng's is held by, told from one that makes a
+value by what it takes, which no value a host has is. -}
+privately : String
+privately =
+    "(Ljava/lang/Object;)V"
+
+
+{-| How `Crossed` makes a class of a value. It is synthetic, which `javac` does
+not let a program name. -}
+ofMethod : Known -> (St -> St) -> Made
+ofMethod k make =
+    make (start [ TObject object ])
+        |> answer "Ljava/lang/Object;"
+        |> finished 4105 "of" ("(Ljava/lang/Object;)L" ++ api k.class ++ ";")
+
+
+{-| A class that holds a value: a constructor that makes one, where a host may,
+and a method for each field. -}
+valueClass : Tables -> { name : String, super : String, access : Int, label : String, nested : Array Nested } -> Array Low.Gate -> Array Made -> Written
+valueClass t class_ gates more =
+    let
+        this =
+            TObject class_.name
+
+        held =
+            load this 0 (start [ this, TObject object ])
+                |> load (TObject object) 1
+                |> invokeSpecial class_.super privately 1
+                |> void
+                |> finished 4096 "<init>" privately
+
+        member gate =
+            when gate.part is
+                Maker _ ->
+                    let
+                        args =
+                            Array.map .type_ gate.params
+
+                        its =
+                            slots t 1 args
+
+                        label =
+                            "new " ++ class_.label ++ ": the caller"
+                    in
+                    Array.foldl (\a acc -> load a.java a.slot acc |> inward t label a.type_) (load this 0 (start (Array.pushFirst this (Array.map .java its)))) its
+                        |> callEntry t gate.call
+                        |> invokeSpecial class_.super privately 1
+                        |> void
+                        |> finished 1 "<init>" (descriptor t args "V")
+                        |> Just
+
+                Reader { field } ->
+                    let
+                        name =
+                            when String.toInt field is
+                                Just _ ->
+                                    "value"
+
+                                Nothing ->
+                                    methodNamed field
+
+                        desc =
+                            (crossing t gate.answers).desc
+                    in
+                    load this 0 (start [ this ])
+                        |> add (OfField { op = 180, owner = "geng/Value", name = "it", desc = "Ljava/lang/Object;" }) 1 [ TObject object ]
+                        |> callEntry t gate.call
+                        |> outward t (class_.label ++ "." ++ name ++ ": the caller") gate.answers
+                        |> answer desc
+                        |> finished 1 name ("()" ++ desc)
+                        |> Just
+
+                _ ->
+                    Nothing
+    in
+    written { plain | name = class_.name, super = class_.super, access = class_.access, nested = class_.nested }
+        (Array.pushFirst held (Array.mapAndKeepJust member gates) ++ more)
+
+
+{-| A custom type: a sealed class, and one inside it for each constructor, so
+that a `switch` over them is held to have every one. -}
+sealedClasses : Tables -> Known -> { tagOf : String, ctors : Array Ctor } -> Written
+sealedClasses t k custom =
+    let
+        base =
+            api k.class
+
+        this =
+            TObject base
+
+        o =
+            TObject object
+
+        nested =
+            Array.map (\c -> { outer = base, name = innerName c, access = 25 }) custom.ctors
+
+        -- A class inside another may not have its name.
+        innerName c =
+            if classNamed c.name == k.class then
+                c.name ++ "_"
+
+            else
+                c.name
+
+        inside c =
+            base ++ "$" ++ innerName c
+
+        ofIt =
+            choose (\st -> load o 0 st |> callEntry t custom.tagOf)
+                (Array.sortBy .tag custom.ctors |> Array.map (\c -> \st -> new (inside c) (load o 0) privately st |> answer "Ljava/lang/Object;"))
+                (start [ o ])
+                |> (\st -> finished 4105 "of" ("(Ljava/lang/Object;)L" ++ base ++ ";") st)
+
+        held =
+            load this 0 (start [ this, o ])
+                |> load o 1
+                |> invokeSpecial "geng/Value" privately 1
+                |> void
+                |> finished 4096 "<init>" privately
+
+        whole =
+            written { plain | name = base, super = "geng/Value", access = 1057, permitted = Array.map inside custom.ctors, nested = nested } [ held, ofIt ]
+
+        ctors =
+            Array.map (\c -> valueClass t { name = inside c, super = base, access = 49, label = k.class ++ "." ++ innerName c, nested = nested } c.gates []) custom.ctors
+    in
+    { classes = whole.classes ++ Array.mapAndFlatten .classes ctors
+    , cannot = whole.cannot ++ Array.mapAndFlatten .cannot ctors
+    }
+
+
+{-| A type whose constructors hold nothing: an `enum` of Java's, whose ordinals
+are the tags. -}
+enumClass : Known -> Array String -> Written
+enumClass k names =
+    let
+        name =
+            api k.class
+
+        this =
+            TObject name
+
+        array =
+            "[L" ++ name ++ ";"
+
+        all op pops pushed =
+            add (OfField { op = op, owner = name, name = "$VALUES", desc = array }) pops pushed
+
+        text =
+            TObject "java/lang/String"
+
+        itself i constant st =
+            add (Op 89) 0 [ TObject array ] st
+                |> int i
+                |> new name (\inner -> add (PushString constant) 0 [ text ] inner |> int i) "(Ljava/lang/String;I)V"
+                |> add (Op 89) 0 [ this ]
+                |> add (OfField { op = 179, owner = name, name = methodNamed constant, desc = "L" ++ name ++ ";" }) 1 []
+                |> add (Op 83) 3 []
+    in
+    written
+        { plain
+            | name = name
+            , super = "java/lang/Enum"
+            , access = 16433
+            , signature = Just ("Ljava/lang/Enum<L" ++ name ++ ";>;")
+            , fields =
+                Array.map (\constant -> { access = 16409, name = methodNamed constant, desc = "L" ++ name ++ ";" }) names
+                    ++ [ { access = 4122, name = "$VALUES", desc = array } ]
+        }
+        [ load this 0 (start [ this, text, TInt ]) |> load text 1 |> load TInt 2 |> invokeSpecial "java/lang/Enum" "(Ljava/lang/String;I)V" 2 |> void |> finished 2 "<init>" "(Ljava/lang/String;I)V"
+        , Array.indexedFoldl itself (int (Array.length names) (start []) |> add (OfClass { op = 189, name = name }) 1 [ TObject array ]) names
+            |> all 179 1 []
+            |> void
+            |> finished 8 "<clinit>" "()V"
+        , all 178 0 [ TObject array ] (start [])
+            |> add (Invoke { kind = Virtual, owner = array, name = "clone", desc = "()Ljava/lang/Object;" }) 1 [ TObject object ]
+            |> cast array
+            |> answer "Ljava/lang/Object;"
+            |> finished 9 "values" ("()" ++ array)
+        , add (PushClass name) 0 [ TObject "java/lang/Class" ] (start [ text ])
+            |> load text 0
+            |> add (Invoke { kind = Static, owner = "java/lang/Enum", name = "valueOf", desc = "(Ljava/lang/Class;Ljava/lang/String;)Ljava/lang/Enum;" }) 2 [ TObject "java/lang/Enum" ]
+            |> cast name
+            |> answer "Ljava/lang/Object;"
+            |> finished 9 "valueOf" ("(Ljava/lang/String;)L" ++ name ++ ";")
+        , all 178 0 [ TObject array ] (start [ TObject object ])
+            |> load (TObject object) 0
+            |> unbox I4
+            |> add (Op 50) 2 [ this ]
+            |> answer "Ljava/lang/Object;"
+            |> finished 4105 "of" ("(Ljava/lang/Object;)L" ++ name ++ ";")
+        ]
+
+
+{-| A function type: an interface with one method, `call`, so a lambda is one; a
+Geng function that calls one of Java's; and one of Java's that calls Geng's. -}
+functionClasses : Tables -> Known -> { args : Array Core.Type, result : Core.Type } -> Written
+functionClasses t k f =
+    let
+        face =
+            api k.class
+
+        args =
+            visible t f.args
+
+        result =
+            (crossing t f.result).desc
+
+        desc =
+            descriptor t args result
+
+        objects =
+            TObject "[Ljava/lang/Object;"
+
+        fields own =
+            [ { access = 18, name = "f", desc = "L" ++ own ++ ";" } ]
+
+        init name own super arity =
+            let
+                this =
+                    TObject name
+            in
+            load this 0 (start [ this, TObject own ])
+                |> arity
+                |> super
+                |> load this 0
+                |> load (TObject own) 1
+                |> add (OfField { op = 181, owner = name, name = "f", desc = "L" ++ own ++ ";" }) 2 []
+                |> void
+                |> finished 1 "<init>" ("(L" ++ own ++ ";)V")
+
+        read name own st =
+            load (TObject name) 0 st |> add (OfField { op = 180, owner = name, name = "f", desc = "L" ++ own ++ ";" }) 1 [ TObject own ]
+
+        label =
+            "a " ++ k.class ++ ": the caller"
+
+        into =
+            inClass k
+
+        given =
+            Array.foldl
+                (\ty acc ->
+                    if (crossing t ty).desc == "V" then
+                        { acc | at = acc.at + 1 }
+
+                    else
+                        { at = acc.at + 1
+                        , st = load objects 1 acc.st |> int acc.at |> add (Op 50) 2 [ TObject object ] |> unbox (shapeFor t ty) |> outward t label ty
+                        }
+                )
+                { at = 0, st = read into face (start [ TObject into, objects ]) }
+                f.args
+                |> .st
+
+        called =
+            add (Invoke { kind = Interface, owner = face, name = "call", desc = desc })
+                (1 + Array.length args)
+                (if result == "V" then
+                    []
+
+                 else
+                    [ javaType result ]
+                )
+                given
+                |> inward t label f.result
+                |> box (shapeFor t f.result)
+                |> answer "Ljava/lang/Object;"
+                |> finished 1 "applyBoxed" "([Ljava/lang/Object;)Ljava/lang/Object;"
+
+        out =
+            outClass k
+
+        its =
+            slots t 1 args
+
+        outMethod =
+            read out "geng/Fn" (start (Array.pushFirst (TObject out) (Array.map .java its)))
+                |> boxed
+                    (Array.foldl
+                        (\ty acc ->
+                            if (crossing t ty).desc == "V" then
+                                { acc | items = Array.pushLast { shape = U, load = int 0 } acc.items }
+
+                            else
+                                when Array.popFirst acc.left is
+                                    Just { first, rest } ->
+                                        { left = rest, items = Array.pushLast { shape = shapeFor t ty, load = \st -> load first.java first.slot st |> inward t label ty } acc.items }
+
+                                    Nothing ->
+                                        acc
+                        )
+                        { left = its, items = [] }
+                        f.args
+                        |> .items
+                    )
+                |> applied
+                |> unbox (shapeFor t f.result)
+                |> outward t label f.result
+                |> answer result
+                |> finished 1 "call" desc
+
+        parts =
+            [ written { plain | name = into, super = "geng/Call", fields = fields face } [ init into face (invokeSpecial "geng/Call" "(I)V" 1) (int (Array.length f.args)), called ]
+            , written { plain | name = out, interfaces = [ face ], fields = fields "geng/Fn" } [ init out "geng/Fn" (invokeSpecial object "()V" 0) (\st -> st), outMethod ]
+            ]
+    in
+    { classes =
+        Array.pushFirst { plain | name = face, access = 1537, methods = [ { access = 1025, name = "call", desc = desc, code = Nothing } ] }
+            (Array.mapAndFlatten .classes parts)
+    , cannot = Array.mapAndFlatten .cannot parts
+    }

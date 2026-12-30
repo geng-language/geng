@@ -10,6 +10,7 @@ module Geng.C.Low.Libraries exposing
     , sourceName
     , tags
     , taskExtras
+    , typeKey
     , variable
     )
 
@@ -18,7 +19,7 @@ and the values it hands across. Part of the lowering to `Geng.C.Low`, split
 from it whole. -}
 
 import Dict exposing (Dict)
-import Geng.C.Low exposing (Cross(..), Ctx, Expr(..), Fun, Gate, HostFn, Library, Lit(..), Namer, RowRecords, Shape(..), Tables, TopBinding, shapeCode)
+import Geng.C.Low exposing (Cross(..), Ctx, Expr(..), Fun, Gate, HostFn, Library, Lit(..), Namer, Part(..), RowRecords, Shape(..), Tables, TopBinding, shapeCode)
 import Geng.C.Low.Calls exposing (arrows)
 import Geng.C.Low.Names exposing (ctorAt, globalName, provided, recordLayout, shapeOf, substitute)
 import Geng.Core as Core
@@ -104,6 +105,7 @@ libraryOf t program =
                                 r.q
                         in
                         { name = q.name
+                        , part = Export
                         , doc = q.name ++ " : " ++ showType namer 0 r.type_
                         , call =
                             if Array.length a.args == 0 then
@@ -112,8 +114,9 @@ libraryOf t program =
                             else
                                 globalName { q | name = q.name ++ "$export" }
                         , caf = Array.length a.args == 0
-                        , params = Array.indexedMap (\i ty -> { name = "a" ++ String.fromInt i, cross = cross ty }) a.args
+                        , params = Array.indexedMap (\i ty -> { name = "a" ++ String.fromInt i, cross = cross ty, type_ = ty }) a.args
                         , result = cross a.result
+                        , answers = a.result
                         , reads = False
                         , guard = Nothing
                         }
@@ -171,6 +174,7 @@ libraryOf t program =
                                         else
                                             Array.pushLast
                                                 { spelled = e.spelled
+                                                , type_ = unforall ty
                                                 , ctors = Array.map (\c -> { name = c.name.name, tag = UInt32.toInt c.tag }) decl.ctors
                                                 }
                                                 acc
@@ -190,6 +194,7 @@ libraryOf t program =
             Array.map2
                 (\ty look ->
                     { shown = showType namer 0 ty
+                    , type_ = ty
                     , spelled = spell namer ty
                     , tags = look.tags |> Maybe.map .ctors |> Maybe.withDefault []
                     , hostFn = Array.findFirst (\h -> h.handle == (Dict.get (typeKey ty) handles |> Maybe.withDefault 0)) hostFns |> Maybe.map .value
@@ -760,13 +765,15 @@ lookInside t namer cross synth span type_ =
             else
                 expr (Core.EVar p.var) p.type_
 
-        gate name doc fun params result reads guard =
+        gate part name doc fun params answers reads guard =
             { name = name
+            , part = part
             , doc = doc
             , call = globalName (synth fun)
             , caf = Array.length params == 0
             , params = params
-            , result = result
+            , result = cross answers
+            , answers = answers
             , reads = reads
             , guard = guard
             }
@@ -774,7 +781,7 @@ lookInside t namer cross synth span type_ =
         crossed fields =
             fields
                 |> Array.keepIf (\f -> not (isUnit f.type_))
-                |> Array.map (\f -> { name = hostParam f.name, cross = cross f.type_ })
+                |> Array.map (\f -> { name = hostParam f.name, cross = cross f.type_, type_ = f.type_ })
 
         -- A positional field's parameter is `a0`, a record's its name.
         hostParam name =
@@ -807,11 +814,12 @@ lookInside t namer cross synth span type_ =
                     expr (Core.EApp { fn = expr (Core.EVar f.var) type_, args = Array.map valueOf args }) a.result
             in
             { gates =
-                [ gate name
+                [ gate Caller
+                    name
                     "calls f, which may be a host function's handle too"
                     name
-                    (Array.pushFirst { name = "f", cross = cross type_ } (crossed args))
-                    (cross a.result)
+                    (Array.pushFirst { name = "f", cross = cross type_, type_ = type_ } (crossed args))
+                    a.result
                     False
                     Nothing
                 ]
@@ -835,11 +843,12 @@ lookInside t namer cross synth span type_ =
                         |> Array.map
                             (\p ->
                                 { gate =
-                                    gate (spelled ++ "_" ++ p.name)
+                                    gate (Reader { ctor = Nothing, field = p.name })
+                                        (spelled ++ "_" ++ p.name)
                                         ("reads its " ++ p.name)
                                         (spelled ++ "_" ++ p.name)
-                                        [ { name = "v", cross = cross type_ } ]
-                                        (cross p.type_)
+                                        [ { name = "v", cross = cross type_, type_ = type_ } ]
+                                        p.type_
                                         True
                                         Nothing
                                 , binding =
@@ -851,7 +860,7 @@ lookInside t namer cross synth span type_ =
             in
             { gates =
                 Array.pushFirst
-                    (gate (spelled ++ "_new") "makes one" (spelled ++ "_new") (crossed fields) (cross type_) False Nothing)
+                    (gate (Maker { ctor = Nothing }) (spelled ++ "_new") "makes one" (spelled ++ "_new") (crossed fields) type_ False Nothing)
                     (Array.map .gate readers)
             , bindings = Array.pushFirst maker (Array.map .binding readers)
             , tags = Nothing
@@ -952,7 +961,8 @@ lookInside t namer cross synth span type_ =
                                                         prefix ++ "_" ++ x.p.name
                                                 in
                                                 { gate =
-                                                    gate name
+                                                    gate (Reader { ctor = Just k.name.name, field = x.p.name })
+                                                        name
                                                         ((if k.flat then
                                                             "reads a " ++ k.name.name ++ "'s " ++ x.p.name
 
@@ -962,8 +972,8 @@ lookInside t namer cross synth span type_ =
                                                             ++ ", or GENG_TYPE_ERROR for another constructor"
                                                         )
                                                         name
-                                                        [ { name = "v", cross = cross type_ } ]
-                                                        (cross x.p.type_)
+                                                        [ { name = "v", cross = cross type_, type_ = type_ } ]
+                                                        x.p.type_
                                                         True
                                                         (Just { tagOf = globalName (synth tagOf), tag = k.tag })
                                                 , binding =
@@ -988,7 +998,7 @@ lookInside t namer cross synth span type_ =
                             in
                             { gates =
                                 Array.pushFirst
-                                    (gate (prefix ++ "_new") ("makes " ++ k.name.name) (prefix ++ "_new") (crossed fields) (cross type_) False Nothing)
+                                    (gate (Maker { ctor = Just k.name.name }) (prefix ++ "_new") ("makes " ++ k.name.name) (prefix ++ "_new") (crossed fields) type_ False Nothing)
                                     (Array.map .gate readers)
                             , bindings = Array.pushFirst maker (Array.map .binding readers)
                             }
@@ -998,7 +1008,7 @@ lookInside t namer cross synth span type_ =
                     in
                     { gates =
                         Array.pushFirst
-                            (gate tagOf "which constructor it is, one of the tags above" tagOf [ { name = "v", cross = cross type_ } ] (CrossScalar { c = "int32_t", shape = I4 }) True Nothing)
+                            (gate TagOf tagOf "which constructor it is, one of the tags above" tagOf [ { name = "v", cross = cross type_, type_ = type_ } ] intType True Nothing)
                             (Array.mapAndFlatten .gates made)
                     , bindings = Array.pushFirst tagBinding (Array.mapAndFlatten .bindings made)
                     , tags = Just { spelled = spelled, ctors = Array.map (\k -> { name = k.name.name, tag = k.tag }) d.ctors }

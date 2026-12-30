@@ -1,4 +1,4 @@
-module Geng.Jvm.Methods exposing (Method, check, read)
+module Geng.Jvm.Methods exposing (Method, Wanted, check, read, wanted)
 
 {-| What a compiled class says it has, and a program's `java` rows held to it
 (`docs/m6-jvm.md` §JV21, Dnene260). The JVM finds a method by its exact
@@ -6,7 +6,7 @@ descriptor, so one that takes a `long` where a row gives an `int` compiles
 beside a caller, which `javac` would widen for, and is not found when the
 program runs.
 
-@docs Method, read, check
+@docs Method, read, Wanted, wanted, check
 
 -}
 
@@ -147,17 +147,27 @@ attributes bytes count at =
             attributes bytes (count - 1) (at + 6 + size)
 
 
-{-| Each row whose method is not in the classes given, as lines that say what it
-wants, in Java's words, and what is there. The runtime's own rows are not
-looked for. -}
-check : Array Extern.Row -> Array Jar.Entry -> Array (Array String)
+{-| The method a row calls, and the row's extern. -}
+type alias Wanted =
+    { owner : String, method : String, desc : String, label : String }
+
+
+{-| What a program's rows want. The runtime's own rows are not looked for. -}
+wanted : Array Extern.Row -> Array Wanted
+wanted rows =
+    Array.keepIf (\row -> not (Extern.isRuntime row)) rows
+        |> Array.map (\row -> { owner = row.owner, method = row.method, desc = Extern.descriptor row, label = row.label })
+
+
+{-| Each whose method is not in the classes given, as lines that say what it
+wants, in Java's words, and what is there. -}
+check : Array Wanted -> Array Jar.Entry -> Array (Array String)
 check rows classes =
     let
         known =
             Array.foldl (\file acc -> Dict.set file.name file.data acc) Dict.empty classes
     in
     Array.sortBy .label rows
-        |> Array.keepIf (\row -> not (Extern.isRuntime row))
         |> Array.mapAndKeepJust
             (\row ->
                 let
@@ -165,14 +175,14 @@ check rows classes =
                         String.replace "/" "." row.owner ++ "." ++ row.method
 
                     wants =
-                        [ row.label ++ " calls", "    public static " ++ signature named (Extern.descriptor row) ]
+                        [ row.label ++ " calls", "    public static " ++ signature named row.desc ]
                 in
                 when Dict.get (row.owner ++ ".class") known |> Maybe.andThen read is
                     Nothing ->
                         Just (wants ++ [ "and no package of this build has src/Ext/" ++ row.owner ++ ".java" ])
 
                     Just methods ->
-                        if Array.any (\m -> m.name == row.method && m.desc == Extern.descriptor row) methods then
+                        if Array.any (\m -> m.name == row.method && m.desc == row.desc) methods then
                             Nothing
 
                         else

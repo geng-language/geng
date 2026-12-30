@@ -1033,7 +1033,7 @@ OTP 28.5.0.6, `m2-beam.md` §BM27 and `m4-terminal.md` Dgmk117, and `erl`, `erlc
 ## The JVM backend: `jvm.py`
 
 `./harness/jvm.py` holds `internal/jvm-backend` (`docs/m6-jvm.md` §JV11 to
-§JV21), six ways at once:
+§JV28), eight ways at once:
 
 - **The accept corpus**, on `run.py`'s target `geng-jvm`: each case built
   by `geng make`, and Java 21, which verifies every class (§JV21). A case that
@@ -1048,6 +1048,11 @@ OTP 28.5.0.6, `m2-beam.md` §BM27 and `m4-terminal.md` Dgmk117, and `erl`, `erlc
   every refusal, by words of it.
 - **`core`'s `java` rows** against `geng/Core`'s methods, one for one, since no
   `javac` sees both (§JV20).
+- **A library** (§JV28): `jvm-library/`, with every kind of value, a package with
+  Java of its own and a shell of its own, called by the `Host.java` beside it.
+- **The corpus's pure cases as libraries**, wrapped as `embed.py` wraps them, each
+  in a Java package of its own, all in one class loader of one Java program
+  (`jvm-runtime/Libraries.java`), which calls each from four threads.
 
 Every JAR then goes through Android's D8 at API 26, from Google's Maven
 repository, fetched once and held to its SHA-256. `-f` runs what matches, `-j` is

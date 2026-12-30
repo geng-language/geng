@@ -583,6 +583,74 @@ appDecoder inherited =
         |> Decode.andMap sourcesTableDecoder
         |> Decode.andThen nativeOnNative
         |> Decode.andThen nurseryOnNative
+        |> Decode.andThen javaOnJvm
+
+
+{-| A library for the JVM's `java-package` and `java-libraries` (geng-lang
+`m6-jvm.md` Dnene276), which are not in [AppOutline](#AppOutline) for the reason
+`nursery-mib` is not: the compiler reads them itself. A library has to name its
+package, since two that did not would be two of one name in a Java program; and
+nothing else has a use for either.
+-}
+javaOnJvm : AppOutline -> Decoder AppOutline
+javaOnJvm app =
+    Decode.map2 (\package libraries -> { package = package, libraries = libraries })
+        (Decode.field "application" (Decode.optionalField "java-package" Decode.string))
+        (Decode.field "application" (Decode.optionalField "java-libraries" (Decode.array Decode.string)))
+        |> Decode.andThen
+            (\java ->
+                if app.target == "jvm" && app.runtime == Runtime.Host then
+                    when java.package is
+                        Just name ->
+                            if isJavaPackage name then
+                                Decode.succeed app
+
+                            else
+                                Decode.fail
+                                    ("java-package \""
+                                        ++ name
+                                        ++ "\" is not a package's name: it is words with dots between, each a small letter and then small letters, digits and underscores, and none a word of Java's own, such as \"org.example.shapes\""
+                                    )
+
+                        Nothing ->
+                            Decode.fail "at application: a library for the jvm target has to say java-package, the Java package its classes are in, such as java-package = \"org.example.shapes\""
+
+                else if java.package /= Nothing || java.libraries /= Nothing then
+                    Decode.fail
+                        ("java-package and java-libraries are for a library that Java calls, whose runtime is \"host\" and target \"jvm\", and this application's are \""
+                            ++ Runtime.toString app.runtime
+                            ++ "\" and \""
+                            ++ app.target
+                            ++ "\""
+                        )
+
+                else
+                    Decode.succeed app
+            )
+
+
+{-| Java reserves `java` for its own classes, and `geng` is the runtime's
+before it is moved. -}
+isJavaPackage : String -> Bool
+isJavaPackage name =
+    let
+        words =
+            String.split "." name
+
+        word text =
+            when String.popFirst text is
+                Just { first, rest } ->
+                    first >= 'a' && first <= 'z' && String.all (\c -> (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_') rest && not (Array.member text javaWords)
+
+                Nothing ->
+                    False
+    in
+    Array.all word words && not (Array.member (Array.first words) [ Just "java", Just "geng" ])
+
+
+javaWords : Array String
+javaWords =
+    [ "abstract", "assert", "boolean", "break", "byte", "case", "catch", "char", "class", "const", "continue", "default", "do", "double", "else", "enum", "extends", "false", "final", "finally", "float", "for", "goto", "if", "implements", "import", "instanceof", "int", "interface", "long", "native", "new", "null", "package", "private", "protected", "public", "return", "short", "static", "strictfp", "super", "switch", "synchronized", "this", "throw", "throws", "transient", "true", "try", "void", "volatile", "while" ]
 
 
 {-| An application's `nursery-mib` (Dnene198) is read by the compiler from the
@@ -795,7 +863,7 @@ applicationTableDecoder inherited =
             , allowNewer = Maybe.withDefault [] allowNewer
             }
         )
-        |> Decode.andMap (onlyKeys [ "geng", "runtime", "target", "source-directories", "erlang-libraries", "name", "version", "supervisor", "allow-newer" ])
+        |> Decode.andMap (onlyKeys [ "geng", "runtime", "target", "source-directories", "erlang-libraries", "name", "version", "supervisor", "allow-newer", "java-package", "java-libraries" ])
         |> Decode.andMap (gengField inherited)
         |> Decode.andMap (Decode.field "runtime" runtimeDecoder)
         |> Decode.andMap (Decode.optionalField "target" (Decode.string |> Decode.andThen oneTarget))
@@ -963,7 +1031,7 @@ runtimesFor target =
             [ Runtime.Any, Runtime.Os, Runtime.Linux, Runtime.Darwin, Runtime.Windows, Runtime.Host ]
 
         "jvm" ->
-            [ Runtime.Any, Runtime.Jvm, Runtime.Jdk, Runtime.Android ]
+            [ Runtime.Any, Runtime.Jvm, Runtime.Jdk, Runtime.Android, Runtime.Host ]
 
         _ ->
             [ Runtime.Any, Runtime.Browser, Runtime.Node ]

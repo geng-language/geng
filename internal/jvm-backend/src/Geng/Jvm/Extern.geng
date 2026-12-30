@@ -1,11 +1,11 @@
-module Geng.Jvm.Extern exposing (Cross, Outcome(..), Row, descriptor, isRuntime, rows)
+module Geng.Jvm.Extern exposing (Cross, Outcome(..), Row, crossBy, descriptor, giver, isRuntime, rows)
 
 {-| A program's `java` rows: the class and method of each, and how each value
 crosses (`docs/m6-jvm.md` §JV20, Dnene258). What crosses is what D192 lets
 cross to JavaScript, which the front has held every row to. `core`'s own rows
 are the runtime's class `geng.Core`, and take its values as they are.
 
-@docs Cross, Outcome, Row, isRuntime, descriptor, rows
+@docs Cross, Outcome, Row, isRuntime, descriptor, giver, rows, crossBy
 
 -}
 
@@ -56,6 +56,12 @@ descriptor row =
                 Tasks _ ->
                     "Lgeng/Task;"
            )
+
+
+{-| Who a crash says gave a value that is not of the row's type. -}
+giver : Row -> String
+giver row =
+    "extern " ++ row.label ++ ": the implementation"
 
 
 {-| Each row by its extern's global name, which is what `Low` calls it. -}
@@ -113,19 +119,40 @@ outcome type_ =
 
 cross : Core.Type -> Cross
 cross type_ =
+    crossBy (\_ -> Nothing) type_
+
+
+{-| How a type crosses, where some types have a way of their own: a library's,
+which are classes (`docs/m6-jvm.md` §JV28). -}
+crossBy : (Core.Type -> Maybe Cross) -> Core.Type -> Cross
+crossBy own type_ =
+    when own type_ is
+        Just its ->
+            its
+
+        Nothing ->
+            crossed own type_
+
+
+crossed : (Core.Type -> Maybe Cross) -> Core.Type -> Cross
+crossed own type_ =
+    let
+        inner =
+            crossBy own
+    in
     when type_ is
         Core.TForall f ->
-            cross f.body
+            inner f.body
 
         Core.TFun f ->
-            { code = "(" ++ String.join "" (Array.map (\a -> (cross a).code) f.args) ++ ")" ++ (cross f.result).code, desc = "Lgeng/Fn;" }
+            { code = "(" ++ String.join "" (Array.map (\a -> (inner a).code) f.args) ++ ")" ++ (inner f.result).code, desc = "Lgeng/Fn;" }
 
         Core.TRecord _ ->
             { code = "_", desc = "V" }
 
         Core.TCon c ->
             if c.name.home.package == "core" then
-                named c.name.name c.args
+                named c.name.name (Array.map inner c.args)
 
             else
                 opaque
@@ -145,9 +172,9 @@ object =
     "Ljava/lang/Object;"
 
 
-named : String -> Array Core.Type -> Cross
-named name args =
-    when { name = name, args = Array.map cross args } is
+named : String -> Array Cross -> Cross
+named name crossings =
+    when { name = name, args = crossings } is
         { name = "Int8" } ->
             { code = "a", desc = "I" }
 

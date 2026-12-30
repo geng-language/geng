@@ -164,7 +164,7 @@ observable output. Thirty gates, and three more before a release, each with its 
 | `suites` | the ported packages' own suites and puritty's `vt`, on node and where they run on the BEAM and natively, their counts and give-ups (D356) |
 | `beam` | the BEAM runtime, linker, prims, `-file` rows and `dialyzer` |
 | `embed` | every pure case as a host library, from C and Go |
-| `jvm` | the accept corpus on Java 21, the JVM runtime, `geng make` with and without a JDK, and every JAR through Android's D8 |
+| `jvm` | the accept corpus on Java 21, its pure cases as libraries in one Java program, the JVM runtime, `geng make` with and without a JDK, and every JAR through Android's D8 |
 | `scaling` | how instructions and bytes grow over three sizes (D726) |
 | `simulation` | `harness/simulation/check.sh`: seeds, faults, `geng simulate`'s search and replay, `geng make` itself with `erlc`, `escript` and `clang` recorded |
 | `stage0` | the compiler built cold from the pinned release, stage 0, natively and for node, and stage 3 is stage 2 byte for byte |

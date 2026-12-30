@@ -153,7 +153,8 @@ lower how linked =
     in
     { funs =
         bounce groups funs
-            ++ (if how.library then
+            -- The JVM's are classes (`m6-jvm.md` §JV28).
+            ++ (if how.library && how.language == Core.ExternC then
                     Array.map hostFnMaker (Array.mapAndKeepJust .hostFn library.types)
 
                 else

@@ -7,7 +7,10 @@ package geng;
  *
  * A type is a code, which geng/Jvm/Extern writes: a letter for a scalar, a String (s), Bytes (y), {} (_),
  * a Handle (h), a value at a type variable (v) or Never (x); "[" and an element's; "~" and a Source's; and a
- * function's arguments in parentheses, then its result's.
+ * function's arguments in parentheses, then its result's. A library's has two more (JV28): g, a BigInt, and L, a
+ * number and a semicolon, a type with a class of its own, which geng.Crossed knows by the number.
+ *
+ * Who gave a wrong value is said by whoever calls these: "extern M.f: the implementation", or "M.f: the caller".
  */
 public final class Cross {
   private Cross() {}
@@ -35,6 +38,7 @@ public final class Cross {
       case 'y': return outBytes(it);
       case '[': return array(it, code.substring(1), where);
       case '(': return new Function((Fn) it, code, where);
+      case 'L': return Crossed.wrap(number(code), it);
       case '~': return code.equals("~v") ? it : new Into((Task.Source) it, code.substring(1), where);
       default: return it;
     }
@@ -48,9 +52,11 @@ public final class Cross {
         for (int k = 0; k < n; k++) all[k] = outBool(Arr.getI4(it, k));
         return all;
       }
-      case 's': case 'y': case '[': {
+      case 's': case 'y': case '[': case 'g': case 'L': {
         Object[] all = (Object[]) java.lang.reflect.Array.newInstance(classOf(element), n);
-        for (int k = 0; k < n; k++) all[k] = out(Arr.getP(it, k), element, where);
+        Object from = Arr.of(it);
+        // An enum's are its tags, in an int[].
+        for (int k = 0; k < n; k++) all[k] = out(from instanceof int[] ? (Object) ((int[]) from)[k] : ((Object[]) from)[k], element, where);
         return all;
       }
       default: return Arr.of(it);
@@ -68,6 +74,8 @@ public final class Cross {
       case 'z': return boolean.class;
       case 's': return String.class;
       case 'y': return byte[].class;
+      case 'g': return java.math.BigInteger.class;
+      case 'L': return Crossed.type(number(code));
       case '[': return java.lang.reflect.Array.newInstance(classOf(code.substring(1)), 0).getClass();
       default: return Object.class;
     }
@@ -77,7 +85,7 @@ public final class Cross {
 
   private static Crash wrong(Object it, String type, String where) {
     String shown = it == null ? "null" : it instanceof String ? "\"" + it + "\"" : it instanceof Number || it instanceof Boolean ? it + " (" + the(it) + ")" : the(it);
-    return new Crash("Error: extern " + where + ": the implementation gave " + shown + " where the type says " + type);
+    return new Crash("Error: " + where + " gave " + shown + " where the type says " + type);
   }
   private static String the(Object it) {
     String name = it.getClass().getSimpleName();
@@ -99,7 +107,7 @@ public final class Cross {
     for (int k = 0; k < s.length(); k++) {
       char c = s.charAt(k);
       if (!Character.isSurrogate(c)) continue;
-      if (Character.isLowSurrogate(c) || k + 1 == s.length() || !Character.isLowSurrogate(s.charAt(k + 1))) throw new Crash("Error: extern " + where + ": the implementation gave a String with a lone surrogate, at " + k + ", and Geng's have none");
+      if (Character.isLowSurrogate(c) || k + 1 == s.length() || !Character.isLowSurrogate(s.charAt(k + 1))) throw new Crash("Error: " + where + " gave a String with a lone surrogate, at " + k + ", and Geng's have none");
       k++;
     }
     return s;
@@ -124,6 +132,8 @@ public final class Cross {
       case '[': return elements(it, code.substring(1), where);
       case '_': return Task.UNIT;
       case 'x': throw wrong(it, "Never, so the implementation may not fail", where);
+      case 'g': if (it instanceof java.math.BigInteger) return it; throw wrong(it, "BigInt, which takes a BigInteger", where);
+      case 'L': return own(it, number(code), where);
       default: return it;
     }
   }
@@ -141,13 +151,39 @@ public final class Cross {
         for (int k = 0; k < all.length; k++) all[k] = inBool(from[k]);
         return all;
       }
-      case 's': case 'y': case '[': {
+      case 's': case 'y': case '[': case 'g': {
         Object[] from = (Object[]) it, all = new Object[from.length];
         for (int k = 0; k < all.length; k++) all[k] = in(from[k], element, where);
         return all;
       }
+      case 'L': {
+        Object[] from = (Object[]) it, all = new Object[from.length];
+        for (int k = 0; k < all.length; k++) all[k] = in(from[k], element, where);
+        if (!Enum.class.isAssignableFrom(of)) return all;
+        int[] tags = new int[all.length];
+        for (int k = 0; k < all.length; k++) tags[k] = (Integer) all[k];
+        return tags;
+      }
       default: return it;
     }
+  }
+
+  /** A library's own type: an enum's tag, the value its class holds, or a function of Java's made one of Geng's. */
+  private static Object own(Object it, int n, String where) {
+    Class<?> type = Crossed.type(n);
+    if (!type.isInstance(it)) throw wrong(it, type.getSimpleName(), where);
+    return it instanceof Value ? ((Value) it).it : it instanceof Enum ? (Object) ((Enum<?>) it).ordinal() : Crossed.function(n, it);
+  }
+  private static int number(String code) { return Integer.parseInt(code.substring(1, code.length() - 1)); }
+
+  /** An array a host has too, copied, since a host may write to its own. */
+  public static Object copy(Object it) {
+    if (it == null || !it.getClass().isArray()) return it;
+    int n = java.lang.reflect.Array.getLength(it);
+    Object all = java.lang.reflect.Array.newInstance(it.getClass().getComponentType(), n);
+    System.arraycopy(it, 0, all, 0, n);
+    if (all instanceof Object[]) for (Object[] a = (Object[]) all; n-- > 0;) a[n] = copy(a[n]);
+    return all;
   }
 
   /** A row's task: its value and its error held to their types as they come. */
@@ -171,7 +207,7 @@ public final class Cross {
       result = all[all.length - 1];
     }
     @Override public Object applyBoxed(Object[] given) {
-      if (given.length != args.length) throw new Crash("Error: extern " + where + ": the implementation called a function of " + args.length + " with " + given.length);
+      if (given.length != args.length) throw new Crash("Error: " + where + " called a function of " + args.length + " with " + given.length);
       Object[] all = new Object[args.length];
       for (int k = 0; k < all.length; k++) all[k] = in(given[k], args[k], where);
       return out(Fn.apply(it, all), result, where);
@@ -186,6 +222,7 @@ public final class Cross {
       if (code.charAt(at) == ')') { at++; continue; }
       int from = at;
       while (code.charAt(at) == '[' || code.charAt(at) == '~') at++;
+      if (code.charAt(at) == 'L') at = code.indexOf(';', at);
       all.add(code.substring(from, ++at));
     }
     return all.toArray(new String[0]);

@@ -30,16 +30,28 @@ u32 n =
     Encode.unsignedInt32 Bytes.LE (UInt32.fromInt n)
 
 
-{-| A JAR run by `java -jar`, whose main class is the one named. A ZIP file
+{-| A JAR run by `java -jar`, whose main class is the one named, or a library's,
+which has none. A ZIP file
 counts its entries in 16 bits, so one of more is refused.
 The caller brings `gzip`, `Compression.gzip`: stage 0 has no `compression` for a
 package to import (`m4-self-host.md` §SH84). -}
-write : { main : String, gzip : Bytes -> Bytes } -> Array Entry -> Result String Bytes
+write : { main : Maybe String, gzip : Bytes -> Bytes } -> Array Entry -> Result String Bytes
 write options files =
     let
         manifest =
             { name = "META-INF/MANIFEST.MF"
-            , data = Bytes.fromString ("Manifest-Version: 1.0\nMain-Class: " ++ options.main ++ "\n\n")
+            , data =
+                Bytes.fromString
+                    ("Manifest-Version: 1.0\n"
+                        ++ (when options.main is
+                                Just main ->
+                                    "Main-Class: " ++ main ++ "\n"
+
+                                Nothing ->
+                                    ""
+                           )
+                        ++ "\n"
+                    )
             }
 
         entries =

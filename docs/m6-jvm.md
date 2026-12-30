@@ -1190,8 +1190,7 @@ and §JV23's `tryLock`, `owner`, `handleMetadata` and `executable`.
 
 ## JV27 · Step 6 surveyed: a library for a Java host
 
-*Status: designed 2026-12-30, and 2 and 4 agreed by Gilbert the same day. Nothing is
-built.* `ghidra-geng` is the first user (Dnene259): Ghidra finds a Java class ending in `Analyzer`, and that class, a
+*Status: designed 2026-12-30, and 2 and 4 agreed by Gilbert the same day. Built: §JV28.* `ghidra-geng` is the first user (Dnene259): Ghidra finds a Java class ending in `Analyzer`, and that class, a
 shell of a page (Dnene245), calls Geng for the work.
 
 ### What was measured
@@ -1256,3 +1255,117 @@ Sources: [Ghidra 12.2](https://github.com/NationalSecurityAgency/ghidra/releases
 [Android developer verification](https://developer.android.com/developer-verification/guides),
 [the Compose compiler](https://developer.android.com/jetpack/androidx/releases/compose-compiler),
 [AOSP's `Thread.java`](https://android.googlesource.com/platform/libcore/+/refs/heads/android16-release/ojluni/src/main/java/java/lang/Thread.java).
+
+## JV28 · A library for a Java host, built
+
+*Status: built 2026-12-30, all of §JV27's design, and `ghidra-geng`'s first
+analyzer with it.*
+
+An application with `runtime = "host"`, `target = "jvm"` and a `java-package` is a
+JAR that a Java program puts on its class path. `docs/user/java.md` is how to use one.
+
+### What Java sees
+
+`Low` had it all already for C (`m3-embed.md` §EM17, §EM18): the exports, a maker and a
+reader for each type that crosses, and names for the types. A gate says now which
+of those it is and its Geng types, and `Geng.Jvm.Library` writes a class where
+`Print` writes C.
+
+| Geng | Java |
+|---|---|
+| the module `Library` | `final class Library`, a static method for each value |
+| `Int`, `Float`, `String`, `Bytes`, `Bool`, `Array Int`, … | as a `java` row has them (Dnene258); `BigInt` is a `BigInteger` |
+| a record `Point` | `final class Point`: `new Point(3, 4)`, `p.x()` |
+| `type Shape = Circle … \| Rect …` | `sealed class Shape`, with `Shape.Circle` and `Shape.Rect` inside it |
+| a type with one constructor | that constructor, as a record is |
+| a type whose constructors hold nothing | an `enum` |
+| `Maybe Int` | `Maybe_Int`, with `Just` and `Nothing` |
+| `Int -> Int` | an interface `Fn1_Int_Int` with one method, `call`, so a lambda is one |
+| a type its module keeps closed, a `Dict` | a class with nothing on it, to hold and hand back |
+
+- **Dnene278: a value is held and not copied.** A class of the library's has the Geng
+  value inside, and an accessor reads one field, so a tree of any size crosses for the
+  price of one object. An **array is copied both ways**: Java may write to its
+  own, and to one it was given, and neither is to change a Geng value. (A `java`
+  row's still are not, as Dnene258 has it: a package's author is told.) Two values
+  that are equal in Geng are two objects to Java, whose `equals` is not Geng's `==`.
+- **Dnene279: a custom type is a sealed class and not a tag.** Java 21's `switch` over
+  one is held to every constructor by `javac`, which is Geng's own rule. C's `Shape_tag`
+  is not there. A constructor with the type's own name is given an underscore
+  when there are others, since a class may not have the name of the one it is in, and
+  so is a method that is one of Java's words or every object's (`new_`, `hashCode_`).
+- Two types of one name in the package, the module's own included, are refused, and
+  two methods. A module `Shape` that exposes a type `Shape` is the usual way to meet it.
+
+### How a call runs
+
+- An export crosses its arguments where it is called, so a wrong one, `null` most
+  often, is refused with the caller's own trace. Then `Host.apply` runs it on a
+  thread of Geng's (Dnene277): a daemon's, with the stack a program has, kept ten
+  seconds. A function of the host's that calls the library again is on such a thread
+  already and stays on it. Making a value and reading a field compute nothing
+  and run where they are.
+- `GengException` is what a crash is, thrown anew where the host waits, with Geng's
+  as its cause; an exhausted stack or heap is one too. **Whatever a host's own function
+  threw goes back to the host as it was.** An interrupt while the host waits is
+  still set when the call returns, and does not end it.
+- Top-level values are read by several threads now, so the flag that says one is made
+  is volatile (§JV27). Two threads may both make one; they are equal.
+
+### Where the classes go
+
+`Geng.Jvm.Move` rewrites each class file's constants: the program's, the runtime's and
+the packages' own Java, which goes under `org.example.lib.geng` with the rest. No code is
+rewritten, and a class's name in a string is not, so a package that looks its own class
+up by text would not find it.
+
+**Dnene280: a library's own `src/Ext` is compiled last, against the finished library.** It
+is the shell a host loads by name, and it names `org.example.lib.Library`. So the
+runtime's classes are `org.example.lib.geng` to it, not `geng`, and the `java`
+rows of the library's own modules, which may name classes there, are held to them
+after that compile. `java-libraries` in the manifest is what else it is compiled
+against: JARs, or directories of JARs, by the project's directory. They are not
+put in the JAR, since a host has its own. The compiler lists a directory's JARs itself,
+since `javac` takes no `lib/*` in an argument file: Ghidra's were the first
+to be named, and were not found.
+
+`java-package` and `java-libraries` are read by the compiler from the manifest and are not
+in `Compiler.Outline`'s `AppOutline`, as `nursery-mib` is not (Dgmk103).
+
+**A package that says `runtime = "host"` now claims both targets**, as `any` claims
+all, so one whose rows are only C is refused until it says `target = ["native"]`
+or marks its exports (Dnene263). The harness's C++ package was the one here.
+
+### Measured
+
+On JDK 21, nene, by a warm program:
+
+| | |
+|---|---|
+| a call | 3.1 µs, which is the handing over |
+| a record made | 17 ns |
+| a field read | 1.3 ns |
+| 1,048,576 `Int`s handed over, copied, and summed | 0.4 ms |
+| a call from Geng to a Java lambda | 1.8 ns |
+| the fixture's JAR | 131 KB |
+
+### The check
+
+The `jvm` gate builds `harness/jvm-library/`, with every kind of value, a package with
+Java of its own and a shell, and a Java program beside it calls all of it under
+`-Xverify:all`, 2,000 calls from 16 threads among them, and holds each refusal
+to its words. Then the corpus's pure cases, 214 of them, are each built as a library and
+**all loaded into one Java program by one class loader**, which is what Jenkins and Ghidra
+do with plugins, and each is called from four threads. The library's shell implements an
+interface from a JAR the gate makes in a directory, as a plugin does. Both failed when
+they were given a wrong answer to want or a directory with nothing in it.
+
+### In Ghidra
+
+`ghidra-geng`'s analyzer is a Geng module that reads the C backend's symbols and a Java
+shell of about 100 lines. Ghidra 12.2 found it, and ran it with no window on puritty: all 12,463
+names and 5,164 strings were as the binary's own symbols have them, in 1.0 s of
+Ghidra's 2 minutes. One call hands over every name, as an `Array String`.
+
+Not done: Java's generics for `Maybe` and arrays of one type parameter (each use is a
+class of its own, as in C); `equals`; a `Task` in an export (D620).

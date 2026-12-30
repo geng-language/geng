@@ -652,6 +652,9 @@ levels. Two limits remain:
 
 ## A library for other programs
 
+With `target = "jvm"` and a `java-package`, `runtime = "host"` is a JAR whose
+classes a Java program calls. The rest of this section is of the native one.
+
 A build with `runtime = "host"` and no `main` is a shared library and a
 header that C, Go or Python load. What its users must know:
 

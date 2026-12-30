@@ -24,6 +24,7 @@ module Geng.C.Low exposing
     , Local
     , Namer
     , Param
+    , Part(..)
     , Path
     , Program
     , RowRecords
@@ -523,7 +524,7 @@ which a build refuses.
 type alias Library =
     { exports : Array Gate
     , types : Array Inside
-    , enums : Array { spelled : String, ctors : Array { name : String, tag : Int } }
+    , enums : Array { spelled : String, type_ : Core.Type, ctors : Array { name : String, tag : Int } }
     , clashes : Array String
     }
 
@@ -535,6 +536,7 @@ type whose module keeps its constructors to itself.
 -}
 type alias Inside =
     { shown : String
+    , type_ : Core.Type
     , spelled : String
     , tags : Array { name : String, tag : Int }
     , hostFn : Maybe HostFn
@@ -549,18 +551,33 @@ function does, or a constant's slot (`caf`, taking nothing). `doc` says what it
 is, for the header. `reads` is D633: it allocates nothing, so it runs from
 inside a host function. `guard`, on a constructor's field reader, is the C
 function answering the value's tag and the tag it must answer, or the call is
-`GENG_TYPE_ERROR`.
+`GENG_TYPE_ERROR`. `part` and the types are for a host that has classes, as the
+JVM's has (`m6-jvm.md` §JV28), where C has only a name.
 -}
 type alias Gate =
     { name : String
+    , part : Part
     , doc : String
     , call : String
     , caf : Bool
-    , params : Array { name : String, cross : Cross }
+    , params : Array { name : String, cross : Cross, type_ : Core.Type }
     , result : Cross
+    , answers : Core.Type
     , reads : Bool
     , guard : Maybe { tagOf : String, tag : Int }
     }
+
+
+{-| Which of a library's functions a gate is: an export, what makes a value of a
+type or reads a field of one, by the constructor where the type has them, which
+constructor a value is, or what calls a function.
+-}
+type Part
+    = Export
+    | Maker { ctor : Maybe String }
+    | Reader { ctor : Maybe String, field : String }
+    | TagOf
+    | Caller
 
 
 {-| A function type that crosses, which a host makes from a C function and a

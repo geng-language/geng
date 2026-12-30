@@ -6,6 +6,7 @@ module Geng.Jvm.ClassFile exposing
     , Ins(..)
     , Kind(..)
     , Method
+    , Nested
     , Type(..)
     , encode
     )
@@ -18,7 +19,7 @@ label is, and writes the bytes. Every class is version 65, Java 21 (Dnene247),
 so every label carries the [`Frame`](#Frame) the verifier is to find there: the
 types of the locals and of the operand stack.
 
-@docs Class, Field, Method, Code, Ins, Kind, Type, Frame, encode
+@docs Class, Nested, Field, Method, Code, Ins, Kind, Type, Frame, encode
 
 -}
 
@@ -33,6 +34,9 @@ import UInt16
 import UInt8
 
 
+{-| `signature` is its supertypes with their type arguments, where any has one;
+`permitted` are the only classes that may extend it, when it is sealed; and
+`nested` every class inside another that it is, holds or names, for `javac`. -}
 type alias Class =
     { name : String
     , super : String
@@ -41,7 +45,15 @@ type alias Class =
     , source : Maybe String
     , fields : Array Field
     , methods : Array Method
+    , signature : Maybe String
+    , permitted : Array String
+    , nested : Array Nested
     }
+
+
+{-| A class inside another: `outer.name`, whose own name is `outer$name`. -}
+type alias Nested =
+    { outer : String, name : String, access : Int }
 
 
 type alias Field =
@@ -49,7 +61,7 @@ type alias Field =
 
 
 type alias Method =
-    { access : Int, name : String, desc : String, code : Code }
+    { access : Int, name : String, desc : String, code : Maybe Code }
 
 
 type alias Code =
@@ -74,6 +86,8 @@ type Kind
     = Static
     | Virtual
     | Special
+    -- | An interface's method, on an object.
+    | Interface
 
 
 type Ins
@@ -92,6 +106,7 @@ type Ins
     | PushFloat Float32
     | PushDouble Float
     | PushString String
+    | PushClass String
     | Place { label : Int, frame : Frame }
     | Line Int
 
@@ -316,21 +331,29 @@ lay ins laid =
 
         Invoke i ->
             let
-                ref =
-                    member 10 i.owner i.name i.desc laid.pool
-
-                op =
-                    when i.kind is
-                        Static ->
-                            184
-
-                        Virtual ->
-                            182
-
-                        Special ->
-                            183
+                simple op =
+                    let
+                        ref =
+                            member 10 i.owner i.name i.desc laid.pool
+                    in
+                    known 3 (Encode.sequence [ u1 op, u2 ref.at ]) { laid | pool = ref.pool }
             in
-            known 3 (Encode.sequence [ u1 op, u2 ref.at ]) { laid | pool = ref.pool }
+            when i.kind is
+                Static ->
+                    simple 184
+
+                Virtual ->
+                    simple 182
+
+                Special ->
+                    simple 183
+
+                Interface ->
+                    let
+                        ref =
+                            member 11 i.owner i.name i.desc laid.pool
+                    in
+                    known 5 (Encode.sequence [ u1 185, u2 ref.at, u1 (1 + argumentWords i.desc), u1 0 ]) { laid | pool = ref.pool }
 
         PushInt n ->
             if n >= -1 && n <= 5 then
@@ -358,6 +381,9 @@ lay ins laid =
         PushString s ->
             constant (named 8 s laid.pool) laid
 
+        PushClass name ->
+            constant (named 7 name laid.pool) laid
+
         Place p ->
             { laid
                 | labels = Dict.set p.label laid.pc laid.labels
@@ -378,6 +404,64 @@ lay ins laid =
 
         Line row ->
             { laid | lines = Array.pushLast { at = laid.pc, row = row } laid.lines }
+
+
+{-| How many words a descriptor's arguments are on the stack. -}
+argumentWords : String -> Int
+argumentWords desc =
+    let
+        go letters words =
+            when Array.popFirst letters is
+                Just { first = ';', rest } ->
+                    go rest words
+
+                Just { first = ')' } ->
+                    words
+
+                Just { first = 'J', rest } ->
+                    go rest (words + 2)
+
+                Just { first = 'D', rest } ->
+                    go rest (words + 2)
+
+                Just { first = 'L', rest } ->
+                    go (pastName rest) (words + 1)
+
+                Just { first = '[', rest } ->
+                    go (pastArray rest) (words + 1)
+
+                Just { rest } ->
+                    go rest (words + 1)
+
+                Nothing ->
+                    words
+
+        pastName letters =
+            when Array.popFirst letters is
+                Just { first = ';', rest } ->
+                    rest
+
+                Just { rest } ->
+                    pastName rest
+
+                Nothing ->
+                    []
+
+        pastArray letters =
+            when Array.popFirst letters is
+                Just { first = '[', rest } ->
+                    pastArray rest
+
+                Just { first = 'L', rest } ->
+                    pastName rest
+
+                Just { rest } ->
+                    rest
+
+                Nothing ->
+                    []
+    in
+    go (String.toArray (String.dropFirst 1 desc)) 0
 
 
 floatKey : Float -> String
@@ -505,6 +589,27 @@ type alias Written =
 
 method : String -> Method -> Written -> Written
 method owner m acc =
+    when m.code is
+        Just code ->
+            coded owner m code acc
+
+        -- An interface's.
+        Nothing ->
+            let
+                name =
+                    utf8 m.name acc.pool
+
+                desc =
+                    utf8 m.desc name.pool
+            in
+            { acc
+                | pool = desc.pool
+                , encoders = Array.pushLast (Encode.sequence [ u2 m.access, u2 name.at, u2 desc.at, u2 0 ]) acc.encoders
+            }
+
+
+coded : String -> Method -> Code -> Written -> Written
+coded owner m body acc =
     let
         name =
             utf8 m.name acc.pool
@@ -513,7 +618,7 @@ method owner m acc =
             utf8 m.desc name.pool
 
         laid =
-            Array.foldl lay { pool = desc.pool, pc = 0, pieces = [], labels = Dict.empty, frames = [], lines = [] } m.code.ins
+            Array.foldl lay { pool = desc.pool, pc = 0, pieces = [], labels = Dict.empty, frames = [], lines = [] } body.ins
 
         code =
             Encode.encode (Encode.sequence (Array.map (settle laid.labels) laid.pieces))
@@ -547,8 +652,8 @@ method owner m acc =
             attribute "Code"
                 (Encode.encode
                     (Encode.sequence
-                        [ u2 m.code.maxStack
-                        , u2 m.code.maxLocals
+                        [ u2 body.maxStack
+                        , u2 body.maxLocals
                         , i4 laid.pc
                         , Encode.bytes code
                         , u2 0
@@ -575,6 +680,12 @@ method owner m acc =
                     []
                )
     }
+
+
+{-| One more attribute, or one more of an attribute's own list. -}
+with : { pool : Pool, encoder : Encoder } -> Sized -> Sized
+with one acc =
+    { pool = one.pool, encoders = Array.pushLast one.encoder acc.encoders }
 
 
 {-| The bytes of a class, how large each method's code is, and what about it a
@@ -632,6 +743,64 @@ encode c =
 
                 Nothing ->
                     { pool = methods.pool, encoders = [] }
+
+        signed =
+            when c.signature is
+                Just text ->
+                    let
+                        its =
+                            utf8 text source.pool
+                    in
+                    with (attribute "Signature" (Encode.encode (u2 its.at)) its.pool) source
+
+                Nothing ->
+                    source
+
+        sealed =
+            if Array.length c.permitted == 0 then
+                signed
+
+            else
+                let
+                    only =
+                        Array.foldl
+                            (\name acc ->
+                                let
+                                    its =
+                                        named 7 name acc.pool
+                                in
+                                with { pool = its.pool, encoder = u2 its.at } acc
+                            )
+                            { pool = signed.pool, encoders = [] }
+                            c.permitted
+                in
+                with (attribute "PermittedSubclasses" (Encode.encode (Encode.sequence [ u2 (Array.length c.permitted), Encode.sequence only.encoders ])) only.pool) signed
+
+        last =
+            if Array.length c.nested == 0 then
+                sealed
+
+            else
+                let
+                    inside =
+                        Array.foldl
+                            (\n acc ->
+                                let
+                                    inner =
+                                        named 7 (n.outer ++ "$" ++ n.name) acc.pool
+
+                                    outer =
+                                        named 7 n.outer inner.pool
+
+                                    simple =
+                                        utf8 n.name outer.pool
+                                in
+                                with { pool = simple.pool, encoder = Encode.sequence [ u2 inner.at, u2 outer.at, u2 simple.at, u2 n.access ] } acc
+                            )
+                            { pool = sealed.pool, encoders = [] }
+                            c.nested
+                in
+                with (attribute "InnerClasses" (Encode.encode (Encode.sequence [ u2 (Array.length c.nested), Encode.sequence inside.encoders ])) inside.pool) sealed
     in
     { bytes =
         Encode.encode
@@ -639,8 +808,8 @@ encode c =
                 [ i4 -889275714
                 , u2 0
                 , u2 65
-                , u2 source.pool.next
-                , Encode.sequence source.pool.entries
+                , u2 last.pool.next
+                , Encode.sequence last.pool.entries
                 , u2 c.access
                 , u2 this.at
                 , u2 super.at
@@ -650,13 +819,13 @@ encode c =
                 , Encode.sequence fields.encoders
                 , u2 (Array.length c.methods)
                 , Encode.sequence methods.encoders
-                , u2 (Array.length source.encoders)
-                , Encode.sequence source.encoders
+                , u2 (Array.length last.encoders)
+                , Encode.sequence last.encoders
                 ]
             )
     , sizes = methods.sizes
     , problems =
-        if source.pool.next > 65535 then
+        if last.pool.next > 65535 then
             Array.pushLast (c.name ++ " needs more constants than a class file holds") methods.problems
 
         else

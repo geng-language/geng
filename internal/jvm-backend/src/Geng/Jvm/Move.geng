@@ -1,0 +1,291 @@
+module Geng.Jvm.Move exposing (descriptor, move)
+
+{-| A library's classes under the package its manifest names (`docs/m6-jvm.md`
+§JV28, Dnene276), so that two libraries of Geng's in one Java program are two
+sets of classes. A class file names every class it uses in its constants, so
+those are what is rewritten and no code is.
+
+@docs move, descriptor
+
+-}
+
+import Bytes exposing (Bytes)
+import Bytes.Encode as Encode
+import Geng.Jvm.Jar as Jar
+import Set exposing (Set)
+import UInt16
+import UInt8
+
+
+{-| Every class given, moved, and every name of one in any of them. What a host
+sees, which is written as `geng/api`, goes to the package itself, and the rest
+under its `geng`.
+
+A class's name in a string of the program's is left as it is: it is text, and
+there is no telling that it is meant for `Class.forName`. -}
+move : String -> Array Jar.Entry -> Result String (Array Jar.Entry)
+move package files =
+    let
+        moved =
+            Array.foldl (\f acc -> Set.set (withoutEnding f.name) acc) Set.empty files
+
+        to =
+            placed package
+
+        renamed name =
+            if Set.member name moved then
+                Just (to name)
+
+            else
+                Nothing
+    in
+    Array.foldl
+        (\f acc ->
+            when acc is
+                Err _ ->
+                    acc
+
+                Ok done ->
+                    when rewrite renamed f.data is
+                        Just data ->
+                            Ok (Array.pushLast { name = to (withoutEnding f.name) ++ ".class", data = data } done)
+
+                        Nothing ->
+                            Err (f.name ++ " is not a class file")
+        )
+        (Ok [])
+        files
+
+
+{-| Where a class goes. -}
+placed : String -> String -> String
+placed package name =
+    let
+        root =
+            String.replace "." "/" package ++ "/"
+    in
+    if String.startsWith "geng/api/" name then
+        root ++ String.dropFirst 9 name
+
+    else if String.startsWith "geng/" name then
+        root ++ name
+
+    else
+        root ++ "geng/" ++ name
+
+
+{-| A method's descriptor with the runtime's classes moved, which is what the
+library's own Java, compiled against them there, has. -}
+descriptor : String -> String -> String
+descriptor package desc =
+    typed
+        (\name ->
+            if String.startsWith "geng/" name then
+                Just (placed package name)
+
+            else
+                Nothing
+        )
+        desc
+
+
+withoutEnding : String -> String
+withoutEnding name =
+    if String.endsWith ".class" name then
+        String.dropLast 6 name
+
+    else
+        name
+
+
+byte : Bytes -> Int -> Int
+byte bytes at =
+    Bytes.get at bytes |> Maybe.map UInt8.toInt |> Maybe.withDefault 0
+
+
+u2 : Bytes -> Int -> Int
+u2 bytes at =
+    byte bytes at * 256 + byte bytes (at + 1)
+
+
+{-| A constant: its tag, and where it is. -}
+type alias Constant =
+    { tag : Int, at : Int, size : Int }
+
+
+rewrite : (String -> Maybe String) -> Bytes -> Maybe Bytes
+rewrite renamed bytes =
+    if u2 bytes 0 /= 0xCAFE || u2 bytes 2 /= 0xBABE then
+        Nothing
+
+    else
+        let
+            pool =
+                constants bytes (u2 bytes 8 - 1) 10 []
+
+            -- A string of the program's is its text's index, and that text is
+            -- left alone.
+            texts =
+                Array.foldl
+                    (\c acc ->
+                        if c.tag == 8 then
+                            Set.set (u2 bytes (c.at + 1)) acc
+
+                        else
+                            acc
+                    )
+                    Set.empty
+                    pool.found
+
+            parts =
+                Array.foldl
+                    (\c acc ->
+                        { index =
+                            acc.index
+                                + (if c.tag == 5 || c.tag == 6 then
+                                    2
+
+                                   else
+                                    1
+                                  )
+                        , out =
+                            if c.tag == 1 && not (Set.member acc.index texts) then
+                                Array.pushLast (text renamed bytes c) acc.out
+
+                            else
+                                Array.pushLast (Bytes.slice c.at (c.at + c.size) bytes) acc.out
+                        }
+                    )
+                    { index = 1, out = [ Bytes.slice 0 10 bytes ] }
+                    pool.found
+        in
+        Just (Bytes.flatten (Array.pushLast (Bytes.slice pool.end (Bytes.length bytes) bytes) parts.out))
+
+
+constants : Bytes -> Int -> Int -> Array Constant -> { found : Array Constant, end : Int }
+constants bytes left at found =
+    if left <= 0 || at >= Bytes.length bytes then
+        { found = found, end = at }
+
+    else
+        let
+            tag =
+                byte bytes at
+
+            size =
+                if tag == 1 then
+                    3 + u2 bytes (at + 1)
+
+                else if tag == 5 || tag == 6 then
+                    9
+
+                else if tag == 7 || tag == 8 || tag == 16 || tag == 19 || tag == 20 then
+                    3
+
+                else if tag == 15 then
+                    4
+
+                else
+                    5
+        in
+        constants bytes
+            (if tag == 5 || tag == 6 then
+                left - 2
+
+             else
+                left - 1
+            )
+            (at + size)
+            (Array.pushLast { tag = tag, at = at, size = size } found)
+
+
+{-| A text that may be a class's name, or a type with one in it. A class's name
+has a `/`, which no other name in a class file may hold. -}
+text : (String -> Maybe String) -> Bytes -> Constant -> Bytes
+text renamed bytes c =
+    let
+        whole =
+            Bytes.slice c.at (c.at + c.size) bytes
+    in
+    when Bytes.toString (Bytes.slice (c.at + 3) (c.at + c.size) bytes) is
+        Just was ->
+            if not (String.contains "/" was) then
+                whole
+
+            else
+                let
+                    now =
+                        when renamed was is
+                            Just name ->
+                                name
+
+                            Nothing ->
+                                typed renamed was
+
+                    data =
+                        Bytes.fromString now
+                in
+                if now == was then
+                    whole
+
+                else
+                    Bytes.flatten
+                        [ Encode.encode (Encode.sequence [ Encode.unsignedInt8 (UInt8.fromIntWrap 1), Encode.unsignedInt16 Bytes.BE (UInt16.fromIntWrap (Bytes.length data)) ])
+                        , data
+                        ]
+
+        -- Java's UTF-8 is not everyone's: no class of ours is named so.
+        Nothing ->
+            whole
+
+
+{-| A descriptor or a signature, with each class named in it renamed: a class is
+`L`, its name, and what ends it, where a type may begin. -}
+typed : (String -> Maybe String) -> String -> String
+typed renamed was =
+    let
+        -- The names in it are between an L and one of these.
+        ends char =
+            char == ';' || char == '<' || char == '.' || char == ':' || char == '>' || char == '(' || char == ')'
+
+        letters =
+            String.toArray was
+
+        go rest name out =
+            when Array.popFirst rest is
+                Nothing ->
+                    out ++ settled name
+
+                Just next ->
+                    if ends next.first then
+                        go next.rest "" (out ++ settled name ++ String.fromChar next.first)
+
+                    else
+                        go next.rest (String.pushLast next.first name) out
+
+        -- What is between two ends: the types of one letter that come before
+        -- a class's, and the class's.
+        settled part =
+            if not (String.contains "/" part) then
+                part
+
+            else
+                when String.firstIndexOf "L" part is
+                    Just _ ->
+                        named "" part
+
+                    Nothing ->
+                        part
+
+        named before part =
+            when String.popFirst part is
+                Just { first = 'L', rest } ->
+                    before ++ "L" ++ Maybe.withDefault rest (renamed rest)
+
+                Just { first, rest } ->
+                    named (String.pushLast first before) rest
+
+                Nothing ->
+                    before
+    in
+    go letters "" ""

@@ -1,0 +1,502 @@
+module Geng.Jvm.Stack exposing
+    ( Made
+    , Mark
+    , St
+    , add
+    , back
+    , box
+    , boxed
+    , boxes
+    , branch
+    , cast
+    , className
+    , crossIn
+    , crossOut
+    , descOf
+    , field
+    , finished
+    , fresh
+    , goto
+    , holding
+    , int
+    , invokeSpecial
+    , javaType
+    , keep
+    , load
+    , mark
+    , object
+    , place
+    , placeAlways
+    , rank
+    , setField
+    , signature
+    , start
+    , static
+    , stop
+    , store
+    , typeOf
+    , unbox
+    , void
+    , width
+    )
+
+{-| A method being written: its instructions, and what the verifier will find
+on the stack and in the locals at each. [`Emit`](Geng-Jvm-Emit) writes a
+program's with it, and [`Library`](Geng-Jvm-Library) what Java calls a library by.
+
+@docs St, Mark, Made
+@docs add, back, box, boxed, boxes, branch, cast, className, crossIn, crossOut, descOf, field, finished, fresh, goto, holding, int, invokeSpecial, javaType, keep, load, mark, object, place, placeAlways, rank, setField, signature, start, static, stop, store, typeOf, unbox, void, width
+
+-}
+
+import Geng.C.Low as Low exposing (Shape(..))
+import Geng.Jvm.ClassFile as ClassFile exposing (Ins(..), Kind(..), Type(..))
+import Geng.Jvm.Extern as Extern
+import Set exposing (Set)
+
+
+-- SHAPES
+
+
+object : String
+object =
+    "java/lang/Object"
+
+
+typeOf : Shape -> Type
+typeOf shape =
+    when shape is
+        I8 ->
+            TLong
+
+        F4 ->
+            TFloat
+
+        F8 ->
+            TDouble
+
+        P ->
+            TObject object
+
+        S ->
+            TObject object
+
+        _ ->
+            TInt
+
+
+descOf : Shape -> String
+descOf shape =
+    when typeOf shape is
+        TLong ->
+            "J"
+
+        TFloat ->
+            "F"
+
+        TDouble ->
+            "D"
+
+        TInt ->
+            "I"
+
+        TObject name ->
+            "L" ++ name ++ ";"
+
+
+signature : Array Shape -> String -> String
+signature args result =
+    "(" ++ String.join "" (Array.map descOf args) ++ ")" ++ result
+
+
+{-| How far an opcode for this type is from the one for an `int`, in the
+families of five: loads, stores and returns. -}
+rank : Type -> Int
+rank t =
+    when t is
+        TInt ->
+            0
+
+        TLong ->
+            1
+
+        TFloat ->
+            2
+
+        TDouble ->
+            3
+
+        TObject _ ->
+            4
+
+
+width : Type -> Int
+width t =
+    if t == TLong || t == TDouble then
+        2
+
+    else
+        1
+
+
+-- A METHOD BEING WRITTEN
+
+
+type alias St =
+    { ins : Array Ins
+    , stack : Array Type
+    , depth : Int
+    , deepest : Int
+    , locals : Array Type
+    , next : Int
+    , most : Int
+    , live : Bool
+    , label : Int
+    , aimed : Set Int
+    , cannot : Array String
+    , fills : Array Made
+    }
+
+
+{-| Where a method is: what a label's frame is, and what is gone back to. -}
+type alias Mark =
+    { stack : Array Type, depth : Int, locals : Array Type, next : Int }
+
+
+start : Array Type -> St
+start locals =
+    let
+        n =
+            Array.foldl (\t acc -> acc + width t) 0 locals
+    in
+    { ins = [], stack = [], depth = 0, deepest = 0, locals = locals, next = n, most = n, live = True, label = 0, aimed = Set.empty, cannot = [], fills = [] }
+
+
+mark : St -> Mark
+mark st =
+    { stack = st.stack, depth = st.depth, locals = st.locals, next = st.next }
+
+
+back : Mark -> St -> St
+back m st =
+    { st | stack = m.stack, depth = m.depth, locals = m.locals, next = m.next }
+
+
+{-| One instruction that takes `pops` values and leaves `pushed`. Nothing is
+written where nothing can run, since code there would need a frame. -}
+add : Ins -> Int -> Array Type -> St -> St
+add ins pops pushed st =
+    if not st.live then
+        st
+
+    else
+        let
+            kept =
+                Array.length st.stack - pops
+
+            words =
+                Array.foldl (\t acc -> acc + width t) 0
+
+            depth =
+                st.depth - words (Array.dropFirst kept st.stack) + words pushed
+        in
+        { st
+            | ins = Array.pushLast ins st.ins
+            , stack = Array.takeFirst kept st.stack ++ pushed
+            , depth = depth
+            , deepest = max st.deepest depth
+        }
+
+
+stop : St -> St
+stop st =
+    { st | live = False }
+
+
+fresh : St -> { label : Int, st : St }
+fresh st =
+    { label = st.label, st = { st | label = st.label + 1 } }
+
+
+branch : Int -> Int -> Int -> St -> St
+branch op pops to st =
+    if st.live then
+        let
+            after =
+                add (Branch { op = op, to = to }) pops [] st
+        in
+        { after | aimed = Set.set to after.aimed }
+
+    else
+        st
+
+
+goto : Int -> St -> St
+goto to st =
+    stop (branch 167 0 to st)
+
+
+{-| A label, if anything jumps to it. -}
+place : Int -> Mark -> St -> St
+place label m st =
+    if Set.member label st.aimed then
+        placeAlways label m st
+
+    else
+        back m st
+
+
+placeAlways : Int -> Mark -> St -> St
+placeAlways label m st =
+    let
+        here =
+            back m st
+    in
+    { here | live = True, ins = Array.pushLast (Place { label = label, frame = { locals = m.locals, stack = m.stack } }) here.ins }
+
+
+holding : Type -> Mark -> Mark
+holding t m =
+    { m | stack = Array.pushLast t m.stack, depth = m.depth + width t }
+
+
+load : Type -> Int -> St -> St
+load t slot =
+    add (Local { op = 21 + rank t, slot = slot }) 0 [ t ]
+
+
+store : Type -> Int -> St -> St
+store t slot =
+    add (Local { op = 54 + rank t, slot = slot }) 1 []
+
+
+{-| The top of the stack, in a local of its own. -}
+keep : Shape -> St -> { slot : Int, st : St }
+keep shape st =
+    let
+        t =
+            typeOf shape
+
+        after =
+            store t st.next st
+
+        next =
+            st.next + width t
+    in
+    { slot = st.next, st = { after | locals = Array.pushLast t after.locals, next = next, most = max after.most next } }
+
+
+static : String -> String -> Array Shape -> Shape -> St -> St
+static owner name args result =
+    add (Invoke { kind = Static, owner = owner, name = name, desc = signature args (descOf result) }) (Array.length args) [ typeOf result ]
+
+
+cast : String -> St -> St
+cast name =
+    add (OfClass { op = 192, name = name }) 1 [ TObject name ]
+
+
+field : String -> String -> Shape -> St -> St
+field owner name shape =
+    add (OfField { op = 180, owner = owner, name = name, desc = descOf shape }) 1 [ typeOf shape ]
+
+
+setField : String -> String -> Shape -> St -> St
+setField owner name shape =
+    add (OfField { op = 181, owner = owner, name = name, desc = descOf shape }) 2 []
+
+
+int : Int -> St -> St
+int n =
+    add (PushInt n) 0 [ TInt ]
+
+
+boxes : Shape -> Maybe { class : String, desc : String, read : String }
+boxes shape =
+    when typeOf shape is
+        TInt ->
+            Just { class = "java/lang/Integer", desc = "I", read = "intValue" }
+
+        TLong ->
+            Just { class = "java/lang/Long", desc = "J", read = "longValue" }
+
+        TFloat ->
+            Just { class = "java/lang/Float", desc = "F", read = "floatValue" }
+
+        TDouble ->
+            Just { class = "java/lang/Double", desc = "D", read = "doubleValue" }
+
+        TObject _ ->
+            Nothing
+
+
+box : Shape -> St -> St
+box shape st =
+    when boxes shape is
+        Just b ->
+            add (Invoke { kind = Static, owner = b.class, name = "valueOf", desc = "(" ++ b.desc ++ ")L" ++ b.class ++ ";" }) 1 [ TObject object ] st
+
+        Nothing ->
+            st
+
+
+unbox : Shape -> St -> St
+unbox shape st =
+    when boxes shape is
+        Just b ->
+            cast b.class st |> add (Invoke { kind = Virtual, owner = b.class, name = b.read, desc = "()" ++ b.desc }) 1 [ typeOf shape ]
+
+        Nothing ->
+            st
+
+
+{-| An `Object[]` of values, each put there by what loads it. -}
+boxed : Array { shape : Shape, load : St -> St } -> St -> St
+boxed items st =
+    Array.indexedFoldl
+        (\i item acc ->
+            add (Op 89) 0 [ TObject "[Ljava/lang/Object;" ] acc
+                |> int i
+                |> item.load
+                |> box item.shape
+                |> add (Op 83) 3 []
+        )
+        (int (Array.length items) st |> add (OfClass { op = 189, name = object }) 1 [ TObject "[Ljava/lang/Object;" ])
+        items
+
+
+type alias Made =
+    { method : ClassFile.Method, cannot : Array String }
+
+
+{-| The value on the stack as Java has it. -}
+crossOut : String -> Extern.Cross -> St -> St
+crossOut label its st =
+    let
+        by name from to =
+            add (Invoke { kind = Static, owner = "geng/Cross", name = name, desc = "(" ++ from ++ ")" ++ its.desc }) 1 [ to ] st
+    in
+    when its.code is
+        "b" ->
+            by "outU8" "I" TInt
+
+        "q" ->
+            by "outU16" "I" TInt
+
+        "z" ->
+            by "outBool" "I" TInt
+
+        "s" ->
+            by "outString" "Ljava/lang/Object;" (TObject "java/lang/String")
+
+        "y" ->
+            by "outBytes" "Ljava/lang/Object;" (TObject "[B")
+
+        _ ->
+            if its.desc == "Ljava/lang/Object;" || String.count its.desc == 1 then
+                st
+
+            else
+                add (PushString its.code) 0 [ TObject "java/lang/String" ] st
+                    |> add (PushString label) 0 [ TObject "java/lang/String" ]
+                    |> add (Invoke { kind = Static, owner = "geng/Cross", name = "out", desc = "(Ljava/lang/Object;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/Object;" }) 3 [ TObject object ]
+                    |> cast (className its.desc)
+
+
+{-| A descriptor's class, as a cast names it: an array's is its descriptor. -}
+className : String -> String
+className desc =
+    if String.startsWith "L" desc then
+        String.dropFirst 1 desc |> String.dropLast 1
+
+    else
+        desc
+
+
+{-| Java's own type for a descriptor. -}
+javaType : String -> Type
+javaType desc =
+    when desc is
+        "J" ->
+            TLong
+
+        "F" ->
+            TFloat
+
+        "D" ->
+            TDouble
+
+        "I" ->
+            TInt
+
+        "Z" ->
+            TInt
+
+        _ ->
+            TObject (className desc)
+
+
+{-| The value on the stack, which Java gave, as Geng has it, or a crash that says
+who gave it; and `{}` for one that gives nothing. -}
+crossIn : String -> Extern.Cross -> St -> St
+crossIn label its st =
+    let
+        text it =
+            add (PushString it) 0 [ TObject "java/lang/String" ]
+
+        crossed name n desc to =
+            add (Invoke { kind = Static, owner = "geng/Cross", name = name, desc = desc }) n [ to ]
+    in
+    when its.desc is
+        "V" ->
+            int 0 st
+
+        "I" ->
+            if its.code == "a" || its.code == "b" then
+                add (Op 145) 1 [ TInt ] st
+
+            else if its.code == "p" || its.code == "q" then
+                add (Op 147) 1 [ TInt ] st
+
+            else if its.code == "c" then
+                text label st |> crossed "inChar" 2 "(ILjava/lang/String;)I" TInt
+
+            else
+                st
+
+        "Z" ->
+            crossed "inBool" 1 "(Z)I" TInt st
+
+        "J" ->
+            st
+
+        "F" ->
+            st
+
+        "D" ->
+            st
+
+        "Ljava/lang/Object;" ->
+            st
+
+        _ ->
+            text its.code st
+                |> text label
+                |> crossed "in" 3 "(Ljava/lang/Object;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/Object;" (TObject object)
+
+
+finished : Int -> String -> String -> St -> Made
+finished access name desc st =
+    { method = { access = access, name = name, desc = desc, code = Just { ins = st.ins, maxStack = st.deepest, maxLocals = st.most } }
+    , cannot = Array.map (\why -> name ++ ": " ++ why) st.cannot
+    }
+
+
+void : St -> St
+void st =
+    stop (add (Op 177) 0 [] st)
+
+
+invokeSpecial : String -> String -> Int -> St -> St
+invokeSpecial owner desc args =
+    add (Invoke { kind = Special, owner = owner, name = "<init>", desc = desc }) (args + 1) []

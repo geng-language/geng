@@ -39,7 +39,9 @@ import Geng.C.Low.Names as Names
 import Geng.C.Low.Reading as Reading
 import Geng.Jvm.ClassFile as ClassFile exposing (Class, Frame, Ins(..), Kind(..), Type(..))
 import Geng.Jvm.Extern as Extern
+import Geng.Jvm.Library as Library
 import Geng.Jvm.Prim as Prim
+import Geng.Jvm.Stack exposing (Made, Mark, St, add, back, box, boxed, boxes, branch, cast, className, crossIn, crossOut, descOf, field, finished, fresh, goto, holding, int, invokeSpecial, javaType, keep, load, mark, object, place, placeAlways, rank, setField, signature, start, static, stop, store, typeOf, unbox, void, width)
 import Int64
 import Set exposing (Set)
 import UInt32
@@ -47,322 +49,17 @@ import UInt32
 
 {-| The classes, or everything in the program this cannot write. -}
 type alias Output =
-    { classes : Array Class, cannot : Array String }
-
-
--- SHAPES
-
-
-object : String
-object =
-    "java/lang/Object"
-
-
-typeOf : Shape -> Type
-typeOf shape =
-    when shape is
-        I8 ->
-            TLong
-
-        F4 ->
-            TFloat
-
-        F8 ->
-            TDouble
-
-        P ->
-            TObject object
-
-        S ->
-            TObject object
-
-        _ ->
-            TInt
-
-
-descOf : Shape -> String
-descOf shape =
-    when typeOf shape is
-        TLong ->
-            "J"
-
-        TFloat ->
-            "F"
-
-        TDouble ->
-            "D"
-
-        TInt ->
-            "I"
-
-        TObject name ->
-            "L" ++ name ++ ";"
-
-
-signature : Array Shape -> String -> String
-signature args result =
-    "(" ++ String.join "" (Array.map descOf args) ++ ")" ++ result
-
-
-{-| How far an opcode for this type is from the one for an `int`, in the
-families of five: loads, stores and returns. -}
-rank : Type -> Int
-rank t =
-    when t is
-        TInt ->
-            0
-
-        TLong ->
-            1
-
-        TFloat ->
-            2
-
-        TDouble ->
-            3
-
-        TObject _ ->
-            4
-
-
-width : Type -> Int
-width t =
-    if t == TLong || t == TDouble then
-        2
-
-    else
-        1
+    { classes : Array Class
+    , cannot : Array String
+    -- | Each function and top-level value, by its name, for a library to call;
+    -- a value takes nothing.
+    , entries : Dict String Library.Entry
+    }
 
 
 sigCode : Array Shape -> Shape -> String
 sigCode args result =
     "ap_" ++ String.join "" (Array.map Low.shapeCode args) ++ "_" ++ Low.shapeCode result
-
-
--- A METHOD BEING WRITTEN
-
-
-type alias St =
-    { ins : Array Ins
-    , stack : Array Type
-    , depth : Int
-    , deepest : Int
-    , locals : Array Type
-    , next : Int
-    , most : Int
-    , live : Bool
-    , label : Int
-    , aimed : Set Int
-    , cannot : Array String
-    , fills : Array Made
-    }
-
-
-{-| Where a method is: what a label's frame is, and what is gone back to. -}
-type alias Mark =
-    { stack : Array Type, depth : Int, locals : Array Type, next : Int }
-
-
-start : Array Type -> St
-start locals =
-    let
-        n =
-            Array.foldl (\t acc -> acc + width t) 0 locals
-    in
-    { ins = [], stack = [], depth = 0, deepest = 0, locals = locals, next = n, most = n, live = True, label = 0, aimed = Set.empty, cannot = [], fills = [] }
-
-
-mark : St -> Mark
-mark st =
-    { stack = st.stack, depth = st.depth, locals = st.locals, next = st.next }
-
-
-back : Mark -> St -> St
-back m st =
-    { st | stack = m.stack, depth = m.depth, locals = m.locals, next = m.next }
-
-
-{-| One instruction that takes `pops` values and leaves `pushed`. Nothing is
-written where nothing can run, since code there would need a frame. -}
-add : Ins -> Int -> Array Type -> St -> St
-add ins pops pushed st =
-    if not st.live then
-        st
-
-    else
-        let
-            kept =
-                Array.length st.stack - pops
-
-            words =
-                Array.foldl (\t acc -> acc + width t) 0
-
-            depth =
-                st.depth - words (Array.dropFirst kept st.stack) + words pushed
-        in
-        { st
-            | ins = Array.pushLast ins st.ins
-            , stack = Array.takeFirst kept st.stack ++ pushed
-            , depth = depth
-            , deepest = max st.deepest depth
-        }
-
-
-stop : St -> St
-stop st =
-    { st | live = False }
-
-
-fresh : St -> { label : Int, st : St }
-fresh st =
-    { label = st.label, st = { st | label = st.label + 1 } }
-
-
-branch : Int -> Int -> Int -> St -> St
-branch op pops to st =
-    if st.live then
-        let
-            after =
-                add (Branch { op = op, to = to }) pops [] st
-        in
-        { after | aimed = Set.set to after.aimed }
-
-    else
-        st
-
-
-goto : Int -> St -> St
-goto to st =
-    stop (branch 167 0 to st)
-
-
-{-| A label, if anything jumps to it. -}
-place : Int -> Mark -> St -> St
-place label m st =
-    if Set.member label st.aimed then
-        placeAlways label m st
-
-    else
-        back m st
-
-
-placeAlways : Int -> Mark -> St -> St
-placeAlways label m st =
-    let
-        here =
-            back m st
-    in
-    { here | live = True, ins = Array.pushLast (Place { label = label, frame = { locals = m.locals, stack = m.stack } }) here.ins }
-
-
-holding : Type -> Mark -> Mark
-holding t m =
-    { m | stack = Array.pushLast t m.stack, depth = m.depth + width t }
-
-
-load : Type -> Int -> St -> St
-load t slot =
-    add (Local { op = 21 + rank t, slot = slot }) 0 [ t ]
-
-
-store : Type -> Int -> St -> St
-store t slot =
-    add (Local { op = 54 + rank t, slot = slot }) 1 []
-
-
-{-| The top of the stack, in a local of its own. -}
-keep : Shape -> St -> { slot : Int, st : St }
-keep shape st =
-    let
-        t =
-            typeOf shape
-
-        after =
-            store t st.next st
-
-        next =
-            st.next + width t
-    in
-    { slot = st.next, st = { after | locals = Array.pushLast t after.locals, next = next, most = max after.most next } }
-
-
-static : String -> String -> Array Shape -> Shape -> St -> St
-static owner name args result =
-    add (Invoke { kind = Static, owner = owner, name = name, desc = signature args (descOf result) }) (Array.length args) [ typeOf result ]
-
-
-cast : String -> St -> St
-cast name =
-    add (OfClass { op = 192, name = name }) 1 [ TObject name ]
-
-
-field : String -> String -> Shape -> St -> St
-field owner name shape =
-    add (OfField { op = 180, owner = owner, name = name, desc = descOf shape }) 1 [ typeOf shape ]
-
-
-setField : String -> String -> Shape -> St -> St
-setField owner name shape =
-    add (OfField { op = 181, owner = owner, name = name, desc = descOf shape }) 2 []
-
-
-int : Int -> St -> St
-int n =
-    add (PushInt n) 0 [ TInt ]
-
-
-boxes : Shape -> Maybe { class : String, desc : String, read : String }
-boxes shape =
-    when typeOf shape is
-        TInt ->
-            Just { class = "java/lang/Integer", desc = "I", read = "intValue" }
-
-        TLong ->
-            Just { class = "java/lang/Long", desc = "J", read = "longValue" }
-
-        TFloat ->
-            Just { class = "java/lang/Float", desc = "F", read = "floatValue" }
-
-        TDouble ->
-            Just { class = "java/lang/Double", desc = "D", read = "doubleValue" }
-
-        TObject _ ->
-            Nothing
-
-
-box : Shape -> St -> St
-box shape st =
-    when boxes shape is
-        Just b ->
-            add (Invoke { kind = Static, owner = b.class, name = "valueOf", desc = "(" ++ b.desc ++ ")L" ++ b.class ++ ";" }) 1 [ TObject object ] st
-
-        Nothing ->
-            st
-
-
-unbox : Shape -> St -> St
-unbox shape st =
-    when boxes shape is
-        Just b ->
-            cast b.class st |> add (Invoke { kind = Virtual, owner = b.class, name = b.read, desc = "()" ++ b.desc }) 1 [ typeOf shape ]
-
-        Nothing ->
-            st
-
-
-{-| An `Object[]` of values, each put there by what loads it. -}
-boxed : Array { shape : Shape, load : St -> St } -> St -> St
-boxed items st =
-    Array.indexedFoldl
-        (\i item acc ->
-            add (Op 89) 0 [ TObject "[Ljava/lang/Object;" ] acc
-                |> int i
-                |> item.load
-                |> box item.shape
-                |> add (Op 83) 3 []
-        )
-        (int (Array.length items) st |> add (OfClass { op = 189, name = object }) 1 [ TObject "[Ljava/lang/Object;" ])
-        items
 
 
 -- THE PROGRAM'S NAMES
@@ -894,7 +591,7 @@ emit ctx want expr st =
 
                         else
                             Array.map2 (\g its -> { expr = g.expr, its = its }) given row.args
-                                |> Array.foldl (\a acc -> emit ctx Push a.expr acc |> crossOut row.label a.its) st
+                                |> Array.foldl (\a acc -> emit ctx Push a.expr acc |> crossOut (Extern.giver row) a.its) st
                                 |> callRow row
                                 |> finish want c.shape
 
@@ -910,50 +607,6 @@ emit ctx want expr st =
 
         XCannot c ->
             cannot c.why st
-
-
-{-| The value on the stack as Java has it. -}
-crossOut : String -> Extern.Cross -> St -> St
-crossOut label its st =
-    let
-        by name from to =
-            add (Invoke { kind = Static, owner = "geng/Cross", name = name, desc = "(" ++ from ++ ")" ++ its.desc }) 1 [ to ] st
-    in
-    when its.code is
-        "b" ->
-            by "outU8" "I" TInt
-
-        "q" ->
-            by "outU16" "I" TInt
-
-        "z" ->
-            by "outBool" "I" TInt
-
-        "s" ->
-            by "outString" "Ljava/lang/Object;" (TObject "java/lang/String")
-
-        "y" ->
-            by "outBytes" "Ljava/lang/Object;" (TObject "[B")
-
-        _ ->
-            if its.desc == "Ljava/lang/Object;" || String.count its.desc == 1 then
-                st
-
-            else
-                add (PushString its.code) 0 [ TObject "java/lang/String" ] st
-                    |> add (PushString label) 0 [ TObject "java/lang/String" ]
-                    |> add (Invoke { kind = Static, owner = "geng/Cross", name = "out", desc = "(Ljava/lang/Object;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/Object;" }) 3 [ TObject object ]
-                    |> cast (className its.desc)
-
-
-{-| A descriptor's class, as a cast names it: an array's is its descriptor. -}
-className : String -> String
-className desc =
-    if String.startsWith "L" desc then
-        String.dropFirst 1 desc |> String.dropLast 1
-
-    else
-        desc
 
 
 {-| The call of a row whose arguments are on the stack, and what it answered as
@@ -975,55 +628,17 @@ callRow row st =
             invoke "Lgeng/Task;" [ TObject "geng/Task" ]
                 |> text t.value.code
                 |> text t.error.code
-                |> text row.label
+                |> text (Extern.giver row)
                 |> crossed "task" 4 "(Ljava/lang/Object;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/Object;" (TObject object)
 
         Extern.Answers its ->
-            when its.desc is
-                "V" ->
-                    invoke "V" [] |> int 0
+            (if its.desc == "V" then
+                invoke "V" []
 
-                "I" ->
-                    let
-                        answered =
-                            invoke "I" [ TInt ]
-                    in
-                    if its.code == "a" || its.code == "b" then
-                        add (Op 145) 1 [ TInt ] answered
-
-                    else if its.code == "p" || its.code == "q" then
-                        add (Op 147) 1 [ TInt ] answered
-
-                    else if its.code == "c" then
-                        text row.label answered |> crossed "inChar" 2 "(ILjava/lang/String;)I" TInt
-
-                    else
-                        answered
-
-                "Z" ->
-                    invoke "Z" [ TInt ] |> crossed "inBool" 1 "(Z)I" TInt
-
-                "J" ->
-                    invoke "J" [ TLong ]
-
-                "F" ->
-                    invoke "F" [ TFloat ]
-
-                "D" ->
-                    invoke "D" [ TDouble ]
-
-                desc ->
-                    let
-                        answered =
-                            invoke desc [ TObject (className desc) ]
-                    in
-                    if desc == "Ljava/lang/Object;" then
-                        answered
-
-                    else
-                        text its.code answered
-                            |> text row.label
-                            |> crossed "in" 3 "(Ljava/lang/Object;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/Object;" (TObject object)
+             else
+                invoke its.desc [ javaType its.desc ]
+            )
+                |> crossIn (Extern.giver row) its
 
 
 {-| The label an expression's branches meet at, with its value on the stack
@@ -1682,17 +1297,6 @@ literal lit shape st =
 -- CLASSES
 
 
-type alias Made =
-    { method : ClassFile.Method, cannot : Array String }
-
-
-finished : Int -> String -> String -> St -> Made
-finished access name desc st =
-    { method = { access = access, name = name, desc = desc, code = { ins = st.ins, maxStack = st.deepest, maxLocals = st.most } }
-    , cannot = Array.map (\why -> name ++ ": " ++ why) st.cannot
-    }
-
-
 {-| A method, and those that fill its literals. -}
 withFills : Int -> String -> String -> St -> Array Made
 withFills access name desc st =
@@ -1850,7 +1454,9 @@ groupMethod t g =
         |> withFills 9 g.name (signature (Array.pushFirst I4 g.slots) (descOf g.group.result))
 
 
-{-| A top-level value, computed once, when it is first read: what reads it,
+{-| A top-level value, computed once, when it is first read (by each thread that
+finds it not yet, where a library has several: its flag is volatile, so one that
+finds it set finds the value whole): what reads it,
 which is short, so that HotSpot puts it where it is read from, and what computes
 it, which runs once and may be a table too long for a branch to cross. -}
 cafMethods : Tables -> String -> { name : String, shape : Shape, body : Expr } -> Array Made
@@ -1884,16 +1490,6 @@ cafMethods t owner c =
             |> finished 9 c.name ("()" ++ descOf c.shape)
         )
         (emit ctx Return c.body begun |> withFills 10 ("make_" ++ c.name) ("()" ++ descOf c.shape))
-
-
-void : St -> St
-void st =
-    stop (add (Op 177) 0 [] st)
-
-
-invokeSpecial : String -> String -> Int -> St -> St
-invokeSpecial owner desc args =
-    add (Invoke { kind = Special, owner = owner, name = "<init>", desc = desc }) (args + 1) []
 
 
 {-| A class of values: its fields, a constructor, and `mk`, which makes one. One
@@ -1943,6 +1539,9 @@ valueClass v =
     , access = 49
     , interfaces = []
     , source = Nothing
+    , signature = Nothing
+    , permitted = []
+    , nested = []
     , fields =
         Array.map (\f -> { access = 1, name = f.name, desc = descOf f.shape }) v.fields
             ++ (if only then
@@ -2247,6 +1846,9 @@ callClasses found =
       , access = 1057
       , interfaces = []
       , source = Nothing
+      , signature = Nothing
+      , permitted = []
+      , nested = []
       , fields = []
       , methods = [ init, hold ] ++ Array.map slow (Dict.values (Dict.keepIf (\code _ -> not (Array.member code runtimeCalls)) found.calls))
       }
@@ -2255,6 +1857,9 @@ callClasses found =
       , access = 49
       , interfaces = []
       , source = Nothing
+      , signature = Nothing
+      , permitted = []
+      , nested = []
       , fields = [ { access = 17, name = "fn", desc = "Lgeng/Fn;" }, { access = 17, name = "held", desc = "[Ljava/lang/Object;" } ]
       , methods = [ papInit, papApply ]
       }
@@ -2274,6 +1879,9 @@ mainClass name c =
     , access = 49
     , interfaces = [ "java/lang/Runnable" ]
     , source = Nothing
+    , signature = Nothing
+    , permitted = []
+    , nested = []
     , fields = []
     , methods =
         Array.map .method
@@ -2366,9 +1974,12 @@ program rows low =
             , access = 49
             , interfaces = []
             , source = Maybe.map (\last -> last ++ ".geng") (Array.last (String.split "/" owner))
+            , signature = Nothing
+            , permitted = []
+            , nested = []
             , fields =
                 Maybe.withDefault [] (Dict.get owner slots)
-                    |> Array.mapAndFlatten (\c -> [ { access = 10, name = "done_" ++ c.name, desc = "Z" }, { access = 10, name = "slot_" ++ c.name, desc = descOf c.shape } ])
+                    |> Array.mapAndFlatten (\c -> [ { access = 74, name = "done_" ++ c.name, desc = "Z" }, { access = 10, name = "slot_" ++ c.name, desc = descOf c.shape } ])
             , methods = methods
             }
 
@@ -2403,7 +2014,7 @@ program rows low =
                     { classes = root name, cannot = [] }
 
                 Low.EntryLibrary _ ->
-                    { classes = [], cannot = [ "a library" ] }
+                    { classes = [], cannot = [] }
 
                 Low.EntryNone why ->
                     { classes = [], cannot = [ why ] }
@@ -2450,4 +2061,9 @@ program rows low =
                 []
                 found.ctors
     , cannot = entry.cannot ++ Array.mapAndFlatten (\m -> m.made.cannot) made
+    , entries =
+        Dict.foldl
+            (\name c acc -> Dict.set name { owner = c.owner, params = [], result = c.shape } acc)
+            (Dict.map (\_ f -> { owner = f.owner, params = Array.map .shape f.fun.params, result = f.fun.result }) funs)
+            t.cafs
     }

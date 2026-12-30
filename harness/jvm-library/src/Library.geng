@@ -1,0 +1,317 @@
+module Library exposing
+    ( Color(..)
+    , Counter
+    , Point
+    , Shape(..)
+    , Tree(..)
+    , Wrapped(..)
+    , add
+    , answer
+    , area
+    , big
+    , count
+    , crash
+    , deep
+    , depth
+    , each
+    , flags
+    , floats
+    , initial
+    , int
+    , invert
+    , leaves
+    , letter
+    , letters
+    , longest
+    , longs
+    , mixed
+    , moved
+    , named
+    , nested
+    , next
+    , nothing
+    , origin
+    , ratio
+    , rename
+    , reversed
+    , shifted
+    , small
+    , split
+    , sum
+    , table
+    , twice
+    , unwrap
+    , value
+    , words
+    )
+
+{-| Every kind of value a Java host hands to Geng and gets back
+(`docs/m6-jvm.md` §JV28), called by `Host.java`. -}
+
+import Bytes exposing (Bytes)
+import Dict exposing (Dict)
+import Int64
+import Letters
+
+
+type Color
+    = Red
+    | Green
+    | Blue
+
+
+type alias Point =
+    { x : Int, y : Int }
+
+
+type Shape
+    = Circle { center : Point, radius : Float }
+    | Rect { corner : Point, width : Float, height : Float }
+    | Empty
+
+
+type Tree
+    = Leaf Int
+    | Node { left : Tree, right : Tree }
+
+
+type Wrapped
+    = Wrapped String
+
+
+type Counter
+    = Counter (Dict String Int)
+
+
+add : Int -> Int -> Int
+add a b =
+    a + b
+
+
+answer : Int
+answer =
+    42
+
+
+table : Array Int
+table =
+    Array.range 1 5
+
+
+area : Shape -> Float
+area shape =
+    when shape is
+        Circle { radius } ->
+            3 * radius * radius
+
+        Rect { width, height } ->
+            width * height
+
+        Empty ->
+            0
+
+
+big : BigInt -> BigInt
+big n =
+    n * n
+
+
+initial : Counter
+initial =
+    Counter Dict.empty
+
+
+count : String -> Counter -> Counter
+count word (Counter seen) =
+    Counter (Dict.update word (\n -> Just (Maybe.withDefault 0 n + 1)) seen)
+
+
+value : String -> Counter -> Maybe Int
+value word (Counter seen) =
+    Dict.get word seen
+
+
+crash : String -> Int
+crash why =
+    Debug.todo why
+
+
+{-| Recursion that a host's own thread has no stack for. -}
+deep : Int -> Int
+deep n =
+    if n == 0 then
+        0
+
+    else
+        1 + deep (n - 1)
+
+
+depth : Tree -> Int
+depth tree =
+    when tree is
+        Leaf _ ->
+            1
+
+        Node { left, right } ->
+            1 + max (depth left) (depth right)
+
+
+leaves : Int -> Tree
+leaves n =
+    if n == 0 then
+        Leaf 7
+
+    else
+        Node { left = leaves (n - 1), right = Leaf n }
+
+
+each : (Int -> Int) -> Array Int -> Array Int
+each f items =
+    Array.map f items
+
+
+flags : Array Bool -> Array Bool
+flags all =
+    Array.map not all
+
+
+floats : Array Float -> Float
+floats all =
+    Array.foldl (+) 0 all
+
+
+{-| Java's own word. -}
+int : Int -> Int
+int n =
+    n
+
+
+invert : Color -> Color
+invert color =
+    when color is
+        Red ->
+            Green
+
+        Green ->
+            Blue
+
+        Blue ->
+            Red
+
+
+letter : Char -> String
+letter char =
+    String.fromChar char
+
+
+letters : String -> Int
+letters text =
+    Letters.counted text
+
+
+longest : Array String -> Maybe String
+longest all =
+    Array.sortBy String.count all |> Array.last
+
+
+longs : Int64 -> UInt32 -> Int64
+longs a b =
+    a + Int64.fromUInt32 b
+
+
+mixed : Array Color -> Array Point -> Array (Array Int) -> Array Color
+mixed colors points rows =
+    Array.map invert colors ++ (Array.map (\_ -> Red) points ++ Array.map (\_ -> Blue) (Array.flatten rows))
+
+
+moved : Point -> Int -> Point
+moved p by =
+    { p | x = p.x + by }
+
+
+named : String -> { name : String, size : Int }
+named name =
+    { name = name, size = String.count name }
+
+
+nested : Maybe (Maybe Int) -> Int
+nested m =
+    when m is
+        Just (Just n) ->
+            n
+
+        Just Nothing ->
+            -1
+
+        Nothing ->
+            -2
+
+
+next : Int -> (Int -> Int)
+next by n =
+    n + by
+
+
+nothing : {} -> Int -> {}
+nothing _ _ =
+    {}
+
+
+origin : Point
+origin =
+    { x = 0, y = 0 }
+
+
+ratio : Float32 -> Float32
+ratio f =
+    f * f
+
+
+rename : (String -> Maybe Point -> Color) -> Array Color
+rename f =
+    [ f "a" Nothing, f "b" (Just { x = 1, y = 2 }) ]
+
+
+reversed : Bytes -> Bytes
+reversed bytes =
+    Bytes.flatten (Array.reverse (Array.map (\i -> Bytes.slice i (i + 1) bytes) (Array.range 0 (Bytes.length bytes - 1))))
+
+
+shifted : Int -> String -> String
+shifted by text =
+    Letters.mapped (\c -> c + by) text
+
+
+small : Int8 -> UInt8 -> Int16 -> UInt16 -> UInt16
+small _ _ _ d =
+    d
+
+
+split : String -> Result String { left : String, right : String }
+split text =
+    when String.split "=" text is
+        [ left, right ] ->
+            Ok { left = left, right = right }
+
+        _ ->
+            Err ("no = in " ++ text)
+
+
+sum : Array Int -> Int
+sum all =
+    Array.foldl (+) 0 all
+
+
+twice : (Int -> Int) -> (Int -> Int)
+twice f n =
+    f (f n)
+
+
+unwrap : Wrapped -> String
+unwrap (Wrapped it) =
+    it
+
+
+words : String -> Array String
+words text =
+    String.words text

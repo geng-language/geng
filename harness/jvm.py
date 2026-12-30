@@ -11,6 +11,9 @@ At once:
 - `harness/jvm-runtime/`'s, which hold the runtime where no program here
   reaches it: shared storage (Model), the primitives at every shape (Prims),
   the scheduler (Tasks);
+- `harness/jvm-library/`, a library with every kind of value, called by a Java
+  program beside it, and the corpus's pure cases each as a library, all loaded
+  into one Java program (§JV28);
 - the primitives' types against native's, in `geng_prim.h`.
 
 Every JAR then goes to Android's D8 at API 26, which must take it with no
@@ -88,7 +91,7 @@ def build_driver() -> Path:
 def build_runtime(java: Path, name: str = "runtime", instead: Path | None = None) -> Path:
     """The runtime's classes, with one source `instead` of its own of that name."""
     out = WORK / name
-    sources = {f.name: f for f in sorted(PACKAGE.glob("runtime/geng/*.java"))}
+    sources = {f.name: f for f in sorted(PACKAGE.glob("runtime/geng/**/*.java"))}
     if instead:
         sources[instead.name] = instead
     shutil.rmtree(out, ignore_errors=True)
@@ -144,7 +147,7 @@ def embedded(classes: Path) -> str:
 
 def source_hash() -> str:
     found = hashlib.sha256()
-    for f in sorted(PACKAGE.glob("runtime/geng/*.java")):
+    for f in sorted(PACKAGE.glob("runtime/geng/**/*.java")):
         found.update(f.name.encode() + b"\0" + f.read_bytes() + b"\0")
     return found.hexdigest()
 
@@ -275,6 +278,9 @@ def commands(java: Path) -> str | None:
     java_of = "package org.example;\npublic final class Sums {{\n  public static {0} {{ int n = b; for (int x : a) n += x; return n; }}\n}}\n".format
     good = {"src/Main.geng": SUMS, ext: java_of("int sum(int[] a, int b)")}
     hello = {"src/Main.geng": "module Main exposing (main)\n\nimport Console\n\n\nmain =\n    Console.write \"hello\\n\"\n"}
+    one_value = {"src/Lib.geng": "module Lib exposing (a)\n\n\na : Int\na =\n    1\n"}
+    as_library = '[application]\ngeng = "0.1.0 <= v"\nruntime = "host"\ntarget = "jvm"\n{}'.format
+    named = as_library('java-package = "org.example"\n')
     asked = [
         ("no JDK for a program with no Java", hello, bare, ["make", "Main"], 0, "Success"),
         ("run", good, full, ["run", "Main"], 0, "6\n"),
@@ -287,6 +293,19 @@ def commands(java: Path) -> str | None:
         ("no main", {"src/Main.geng": "module Main exposing (x)\n\n\nx : Int\nx =\n    1\n"}, full, ["make", "Main"], 1, "NO MAIN"),
         ("JavaScript asked for", hello, full, ["make", "Main", "--output=app.js"], 1, "THAT OUTPUT IS NOT A JVM PROGRAM"),
         ("tests", hello, full, ["test"], 1, "NO TEST RUNNER"),
+        ("a library with no package", {"geng.toml": as_library(""), **one_value}, bare, ["make", "Lib"], 1, "has to say java-package"),
+        ("a package with a capital", {"geng.toml": as_library('java-package = "org.Example"\n'), **one_value}, bare, ["make", "Lib"], 1, "is not a package's name"),
+        ("a package of Java's own", {"geng.toml": as_library('java-package = "java.lib"\n'), **one_value}, bare, ["make", "Lib"], 1, "is not a package's name"),
+        ("a package for a program", {"geng.toml": MANIFEST.replace('"jdk"', '"jdk"\njava-package = "org.example"'), **hello}, bare, ["make", "Main"], 1, "are for a library that Java calls"),
+        ("a library, with no JDK", {"geng.toml": named, **one_value}, bare, ["make", "Lib", "--output=lib.jar"], 0, "Success"),
+        ("a library run", {"geng.toml": named, **one_value}, full, ["run", "Lib"], 1, "NOT AN APPLICATION"),
+        ("a type of the module's name", {"geng.toml": named, "src/Lib.geng": "module Lib exposing (Lib(..), a)\n\n\ntype Lib\n    = Lib Int\n\n\na : Lib\na =\n    Lib 1\n"}, bare, ["make", "Lib"], 1, "two classes would be Lib"),
+        ("two exports of one name", {"geng.toml": named, "src/Lib.geng": "module Lib exposing (new, new_)\n\n\nnew : Int\nnew =\n    1\n\n\nnew_ : Int\nnew_ =\n    1\n"}, bare, ["make", "Lib"], 1, "two methods of Lib would be new_ ()I"),
+        ("an array of nothing", {"geng.toml": named, "src/Lib.geng": "module Lib exposing (a)\n\n\na : Array {} -> Int\na all =\n    Array.length all\n"}, bare, ["make", "Lib"], 1, "Lib.a has an array of {}"),
+        ("a library's Java", {"geng.toml": named, **one_value, "src/Ext/Shell.java": "class Shell { long a = org.example.Lib.a() + ghidra.Of.b; }"}, full, ["make", "Lib"], 1, "JAVAC REFUSED THIS LIBRARY'S JAVA"),
+        ("a library's row", {"geng.toml": named, "src/Lib.geng": SUMS.split("main :")[0].replace("Main exposing (main)", "Lib exposing (sum)").replace("import Console\nimport Task exposing (Task)\n", ""), ext: java_of("int sum(int[] a, long b)").replace("n = b", "n = (int) b")}, full, ["make", "Lib"], 1, "public static int org.example.Sums.sum(int[], long)"),
+        ("java-libraries", {"geng.toml": named + 'java-libraries = ["src/Ext"]\n', **one_value, "src/Ext/Shell.java": "class Shell { long a = org.example.Lib.a(); }"}, full, ["make", "Lib"], 0, "Success"),
+        ("java-libraries that is not there", {"geng.toml": named + 'java-libraries = ["jars"]\n', **one_value, "src/Ext/Shell.java": "class Shell {}"}, full, ["make", "Lib"], 1, "NO SUCH JAVA LIBRARY"),
     ]
 
     def one(k: int) -> str | None:
@@ -304,6 +323,79 @@ def commands(java: Path) -> str | None:
 
     with ThreadPoolExecutor(6) as pool:
         return "\n".join(why for why in pool.map(one, range(len(asked))) if why) or None
+
+
+def make_library(java: Path, at: Path) -> tuple[Path, str | None]:
+    """The library in `at`, by `geng make`, and why there is none."""
+    env = {**run.TARGETS["geng-jvm"].env(), "JAVA_HOME": str(java), "GENG_HOME": str(at / "geng-home")}
+    made = native.sh([str(REPO / "compiler/app"), "make", "Library", "--output=library.jar"], at, env)
+    return at / "library.jar", None if made.returncode == 0 else "it does not build:\n" + native.indent(made.stdout + made.stderr)
+
+
+def library(java: Path) -> str | None:
+    """`harness/jvm-library/`, called from Java, whose compiler holds the classes to what `Host.java` says they are."""
+    at = WORK / "library"
+    shutil.rmtree(at, ignore_errors=True)
+    shutil.copytree(HERE / "jvm-library", at, ignore=shutil.ignore_patterns("geng_packages", ".geng"))
+    plugin = at / "plugin/org/example/host/Plugin.java"
+    plugin.parent.mkdir(parents=True)
+    plugin.write_text("package org.example.host;\npublic interface Plugin { int run(int n); }\n")
+    (at / "host-lib").mkdir()
+    made = native.sh([str(java / "bin/javac"), "--release", "21", "-d", str(at / "plugin-classes"), str(plugin)], at, dict(os.environ))
+    if made.returncode != 0:
+        return made.stdout + made.stderr
+    jar(at / "host-lib/host.jar", [at / "plugin-classes"])
+    jar_, why = make_library(java, at)
+    if why:
+        return why
+    jars = f"{jar_}{os.pathsep}{at / 'host-lib/host.jar'}"
+    made = native.sh([str(java / "bin/javac"), "--release", "21", "-Xlint:all", "-Werror", "-cp", jars, "-d", str(at / "host"), "Host.java"], at, dict(os.environ))
+    if made.returncode != 0:
+        return "its host does not compile:\n" + native.indent(made.stdout + made.stderr)
+    ran = native.sh([*CAP, str(java / "bin/java"), "-Xverify:all", "-cp", f"{at / 'host'}{os.pathsep}{jars}", "Host", str(jar_)], at, dict(os.environ), 120)
+    return None if ran.returncode == 0 and ran.stdout.strip() == "ok" else ran.stdout + "\n".join(ran.stderr.splitlines()[:12])
+
+
+def libraries(java: Path, jobs: int, only: list[str] | None) -> tuple[str | None, int]:
+    """The corpus's pure cases, each a library with a package of its own, in one Java program; and how many."""
+    import embed
+
+    target = run.TARGETS["geng-jvm"]
+    # A library is no program, so it has no os (D621).
+    features = target.features - {"os"}
+    cases = [c for c in run.load_cases(["accept"]) if c.shape == "pure" and all(f in features for f in c.requires) and not target.skipped(c) and (not only or any(f in c.name for f in only))]
+    if not cases:
+        return None, 0
+    home = WORK / "library-cases"
+    shutil.rmtree(home, ignore_errors=True)
+
+    def one(k: int) -> tuple[list[str], str | None]:
+        at = home / cases[k].name
+        shutil.copytree(cases[k].path / "src", at / "src")
+        (at / "src/Library.geng").write_text(embed.LIBRARY)
+        # A library's own Java is compiled against the library, where the runtime has moved.
+        for source in (at / "src").rglob("*.java"):
+            source.write_text(re.sub(r"^import geng\.", f"import case_{k}.lib.geng.", source.read_text(), flags=re.M))
+        manifest, text = target.manifest(application={"runtime": "host", "java-package": f"case_{k}.lib"})
+        (at / manifest).write_text(text)
+        jar_, why = make_library(java, at)
+        return [f"case_{k}.lib", str(jar_), str(at / "out.txt")], why and f"{cases[k].name}: {why}"
+
+    with ThreadPoolExecutor(jobs) as pool:
+        made = list(pool.map(one, range(len(cases))))
+    # Some have rows for every target but this one, which run.py passes over too.
+    apart = [k for k, (_, why) in enumerate(made) if why and "NOT AVAILABLE ON THIS TARGET" in why]
+    cases, made = [c for k, c in enumerate(cases) if k not in apart], [m for k, m in enumerate(made) if k not in apart]
+    wrong = [why for _, why in made if why]
+    ran = java_test(java, "Libraries", [], [a for args, why in made if not why for a in args])
+    if ran.returncode != 0:
+        wrong.append(ran.stdout + "\n".join(ran.stderr.splitlines()[:12]))
+    for case, (args, why) in zip(cases, made):
+        out = Path(args[2])
+        got = run.normalize(out.read_text()) if out.exists() else "nothing"
+        if not why and got != run.normalize(case.expected()):
+            wrong.append(f"{case.name}: it answered\n" + native.indent(got[:600]))
+    return "\n".join(wrong) or None, len(cases)
 
 
 def build(driver: Path, runtime: Path, program: native.Program) -> tuple[Path | None, str]:
@@ -366,17 +458,19 @@ def main() -> int:
     with ThreadPoolExecutor(max(4, args.jobs)) as pool:
         ran = pool.submit(corpus, args.jobs, args.filter, jars)
         tests = {name: pool.submit(held, java, runtime, name) for name in ("Model", "Prims", "Tasks")}
-        by_hand = pool.submit(commands, java)
+        by_hand, hosted = pool.submit(commands, java), pool.submit(library, java)
+        many = pool.submit(libraries, java, max(1, args.jobs // 2), args.filter)
         results = list(pool.map(lambda p: check(driver, runtime, java, p), programs))
-        tests = {f"{name}.java": test.result() for name, test in tests.items()} | {"signatures": signatures(), "core rows": core_rows(), "carried runtime": carried(runtime), "commands": by_hand.result()}
+        tests = {f"{name}.java": test.result() for name, test in tests.items()} | {"signatures": signatures(), "core rows": core_rows(), "carried runtime": carried(runtime), "commands": by_hand.result(), "a library": hosted.result(), "libraries of the corpus": many.result()[0]}
         ran = ran.result()
     none = "no cases matched" in ran.stderr
     if ran.returncode != 0 and not none:
         tests["corpus"] = ran.stdout + ran.stderr
     elif not none:
         print(ran.stdout)
-    paths = sorted(jars.glob("*.jar")) + [WORK / p.name / "app.jar" for p, (why, _) in zip(programs, results) if why is None]
+    paths = sorted(jars.glob("*.jar")) + [WORK / p.name / "app.jar" for p, (why, _) in zip(programs, results) if why is None] + [p for p in [WORK / "library/library.jar"] if p.exists()]
     tests["D8"] = "\n".join(f"{path}: {said}" for path, said in dex(java, r8, paths).items()) or None
+    print(f"{many.result()[1]} of the corpus's pure cases as libraries in one Java program")
     print(f"{len(paths)} JARs handed to D8")
     for name, why in tests.items():
         print(f"FAIL  {name}\n" + native.indent(why) if why else f"ok    {name}")

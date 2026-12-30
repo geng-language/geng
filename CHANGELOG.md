@@ -14,6 +14,10 @@ Each release's notes, with what it adds and what it breaks, are in
 - Programs for Java 21: `runtime = "jdk"`, `target = "jvm"`, and `geng make`
   writes a JAR. The package `os` works there too, but for terminals
   and four functions marked `@targets(native)`.
+- A Geng library a Java program calls: `runtime = "host"`, `target = "jvm"` and
+  a `java-package`. Records and custom types are Java classes, and a crash is an
+  exception (`docs/user/java.md`). So a package whose
+  runtime is `host` and whose rows are only C now says `target = ["native"]`.
 - `geng package diff` compares the targets each function and constructor works
   on, and the package's runtimes. `docs.json` has a value's targets where they
   differ from its module's, and no longer has `limitedBy`.
