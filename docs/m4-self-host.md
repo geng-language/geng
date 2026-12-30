@@ -7731,3 +7731,27 @@ was recorded, so each run would have ended so. A job killed at its cap is a
 failure now, recorded with the cap as what it used, and its next cap is three
 times that (`test_tiers.py` holds it). What the simulator keeps of a compiler's
 run is in the register.
+
+## SH100 · The nightly run of the next commit, and its four reds (2026-12-30, on gmktec7)
+
+beelink1's run of `f33aa63f8` failed four gates of 26, again none by a fault of
+the compiler:
+
+- **`suites`**, 11 of 89. Four wanted the npm packages, toml-test's corpus and
+  its runner, which §SH99's `inputs.sh` brings, but the run did not call it: the
+  loop there was started before `loop.sh` fetched `nightly.py`, and copies the
+  checkout's from before each pass, so it runs one commit behind until it is
+  started again. The run after this one called it. The other seven build
+  puritty's `vt`, which was from before its recursions were seen to end. That
+  machine's puritty has its own Windows checkout as its origin, so `git pull`
+  had nothing to bring. `inputs.sh` moves it forward from gmktec7 and nene as
+  well, on the branch it is on, and says when the two have diverged.
+- **`native`**: the stand-in compilers of the check without `GENG_CC` wrote
+  `PATH` into a shell script unquoted, and WSL's has `Program Files (x86)` in
+  it. Quoted. It had not run there before, for want of a gcc.
+- **`self`**: CPU time held to 2.5 times what gmktec7 recorded. beelink1 takes
+  3.0 to 4.2 times it beside the other gates, and the same memory within 8%. A
+  machine may have its own record, `harness/self/limits-<host>.tsv`, and
+  beelink1's is that run's.
+- **`wire`**: the generated codec reads 1,433 modules in one process, and
+  passed its 900 s. It has an hour.

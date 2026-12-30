@@ -76,6 +76,7 @@ import argparse
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -803,7 +804,7 @@ def check_cc_fallback() -> str | None:
         for name in present:
             shim = bin_dir / name
             shim.write_text(
-                f"#!/bin/sh\necho {name} >> {log}\nPATH={os.environ.get('PATH', '')}\nexport PATH\nexec {real[name]} \"$@\"\n"
+                f"#!/bin/sh\necho {name} >> {log}\nPATH={shlex.quote(os.environ.get('PATH', ''))}\nexport PATH\nexec {shlex.quote(real[name])} \"$@\"\n"
             )
             shim.chmod(0o755)
         (ws.dir / "app").unlink(missing_ok=True)

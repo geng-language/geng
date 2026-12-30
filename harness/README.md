@@ -1765,7 +1765,8 @@ setup (no `explore` checkout, no Go, no Playwright, and `scaling` skipped for
   toolchain and Playwright's browsers.
 - **`scripts/nightly/inputs.sh`**, which `setup.sh` and every pass run: the
   submodules, two suites' npm packages, toml-test's runner, and puritty moved
-  forward when nothing in it is changed. It says when there is no gcc.
+  forward when nothing in it is changed, from its origin and then from gmktec7
+  and nene. It says when there is no gcc.
 - **`scripts/nightly/loop.sh`**, started at logon by a scheduled task,
   runs `nightly.py` again and again, from a copy outside the checkout.
 - **`scripts/nightly/nightly.py`**, one pass: fetch both `main`s; pick a
