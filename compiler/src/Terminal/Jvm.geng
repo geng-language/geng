@@ -111,6 +111,8 @@ type alias Config =
     , stderr : Output
     , toString : Path -> String
     , tools : Toolchain
+    -- | `GENG_JVM_METHOD_LIMIT`.
+    , limit : Maybe Int
     , project : Path
     -- | Without the project's own.
     , packages : Array Path
@@ -303,6 +305,7 @@ request config thePlan whole =
         , { key = "jar", value = Encode.string (config.toString thePlan.jar) }
         , { key = "package", value = Maybe.map (\l -> Encode.string l.package) config.library |> Maybe.withDefault Encode.null }
         , { key = "whole", value = Encode.bool whole }
+        , { key = "limit", value = Maybe.map Encode.int config.limit |> Maybe.withDefault Encode.null }
         ]
 
 
@@ -589,11 +592,12 @@ serve : FileSystem.Permission -> (String -> Path) -> Decode.Value -> Task Never 
 serve fs fromString asked =
     let
         decoder =
-            Decode.map4 (\jar package whole pack -> { jar = jar, package = Maybe.andThen identity package, whole = Maybe.withDefault True whole, pack = Maybe.withDefault False pack })
+            Decode.map5 (\jar package whole pack limit -> { jar = jar, package = Maybe.andThen identity package, whole = Maybe.withDefault True whole, pack = Maybe.withDefault False pack, limit = Maybe.andThen identity limit })
                 (Decode.field "jar" Decode.string)
                 (Decode.maybe (Decode.field "package" (Decode.nullable Decode.string)))
                 (Decode.maybe (Decode.field "whole" Decode.bool))
                 (Decode.maybe (Decode.field "pack" Decode.bool))
+                (Decode.maybe (Decode.field "limit" (Decode.nullable Decode.int)))
     in
     when Decode.decodeValue decoder asked is
         Err e ->
@@ -644,7 +648,7 @@ serve fs fromString asked =
                                             when Methods.check (Array.keepIf (\row -> not (Array.member row later)) rows) classes is
                                                 [] ->
                                                     leaveRows fs thePlan (Array.map (\row -> { row | desc = Maybe.map (\package -> Move.descriptor package row.desc) its.package |> Maybe.withDefault row.desc }) later)
-                                                        |> Task.andThen (\_ -> assemble fs thePlan { package = its.package, whole = its.whole } linked classes)
+                                                        |> Task.andThen (\_ -> assemble fs thePlan { package = its.package, whole = its.whole, limit = its.limit } linked classes)
 
                                                 wrong ->
                                                     unresolved wrong
@@ -719,9 +723,9 @@ rowsFile thePlan =
     Path.append (Path.fromPosixString "rows.json") thePlan.work
 
 
-assemble : FileSystem.Permission -> Plan -> { package : Maybe String, whole : Bool } -> C.Linked -> Array Jar.Entry -> Task { what : String, why : String } String
+assemble : FileSystem.Permission -> Plan -> { package : Maybe String, whole : Bool, limit : Maybe Int } -> C.Linked -> Array Jar.Entry -> Task { what : String, why : String } String
 assemble fs thePlan how linked classes =
-    when Build.generate linked is
+    when Build.generate { limit = how.limit } linked is
         Err why ->
             Task.succeed (answer "refused" (Encode.string why))
 

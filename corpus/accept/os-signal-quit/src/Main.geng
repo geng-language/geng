@@ -27,7 +27,10 @@ main =
                     send name =
                         Process.run r.process "sh" [ "-c", "kill -" ++ name ++ " $PPID" ] Process.defaultRunOptions
                             |> Task.map (\_ -> {})
-                            |> Task.onError (\_ -> line "the shell failed")
+                            -- Java goes on for a moment after a signal that
+                            -- ends it, and the shell can fail then. One that
+                            -- failed otherwise leaves the wait for its signal.
+                            |> Task.onError (\_ -> Task.succeed {})
                 in
                 Signal.listen r.signal [ Terminate, Quit ] r.events identity
                     |> Task.map (\_ -> "listening")

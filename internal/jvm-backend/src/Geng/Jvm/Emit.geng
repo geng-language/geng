@@ -1,5 +1,6 @@
 module Geng.Jvm.Emit exposing
     ( Output
+    , methodLimit
     , program
     )
 
@@ -21,13 +22,16 @@ fewer is `geng/Fn`'s, boxed.
 **A trampolined group is one method** (D14): its members' bodies are the arms of
 a switch at the top of a loop, and a tail call between them is a jump.
 
+**A method is at most `methodLimit` bytes**, which is what HotSpot compiles. A
+longer one is cut into several ([`Geng.Jvm.Cut`](Geng-Jvm-Cut)).
+
 **A verifier's frame is a scope.** Where branches meet, the locals are the ones
 in scope there and the stack is what was on it when the node was entered, with
 the node's value if it has one, so a label's frame is known when its node is.
 An object is only ever made by a static method given its fields, since a frame
 in the middle of `new` and its constructor would need the unfinished object.
 
-@docs Output, program
+@docs Output, program, methodLimit
 
 -}
 
@@ -38,10 +42,11 @@ import Geng.C.Low as Low exposing (Expr(..), Shape(..))
 import Geng.C.Low.Names as Names
 import Geng.C.Low.Reading as Reading
 import Geng.Jvm.ClassFile as ClassFile exposing (Class, Frame, Ins(..), Kind(..), Type(..))
+import Geng.Jvm.Cut as Cut
 import Geng.Jvm.Extern as Extern
 import Geng.Jvm.Library as Library
 import Geng.Jvm.Prim as Prim
-import Geng.Jvm.Stack exposing (Made, Mark, St, add, back, box, boxed, boxes, branch, cast, className, crossIn, crossOut, descOf, field, finished, fresh, goto, holding, int, invokeSpecial, javaType, keep, load, mark, object, place, placeAlways, rank, setField, signature, start, static, stop, store, typeOf, unbox, void, width)
+import Geng.Jvm.Stack exposing (Made, Mark, St, add, back, box, boxed, boxes, branch, cast, className, crossIn, crossOut, descOf, field, finished, fresh, goto, holding, int, invokeSpecial, javaType, keep, load, mark, object, place, placeAlways, pushText, rank, setField, signature, start, static, stop, store, typeOf, unbox, void, width)
 import Int64
 import Set exposing (Set)
 import UInt32
@@ -82,6 +87,7 @@ type alias Tables =
     , no : Int
     -- the java rows, by extern
     , rows : Dict String Extern.Row
+    , limit : Int
     }
 
 
@@ -264,8 +270,14 @@ type alias Ctx =
     , self : String
     , env : Dict String Bound
     , joins : Dict String { label : Int, mark : Mark, params : Array Bound }
-    , group : Maybe { label : Int, mark : Mark, group : Group }
+    , group : Maybe { label : Int, landing : Int, group : Group }
     , row : Int
+    , result : Shape
+    , pieces : Cut.Pieces
+    -- whether it calls a piece that may leave
+    , calls : Bool
+    -- the local with the object a piece leaves by
+    , exit : Maybe Int
     }
 
 
@@ -310,7 +322,7 @@ cannot why st =
 
 crash : String -> St -> St
 crash why st =
-    add (PushString why) 0 [ TObject "java/lang/String" ] st
+    pushText why st
         |> add (Invoke { kind = Static, owner = "geng/Rt", name = "crash", desc = "(Ljava/lang/String;)Lgeng/Crash;" }) 1 [ TObject "geng/Crash" ]
         |> add (Op 191) 1 []
         |> stop
@@ -410,12 +422,17 @@ emit ctx want expr st =
                 |> meet want end.label before s.shape
 
         XCallTop c ->
-            when Dict.get c.fn ctx.t.funs is
-                Just f ->
-                    all ctx c.args st |> static f.owner c.fn (Array.map .shape f.fun.params) f.fun.result |> finish want c.shape
+            when Dict.get c.fn ctx.pieces.byName is
+                Just piece ->
+                    pieceCall ctx want piece c.args st
 
                 Nothing ->
-                    cannot ("no function " ++ c.fn) st
+                    when Dict.get c.fn ctx.t.funs is
+                        Just f ->
+                            all ctx c.args st |> static f.owner c.fn (Array.map .shape f.fun.params) f.fun.result |> finish want c.shape
+
+                        Nothing ->
+                            cannot ("no function " ++ c.fn) st
 
         XCaf c ->
             when Dict.get c.fn ctx.t.cafs is
@@ -514,7 +531,12 @@ emit ctx want expr st =
                     all ctx j.args st |> settle to.params |> goto to.label
 
                 Nothing ->
-                    cannot ("no join " ++ j.label) st
+                    when Dict.get j.label ctx.pieces.codes is
+                        Just code ->
+                            leave ctx code (Array.map .shape j.params) j.args st
+
+                        Nothing ->
+                            cannot ("no join " ++ j.label) st
 
         XBounce b ->
             when ctx.group is
@@ -530,12 +552,17 @@ emit ctx want expr st =
                     all ctx b.args st |> settle params |> int b.member |> store TInt 0 |> goto g.label
 
                 Nothing ->
-                    cannot ("a bounce outside its group " ++ b.group) st
+                    when Dict.get b.group ctx.t.groups |> Maybe.andThen (\g -> Array.get b.member g.group.members) is
+                        Just m ->
+                            leave ctx (b.member + 1) (Array.map .shape m.params) b.args st
+
+                        Nothing ->
+                            cannot ("a bounce outside its group " ++ b.group) st
 
         XCrash c ->
             when c.crash is
                 Low.Todo t ->
-                    add (PushString t.todo) 0 [ TObject "java/lang/String" ] st
+                    pushText t.todo st
                         |> emit ctx Push t.message
                         |> add (Invoke { kind = Static, owner = "geng/Rt", name = "todo", desc = "(Ljava/lang/String;Ljava/lang/Object;)Lgeng/Crash;" }) 2 [ TObject "geng/Crash" ]
                         |> add (Op 191) 1 []
@@ -1095,7 +1122,7 @@ arrayLiteral ctx a st =
                     "(" ++ array.name ++ ")V"
 
                 filled =
-                    Array.foldl (\e inner -> element { ctx | method = name, env = Dict.empty, joins = Dict.empty, group = Nothing } array e.index e.item (load (TObject array.name) 0 inner))
+                    Array.foldl (\e inner -> element { ctx | method = name, env = Dict.empty, joins = Dict.empty, group = Nothing, exit = Nothing } array e.index e.item (load (TObject array.name) 0 inner))
                         (start [ TObject array.name ])
                         entries
                         |> void
@@ -1287,11 +1314,444 @@ literal lit shape st =
             single_ f
 
         Low.LString s ->
-            add (PushString s) 0 [ TObject object ] st
+            pushText s st
 
         Low.LBigInt digits ->
-            add (PushString digits) 0 [ TObject "java/lang/String" ] st
+            pushText digits st
                 |> add (Invoke { kind = Static, owner = "geng/Rt", name = "big", desc = "(Ljava/lang/String;)Ljava/lang/Object;" }) 1 [ TObject object ]
+
+
+-- PIECES
+
+
+{-| How long a method may be: HotSpot compiles none of more bytes than this,
+whatever it runs (`DontCompileHugeMethods`). -}
+methodLimit : Int
+methodLimit =
+    8000
+
+
+{-| What a piece leaves by: where to, and the values to go on with, each in the
+next field of its type. -}
+exitClass : String
+exitClass =
+    "geng/x/Exit"
+
+
+exitFields : Array Shape -> Array { name : String, shape : Shape }
+exitFields shapes =
+    Array.foldl
+        (\shape acc ->
+            let
+                letter =
+                    when typeOf shape is
+                        TInt ->
+                            "i"
+
+                        TLong ->
+                            "j"
+
+                        TFloat ->
+                            "f"
+
+                        TDouble ->
+                            "d"
+
+                        TObject _ ->
+                            "o"
+
+                n =
+                    Dict.get letter acc.next |> Maybe.withDefault 0
+            in
+            { next = Dict.set letter (n + 1) acc.next, out = Array.pushLast { name = letter ++ String.fromInt n, shape = shape } acc.out }
+        )
+        { next = Dict.empty, out = [] }
+        shapes
+        |> .out
+
+
+loadExit : Ctx -> St -> St
+loadExit ctx st =
+    when ctx.exit is
+        Just slot ->
+            load (TObject exitClass) slot st
+
+        Nothing ->
+            cannot "nothing to leave by" st
+
+
+{-| Out of a piece, to a join or a member its caller holds. What it answers is
+not read. -}
+leave : Ctx -> Int -> Array Shape -> Array Expr -> St -> St
+leave ctx code shapes args st =
+    Array.map2 (\f arg -> { f = f, arg = arg }) (exitFields shapes) args
+        |> Array.foldl (\x acc -> loadExit ctx acc |> emit ctx Push x.arg |> setField exitClass x.f.name x.f.shape) st
+        |> loadExit ctx
+        |> int code
+        |> setField exitClass "to" I4
+        |> zero ctx.result
+        |> finish Return ctx.result
+
+
+{-| What a piece left with, into the locals it goes on in. An object is let go
+of, since the loop may run long after it is done with it. -}
+arrive : Ctx -> Array Bound -> St -> St
+arrive ctx params st =
+    Array.map2 (\f p -> { f = f, slot = p.slot }) (exitFields (Array.map .shape params)) params
+        |> Array.foldl
+            (\x acc ->
+                let
+                    read =
+                        loadExit ctx acc |> field exitClass x.f.name x.f.shape |> store (typeOf x.f.shape) x.slot
+                in
+                when typeOf x.f.shape is
+                    TObject _ ->
+                        loadExit ctx read |> add (Op 1) 0 [ TObject object ] |> setField exitClass x.f.name x.f.shape
+
+                    _ ->
+                        read
+            )
+            st
+
+
+{-| A call of a piece. One that left for a join of this method goes on there; one
+that left for a caller's is answered on, as what it left is still written. -}
+pieceCall : Ctx -> Want -> Cut.Piece -> Array Expr -> St -> St
+pieceCall ctx want p args st =
+    let
+        exits =
+            Cut.leaves p
+
+        selfed =
+            if p.self then
+                load (TObject ctx.self) 0 st
+
+            else
+                st
+
+        given =
+            if exits then
+                loadExit ctx (all ctx args selfed)
+
+            else
+                all ctx args selfed
+
+        words yes =
+            if yes then
+                1
+
+            else
+                0
+
+        called =
+            add (Invoke { kind = Static, owner = ctx.owner, name = p.name, desc = pieceDesc ctx p })
+                (words p.self + Array.length args + words exits)
+                [ typeOf p.result ]
+                given
+
+        joins =
+            Set.foldl
+                (\label acc ->
+                    when { to = Dict.get label ctx.joins, code = Dict.get label ctx.pieces.codes } is
+                        { to = Just to, code = Just code } ->
+                            Array.pushLast { to = to, code = code } acc
+
+                        _ ->
+                            acc
+                )
+                []
+                p.jumps
+
+        holds =
+            holding (typeOf p.result) (mark st)
+
+        left acc =
+            loadExit ctx acc |> field exitClass "to" I4
+
+        reset acc =
+            loadExit ctx acc |> int 0 |> setField exitClass "to" I4
+
+        pop =
+            add
+                (Op
+                    (if width (typeOf p.result) == 2 then
+                        88
+
+                     else
+                        87
+                    )
+                )
+                1
+                []
+
+        -- Whether it left so, and what is done then.
+        when_ op value then_ acc =
+            let
+                other =
+                    fresh acc
+            in
+            left other.st
+                |> int value
+                |> branch op 2 other.label
+                |> pop
+                |> then_
+                |> place other.label holds
+
+        joined acc =
+            Array.foldl
+                (\j inner -> when_ 160 j.code (\s -> arrive ctx j.to.params s |> reset |> goto j.to.label) inner)
+                acc
+                joins
+
+        bounced acc =
+            when ctx.group is
+                Just g ->
+                    if p.bounces then
+                        -- A member's number is at most how many there are.
+                        when_ 163
+                            (Array.length g.group.group.members)
+                            (\s -> left s |> int 1 |> add (Op 100) 2 [ TInt ] |> store TInt 0 |> reset |> goto g.landing)
+                            acc
+
+                    else
+                        acc
+
+                Nothing ->
+                    acc
+
+        held =
+            Array.length joins > 0 || (p.bounces && ctx.group /= Nothing)
+    in
+    if not exits then
+        finish want p.result called
+
+    else if held then
+        let
+            answered =
+                fresh called
+        in
+        left answered.st
+            |> branch 153 1 answered.label
+            |> joined
+            |> bounced
+            |> place answered.label holds
+            |> finish Return p.result
+
+    else
+        finish Return p.result called
+
+
+pieceDesc : Ctx -> Cut.Piece -> String
+pieceDesc ctx p =
+    "("
+        ++ (if p.self then
+                "L" ++ ctx.self ++ ";"
+
+            else
+                ""
+           )
+        ++ String.join "" (Array.map (\v -> descOf v.shape) p.params)
+        ++ (if Cut.leaves p then
+                "L" ++ exitClass ++ ";"
+
+            else
+                ""
+           )
+        ++ ")"
+        ++ descOf p.result
+
+
+{-| A piece's method. -}
+pieceMethod : Ctx -> Cut.Piece -> Array Made
+pieceMethod ctx p =
+    let
+        locals =
+            (if p.self then
+                [ TObject ctx.self ]
+
+             else
+                []
+            )
+                ++ Array.map (\v -> typeOf v.shape) p.params
+
+        own =
+            start locals
+
+        begun =
+            if Cut.leaves p then
+                start (Array.pushLast (TObject exitClass) locals)
+
+            else
+                own
+
+        inside =
+            bound
+                (if p.self then
+                    1
+
+                 else
+                    0
+                )
+                p.params
+                |> Array.foldl
+                    (\v acc -> bind v.name v.bound.shape v.bound.slot acc)
+                    { ctx
+                        | method = p.name
+                        , env = Dict.empty
+                        , joins = Dict.empty
+                        , group = Nothing
+                        , row = 0
+                        , result = p.result
+                        , calls = p.calls && not (Cut.leaves p)
+                        , exit =
+                            if Cut.leaves p then
+                                Just own.next
+
+                            else
+                                Nothing
+                    }
+
+        ready =
+            withExit inside begun
+    in
+    emit ready.ctx Return p.body ready.st |> withFills 10 p.name (pieceDesc ctx p)
+
+
+{-| The object pieces leave by, made where a method begins that calls one and was
+handed none. -}
+withExit : Ctx -> St -> { ctx : Ctx, st : St }
+withExit ctx st =
+    if ctx.calls then
+        let
+            this =
+                TObject exitClass
+
+            made =
+                add (OfClass { op = 187, name = exitClass }) 0 [ this ] st
+                    |> add (Op 89) 0 [ this ]
+                    |> invokeSpecial exitClass "()V" 0
+                    |> store this st.next
+
+            next =
+                st.next + 1
+        in
+        { ctx = { ctx | exit = Just st.next }
+        , st = { made | locals = Array.pushLast this made.locals, next = next, most = max made.most next }
+        }
+
+    else
+        { ctx = ctx, st = st }
+
+
+{-| A method and its pieces: whole if it is no longer than one may be, and
+otherwise cut until none is, or until cutting finer has not helped. `write` is
+the method, given its bodies. -}
+cutToFit : Ctx -> Int -> Array Expr -> (Ctx -> Array Expr -> { made : Made, fills : Array Made }) -> Array Made
+cutToFit ctx members bodies write =
+    let
+        written c =
+            let
+                with =
+                    { ctx | pieces = c.pieces, calls = c.calls }
+
+                own =
+                    write with c.bodies
+
+                pieces =
+                    Array.map (pieceMethod with) (Dict.values c.pieces.byName)
+            in
+            { all = Array.pushFirst own.made own.fills ++ Array.mapAndFlatten identity pieces
+            , longest = Array.foldl (\m n -> max n (lengthOf m)) 0 (Array.pushFirst own.made (Array.mapAndKeepJust Array.first pieces))
+            }
+
+        lengthOf made =
+            Maybe.map (\code -> ClassFile.codeSize code.ins) made.method.code |> Maybe.withDefault 0
+
+        at limit =
+            Cut.cut { name = ctx.method, result = ctx.result, limit = limit, members = members } bodies
+
+        -- What was weighed is only about what was written, so aim by how far
+        -- the last was out.
+        again tries limit best =
+            if best.longest <= ctx.t.limit || tries == 0 then
+                best
+
+            else
+                let
+                    next =
+                        written (at limit)
+                in
+                again (tries - 1)
+                    (max least (min (scaled limit 9 10) (scaled limit ctx.t.limit next.longest)))
+                    (if next.longest < best.longest then
+                        next
+
+                     else
+                        best
+                    )
+
+        -- Below this a piece is all calls of pieces.
+        least =
+            2 * Cut.callCost
+
+        first =
+            written (Cut.whole bodies)
+    in
+    if first.longest <= ctx.t.limit then
+        first.all
+
+    else
+        (again 6 (max least (scaled (scaled (at 0x7FFFFFFF).size ctx.t.limit first.longest) 9 10)) first).all
+
+
+{-| `n` times `by` over `of_`, of numbers that are lengths of code. -}
+scaled : Int -> Int -> Int -> Int
+scaled n by of_ =
+    Int64.toIntWrap (Int64.fromInt n * Int64.fromInt by // Int64.fromInt (max 1 of_))
+
+
+{-| The class of what pieces leave by, with every field one writes, if any does. -}
+exitClasses : Array Made -> Array Class
+exitClasses made =
+    let
+        used =
+            Array.foldl
+                (\m acc ->
+                    Array.foldl
+                        (\ins inner ->
+                            when ins is
+                                OfField f ->
+                                    if f.op == 181 && f.owner == exitClass then
+                                        Dict.set f.name f.desc inner
+
+                                    else
+                                        inner
+
+                                _ ->
+                                    inner
+                        )
+                        acc
+                        (Maybe.map .ins m.method.code |> Maybe.withDefault [])
+                )
+                Dict.empty
+                made
+    in
+    if Dict.isEmpty used then
+        []
+
+    else
+        [ { name = exitClass
+          , super = object
+          , access = 49
+          , interfaces = []
+          , source = Nothing
+          , signature = Nothing
+          , permitted = []
+          , nested = []
+          , fields = Dict.foldl (\name desc acc -> Array.pushLast { access = 1, name = name, desc = desc } acc) [] used
+          , methods = [ (start [ TObject exitClass ] |> load (TObject exitClass) 0 |> invokeSpecial object "()V" 0 |> void |> finished 1 "<init>" "()V").method ]
+          }
+        ]
 
 
 -- CLASSES
@@ -1301,6 +1761,12 @@ literal lit shape st =
 withFills : Int -> String -> String -> St -> Array Made
 withFills access name desc st =
     Array.pushFirst (finished access name desc st) st.fills
+
+
+{-| The same, apart. -}
+apart : Int -> String -> String -> St -> { made : Made, fills : Array Made }
+apart access name desc st =
+    { made = finished access name desc st, fills = st.fills }
 
 
 {-| Parameters' locals, from a slot on. -}
@@ -1327,7 +1793,7 @@ function t f =
 
         ctx =
             Array.foldl (\p acc -> bind p.name p.bound.shape p.bound.slot acc)
-                { t = t, owner = f.owner, method = f.fun.name, self = closure, env = Dict.empty, joins = Dict.empty, group = Nothing, row = 0 }
+                { t = t, owner = f.owner, method = f.fun.name, self = closure, env = Dict.empty, joins = Dict.empty, group = Nothing, row = 0, result = f.fun.result, pieces = (Cut.whole []).pieces, calls = False, exit = Nothing }
                 (bound
                     (if self then
                         1
@@ -1347,33 +1813,42 @@ function t f =
                     locals
                 )
     in
-    withFills 9 f.fun.name (functionDesc f.fun) <|
-        when Dict.get f.fun.name t.memberOf is
-            Just m ->
-                -- The member's entry: the group's method, told which to run.
-                let
-                    at =
-                        Maybe.withDefault [] (Array.get m.index m.group.place)
+    when Dict.get f.fun.name t.memberOf is
+        Just m ->
+            -- The member's entry: the group's method, told which to run.
+            let
+                at =
+                    Maybe.withDefault [] (Array.get m.index m.group.place)
 
-                    mine =
-                        bound 0 f.fun.params
-                in
-                Array.indexedFoldl
-                    (\i shape acc ->
-                        when Array.findFirst (\k -> k == i) at |> Maybe.andThen (\x -> Array.get x.index mine) is
-                            Just p ->
-                                load (typeOf p.bound.shape) p.bound.slot acc
+                mine =
+                    bound 0 f.fun.params
+            in
+            Array.indexedFoldl
+                (\i shape acc ->
+                    when Array.findFirst (\k -> k == i) at |> Maybe.andThen (\x -> Array.get x.index mine) is
+                        Just p ->
+                            load (typeOf p.bound.shape) p.bound.slot acc
 
-                            Nothing ->
-                                zero shape acc
-                    )
-                    (int m.index begun)
-                    m.group.slots
-                    |> static m.group.owner m.group.name (Array.pushFirst I4 m.group.slots) f.fun.result
-                    |> finish Return f.fun.result
+                        Nothing ->
+                            zero shape acc
+                )
+                (int m.index begun)
+                m.group.slots
+                |> static m.group.owner m.group.name (Array.pushFirst I4 m.group.slots) f.fun.result
+                |> finish Return f.fun.result
+                |> withFills 9 f.fun.name (functionDesc f.fun)
 
-            Nothing ->
-                emit ctx Return f.fun.body begun
+        Nothing ->
+            cutToFit ctx
+                0
+                [ f.fun.body ]
+                (\given bodies ->
+                    let
+                        ready =
+                            withExit given begun
+                    in
+                    Array.foldl (emit ready.ctx Return) ready.st bodies |> apart 9 f.fun.name (functionDesc f.fun)
+                )
 
 
 functionDesc : Low.Fun -> String
@@ -1403,55 +1878,93 @@ zero shape =
 groupMethod : Tables -> Group -> Array Made
 groupMethod t g =
     let
-        begun =
-            start (Array.pushFirst TInt (Array.map typeOf g.slots))
+        members =
+            Array.map (\m -> Dict.get m.fn t.funs |> Maybe.map (\f -> f.fun)) g.group.members
+
+        body fun =
+            Maybe.map .body fun |> Maybe.withDefault (XCannot { why = "a member is not a function", shape = g.group.result })
+    in
+    cutToFit
+        { t = t, owner = g.owner, method = g.name, self = "", env = Dict.empty, joins = Dict.empty, group = Nothing, row = 0, result = g.group.result, pieces = (Cut.whole []).pieces, calls = False, exit = Nothing }
+        (Array.length members)
+        (Array.map body members)
+        (groupLoop g members)
+
+
+{-| A group's loop: a switch over its members' bodies, and where a piece that left
+for a member lands, which puts its arguments where the member's are. -}
+groupLoop : Group -> Array (Maybe Low.Fun) -> Ctx -> Array Expr -> { made : Made, fills : Array Made }
+groupLoop g members given bodies =
+    let
+        ready =
+            withExit given (start (Array.pushFirst TInt (Array.map typeOf g.slots)))
 
         locals =
             slotLocals g.slots
 
         head =
-            fresh begun
+            fresh ready.st
+
+        landing =
+            fresh head.st
 
         m =
-            mark begun
+            mark ready.st
+
+        ctx =
+            { given | exit = ready.ctx.exit, group = Just { label = head.label, landing = landing.label, group = g } }
 
         looped =
-            placeAlways head.label m head.st
+            placeAlways head.label m landing.st
 
-        labeled =
-            Array.foldl (\member acc -> fresh acc.st |> (\l -> { st = l.st, arms = Array.pushLast { to = l.label, fn = member.fn } acc.arms })) { st = looped, arms = [] } g.group.members
+        slotsOf i =
+            Maybe.withDefault [] (Array.get i g.place) |> Array.map (\slot -> Maybe.withDefault 0 (Array.get slot locals))
 
-        other =
-            fresh labeled.st
+        -- Each member's own code, by its number.
+        switched st write =
+            let
+                labeled =
+                    Array.foldl (\_ acc -> fresh acc.st |> (\l -> { st = l.st, to = Array.pushLast l.label acc.to })) { st = st, to = [] } members
 
-        jumped =
-            load TInt 0 other.st
-                |> add (Switch { cases = Array.indexedMap (\i a -> { value = i, to = a.to }) labeled.arms, other = other.label }) 1 []
+                other =
+                    fresh labeled.st
 
-        aimed =
-            stop { jumped | aimed = Array.foldl (\a acc -> Set.set a.to acc) (Set.set other.label jumped.aimed) labeled.arms }
+                jumped =
+                    load TInt 0 other.st
+                        |> add (Switch { cases = Array.indexedMap (\i to -> { value = i, to = to }) labeled.to, other = other.label }) 1 []
 
-        arm i a acc =
-            when Dict.get a.fn t.funs is
-                Just f ->
-                    let
-                        at =
-                            Maybe.withDefault [] (Array.get i g.place)
+                aimed =
+                    stop { jumped | aimed = Array.foldl Set.set (Set.set other.label jumped.aimed) labeled.to }
+            in
+            Array.indexedFoldl (\i to acc -> place to m acc |> write i) aimed labeled.to
+                |> place other.label m
+                |> crash "a trampoline's member"
 
-                        ctx =
-                            Array.map2 (\p slot -> { p = p, slot = Maybe.withDefault 0 (Array.get slot locals) }) f.fun.params at
-                                |> Array.foldl (\x c -> bind x.p.name x.p.shape x.slot c)
-                                    { t = t, owner = g.owner, method = g.name, self = "", env = Dict.empty, joins = Dict.empty, group = Just { label = head.label, mark = m, group = g }, row = 0 }
-                    in
-                    place a.to m acc |> emit ctx Return f.fun.body
+        params i =
+            Array.get i members |> Maybe.andThen identity |> Maybe.map .params |> Maybe.withDefault []
 
-                Nothing ->
-                    acc
+        run i st =
+            emit
+                (Array.map2 (\p slot -> { p = p, slot = slot }) (params i) (slotsOf i)
+                    |> Array.foldl (\x c -> bind x.p.name x.p.shape x.slot c) ctx
+                )
+                Return
+                (Array.get i bodies |> Maybe.withDefault (XCannot { why = "a member without a body", shape = g.group.result }))
+                st
+
+        land i st =
+            arrive ctx (Array.map2 (\p slot -> { slot = slot, shape = p.shape }) (params i) (slotsOf i)) st |> goto head.label
+
+        ran =
+            switched looped run
     in
-    Array.indexedFoldl arm aimed labeled.arms
-        |> place other.label m
-        |> crash "a trampoline's member"
-        |> withFills 9 g.name (signature (Array.pushFirst I4 g.slots) (descOf g.group.result))
+    (if Set.member landing.label ran.aimed then
+        switched (place landing.label m ran) land
+
+     else
+        ran
+    )
+        |> apart 9 g.name (signature (Array.pushFirst I4 g.slots) (descOf g.group.result))
 
 
 {-| A top-level value, computed once, when it is first read (by each thread that
@@ -1469,7 +1982,7 @@ cafMethods t owner c =
             fresh begun
 
         ctx =
-            { t = t, owner = owner, method = c.name, self = "", env = Dict.empty, joins = Dict.empty, group = Nothing, row = 0 }
+            { t = t, owner = owner, method = c.name, self = "", env = Dict.empty, joins = Dict.empty, group = Nothing, row = 0, result = c.shape, pieces = (Cut.whole []).pieces, calls = False, exit = Nothing }
 
         slot op pops pushed =
             add (OfField { op = op, owner = owner, name = "slot_" ++ c.name, desc = descOf c.shape }) pops pushed
@@ -1489,7 +2002,17 @@ cafMethods t owner c =
             |> finish Return c.shape
             |> finished 9 c.name ("()" ++ descOf c.shape)
         )
-        (emit ctx Return c.body begun |> withFills 10 ("make_" ++ c.name) ("()" ++ descOf c.shape))
+        (cutToFit ctx
+            0
+            [ c.body ]
+            (\given bodies ->
+                let
+                    ready =
+                        withExit given begun
+                in
+                Array.foldl (emit ready.ctx Return) ready.st bodies |> apart 10 ("make_" ++ c.name) ("()" ++ descOf c.shape)
+            )
+        )
 
 
 {-| A class of values: its fields, a constructor, and `mk`, which makes one. One
@@ -1902,9 +2425,10 @@ mainClass name c =
     }
 
 
-{-| A program's classes. -}
-program : Dict String Extern.Row -> Low.Program -> Output
-program rows low =
+{-| A program's classes, no method of them longer than `limit` where it can be
+helped, which is [`methodLimit`](#methodLimit) but in a test. -}
+program : { limit : Int } -> Dict String Extern.Row -> Low.Program -> Output
+program how rows low =
     let
         other =
             "geng/m/Program"
@@ -1950,6 +2474,7 @@ program rows low =
             , yes = Maybe.withDefault 0 (define "GENG_TRUE")
             , no = Maybe.withDefault 1 (define "GENG_FALSE")
             , rows = rows
+            , limit = how.limit
             }
 
         made =
@@ -2022,6 +2547,7 @@ program rows low =
     { classes =
         entry.classes
             ++ callClasses found
+            ++ exitClasses (Array.map .made made)
             ++ Dict.foldl (\owner methods acc -> Array.pushLast (module_ owner methods) acc) [] modules
             ++ Array.map (closureOf found) closures
             ++ Dict.foldl

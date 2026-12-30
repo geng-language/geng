@@ -23,22 +23,25 @@ import Geng.Jvm.Library as Library
 
 
 {-| Each class by its path in a JAR, and each method's code by its size, which
-the JVM limits: HotSpot does not compile a method past 8,000 bytes. -}
+the JVM limits: HotSpot does not compile a method past 8,000 bytes, and
+[`Emit`](Geng-Jvm-Emit) cuts what is longer. -}
 type alias Output =
     { files : Array { name : String, data : Bytes }
     , sizes : Array { method : String, bytes : Int }
     }
 
 
-{-| The classes, or a refusal naming everything there is no way to write. -}
-generate : C.Linked -> Result String Output
-generate linked =
+{-| The classes, or a refusal naming everything there is no way to write.
+`limit` is how long a method may be, for a test that wants everything cut;
+`Nothing` is as long as HotSpot compiles. -}
+generate : { limit : Maybe Int } -> C.Linked -> Result String Output
+generate how linked =
     let
         low =
             Lower.lower { library = linked.library, language = Core.ExternJava } linked.program
 
         out =
-            Emit.program (Extern.rows linked.program) low
+            Emit.program { limit = Maybe.withDefault Emit.methodLimit how.limit } (Extern.rows linked.program) low
 
         library =
             when low.entry is

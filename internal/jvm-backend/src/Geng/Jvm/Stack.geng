@@ -27,6 +27,7 @@ module Geng.Jvm.Stack exposing
     , object
     , place
     , placeAlways
+    , pushText
     , rank
     , setField
     , signature
@@ -45,7 +46,7 @@ on the stack and in the locals at each. [`Emit`](Geng-Jvm-Emit) writes a
 program's with it, and [`Library`](Geng-Jvm-Library) what Java calls a library by.
 
 @docs St, Mark, Made
-@docs add, back, box, boxed, boxes, branch, cast, className, crossIn, crossOut, descOf, field, finished, fresh, goto, holding, int, invokeSpecial, javaType, keep, load, mark, object, place, placeAlways, rank, setField, signature, start, static, stop, store, typeOf, unbox, void, width
+@docs add, back, box, boxed, boxes, branch, cast, className, crossIn, crossOut, descOf, field, finished, fresh, goto, holding, int, invokeSpecial, javaType, keep, load, mark, object, place, placeAlways, pushText, rank, setField, signature, start, static, stop, store, typeOf, unbox, void, width
 
 -}
 
@@ -309,6 +310,29 @@ setField owner name shape =
 int : Int -> St -> St
 int n =
     add (PushInt n) 0 [ TInt ]
+
+
+{-| Text as Java's `String`. A constant holds 65,535 bytes, and a character is
+six of them at most, so a longer text is put together from parts. -}
+pushText : String -> St -> St
+pushText text st =
+    let
+        most =
+            10000
+
+        string =
+            TObject "java/lang/String"
+
+        rest left acc =
+            if String.isEmpty left then
+                acc
+
+            else
+                add (PushString (String.takeFirst most left)) 0 [ string ] acc
+                    |> add (Invoke { kind = Virtual, owner = "java/lang/String", name = "concat", desc = "(Ljava/lang/String;)Ljava/lang/String;" }) 2 [ string ]
+                    |> rest (String.dropFirst most left)
+    in
+    rest (String.dropFirst most text) (add (PushString (String.takeFirst most text)) 0 [ string ] st)
 
 
 boxes : Shape -> Maybe { class : String, desc : String, read : String }

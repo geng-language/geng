@@ -221,6 +221,7 @@ harness and `geng profile` set some.
 | `GENG_INLINE_REPORT` | file | The calls Inline left as calls; `geng profile` sets it (D1005). |
 | `GENG_INPLACE_REPORT`, `GENG_DROP_REPORT`, `GENG_APPEND_REPORT` | file | What the InPlace pass did. |
 | `GENG_ARRAYTR_CENSUS`, `GENG_FLOATIN_CENSUS`, `GENG_FOLDSPEC_CENSUS`, `GENG_TRANSIENT_CENSUS` | file | Pass censuses. |
+| `GENG_JVM_METHOD_LIMIT` | bytes | How long a JVM method may be before it is cut, in place of 8,000 (`m6-jvm.md` §JV30); a small one cuts everything, for the `jvm` gate. |
 | `GENG_CORE_FINGERPRINT` | file | Writes `core`'s fingerprint, for `harness/refine.py`. |
 
 ## EV8 · Scripts beside the toolchain

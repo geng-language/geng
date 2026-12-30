@@ -1,0 +1,493 @@
+module Geng.Jvm.Cut exposing
+    ( Cut
+    , Piece
+    , Pieces
+    , callCost
+    , cut
+    , leaves
+    , whole
+    )
+
+{-| A function too long for one method, cut into several (`docs/m6-jvm.md`
+§JV30). HotSpot never compiles a method of more than 8,000 bytes, and a branch
+crosses no more than 32 KB.
+
+A part of the body is moved into a method of its own, a **piece**, which takes
+the locals it reads and is called where it stood. The C backend cuts so too
+([`Geng.C.Low.Size`](Geng-C-Low-Size), D784), but only what is closed. Here a
+piece may also hold a jump to a join outside it, or a bounce of its trampolined
+group: it **leaves**, by writing where to and with what into an object its
+caller handed it, and the method that holds the join goes on from there. A
+trampolined parser is one loop, so nothing much of it could be moved otherwise.
+
+@docs Cut, Piece, Pieces, cut, whole, leaves, callCost
+
+-}
+
+import Dict exposing (Dict)
+import Geng.C.Low exposing (Arm, Crash(..), Expr(..), Param, Shape(..), Where)
+import Geng.C.Low.Reading as Reading
+import Set exposing (Set)
+
+
+{-| A part of a function, as a method. `self` is whether it reads the closure's
+captured variables; `jumps` and `bounces` are how it may leave; and `calls` is
+whether it calls a piece that may, which it needs the object for as well: its
+caller's when it may leave too, and otherwise one of its own. -}
+type alias Piece =
+    { name : String
+    , params : Array Param
+    , self : Bool
+    , jumps : Set String
+    , bounces : Bool
+    , calls : Bool
+    , result : Shape
+    , body : Expr
+    }
+
+
+{-| A function's pieces, by the name its body calls each by, and the number each
+join is left for by. A group's members are left for by the numbers before
+those, from 1. -}
+type alias Pieces =
+    { byName : Dict String Piece, codes : Dict String Int }
+
+
+{-| Bodies that call the pieces moved out of them, and about how many bytes they
+are together. `calls` is a piece's. -}
+type alias Cut =
+    { bodies : Array Expr, pieces : Pieces, calls : Bool, size : Int }
+
+
+{-| Whether a piece may leave, and so is handed the object to do it by. -}
+leaves : Piece -> Bool
+leaves p =
+    p.bounces || not (Set.isEmpty p.jumps)
+
+
+type alias How =
+    { name : String, result : Shape, limit : Int, members : Int }
+
+
+type alias St =
+    { how : How, pieces : Pieces }
+
+
+type alias Done =
+    { expr : Expr, size : Int, st : St }
+
+
+{-| The bodies as they are. -}
+whole : Array Expr -> Cut
+whole bodies =
+    { bodies = bodies, pieces = { byName = Dict.empty, codes = Dict.empty }, calls = False, size = 0 }
+
+
+{-| The bodies of one method, a function's or each member's of a group, cut so
+that each method is about `limit` bytes at most. `members` is how many a group
+has, and 0 for a function. Each node is weighed once, and a moved one is walked
+once more for what it reads, after what was moved from it. -}
+cut : { name : String, result : Shape, limit : Int, members : Int } -> Array Expr -> Cut
+cut how bodies =
+    let
+        done =
+            fitted Nothing
+                (12 * how.members)
+                (Array.map (\body -> { expr = body, tail = True }) bodies)
+                { how = how, pieces = { byName = Dict.empty, codes = Dict.empty } }
+    in
+    { bodies = done.exprs, pieces = done.st.pieces, calls = Array.any (\body -> (freeOf done.st.pieces body).calls) done.exprs, size = done.size }
+
+
+{-| What a call of a piece costs, about: less than this is not worth moving. -}
+callCost : Int
+callCost =
+    32
+
+
+{-| Children walked, and then the largest moved out until what is left of the
+node fits. A child in tail position may leave from its piece, and another may
+not, since its value is still wanted here. -}
+fitted : Maybe Where -> Int -> Array { expr : Expr, tail : Bool } -> St -> { exprs : Array Expr, size : Int, st : St }
+fitted here own kids st =
+    let
+        walked =
+            Array.foldl
+                (\k acc ->
+                    let
+                        r =
+                            go k.tail here k.expr acc.st
+                    in
+                    { st = r.st, size = acc.size + r.size, kids = Array.pushLast { expr = r.expr, size = r.size, tail = k.tail } acc.kids }
+                )
+                { st = st, size = own, kids = [] }
+                kids
+    in
+    if walked.size <= st.how.limit then
+        { exprs = Array.map .expr walked.kids, size = walked.size, st = walked.st }
+
+    else
+        Array.indexedMap (\i k -> { at = i, kid = k }) walked.kids
+            |> Array.sortBy (\k -> 0 - k.kid.size)
+            |> Array.foldl
+                (\k acc ->
+                    if acc.size <= st.how.limit || k.kid.size <= callCost then
+                        acc
+
+                    else
+                        when moved k.kid.tail here k.kid.expr acc.st is
+                            Just m ->
+                                { exprs = Array.set k.at m.expr acc.exprs, size = acc.size - k.kid.size + callCost, st = m.st }
+
+                            Nothing ->
+                                acc
+                )
+                { exprs = Array.map .expr walked.kids, size = walked.size, st = walked.st }
+
+
+go : Bool -> Maybe Where -> Expr -> St -> Done
+go tail here expr st =
+    let
+        value e =
+            { expr = e, tail = False }
+
+        last e =
+            { expr = e, tail = tail }
+
+        node own kids rebuild =
+            let
+                r =
+                    fitted here own kids st
+            in
+            { expr = rebuild r.exprs, size = r.size, st = r.st }
+
+        values own kids rebuild =
+            node own (Array.map value kids) rebuild
+
+        leaf size =
+            { expr = expr, size = size, st = st }
+
+        first kids =
+            Array.first kids |> Maybe.withDefault expr
+
+        -- An arm that is a call of a piece is some 60 bytes at most, and a
+        -- method that is all such arms has to fit too.
+        most =
+            max 4 (st.how.limit // 120)
+    in
+    when expr is
+        XAt a ->
+            let
+                r =
+                    go tail (Just { file = a.file, row = a.row }) a.body st
+            in
+            { r | expr = XAt { a | body = r.expr } }
+
+        XLet l ->
+            node 2 [ value l.value, last l.body ] (\kids -> XLet { l | value = first kids, body = second expr kids })
+
+        XLetRec l ->
+            let
+                -- A lambda's body is a method already, and is not looked in.
+                captures =
+                    Array.mapAndFlatten .captures l.closures
+            in
+            node (6 * Array.length l.closures + 12 * Array.length captures)
+                (Array.pushLast (last l.body) (Array.map value captures))
+                (\kids ->
+                    let
+                        given =
+                            Array.foldl
+                                (\c acc ->
+                                    let
+                                        n =
+                                            Array.length c.captures
+                                    in
+                                    { at = acc.at + n, closures = Array.pushLast { c | captures = Array.slice acc.at (acc.at + n) kids } acc.closures }
+                                )
+                                { at = 0, closures = [] }
+                                l.closures
+                    in
+                    XLetRec { l | closures = given.closures, body = Array.last kids |> Maybe.withDefault l.body }
+                )
+
+        XSwitch s ->
+            if Array.length s.arms > most then
+                go tail here (nested s.id s.onShape s.on s.arms (\on arms default -> XSwitch { s | on = on, arms = arms, default = default }) s.default most) st
+
+            else
+                node (12 + 11 * Array.length s.arms)
+                    ([ value s.on, last s.default ] ++ Array.map (\a -> last a.body) s.arms)
+                    (\kids -> XSwitch { s | on = first kids, default = second s.default kids, arms = Array.map2 (\a body -> { a | body = body }) s.arms (Array.dropFirst 2 kids) })
+
+        XStrCases s ->
+            if Array.length s.arms > most then
+                go tail here (nested s.id P s.on s.arms (\on arms default -> XStrCases { s | on = on, arms = arms, default = default }) s.default most) st
+
+            else
+                node (4 + 14 * Array.length s.arms)
+                    ([ value s.on, last s.default ] ++ Array.map (\a -> last a.body) s.arms)
+                    (\kids -> XStrCases { s | on = first kids, default = second s.default kids, arms = Array.map2 (\a body -> { a | body = body }) s.arms (Array.dropFirst 2 kids) })
+
+        XJoin j ->
+            node (3 * Array.length j.joins)
+                (Array.pushFirst (last j.rest) (Array.map (\k -> last k.body) j.joins))
+                (\kids -> XJoin { j | rest = first kids, joins = Array.map2 (\k body -> { k | body = body }) j.joins (Array.dropFirst 1 kids) })
+
+        XCallTop c ->
+            values 3 c.args (\kids -> XCallTop { c | args = kids })
+
+        XCallExtern c ->
+            values (3 + 8 * Array.length c.args) c.args (\kids -> XCallExtern { c | args = kids })
+
+        XPrim p ->
+            values 8 p.args (\kids -> XPrim { p | args = kids })
+
+        XDict d ->
+            values 3 d.args (\kids -> XDict { d | args = kids })
+
+        XApply a ->
+            values 6 (Array.pushFirst a.fn a.args) (\kids -> XApply { a | fn = first kids, args = Array.dropFirst 1 kids })
+
+        XClosure c ->
+            values 3 c.captures (\kids -> XClosure { c | captures = kids })
+
+        XPap p ->
+            values (10 + 7 * Array.length p.args) p.args (\kids -> XPap { p | args = kids })
+
+        XRecord r ->
+            values 3 r.fields (\kids -> XRecord { r | fields = kids })
+
+        XData d ->
+            values 3 d.args (\kids -> XData { d | args = kids })
+
+        XUpdate u ->
+            values (6 + 8 * Array.length u.layout)
+                (Array.pushFirst u.base (Array.map .value u.fields))
+                (\kids -> XUpdate { u | base = first kids, fields = Array.map2 (\f v -> { f | value = v }) u.fields (Array.dropFirst 1 kids) })
+
+        XField f ->
+            values 6 [ f.base ] (\kids -> XField { f | base = first kids })
+
+        XTag t ->
+            values 6 [ t.on ] (\kids -> XTag { on = first kids })
+
+        XPayload p ->
+            values 8 [ p.on ] (\kids -> XPayload { p | on = first kids })
+
+        XSlot s ->
+            values 3 [ s.value ] (\kids -> XSlot { s | value = first kids })
+
+        XUnslot u ->
+            values 6 [ u.slot ] (\kids -> XUnslot { u | slot = first kids })
+
+        XArray a ->
+            -- One of constants alone is filled by methods of its own when it
+            -- is long, or is a string, and is not to be broken up here.
+            if Array.length a.items >= 64 && Reading.closedLiteral expr then
+                leaf (min (16 + 12 * Reading.literalWeight expr) 200)
+
+            else
+                values (8 + 8 * Array.length a.items) a.items (\kids -> XArray { a | items = kids })
+
+        XArrayLength a ->
+            values 3 [ a.on ] (\kids -> XArrayLength { on = first kids })
+
+        XArrayItem a ->
+            values 6 [ a.on ] (\kids -> XArrayItem { a | on = first kids })
+
+        XJump j ->
+            values (3 + 2 * Array.length j.args) j.args (\kids -> XJump { j | args = kids })
+
+        XBounce b ->
+            values (6 + 2 * Array.length b.args) b.args (\kids -> XBounce { b | args = kids })
+
+        XCrash c ->
+            when c.crash is
+                Todo t ->
+                    values 8 [ t.message ] (\kids -> XCrash { c | crash = Todo { t | message = first kids } })
+
+                Because _ ->
+                    leaf 6
+
+        XCapture _ ->
+            leaf 4
+
+        XVar _ ->
+            leaf 2
+
+        _ ->
+            leaf 3
+
+
+{-| A `when` of many arms as one of `most` that holds the rest in its default,
+where they can be moved, what it is on bound once. -}
+nested : String -> Shape -> Expr -> Array Arm -> (Expr -> Array Arm -> Expr -> Expr) -> Expr -> Int -> Expr
+nested id shape on arms make default most =
+    let
+        name =
+            "geng_on_" ++ id
+
+        read =
+            when on is
+                XVar _ ->
+                    on
+
+                _ ->
+                    XVar { name = name, shape = shape }
+
+        inner =
+            make read (Array.takeFirst most arms) (make read (Array.dropFirst most arms) default)
+    in
+    when on is
+        XVar _ ->
+            inner
+
+        _ ->
+            XLet { name = name, shape = shape, value = on, body = inner }
+
+
+second : Expr -> Array Expr -> Expr
+second other kids =
+    Array.get 1 kids |> Maybe.withDefault other
+
+
+{-| An expression as a piece, and the call that stands where it was: `Nothing`
+when it would leave from where it cannot, or takes more than a method may. -}
+moved : Bool -> Maybe Where -> Expr -> St -> Maybe { expr : Expr, st : St }
+moved tail here expr st =
+    let
+        free =
+            freeOf st.pieces expr
+
+        params =
+            Dict.foldl (\n s acc -> Array.pushLast { name = n, shape = s } acc) [] free.vars
+
+        name =
+            st.how.name ++ "$p" ++ String.fromInt (Dict.count st.pieces.byName)
+
+        result =
+            if tail then
+                st.how.result
+
+            else
+                Reading.shapeOfExpr expr
+
+        piece =
+            { name = name
+            , params = params
+            , self = free.self
+            , jumps = free.jumps
+            , bounces = free.bounces
+            , calls = free.calls
+            , result = result
+            , body =
+                when here is
+                    Just at ->
+                        XAt { file = at.file, row = at.row, body = expr }
+
+                    Nothing ->
+                        expr
+            }
+
+        codes =
+            Set.foldl
+                (\label acc ->
+                    if Dict.member label acc then
+                        acc
+
+                    else
+                        Dict.set label (st.how.members + 1 + Dict.count acc) acc
+                )
+                st.pieces.codes
+                free.jumps
+    in
+    -- A method takes 255 words at most, and a long is two.
+    if (leaves piece && not tail) || Array.length params > 120 then
+        Nothing
+
+    else
+        Just
+            { expr = XCallTop { id = "", fn = name, args = Array.map (\p -> XVar p) params, shape = result }
+            , st = { st | pieces = { byName = Dict.set name piece st.pieces.byName, codes = codes } }
+            }
+
+
+type alias Free =
+    { vars : Dict String Shape, self : Bool, jumps : Set String, bounces : Bool, calls : Bool }
+
+
+{-| What an expression reads and does not bind, and how it leaves, through the
+pieces it calls too. `Low` gives every local and join of a function a name of
+its own, so one bound anywhere in it is bound wherever it is read. -}
+freeOf : Pieces -> Expr -> Free
+freeOf pieces expr =
+    let
+        walk e acc =
+            when e is
+                XVar v ->
+                    { acc | uses = Dict.set v.name v.shape acc.uses }
+
+                XCapture _ ->
+                    { acc | self = True }
+
+                XLet l ->
+                    walk l.body (walk l.value { acc | bound = Set.set l.name acc.bound })
+
+                XLetRec l ->
+                    walk l.body
+                        (Array.foldl (\c inner -> Array.foldl walk inner c.captures)
+                            { acc | bound = Array.foldl (\c b -> Set.set c.name b) acc.bound l.closures }
+                            l.closures
+                        )
+
+                XClosure c ->
+                    Array.foldl walk acc c.captures
+
+                XJoin j ->
+                    Array.foldl walk
+                        { acc
+                            | labels = Array.foldl (\k b -> Set.set k.label b) acc.labels j.joins
+                            , bound = Array.foldl (\k b -> Array.foldl (\p b2 -> Set.set p.name b2) b k.params) acc.bound j.joins
+                        }
+                        (Reading.children e)
+
+                XJump j ->
+                    Array.foldl walk { acc | jumps = Set.set j.label acc.jumps } j.args
+
+                XBounce b ->
+                    Array.foldl walk { acc | bounces = True } b.args
+
+                XCallTop c ->
+                    Array.foldl walk
+                        (when Dict.get c.fn pieces.byName is
+                            Just p ->
+                                { acc | calls = acc.calls || leaves p, self = acc.self || p.self, bounces = acc.bounces || p.bounces, jumps = Set.union p.jumps acc.jumps }
+
+                            Nothing ->
+                                acc
+                        )
+                        c.args
+
+                _ ->
+                    Array.foldl walk acc (Reading.children e)
+
+        found =
+            walk expr { uses = Dict.empty, self = False, bound = Set.empty, labels = Set.empty, jumps = Set.empty, bounces = False, calls = False }
+    in
+    { vars =
+        Dict.foldl
+            (\n s acc ->
+                if Set.member n found.bound then
+                    acc
+
+                else
+                    Dict.set n s acc
+            )
+            Dict.empty
+            found.uses
+    , self = found.self
+    , jumps = Set.diff found.jumps found.labels
+    , bounces = found.bounces
+    , calls = found.calls
+    }

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The JVM backend's check (`docs/m6-jvm.md` §JV11 to §JV15).
+"""The JVM backend's check (`docs/m6-jvm.md` §JV11 to §JV30).
 
     ./harness/jvm.py [-f pattern] [-j JOBS]
     ./harness/jvm.py --embed
@@ -398,17 +398,22 @@ def libraries(java: Path, jobs: int, only: list[str] | None) -> tuple[str | None
     return "\n".join(wrong) or None, len(cases)
 
 
-def build(driver: Path, runtime: Path, program: native.Program) -> tuple[Path | None, str]:
-    """The program's JAR and what the driver said, or none and why."""
+# So short that nearly every function is cut into pieces (§JV30), which few real
+# programs are long enough for. One simple call is some 30 bytes.
+CUT = 150
+
+
+def build(driver: Path, runtime: Path, program: native.Program, limit: int | None = None) -> tuple[Path | None, str]:
+    """The program's JAR and what the driver said, or none and why. `limit` is how long a method may be, where not as long as HotSpot compiles."""
     target = run.TARGETS["geng-jvm"]
-    out = WORK / program.name
+    out = WORK / (program.name if limit is None else f"{program.name}-cut")
     shutil.rmtree(out, ignore_errors=True)
     native.stage(target, program, out / "stage")
     env = {**target.env(), "GENG_STAGE_WRITE": f"passed:{run.STAGE_DIR}/passed"}
     made = native.sh(target.compile_cmd("Main", "app"), out / "stage", env)
     if made.returncode != 0:
         return None, "the front end failed:\n" + native.indent(made.stdout + made.stderr)
-    wrote = native.sh(driving(run.devbox_bin() / "node", driver, str(out / "stage" / run.STAGE_DIR / "passed"), str(out / "classes"), f"--root={program.module}.answer"), out, env)
+    wrote = native.sh(driving(run.devbox_bin() / "node", driver, str(out / "stage" / run.STAGE_DIR / "passed"), str(out / "classes"), f"--root={program.module}.answer", *([] if limit is None else [f"--limit={limit}"])), out, env)
     if wrote.returncode != 0:
         return None, "the JVM backend failed:\n" + native.indent(wrote.stdout + wrote.stderr)
     jar(out / "app.jar", [out / "classes", runtime])
@@ -416,7 +421,14 @@ def build(driver: Path, runtime: Path, program: native.Program) -> tuple[Path | 
 
 
 def check(driver: Path, runtime: Path, java: Path, program: native.Program) -> tuple[str | None, str]:
-    path, said = build(driver, runtime, program)
+    """A program as it is, and again with everything cut."""
+    why, note = checked(driver, runtime, java, program, None)
+    cut = None if why else checked(driver, runtime, java, program, CUT)[0]
+    return why or (cut and f"with methods cut at {CUT} bytes, {cut}"), note
+
+
+def checked(driver: Path, runtime: Path, java: Path, program: native.Program, limit: int | None) -> tuple[str | None, str]:
+    path, said = build(driver, runtime, program, limit)
     if path is None:
         return said, ""
     ran = native.sh([*CAP, str(java / "bin/java"), "-jar", str(path)], WORK, dict(os.environ), 120)
@@ -429,10 +441,11 @@ def check(driver: Path, runtime: Path, java: Path, program: native.Program) -> t
     return None, f"{path.stat().st_size} bytes" + (f", {len(long)} methods past 8,000 bytes: {'; '.join(long)}" if long else "")
 
 
-def corpus(jobs: int, only: list[str] | None, jars: Path) -> subprocess.CompletedProcess:
+def corpus(jobs: int, only: list[str] | None, jars: Path, limit: int | None = None) -> subprocess.CompletedProcess:
     """`run.py`'s accept cases on `geng-jvm`, each JAR left in `jars`."""
+    cut = {} if limit is None else {"GENG_JVM_METHOD_LIMIT": str(limit)}
     cmd = [sys.executable, str(HERE / "run.py"), "-t", "geng-jvm", "-k", "accept", "-j", str(jobs)]
-    return native.sh([*cmd, *(a for f in only or [] for a in ("-f", f))], REPO, {**os.environ, "GENG_JVM_JARS": str(jars)}, 3600)
+    return native.sh([*cmd, *(a for f in only or [] for a in ("-f", f))], REPO, {**os.environ, "GENG_JVM_JARS": str(jars), **cut}, 3600)
 
 
 def main() -> int:
@@ -454,21 +467,26 @@ def main() -> int:
     jars = WORK / "jars"
     shutil.rmtree(jars, ignore_errors=True)
     jars.mkdir()
+    jars_cut = WORK / "jars-cut"
+    shutil.rmtree(jars_cut, ignore_errors=True)
+    jars_cut.mkdir()
     runtime, driver = build_runtime(java), build_driver()
     with ThreadPoolExecutor(max(4, args.jobs)) as pool:
-        ran = pool.submit(corpus, args.jobs, args.filter, jars)
+        ran = pool.submit(corpus, max(1, args.jobs // 2), args.filter, jars)
+        ran_cut = pool.submit(corpus, max(1, args.jobs // 2), args.filter, jars_cut, CUT)
         tests = {name: pool.submit(held, java, runtime, name) for name in ("Model", "Prims", "Tasks")}
         by_hand, hosted = pool.submit(commands, java), pool.submit(library, java)
         many = pool.submit(libraries, java, max(1, args.jobs // 2), args.filter)
         results = list(pool.map(lambda p: check(driver, runtime, java, p), programs))
         tests = {f"{name}.java": test.result() for name, test in tests.items()} | {"signatures": signatures(), "core rows": core_rows(), "carried runtime": carried(runtime), "commands": by_hand.result(), "a library": hosted.result(), "libraries of the corpus": many.result()[0]}
-        ran = ran.result()
+        ran, ran_cut = ran.result(), ran_cut.result()
     none = "no cases matched" in ran.stderr
-    if ran.returncode != 0 and not none:
-        tests["corpus"] = ran.stdout + ran.stderr
-    elif not none:
-        print(ran.stdout)
-    paths = sorted(jars.glob("*.jar")) + [WORK / p.name / "app.jar" for p, (why, _) in zip(programs, results) if why is None] + [p for p in [WORK / "library/library.jar"] if p.exists()]
+    for name, it in (("corpus", ran), (f"corpus, methods cut at {CUT} bytes", ran_cut)):
+        if it.returncode != 0 and not none:
+            tests[name] = it.stdout + it.stderr
+        elif not none:
+            print(it.stdout.strip().splitlines()[-1] + f"  ({name})")
+    paths = sorted(jars.glob("*.jar")) + sorted(jars_cut.glob("*.jar")) + [WORK / p.name / "app.jar" for p, (why, _) in zip(programs, results) if why is None] + [p for p in [WORK / "library/library.jar"] if p.exists()]
     tests["D8"] = "\n".join(f"{path}: {said}" for path, said in dex(java, r8, paths).items()) or None
     print(f"{many.result()[1]} of the corpus's pure cases as libraries in one Java program")
     print(f"{len(paths)} JARs handed to D8")

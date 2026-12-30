@@ -72,7 +72,7 @@ final class Poll {
       for (;;) {
         selector.select();
         for (Runnable job; (job = jobs.poll()) != null;) job.run();
-        for (SelectionKey key : selector.selectedKeys()) if (key.isValid()) fire(key, key.readyOps());
+        for (SelectionKey key : selector.selectedKeys()) fire(key);
         selector.selectedKeys().clear();
       }
     } catch (IOException e) {
@@ -95,19 +95,29 @@ final class Poll {
   }
   private static void remove(Wait it) {
     SelectionKey key = it.channel.keyFor(selector);
-    if (key != null && key.isValid() && waits(key).remove(it)) interest(key);
+    if (key == null || !waits(key).remove(it)) return;
+    try { interest(key); } catch (CancelledKeyException e) { /* closed, and nothing is left to wait for */ }
   }
   private static void interest(SelectionKey key) {
     int ops = 0;
     for (Wait each : waits(key)) ops |= each.op;
     key.interestOps(ops);
   }
-  private static void fire(SelectionKey key, int ready) {
-    waits(key).removeIf(each -> {
-      if ((each.op & ready) == 0) return false;
-      each.fire();
-      return true;
-    });
-    interest(key);
+  /**
+   * The key is done with before anyone is told: whoever is may close the channel at once, on the program's
+   * thread, and a closed channel's key can be asked nothing. Its close has answered whoever waited, as in add.
+   */
+  private static void fire(SelectionKey key) {
+    List<Wait> told = new ArrayList<>();
+    try {
+      int ready = key.readyOps();
+      for (Wait each : waits(key)) if ((each.op & ready) != 0) told.add(each);
+      waits(key).removeAll(told);
+      interest(key);
+    } catch (CancelledKeyException e) {
+      told.addAll(waits(key));
+      waits(key).clear();
+    }
+    for (Wait each : told) each.fire();
   }
 }

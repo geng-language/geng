@@ -2,11 +2,12 @@ module Main exposing (main)
 
 {-| The JVM backend's driver, in Geng (`docs/m6-jvm.md` §JV8).
 
-    node app IN OUT --root=Module.name
+    node app IN OUT --root=Module.name [--limit=BYTES]
 
 `IN` is a stage directory, as `harness/c-backend` reads one, and `OUT` a
 directory the program's class files are written under. Each method whose code is
-past 8,000 bytes, which HotSpot never compiles, is written to stdout. A program
+past 8,000 bytes, which HotSpot never compiles, is written to stdout; `--limit`
+is how long the backend lets one be instead. A program
 the backend cannot write in full is refused, and nothing is written.
 
 -}
@@ -45,17 +46,20 @@ start env =
             positional =
                 Array.keepIf (\arg -> not (String.startsWith "--" arg)) args
 
-            root =
+            valueOf name =
                 flags
                     |> Array.mapAndKeepJust
                         (\flag ->
-                            if String.startsWith "--root=" flag then
-                                Just (String.dropFirst 7 flag)
+                            if String.startsWith name flag then
+                                Just (String.dropFirst (String.count name) flag)
 
                             else
                                 Nothing
                         )
                     |> Array.first
+
+            root =
+                valueOf "--root="
         in
         when { from = Array.get 0 positional, to = Array.get 1 positional } is
             { from = Just from, to = Just to } ->
@@ -71,7 +75,7 @@ start env =
                         )
                     |> Task.andThen
                         (\program ->
-                            when Jvm.generate program is
+                            when Jvm.generate { limit = valueOf "--limit=" |> Maybe.andThen String.toInt } program is
                                 Ok out ->
                                     Task.succeed out
 

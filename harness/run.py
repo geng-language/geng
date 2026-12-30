@@ -2982,6 +2982,9 @@ def main() -> int:
         # The `optimize` gate runs beside `run`, so it builds in its own
         # directories (m3-closeout.md §CL11).
         WORK = WORK / "optimize"
+    if os.environ.get("GENG_JVM_METHOD_LIMIT"):
+        # `jvm.py` runs the corpus as it is and cut (§JV30) at once.
+        WORK = WORK / "cut"
 
     if args.list_targets:
         for t in TARGETS.values():

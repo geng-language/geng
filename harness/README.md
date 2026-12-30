@@ -1041,12 +1041,15 @@ OTP 28.5.0.6, `m2-beam.md` §BM27 and `m4-terminal.md` Dgmk117, and `erl`, `erlc
 ## The JVM backend: `jvm.py`
 
 `./harness/jvm.py` holds `internal/jvm-backend` (`docs/m6-jvm.md` §JV11 to
-§JV28), eight ways at once:
+§JV30), eight ways at once:
 
 - **The accept corpus**, on `run.py`'s target `geng-jvm`: each case built
   by `geng make`, and Java 21, which verifies every class (§JV21). A case that
   reaches a row with no Java is skipped, naming it (§JV15).
 - **`harness/native/`'s programs**, whose answers are authored.
+- **Both of those again with every method cut at 150 bytes**
+  (`GENG_JVM_METHOD_LIMIT`, §JV30), since few programs are long enough for the
+  cutting to be used at all.
 - **`jvm-runtime/`**, the runtime by itself: `Model.java` holds strings and
   arrays, whose values share storage, to plain copies, from one thread and from
   eight (§JV13); `Prims.java` the primitives at every shape to Java's own ways

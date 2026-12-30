@@ -8,6 +8,7 @@ module Geng.Jvm.ClassFile exposing
     , Method
     , Nested
     , Type(..)
+    , codeSize
     , encode
     )
 
@@ -19,7 +20,7 @@ label is, and writes the bytes. Every class is version 65, Java 21 (Dnene247),
 so every label carries the [`Frame`](#Frame) the verifier is to find there: the
 types of the locals and of the operand stack.
 
-@docs Class, Nested, Field, Method, Code, Ins, Kind, Type, Frame, encode
+@docs Class, Nested, Field, Method, Code, Ins, Kind, Type, Frame, encode, codeSize
 
 -}
 
@@ -404,6 +405,63 @@ lay ins laid =
 
         Line row ->
             { laid | lines = Array.pushLast { at = laid.pc, row = row } laid.lines }
+
+
+{-| About how many bytes instructions are, and never fewer: a constant's place in
+its class is not known yet, nor how a switch falls on a multiple of four. -}
+codeSize : Array Ins -> Int
+codeSize =
+    Array.foldl
+        (\ins n ->
+            n
+                + (when ins is
+                    Op _ ->
+                        1
+
+                    Byte _ ->
+                        2
+
+                    Local l ->
+                        if l.slot < 4 then
+                            1
+
+                        else if l.slot < 256 then
+                            2
+
+                        else
+                            4
+
+                    Switch s ->
+                        12 + 8 * Array.length s.cases
+
+                    Invoke i ->
+                        if i.kind == Interface then
+                            5
+
+                        else
+                            3
+
+                    PushInt v ->
+                        if v >= -1 && v <= 5 then
+                            1
+
+                        else if v >= -128 && v < 128 then
+                            2
+
+                        else
+                            3
+
+                    Place _ ->
+                        0
+
+                    Line _ ->
+                        0
+
+                    _ ->
+                        3
+                  )
+        )
+        0
 
 
 {-| How many words a descriptor's arguments are on the stack. -}

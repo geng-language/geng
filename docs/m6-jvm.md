@@ -381,7 +381,7 @@ nothing about Android.
 - **How long a method may be.** HotSpot does not compile one past 8,000 bytes of
   bytecode (`DontCompileHugeMethods`, on by default in 21), which is well before
   the 64 KB the format allows. Nothing here is that long; the harness prints any
-  that is. A bound on bytes belongs in the lowering, beside D784's on returns.
+  that is. *Bounded since §JV30, in this backend and not in the lowering.*
 - **The rest of the primitives.** The spike has the ones its programs call.
 
 ## JV12 · Memory in a fold, and which `String`
@@ -1385,7 +1385,7 @@ custom type that only arrays have. It turned up when `ghidra-geng` read its symb
 
 2026-12-30. puritty is the first Android program, and its own survey is
 `docs/android.md` on its `android` branch. This is what it asks of Geng.
-Nothing is built yet.
+§JV30 is what was built.
 
 **puritty's terminal core gives native's screen on Java**, on all 13 of its
 throughput inputs, with no change to its source: a JAR of 0.9 MB, and 0.8 MB
@@ -1415,3 +1415,84 @@ needed `NO_GETCONTEXT`, which it sets itself for Android.
 **`argparse-os` does not list `jdk`**, so a program on Java that uses `Argparse` is
 refused, with a message that offers `argparse-beam`. It asks `Os.Env` whether
 output is a terminal, which has no `java` row.
+
+## JV30 · A long function is cut into methods
+
+2026-12-30. **Dnene288 · No method is longer than HotSpot compiles**, 8,000 bytes,
+where cutting can help it. `Geng.Jvm.Cut` moves parts of a longer one into methods
+of their own, **pieces**, and `Emit` writes them. A function that fits is written
+as it was.
+
+**How it cuts.** The function is written whole and measured. If it is too long,
+each node of its body is weighed, and from the leaves up, the largest children of
+a node that does not fit are moved out until it does. What was written is
+measured again, and the target lowered if a method is still too long. A `when` of
+more arms than a method could call pieces from is nested first, as D784 does. A
+piece takes the locals it reads as parameters.
+
+**A piece may leave.** The C backend's split (D784) moves only what is closed, and
+leaves a trampolined group whole, since its tails go round again. Here that is
+nearly everything that is too long: puritty's parser is one such loop. So a piece
+in tail position may hold a jump to a join outside it, or a bounce to another
+member. It writes where to, and the arguments, into an object it was handed
+(`geng/x/Exit`), and returns; the method that holds the join reads them and goes
+on. That object is made once each time the function is entered, never per round,
+and only by a function that has such a piece. What it held is let go of when it
+is read, so a long loop keeps nothing alive by it.
+
+A piece whose value is still wanted where it stood may not leave, and is not moved
+if it would.
+
+**Measured on puritty's core** (nene, milliseconds for one pass, warm):
+
+| input | native | before | before, with no size limit | cut |
+|---|---|---|---|---|
+| gitlog | 72 | 1,194 | 105 | 100 |
+| ls | 41 | 616 | 59 | 55 |
+| cup | 57 | 2,719 | 112 | 77 |
+| dense cells | 22 | 1,477 | 54 | 32 |
+| unicode | 15 | 66 | 26–35 | 26–34 |
+| scrolling | 36 | 1,260 | 64–77 | 48–63 |
+
+It is faster than turning HotSpot's limit off. puritty's whole app, 96 modules
+over empty stand-ins for its C, is written, where it was refused: a JAR of 6.5 MB,
+no method in it over 8,000 bytes, and 6.1 MB of DEX. The build took 176 s, and
+181 s before, when it ended in the refusal.
+
+**On Android it makes little difference.** The same core, in the emulator (Android
+16, x86-64), compiled ahead of time: 500 ms cut and 461 not on gitlog, 377 and 369
+on cup, 305 and 295 on ls, 180 and 204 on dense cells. ART compiled the long
+methods too, and takes 5 to 8 times native's time either way. It is the first Geng
+to run on Android: the DEX that D8 makes, with the runtime as it is for `jdk`,
+under `dalvikvm64`. What a class Android lacks would do was not tried. On Gilbert's
+Chromebook (Pentium Silver N6000, Android 13), the core as a library in a small app
+takes 10 to 52 MB a second (puritty's `docs/android.md` AN12).
+
+**How it is held.** Few programs are long enough to be cut, so `GENG_JVM_METHOD_LIMIT`
+sets the limit, and the `jvm` gate runs its corpus and the native gate's programs
+a second time with 150 bytes, where any function of some size is cut. It found two faults the first day: a piece
+that does not leave but holds the join another leaves for had no object to leave
+by, and a first guess that rounded to nothing, so that nothing was cut.
+`accept/long-loop-split` is three functions that call each other, 50,906 bytes
+as one method, which was refused.
+
+**Found with it: a string literal of over 65,535 bytes made a class file no Java
+reads.** A constant holds no more. puritty's table of tmux's options is 100 KB, and
+the refusals above hid it. Long text is put together from parts of 10,000
+characters now, held by `accept/string-literal-long`. A literal in a function is put
+together each time it is evaluated, so one that long belongs at the top level.
+
+**Not covered**: a method that is one long run of values no part of which is large,
+an array of 2,000 calls say, is cut no further than its items, and is still
+refused past 64 KB.
+
+**Two races the gate met, now that it runs the corpus twice at once:**
+
+- **`Os.Net`'s poll ended the program with a `CancelledKeyException`** (§JV25). It told
+  a wait that its channel was ready and then used the channel's key, which the
+  program could have closed by then. It is done with the key first now, and a
+  channel closed meanwhile answers all who waited. `accept/os-net-edges`, 160 runs,
+  40 at once: 24 crashed before, and none after.
+- **`accept/os-signal-quit` printed a line after the `SIGTERM` that ends it**, since
+  Java goes on for a moment. That was the case's own, and it does not print there
+  now.

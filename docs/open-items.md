@@ -13022,11 +13022,14 @@ encoding for now.
       §JV12: 2.48 s against 1.06 s). Not looked at.
 - [ ] **A library build's class names** (§JV4.1): Ghidra loads every extension
       in one class loader. Before step 6.
-- [ ] **The Android SDK's license**, Gilbert's to accept, before step 7.
-- [ ] **A method of over 8,000 bytes is never compiled by HotSpot, and a loop past
-      32 KB is refused** (§JV29). puritty's core is 5 to 70 times slower than
-      native for the first, and its app does not build for the second. Before
-      puritty on Android.
+- [x] **The Android SDK's license**, accepted by Gilbert 2026-12-30; the SDK is in
+      `~/Android/Sdk` on nene, with Android 16 (API 36) and an emulator. Geng uses the
+      SDK and carries none of it: `android.jar` is only compiled against, and a
+      user's build uses the SDK that user installed.
+- [x] **A method of over 8,000 bytes is never compiled by HotSpot, and a loop past
+      32 KB was refused** (§JV29). *Done 2026-12-30, Dnene288 (§JV30): a long function
+      is cut into methods. puritty's core went from 5 to 70 times native's time to
+      about 1.3 to 2.3, and its app builds.*
 - [ ] **`argparse-os` on `jdk`** (§JV29), and `Os.Env.standardOutputTerminal` and
       `standardErrorTerminal` in Java.
 
