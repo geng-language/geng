@@ -1,0 +1,224 @@
+module Test.UnionFind exposing (suites)
+
+{-| `Geng.Solve.UnionFind` and `Geng.Solve.Occurs` (geng-lang
+`m4-self-host.md` §SH98). The union-find is held to a model that has no
+trees: an array with each variable's class, every member of it rewritten at a
+union. After each step of a random run, every pair of variables is equivalent
+in one as in the other, and each class has the descriptor last given it.
+-}
+
+import Dict
+import Expect exposing (Expectation)
+import Fuzz exposing (Fuzzer)
+import Geng.Solve.Occurs as Occurs
+import Geng.Solve.Type exposing (Content(..), FlatType(..), Var)
+import Geng.Solve.UnionFind as UF
+import Test exposing (Test, group, pure)
+
+
+suites : Array Test.Suite
+suites =
+    [ Test.suite
+        { name = "Geng.Solve.UnionFind"
+        , setUpSuite = Test.noSuiteFixture
+        , tearDownSuite = Test.noTearDown
+        , setUp = Test.noFixture
+        , tearDown = Test.noTearDown
+        , tests =
+            [ Test.fuzz (Fuzz.arrayOfLengthBetween 0 60 step) "a random run is the model's" <| \steps ->
+                run steps
+            , pure "a chain of 3,000 unions is one class" <| \_ ->
+                let
+                    made =
+                        Array.foldl (\_ store -> (UF.fresh (descriptor 0) store).store) (UF.empty 1) (Array.range 1 3000)
+
+                    joined =
+                        Array.foldl (\i store -> UF.union (i - 1) i (descriptor i) store) made (Array.range 1 2999)
+                in
+                { same = Array.all (\i -> UF.equivalent 0 i joined) (Array.range 0 2999), rank = (UF.get 0 joined).rank }
+                    |> Expect.equal { same = True, rank = 2999 }
+            , pure "a union with a shared variable is shared" <| \_ ->
+                let
+                    a =
+                        UF.freshShared (descriptor 1) (UF.empty 2)
+
+                    b =
+                        UF.fresh (descriptor 2) a.store
+
+                    before =
+                        UF.isShared b.var b.store
+
+                    after =
+                        UF.union b.var a.var (descriptor 3) b.store
+                in
+                { before = before, after = UF.isShared b.var after } |> Expect.equal { before = False, after = True }
+            ]
+        }
+    , Test.suite
+        { name = "Geng.Solve.Occurs"
+        , setUpSuite = Test.noSuiteFixture
+        , tearDownSuite = Test.noTearDown
+        , setUp = Test.noFixture
+        , tearDown = Test.noTearDown
+        , tests =
+            [ pure "a function of two variables does not hold itself" <| \_ ->
+                occurs [ Structure (Fun1 { arg = 1, result = 2 }), FlexVar Nothing, FlexVar Nothing ] |> Expect.equal False
+            , pure "a function whose result is itself does" <| \_ ->
+                occurs [ Structure (Fun1 { arg = 1, result = 0 }), FlexVar Nothing ] |> Expect.equal True
+            , pure "a variable met twice, neither under itself, does not" <| \_ ->
+                occurs [ Structure (Fun1 { arg = 1, result = 1 }), FlexVar Nothing ] |> Expect.equal False
+            , pure "a record that is its own field's result does" <| \_ ->
+                occurs [ Structure (Record1 { fields = Dict.singleton "f" 1, ext = 2 }), Structure (Fun1 { arg = 2, result = 0 }), FlexVar Nothing ]
+                    |> Expect.equal True
+            , pure "a record that is its own rest does" <| \_ ->
+                occurs [ Structure (Record1 { fields = Dict.singleton "f" 1, ext = 0 }), FlexVar Nothing ] |> Expect.equal True
+            ]
+        }
+    ]
+
+
+{-| Whether the first of these variables holds itself. -}
+occurs : Array Content -> Bool
+occurs contents =
+    Array.foldl (\content store -> (UF.fresh { content = content, rank = 1, mark = 2, copy = -1 } store).store) (UF.empty 4) contents
+        |> Occurs.occurs 0
+
+
+type Step
+    = Make Int
+    | Join { a : Int, b : Int, rank : Int }
+    | Rank { at : Int, rank : Int }
+
+
+step : Fuzzer Step
+step =
+    Fuzz.map4
+        (\kind a b rank ->
+            if kind <= 1 then
+                Make rank
+
+            else if kind <= 4 then
+                Join { a = a, b = b, rank = rank }
+
+            else
+                Rank { at = a, rank = rank }
+        )
+        (Fuzz.intRange 0 5)
+        (Fuzz.intRange 0 30)
+        (Fuzz.intRange 0 30)
+        (Fuzz.intRange 0 1000)
+
+
+descriptor : Int -> UF.Descriptor
+descriptor rank =
+    { content = FlexVar Nothing, rank = rank, mark = 2, copy = -1 }
+
+
+{-| The model: each variable's class, named by a member, and its rank. -}
+type alias Model =
+    Array { class : Int, rank : Int }
+
+
+run : Array Step -> Expectation
+run steps =
+    go steps 0 [] (UF.empty 1)
+
+
+go : Array Step -> Int -> Model -> (taken store : UF.Store) -> Expectation
+go steps i model store =
+    let
+        n =
+            Array.length model
+    in
+    when Array.get i steps is
+        Nothing ->
+            agree model store
+
+        Just (Make rank) ->
+            let
+                made =
+                    UF.fresh (descriptor rank) store
+            in
+            if made.var == n then
+                go steps (i + 1) (Array.pushLast { class = n, rank = rank } model) made.store
+
+            else
+                Expect.fail "a fresh variable is not the next one"
+
+        Just (Join j) ->
+            if n == 0 then
+                go steps (i + 1) model store
+
+            else
+                let
+                    a =
+                        modBy n j.a
+
+                    b =
+                        modBy n j.b
+
+                    to =
+                        classOf a model
+
+                    from =
+                        classOf b model
+
+                    joined =
+                        Array.map
+                            (\v ->
+                                if v.class == from || v.class == to then
+                                    { class = to, rank = j.rank }
+
+                                else
+                                    v
+                            )
+                            model
+                in
+                go steps (i + 1) joined (UF.union a b (descriptor j.rank) store)
+
+        Just (Rank r) ->
+            if n == 0 then
+                go steps (i + 1) model store
+
+            else
+                let
+                    a =
+                        modBy n r.at
+
+                    class =
+                        classOf a model
+                in
+                go steps
+                    (i + 1)
+                    (Array.map
+                        (\v ->
+                            if v.class == class then
+                                { v | rank = r.rank }
+
+                            else
+                                v
+                        )
+                        model
+                    )
+                    (UF.setRank a r.rank store)
+
+
+classOf : Var -> Model -> Int
+classOf var model =
+    Array.get var model |> Maybe.map .class |> Maybe.withDefault -1
+
+
+agree : Model -> UF.Store -> Expectation
+agree model store =
+    let
+        vars =
+            Array.range 0 (Array.length model - 1)
+
+        pairs =
+            Array.map (\a -> Array.map (\b -> UF.equivalent a b store) vars) vars
+
+        expected =
+            Array.map (\a -> Array.map (\b -> classOf a model == classOf b model) vars) vars
+    in
+    { pairs = pairs, ranks = Array.map (\v -> (UF.get v store).rank) vars, size = UF.size store }
+        |> Expect.equal { pairs = expected, ranks = Array.map .rank model, size = Array.length model }

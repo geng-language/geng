@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run every gate at once, each into a log of its own.
 
-    ./harness/gates.py                    # all twenty-six, fmt-fuzz among them
+    ./harness/gates.py                    # all twenty-nine, fmt-fuzz among them
     ./harness/gates.py --release          # and the release set: gen, semver-oracle, suites-optimize
     ./harness/gates.py --build            # `devbox run build` in the fork first
     ./harness/gates.py -g core-golden -g fmt
@@ -128,6 +128,13 @@ GATES = {
     # release has had, and the version written only where set-version writes
     # it (m4-test-gaps.md §TG6.7).
     "rehearse": ["rehearse.py"],
+    # The compiler as the program under test (m4-self-host.md §SH96, Dgmk145):
+    # its own proofs report and its limits, and, a gate of its own since it
+    # builds the compiler twice, the compiler under UBSan and GC stress.
+    "self": ["self.py", "-p", "proofs", "-p", "limits"],
+    "self-faults": ["self.py", "-p", "ubsan", "-p", "gc"],
+    # Random programs, new ones each day (m4-self-host.md §SH97, Dgmk146).
+    "fuzz": ["fuzz.py"],
     "fmt-fuzz": ["fmt-fuzz.py"],
     # The release set (m4-test-gaps.md §TG6.14, Dgmk139): before a release,
     # not on every run. Generated programs on the three targets a program
@@ -138,7 +145,7 @@ GATES = {
 }
 # The gates a run leaves out unless `--release` or `-g` names them.
 RELEASE = ("gen", "semver-oracle", "suites-optimize")
-TAKES_JOBS = {"run", "optimize", "core-golden", "fmt", "wire", "cache", "suites", "beam", "embed", "scaling", "reports", "js", "outputs", "rehearse", "fmt-fuzz", "gen", "suites-optimize"}
+TAKES_JOBS = {"run", "optimize", "core-golden", "fmt", "wire", "cache", "suites", "beam", "embed", "scaling", "reports", "js", "outputs", "rehearse", "self-faults", "fuzz", "fmt-fuzz", "gen", "suites-optimize"}
 
 
 # Gates that fail under load, and so run alone (Dgmk143): `suites` and
@@ -164,7 +171,7 @@ FIRST_WALL = {
     "run": 5080, "optimize": 2229, "core-golden": 1699, "fmt": 2092, "native": 520,
     "wire": 1182, "cache": 1692, "proto": 16, "resolve": 62, "refine": 211,
     "oracle": 214, "own": 207, "quad": 50, "browser": 310, "docs": 120, "suites": 135,
-    "beam": 1080, "embed": 2137, "scaling": 2113, "simulation": 600, "stage0": 70, "reports": 110, "js": 1500, "outputs": 600, "rehearse": 3800, "fmt-fuzz": 2100,
+    "beam": 1080, "embed": 2137, "scaling": 2113, "simulation": 600, "stage0": 70, "reports": 110, "js": 1500, "outputs": 600, "rehearse": 3800, "self": 320, "self-faults": 900, "fuzz": 930, "fmt-fuzz": 2100,
     "gen": 1500, "semver-oracle": 90, "suites-optimize": 600,
 }  # fmt: skip
 

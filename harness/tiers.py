@@ -55,7 +55,7 @@ WORDS: dict[str, list[str]] = {
     "passes": [*COMMON, *PASS_TARGETS],
     # The compiler is a Geng program that builds itself, natively: its own
     # sources, and what it is built through, are held to the bootstrap too.
-    "compiler": [*COMMON, "suites", "reports", "stage0"],
+    "compiler": [*COMMON, "suites", "reports", "stage0", "self"],
 }
 
 # (patterns, what they need, why). The first rule a path matches is the one
@@ -85,21 +85,22 @@ RULES: list[tuple[list[str], list[str], str]] = [
     (["harness/core-golden/*"], ["core-golden"], "the Core goldens"),
     (["harness/simulation/*"], ["simulation"], "the simulation gate's checks"),
     (["harness/wire/*"], ["wire"], "the wire gate's second codec"),
+    (["harness/self/*"], ["self"], "the compiler's own proofs list and limits"),
     (["harness/browser-runner/*"], ["browser"], "the browser runner"),
     (["harness/gates.py", "harness/jobsched.py", "harness/jobwrap.py", "harness/tiers.py",
       "harness/test_tiers.py"], ["tiers"], "the gate runner itself"),
     (["harness/run.py"], ["common"], "the corpus runner"),
     # The backends.
-    (["internal/c-backend/runtime/*"], ["c", "stage0", "run:geng-c-gc", "run:geng-c-gcc"],
+    (["internal/c-backend/runtime/*"], ["c", "stage0", "self", "self-faults", "run:geng-c-gc", "run:geng-c-gcc"],
      "the C runtime, the compiler's own too"),
-    (["internal/c-backend/*"], ["c", "stage0"], "the C backend, which builds the compiler"),
+    (["internal/c-backend/*"], ["c", "stage0", "self"], "the C backend, which builds the compiler"),
     (["internal/beam-backend/*"], ["beam", "suites"], "the BEAM backend"),
     (["internal/js-backend/*"], ["js"], "the JavaScript backend"),
     (["internal/core-wire/*", "schema/*"],
      ["compiler", "wire", "run:geng-hs-wire", "run:geng-hs-staged", "cache"],
      "the Core wire format every Geng backend reads"),
-    (["internal/refine/*", "internal/sat/*"], ["refine", "oracle", "reports", "suites"], "the refinement checker"),
-    (["internal/own/*"], ["own", "reports", "suites"], "the ownership checker"),
+    (["internal/refine/*", "internal/sat/*"], ["refine", "oracle", "reports", "suites", "self"], "the refinement checker"),
+    (["internal/own/*"], ["own", "reports", "suites", "self"], "the ownership checker"),
     # The compiler.
     (["internal/passes/*"], ["passes", "compiler", "js"], "a Core pass"),
     (["compiler/browse-tests/*"], ["suites"], "geng doc --browse's suites"),

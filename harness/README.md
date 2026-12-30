@@ -1080,6 +1080,22 @@ about eight minutes; beside the other ten gates at `-j 3` it took 35 minutes on
 ./harness/fmt-fuzz.py -j 10
 ```
 
+## The compiler itself: `self.py`
+
+`./harness/self.py` (`docs/m4-self-host.md` §SH96, Dgmk145) treats the compiler
+as the program under test. The gate `self` is its parts `proofs` and `limits`,
+and `self-faults` is `ubsan` and `gc`. After a change that means to move a
+list or a limit, `./harness/self.py -p proofs -p limits --record`, and say why
+in the commit. A new line in `open.txt` is first a sum to write so that it
+cannot wrap.
+
+## Random programs: `fuzz.py`
+
+`./harness/fuzz.py` (§SH97, Dgmk146) runs its three parts for five minutes
+each. `-p sound --seed N` makes a night's programs again, and `--unchecked`
+builds `sound` with the checker off, which must fail. Failures are in
+`.harness-work/fuzz/failures/`.
+
 ## How work grows: `scaling.py`
 
 `./harness/scaling.py` holds every sweep probe to how its work grows, counted

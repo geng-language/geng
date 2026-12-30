@@ -109,6 +109,9 @@ REFUSALS = [
     app("cycle", {"Main": IMPORTS.replace("{of}", "A"), "A": IMPORTS.replace("{of}", "B"), "B": IMPORTS.replace("{of}", "A")}, ["make", "Main", NULL]),
     app("cycle-of-one", {"Main": IMPORTS.replace("{of}", "Main")}, ["make", "Main", NULL]),
     app("no-input", {"Main": MAIN}, ["make"]),
+    # Errors come in the order of their lines, past the 32,768th too
+    # (m4-self-host.md §SH96).
+    app("late-lines", {"Main": "module {name} exposing (early, late)\n\n\nearly : Int\nearly =\n    3000000000\n" + "\n" * 40000 + "\nlate : Int\nlate =\n    4000000000\n"}, ["make", "Main", NULL]),
     own_package("nothing-exposed", (), {"Lib": VALUE}, ["make"]),
     own_package("missing-exposed", ("Lib", "Gone", "Lost"), {"Lib": VALUE}, ["make"]),
     own_package("missing-exposed-and-bad", ("Gone", "Lib"), {"Lib": BAD_TYPE}, ["make"]),

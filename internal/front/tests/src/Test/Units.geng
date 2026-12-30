@@ -1,0 +1,170 @@
+module Test.Units exposing (suites)
+
+{-| The front end's pure pieces (geng-lang `m4-self-host.md` §SH98), each held
+to something outside it: SHA-256 to Python's `hashlib` at the lengths where
+its padding changes, numbers and escapes to what they spell, and the distance
+between two names to what a distance is.
+-}
+
+import Bytes exposing (Bytes)
+import Bytes.Encode as Encode
+import Expect exposing (Expectation)
+import Fuzz
+import Geng.Front.Literal as Literal
+import Geng.Front.Parser.Error as E
+import Geng.Front.Parser.Number as N
+import Geng.Front.Parser.Primitives as P
+import Geng.Front.Report.Suggest as Suggest
+import Geng.Front.Sha256 as Sha256
+import Math
+import Test exposing (Test, group, pure)
+import UInt8
+
+
+suites : Array Test.Suite
+suites =
+    [ Test.suite
+        { name = "Geng.Front"
+        , setUpSuite = Test.noSuiteFixture
+        , tearDownSuite = Test.noTearDown
+        , setUp = Test.noFixture
+        , tearDown = Test.noTearDown
+        , tests =
+            [ group "Sha256" (Array.map hashed hashes)
+            , group "Parser.Number"
+                [ number "0" "int 0"
+                , number "7" "int 7"
+                , number "2147483648" "int 2147483648"
+                , number "18446744073709551616" "int 18446744073709551616"
+                , number "0xFF" "int 255"
+                , number "0x100000001" "int 4294967297"
+                , number "0xFFFFFFFFFFFFFFFFFF" "int 4722366482869645213695"
+                , number "1.5" "float 1.5"
+                , number "1.0e4294967297" "float 1.0e4294967297"
+                , number "2.5e-3" "float 2.5e-3"
+                , number "007" "error at 2"
+                , number "0x" "error at 3"
+                , number "1." "error at 2"
+                , number "1.0e" "error at 5"
+                , number "12u8" "error at 3"
+                , number "12abc" "error at 3"
+                , number "x" "no number"
+                ]
+            , group "Literal"
+                [ literal "" []
+                , literal "ab" [ 97, 98 ]
+                , literal "\\n\\t\\r" [ 10, 9, 13 ]
+                , literal "\\\\n" [ 92, 110 ]
+                , literal "\\u0041b" [ 0x41, 98 ]
+                , literal "\\uD83D\\uDE00" [ 0x0001F600 ]
+                , literal "\\uD83Dx" [ 0xD83D, 120 ]
+                , literal "\\uDE00\\uD83D" [ 0xDE00, 0xD83D ]
+                ]
+            , group "Suggest.distance"
+                [ distance "" "abc" 3
+                , distance "kitten" "sitting" 3
+                , distance "ab" "ba" 1
+                , distance "ca" "abc" 3
+                , Test.fuzz2 word word "is the same both ways" <| \a b ->
+                    Suggest.distance a b |> Expect.equal (Suggest.distance b a)
+                , Test.fuzz2 word word "is none exactly when the names are one" <| \a b ->
+                    (Suggest.distance a b == 0) |> Expect.equal (a == b)
+                , Test.fuzz2 word word "is between the lengths' difference and the longer" <| \a b ->
+                    let
+                        d =
+                            Suggest.distance a b
+
+                        la =
+                            String.count a
+
+                        lb =
+                            String.count b
+                    in
+                    (Math.abs (la - lb) <= d && d <= max la lb) |> Expect.equal True
+                ]
+            ]
+        }
+    ]
+
+
+word : Fuzz.Fuzzer String
+word =
+    Fuzz.arrayOfLengthBetween 0 7 (Fuzz.intRange 97 100)
+        |> Fuzz.map (Array.mapAndKeepJust Char.fromCode >> String.fromArray)
+
+
+distance : String -> String -> Int -> Test {}
+distance a b expected =
+    pure (a ++ " and " ++ b) <| \_ ->
+        Suggest.distance a b |> Expect.equal expected
+
+
+literal : String -> Array Int -> Test {}
+literal text expected =
+    pure ("\"" ++ text ++ "\"") <| \_ ->
+        Literal.decode text |> Expect.equal expected
+
+
+number : String -> String -> Test {}
+number text expected =
+    pure (text ++ ": " ++ expected) <| \_ ->
+        (when P.fromBytes (N.number (\_ _ -> "no number") (\_ _ col -> "error at " ++ String.fromInt col)) (\_ col -> "error at " ++ String.fromInt col) (Bytes.fromString text) is
+            Ok (N.Int { value }) ->
+                "int " ++ value
+
+            Ok (N.Float value) ->
+                "float " ++ value
+
+            Err problem ->
+                problem
+        )
+            |> Expect.equal expected
+
+
+hashed : { length : Int, hash : String } -> Test {}
+hashed { length, hash } =
+    pure (String.fromInt length ++ " bytes") <| \_ ->
+        Array.initialize length 0 (\i -> Encode.unsignedInt8 (UInt8.fromInt (modBy 256 (i * 7 + length))))
+            |> Encode.sequence
+            |> Encode.encode
+            |> Sha256.hash
+            |> hex
+            |> Expect.equal hash
+
+
+hex : Bytes -> String
+hex bytes =
+    Array.range 0 (Bytes.length bytes - 1)
+        |> Array.map
+            (\i ->
+                let
+                    byte =
+                        Bytes.get i bytes |> Maybe.map UInt8.toInt |> Maybe.withDefault 0
+                in
+                nibble (byte // 16) ++ nibble (modBy 16 byte)
+            )
+        |> String.join ""
+
+
+nibble : Int -> String
+nibble n =
+    String.slice n (n + 1) "0123456789abcdef"
+
+
+{-| Python's `hashlib.sha256` of the bytes `(i * 7 + length) % 256`. -}
+hashes : Array { length : Int, hash : String }
+hashes =
+    [ { length = 0, hash = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" }
+    , { length = 1, hash = "4bf5122f344554c53bde2ebb8cd2b7e3d1600ad631c385a5d7cce23c7785459a" }
+    , { length = 3, hash = "6ab0dba1f4f1dfbb37b4f9eeb092c09fca4900ad32bdcd147d8dde35d6c87c35" }
+    , { length = 55, hash = "81afe5b788dc2ce138ff83d9b20164db75a94d75d2b2432eea4a0ef605088c72" }
+    , { length = 56, hash = "2aba54f0ac632420a2b502431408866e40e1d5e430df4cd822642c78ab2eb9c1" }
+    , { length = 57, hash = "903284efbf9100e8ba1614ec65eacacad125e03f857cae7acbf8b73b23e0fdfe" }
+    , { length = 63, hash = "733d3d4ee79ee67145bf73da13588f6f235d37414fc64b14a2f00f1762792f5e" }
+    , { length = 64, hash = "79322907b3e9d013d7dc2c2f256674dbf733045cde01df3539271c6f5605feb8" }
+    , { length = 65, hash = "d85c007c6eb440f085afa2b84f6f2bce4658b240e9f62cb1364bf0485a57e720" }
+    , { length = 119, hash = "6c87eedf096b345de205b702e5223b73b447a3207791ded3ea007ba15ed6736e" }
+    , { length = 120, hash = "42500cf6a1e3936d6b9e0bcfe296d654b63255e525487d3634d0b15fde591c4d" }
+    , { length = 128, hash = "489d55fea9a73af36b6dd0be7b4117d8e5683386d39544e8a44c99a87f368707" }
+    , { length = 1000, hash = "6b0df76627243d095b0c4400cb658b7e804dd03461cc03aee8fc8fe0bcada168" }
+    ]

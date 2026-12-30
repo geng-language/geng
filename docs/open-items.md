@@ -12377,6 +12377,14 @@ the way to build the first Geng-written compiler from source.
       (`internNode`) could answer the type it has instead of its number, and
       every type would be one copy. Measure what of the 2.8 GB still live in
       puritty's `app` is that before building it.
+- [ ] **Two shapes the compiler is slow on** (2026-12-29, §SH96): a chain of
+      4,000 nested lambdas takes 6.4 s and 1.3 GB, in more than proportion,
+      and an unannotated `when` on 2,000 numbers takes 10.7 s to be refused,
+      four times as long for twice the branches (annotated, it is in
+      proportion). Neither is a program anyone wrote.
+- [ ] **Suites for the unifier and the exhaustiveness check** (§SH98): unify
+      against a model on random types, and `PatternMatches.check` against
+      every value of small types.
 - [x] **An opt-in to owe every sum** (`m4-refine-wrap.md` §WR99, Dnene74):
       measured, about 2,350 sums in puritty, and not built. In its place
       `geng report overflow` lists the ones that ordinary values overflow,
