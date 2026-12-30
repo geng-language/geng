@@ -4,6 +4,7 @@ module Geng.Refine.Check.Facts exposing
     , binderKey
     , define
     , enter
+    , enterWhen
     , factOf
     , factorSet
     , headOf
@@ -277,7 +278,17 @@ visible scope known =
 alternative, a lambda's body, a definition's. -}
 enter : Env -> State -> { env : Env, state : State }
 enter env state =
-    { env = { env | scope = Array.pushLast state.fresh env.scope }, state = { state | fresh = state.fresh + 1 } }
+    enterWhen Nothing env state
+
+
+{-| `enter` for a `case`'s alternative, which runs exactly where `condition`
+holds, or, with `Nothing`, where the checker cannot state exactly
+(`m4-refine-wrap.md` §WR106). -}
+enterWhen : Maybe Formula -> Env -> State -> { env : Env, state : State }
+enterWhen condition env state =
+    { env = { env | scope = Array.pushLast state.fresh env.scope, conditions = Array.pushLast condition env.conditions }
+    , state = { state | fresh = state.fresh + 1 }
+    }
 
 
 {-| What an atom is, followed only from it (D850), indexed by the key it is

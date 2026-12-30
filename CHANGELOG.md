@@ -5,6 +5,11 @@ Each release's notes, with what it adds and what it breaks, are in
 
 ## 0.1.2 (not yet released)
 
+- Fixed: the refinement checker accepted some false claims. A sum done in one
+  branch of an `if` or a `when`, `if a < 0 then a + 2147483642 else 0`, was
+  taken to be in `Int`'s range outside that branch as well, which says there
+  that `a <= 5`. A build that relied on such a claim is refused now, with
+  values that break it.
 - Fixed: `Bytes.toStringLossy` of many bytes that are not UTF-8, such as a
   binary file read as text, no longer runs out of stack on node.
 - Fixed: a JWK exported by `crypto` is the same text on every engine, its

@@ -7089,6 +7089,35 @@ a bound of 8, a negative operand to `or`, and a branch writing 256 into
 elements below 256, refuted, each with its counterexample. `core`'s own
 goals in `toInt` and `toIntProven` proved (the refine gate's `core` case).
 
+## WR106 · A sum's range is known where the sum is done (2026-12-30)
+
+The number is `main`'s next: §WR105 is there and not on this branch. `main`'s
+account is `m4-lemmas.md` §LM53.
+
+**The checker proved a falsehood**, in 0.1.0 and 0.1.1 too. A random program on
+`main` met it, and it reduces to:
+
+```geng
+atLeast : (a : Int) -> (r : Int where a <= r)
+atLeast a =
+    5 + (if a < 0 then a + 2147483642 else 0)
+```
+
+It built, and `atLeast 100` is 5. A question that reaches a sum's atom takes
+the sum's range as known, since the sum owes it (D799). It owes it under the
+facts where it is done, and the range was taken as known everywhere: with the
+sum's definition it says `a <= 5` of every `a`.
+
+- **Dgmk147 · A sum's range is a bound only where the sum is done.** Each
+  alternative's scope keeps its condition where the checker states it exactly
+  (`Env.conditions`, `Facts.enterWhen`), and a question knows the scope it is
+  asked in (`ConeIndex.scope`). A sum done in a scope the question is not in is
+  `far` (`Goals.gatherFrom`): its range is a hypothesis under the conditions of
+  the scopes between them, and is not known where one of those is not.
+
+**Held by** `corpus/refine/branch-sums`: eight false shapes refused and two
+true claims proved.
+
 ## Decisions
 
 - **Dgmk5** — the plan and its answers (above).

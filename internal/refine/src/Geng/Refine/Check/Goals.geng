@@ -186,7 +186,7 @@ decideHow always env span about source goal state =
                                     in
                                     { acc | asked = { asked_ | state = (askConjunct env index asked_.state part).asked.state } }
                             )
-                            { problem = { hypotheses = [], facts = [], atoms = [], sums = [] }, asked = { outcome = Proved, model = Nothing, state = indexed } }
+                            { problem = { hypotheses = [], facts = [], atoms = [], sums = [], far = Dict.empty }, asked = { outcome = Proved, model = Nothing, state = indexed } }
                             parts
 
             -- a refuted conjunct's values name its own cone's atoms, which
@@ -201,7 +201,7 @@ decideHow always env span about source goal state =
                 else
                     let
                         wide =
-                            gather (factsHere env indexed) found.asked.state whole
+                            gather env.scope (factsHere env indexed) found.asked.state whole
 
                         again =
                             solve "goal" env.definition wide part (oweSums wide.sums found.asked.state)
@@ -245,7 +245,7 @@ decideHow always env span about source goal state =
 
 {-| One conjunct of a goal decided (§WR16): its cone, tried first without
 the facts that bring in sums it does not reach (Dnene35). -}
-askConjunct : Env -> ConeIndex -> State -> Formula -> { problem : { hypotheses : Array Formula, facts : Array Fact, atoms : Array String, sums : Array String }, asked : { outcome : Outcome, model : Maybe Lin.Model, state : State } }
+askConjunct : Env -> ConeIndex -> State -> Formula -> { problem : Problem, asked : { outcome : Outcome, model : Maybe Lin.Model, state : State } }
 askConjunct env index state goal =
     let
         full =
@@ -257,7 +257,7 @@ askConjunct env index state goal =
         -- call's promise about an index that is a sum, `Array.get (o +
         -- cols) cells`, is such a fact for a goal about `cells`.
         ownSums =
-            (gather [] state goal).sums
+            (gather env.scope [] state goal).sums
 
         extra =
             Array.keepIf (\k -> Basics.not (Array.member k ownSums)) full.sums
@@ -905,14 +905,22 @@ formulaConstants f =
             formulaConstants g
 
 
+{-| What a question is asked under: `gather`'s. `far` holds the sums it
+reaches that were done in a scope the question is not in, whose range is a
+hypothesis under that scope's condition, or not known, and never a bound
+(`m4-refine-wrap.md` §WR106, Dgmk147). -}
+type alias Problem =
+    { hypotheses : Array Formula, facts : Array Fact, atoms : Array String, sums : Array String, far : Dict String {} }
+
+
 {-| A goal's problem: the hypotheses in its cone, with the definition of each
 sum it reaches, and every atom in it. The cone follows a sum to its operands
 and never back, so a value computed from the goal's atoms, a hash of an index,
 is not in it unless the goal or a fact in it reads that value.
 -}
-gather : Array Fact -> { s | sums : Dict String Sum, defined : Dict String Fact, readers : Readers } -> Formula -> { hypotheses : Array Formula, facts : Array Fact, atoms : Array String, sums : Array String }
-gather facts known goal =
-    gatherWith True facts known goal
+gather : Array Int -> Array Fact -> { s | sums : Dict String Sum, defined : Dict String Fact, readers : Readers } -> Formula -> Problem
+gather scope facts known goal =
+    gatherFrom (coneIndex True scope facts) known goal
 
 
 emptyPartIndex : PartIndex
@@ -992,12 +1000,12 @@ indexKnown state =
 {-| An array of facts indexed for a question with nothing the walk learned.
 A caller asking many goals of the same facts indexes them once and asks
 each with `gatherFrom`, as `Loops.infer` does (geng-lang `m4-refine-wrap.md`
-§WR74). -}
-coneIndex : Bool -> Array Fact -> ConeIndex
-coneIndex followBack facts =
+§WR74). `scope` is where the question is asked. -}
+coneIndex : Bool -> Array Int -> Array Fact -> ConeIndex
+coneIndex followBack scope facts =
     { own = Array.indexedFoldl (\i fact acc -> indexFact "" i [] fact acc) emptyPartIndex facts
     , known = emptyPartIndex
-    , scope = []
+    , scope = scope
     , knownUpTo = 0
     , followBack = followBack
     , keep = Nothing
@@ -1038,19 +1046,47 @@ factsHere env state =
     env.facts ++ visible env.scope state.known
 
 
-{-| The cone, following a tested sum back or not (TO29): a goal tried
-without the facts that bring in sums it does not reach itself (Dnene35) does
-not follow one back either, since that brings one in. -}
-gatherWith : Bool -> Array Fact -> { s | sums : Dict String Sum, defined : Dict String Fact, readers : Readers } -> Formula -> { hypotheses : Array Formula, facts : Array Fact, atoms : Array String, sums : Array String }
-gatherWith followBack facts known goal =
-    gatherFrom (coneIndex followBack facts) known goal
-
-
 {-| A goal's cone grown from an index of its facts (`coneIndex`,
 `questionIndex`). -}
-gatherFrom : ConeIndex -> { s | sums : Dict String Sum, defined : Dict String Fact, readers : Readers } -> Formula -> { hypotheses : Array Formula, facts : Array Fact, atoms : Array String, sums : Array String }
+gatherFrom : ConeIndex -> { s | sums : Dict String Sum, defined : Dict String Fact, readers : Readers } -> Formula -> Problem
 gatherFrom index { sums, defined, readers } goal =
     let
+        -- where a sum was done, seen from the question: in a scope the
+        -- question is in, or only where every scope between them runs,
+        -- whose conditions are known or not. A power's atom is code's own
+        -- value, in range anywhere, and its lemmas say where it is exact
+        farOf key =
+            when Dict.get key sums is
+                Just sum ->
+                    if sum.power /= Nothing then
+                        Nothing
+
+                    else
+                        when scopesPast index.scope sum.scope is
+                            [] ->
+                                Nothing
+
+                            past ->
+                                Just
+                                    { conditions =
+                                        Array.foldl
+                                            (\c acc -> Maybe.map2 Array.pushLast c acc)
+                                            (Just [])
+                                            (Array.takeLast (Array.length past) sum.conditions)
+                                    , width = sum.width
+                                    }
+
+                Nothing ->
+                    Nothing
+
+        -- a far sum's range, where it was done
+        guardedOf key =
+            farOf key
+                |> Maybe.andThen
+                    (\far ->
+                        Maybe.map (\cs -> F.any [ F.not (F.all cs), Width.within far.width (Lin.variable key) ]) far.conditions
+                    )
+
         -- A sum's exact value, or what a merged `if` or a `min` is (D850):
         -- a definition, followed from the atom it defines and never back.
         definitionOf key =
@@ -1075,7 +1111,10 @@ gatherFrom index { sums, defined, readers } goal =
                     kept
 
                 _ ->
-                    definitionOf a |> Maybe.map atomSet |> Maybe.withDefault (Dict.union (factorSet a) (callOperands a))
+                    definitionOf a
+                        |> Maybe.map atomSet
+                        |> Maybe.withDefault (Dict.union (factorSet a) (callOperands a))
+                        |> Dict.union (guardedOf a |> Maybe.map atomSet |> Maybe.withDefault Dict.empty)
 
         scope =
             index.scope
@@ -1212,6 +1251,7 @@ gatherFrom index { sums, defined, readers } goal =
         Array.map .formula chosen
             ++ Array.mapAndKeepJust definitionOf reachedSums
             ++ Array.mapAndKeepJust definitionOf reachedDefined
+            ++ Array.mapAndKeepJust guardedOf reachedSums
             ++ productLemmas atoms
             ++ remainderLemmas atoms
             ++ callLemmas atoms
@@ -1237,19 +1277,53 @@ gatherFrom index { sums, defined, readers } goal =
             ++ Array.mapAndKeepJust (\a -> Dict.get a defined) reachedDefined
     , atoms = atoms
     , sums = reachedSums |> Array.sortBy (\a -> Dict.get a sums |> Maybe.map .index |> Maybe.withDefault (atomIndex a))
+    , far =
+        Array.foldl
+            (\a acc ->
+                if farOf a == Nothing then
+                    acc
+
+                else
+                    Dict.set a {} acc
+            )
+            Dict.empty
+            reachedSums
     }
 
 
+{-| The scopes of `inner` that `outer` is not in, outermost first: none when
+`outer` is `inner` or inside it. -}
+scopesPast : Array Int -> Array Int -> Array Int
+scopesPast outer inner =
+    when { outer = Array.popFirst outer, inner = Array.popFirst inner } is
+        { outer = Just o, inner = Just i } ->
+            if o.first == i.first then
+                scopesPast o.rest i.rest
+
+            else
+                inner
+
+        _ ->
+            inner
+
+
+{-| The range of each atom a question holds, but a far sum's. -}
+boundsOf : { p | atoms : Array String, far : Dict String {} } -> Array Formula
+boundsOf problem =
+    atomBounds (Array.keepIf (\a -> Basics.not (Dict.member a problem.far)) problem.atoms)
+
+
 {-| Whether `goal` follows from its problem, every atom in `Int`'s range and
-every measure at least 0: a sum's range is its own obligation, assumed here.
+every measure at least 0: a sum's range is its own obligation, assumed here
+where the sum was done (§WR106).
 A refutation names the atoms the program does, not the sums made of them.
 When the state is recording, the question is kept as a `Query` of `kind`.
 -}
-solve : String -> String -> { p | hypotheses : Array Formula, atoms : Array String, sums : Array String } -> Formula -> State -> { outcome : Outcome, model : Maybe Lin.Model, state : State }
+solve : String -> String -> { p | hypotheses : Array Formula, atoms : Array String, sums : Array String, far : Dict String {} } -> Formula -> State -> { outcome : Outcome, model : Maybe Lin.Model, state : State }
 solve kind definitionName problem goal state =
     let
         bounds =
-            atomBounds problem.atoms
+            boundsOf problem
 
         first =
             distinct (problem.hypotheses ++ bounds)
@@ -2318,7 +2392,7 @@ facts allow that make it wrap: both past 46,340 in size, whose square is past
 `Int`'s range, with the signs either way. The model given back holds the
 product's own value, so the report's `exact` is the product's.
 -}
-overflowOf : State -> { p | hypotheses : Array Formula, atoms : Array String } -> Lin -> Maybe { values : Array { name : String, value : String }, model : Lin.Model }
+overflowOf : State -> { p | hypotheses : Array Formula, atoms : Array String, far : Dict String {} } -> Lin -> Maybe { values : Array { name : String, value : String }, model : Lin.Model }
 overflowOf state problem l =
     when Lin.variables l is
         [ only ] ->
@@ -2326,7 +2400,7 @@ overflowOf state problem l =
                 Just f ->
                     let
                         hypotheses =
-                            distinct (problem.hypotheses ++ atomBounds problem.atoms)
+                            distinct (problem.hypotheses ++ boundsOf problem)
 
                         past =
                             Lin.fromInt 46341
@@ -2406,7 +2480,7 @@ rewriteFor sum facts state =
         provedUnder goal st =
             let
                 problem =
-                    gather facts st goal
+                    gather sum.scope facts st goal
 
                 asked =
                     solve "rewrite" sum.definition problem goal st
