@@ -64,7 +64,7 @@ def main() -> int:
     jvm.WORK = jvm.WORK / (args.what or "run")
     jvm.WORK.mkdir(parents=True, exist_ok=True)
     run.OPTIMIZE = False
-    driver, java = jvm.build_driver(), jvm.java_home(None)
+    driver, java = jvm.build_driver(), run.java_home()
     run.OPTIMIZE = True
     runtime = jvm.build_runtime(java)
     others = {f.parent.name: jvm.build_runtime(java, f"runtime-{f.parent.name}", f) for f in sorted((HERE / args.what).glob("*/*.java"))} if args.what else {}

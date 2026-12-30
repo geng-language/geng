@@ -17,6 +17,25 @@ final class Model {
   static void same(Text t) {
     if (Str.units(t.it) != t.is.length() || !Str.of(t.it).equals(t.is)) throw new AssertionError("a string of " + t.is.length());
   }
+  /** What reads a string by its offsets, which part of another has to add its own start to. Before same, which would flatten it. */
+  static void reads(Text t, Text u, Random r) {
+    int n = t.is.length();
+    String what = null;
+    if (Rt.str_length(t.it) != t.is.codePointCount(0, n)) what = "length";
+    if (Rt.str_eq(t.it, u.it) != t.is.equals(u.is) || !Rt.str_eq(t.it, new String(t.is))) what = "eq";
+    if (Integer.signum(Rt.str_cmp(t.it, u.it)) != Integer.signum(t.is.compareTo(u.is))) what = "cmp";
+    for (int k = 0; k < 4 && n > 0; k++) {
+      int at = r.nextInt(n), end = Math.min(n, at + 1 + r.nextInt(3));
+      if (Rt.str_char_at(t.it, at) != t.is.codePointAt(at)) what = "char_at";
+      if (Rt.str_next(t.it, at) != at + 1 || Rt.str_prev(t.it, at + 1) != at) what = "next or prev";
+      if (Rt.str_offset_to_index(t.it, at) != at) what = "offset_to_index";
+      String needle = r.nextInt(3) == 0 ? "é" + r.nextInt(10) : t.is.substring(at, end);
+      int from = r.nextInt(n + 3) - 1;
+      if (Rt.str_find(t.it, needle, from) != t.is.indexOf(needle, from)) what = "find";
+      if (Rt.str_find_last(t.it, needle, Math.max(0, from)) != t.is.lastIndexOf(needle, Math.max(0, from))) what = "find_last";
+    }
+    if (what != null) throw new AssertionError(what + " of a string of " + n);
+  }
   static Object at(Object a, int i, int kind) {
     return kind == 0 ? (Object) Arr.getI4(a, i) : kind == 1 ? (Object) Arr.getF8(a, i) : Arr.getP(a, i);
   }
@@ -43,6 +62,7 @@ final class Model {
         c = new Text(Rt.str_slice(a.it, from, to), a.is.substring(from, to));
       } else if (a.is.length() + b.is.length() < 3000) c = new Text(Str.append(a.it, b.it), a.is + b.is);
       else { String s = "é" + r.nextInt(1000); c = new Text(s, s); }
+      if (r.nextInt(3) == 0) reads(c, r.nextBoolean() ? b : made.get(r.nextInt(made.size())), r);
       if (r.nextInt(3) == 0) same(c);
       made.add(c);
     }

@@ -1,0 +1,28 @@
+module Walk exposing (answer)
+
+{-| A string of 50,000 characters walked to its end by `popFirst`, and by
+`dropFirst` in `trimLeft`, twenty times each. -}
+
+
+walk : String -> Int -> Int
+walk s n =
+    when String.popFirst s is
+        Nothing ->
+            n
+
+        Just { first, rest } ->
+            walk rest (n + Char.toCode first)
+
+
+times : Int -> String -> Int -> Int
+times k s n =
+    if k == 0 then
+        n
+
+    else
+        times (k - 1) s (n + walk s 0 + String.count (String.trimLeft (String.repeat (25000 + k) " " ++ s)))
+
+
+answer : Int
+answer =
+    times 20 (String.repeat 50000 "a") 0

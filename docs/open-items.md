@@ -13030,8 +13030,12 @@ encoding for now.
       32 KB was refused** (§JV29). *Done 2026-12-30, Dnene288 (§JV30): a long function
       is cut into methods. puritty's core went from 5 to 70 times native's time to
       about 1.3 to 2.3, and its app builds.*
-- [ ] **`argparse-os` on `jdk`** (§JV29), and `Os.Env.standardOutputTerminal` and
-      `standardErrorTerminal` in Java.
+- [x] **`argparse-os` on `jdk`** (§JV29), and `Os.Env.standardOutputTerminal` and
+      `standardErrorTerminal` in Java. *Done 2026-12-30, Dnene290 (§JV31), and
+      `test-runner-os` with it.*
+- [ ] **What `os` and the JVM runtime call that Android lacks.** `Path.of` is only in
+      Android 14 and later, and puritty's Chromebook has 13. Look for the rest against an
+      old `android.jar`, and hold it by a gate.
 
 ### Standing constraint — keeping the JVM reachable (D173)
 

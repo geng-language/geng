@@ -152,34 +152,37 @@ public final class Rt {
   public static Object str_append_uu(Object a, Object b) { return Str.append(a, b); }
   /** Where native gives a loop's string a buffer of its own; a rope needs none. */
   public static Object str_fresh(Object a) { return a; }
-  public static boolean str_eq(Object a, Object b) { return a == b || Str.units(a) == Str.units(b) && Str.of(a).equals(Str.of(b)); }
+  public static boolean str_eq(Object a, Object b) { return a == b || Str.units(a) == Str.units(b) && Str.whole(a).regionMatches(Str.from(a), Str.whole(b), Str.from(b), Str.units(a)); }
   /** Codepoint order: a surrogate is above every other unit. */
   public static int str_cmp(Object a, Object b) {
-    String x = Str.of(a), y = Str.of(b);
-    int n = Math.min(x.length(), y.length());
+    String x = Str.whole(a), y = Str.whole(b);
+    int p = Str.from(a), q = Str.from(b), n = Math.min(Str.units(a), Str.units(b));
     for (int i = 0; i < n; i++) {
-      char c = x.charAt(i), d = y.charAt(i);
+      char c = x.charAt(p + i), d = y.charAt(q + i);
       if (c != d) return order(c) < order(d) ? -1 : 1;
     }
-    return Integer.compare(x.length(), y.length());
+    return Integer.compare(Str.units(a), Str.units(b));
   }
   private static int order(char c) { return c < 0xD800 ? c : c < 0xE000 ? c + 0x10000 : c; }
-  public static int str_length(Object s) { String x = Str.of(s); return x.codePointCount(0, x.length()); }
+  public static int str_length(Object s) { int from = Str.from(s); return Str.whole(s).codePointCount(from, from + Str.units(s)); }
   public static int str_end(Object s) { return Str.units(s); }
-  public static int str_char_at(Object s, int at) { return Str.of(s).codePointAt(at); }
-  public static int str_next(Object s, int at) { return at + (Character.isHighSurrogate(Str.of(s).charAt(at)) ? 2 : 1); }
-  public static Object str_slice(Object s, int from, int to) { return Str.of(s).substring(from, to); }
+  public static int str_char_at(Object s, int at) { return Str.whole(s).codePointAt(Str.from(s) + at); }
+  public static int str_next(Object s, int at) { return at + (Character.isHighSurrogate(Str.whole(s).charAt(Str.from(s) + at)) ? 2 : 1); }
+  public static Object str_slice(Object s, int from, int to) { return Str.slice(s, from, to); }
   public static int str_find(Object s, Object needle, int from) {
+    // What ends where its whole does is searched there, as each rest of a string split by its first match is.
+    int at = Str.from(s), n = Str.units(s);
+    if (at > 0 && at + n == Str.whole(s).length()) return Math.max(-1, Str.whole(s).indexOf(Str.of(needle), at + Math.max(0, Math.min(from, n))) - at);
     String x = Str.of(s);
     return x.indexOf(Str.of(needle), Math.max(0, Math.min(from, x.length())));
   }
-  public static int str_prev(Object s, int at) { return at - (Character.isLowSurrogate(Str.of(s).charAt(at - 1)) ? 2 : 1); }
+  public static int str_prev(Object s, int at) { return at - (Character.isLowSurrogate(Str.whole(s).charAt(Str.from(s) + at - 1)) ? 2 : 1); }
   /** The last match that starts at or before from, which may end past it. */
   public static int str_find_last(Object s, Object needle, int from) {
     String x = Str.of(s);
     return x.lastIndexOf(Str.of(needle), Math.max(0, Math.min(from, x.length())));
   }
-  public static int str_offset_to_index(Object s, int at) { return Str.of(s).codePointCount(0, at); }
+  public static int str_offset_to_index(Object s, int at) { return Str.whole(s).codePointCount(Str.from(s), Str.from(s) + at); }
   public static Object str_from_codepoints(Object cs) { int[] a = (int[]) Arr.of(cs); return new String(a, 0, a.length); }
   public static Object str_join(Object sep, Object items) {
     StringBuilder b = new StringBuilder();

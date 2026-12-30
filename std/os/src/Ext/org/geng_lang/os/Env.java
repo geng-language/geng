@@ -74,6 +74,24 @@ public final class Env {
   }
   public static Task variables() { return Row.now(() -> all().toArray(new byte[0][][])); }
 
+  /** The size, columns times 65,536 and rows, is not one Java can ask for: 0, or -1 for no terminal. */
+  private static Task terminal(int fd) {
+    return Row.now(() -> {
+      try {
+        String at = Files.readSymbolicLink(Path.of("/proc/self/fd/" + fd)).toString();
+        return at.startsWith("/dev/pts/") || at.startsWith("/dev/tty") || at.equals("/dev/console") ? 0 : -1;
+      } catch (IOException | RuntimeException e) {
+        return fd == 1 && System.console() != null && isTerminal(System.console()) ? 0 : -1;
+      }
+    });
+  }
+  /** Since Java 22 there is a Console without a terminal too, and a method that tells. */
+  private static boolean isTerminal(java.io.Console it) {
+    try { return (Boolean) java.io.Console.class.getMethod("isTerminal").invoke(it); } catch (ReflectiveOperationException e) { return true; }
+  }
+  public static Task standardOutputTerminal() { return terminal(1); }
+  public static Task standardErrorTerminal() { return terminal(2); }
+
   public static Task exitWithCode(int code) { return Task.binding(wait -> { throw Rt.ended(code); }); }
   public static Task setExitCode(int code) { return Row.now(() -> { Rt.setStatus(code); return null; }); }
 

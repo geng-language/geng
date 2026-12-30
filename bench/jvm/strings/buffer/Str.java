@@ -38,4 +38,8 @@ final class Str {
     } else if (n < SHORT) return ((String) a).concat(more);
     return new View(new StringBuilder(n * 2).append(of(a)).append(more), n);
   }
+
+  static String whole(Object s) { return of(s); }
+  static int from(Object s) { return 0; }
+  static Object slice(Object s, int from, int to) { return of(s).substring(from, to); }
 }

@@ -1496,3 +1496,34 @@ refused past 64 KB.
 - **`accept/os-signal-quit` printed a line after the `SIGTERM` that ends it**, since
   Java goes on for a moment. That was the case's own, and it does not print there
   now.
+
+## JV31 · Part of a string, and a terminal
+
+*Status: built 2026-12-30.* puritty's ssh client runs on Java (its `docs/android.md`
+AN13), and found both.
+
+**Dnene289 · A slice of a long string is a view of it.** `popFirst`'s documentation
+says that walking along a string costs O(n) in all on every target. On Java each
+step copied the rest, so `String.trimLeft` of 8 MB did not finish. `Str` has a
+third form beside Java's own and the rope: a `Part`, which is a string of Java's,
+where it starts in it and how long it is. The rule is an array's (§JV13): a slice under 256 units is
+copied, and so is one that would keep over four times itself. A walk's copies
+then shrink by four each time, and their sum is linear.
+
+- What reads by an offset (`str_char_at`, `str_next`, `str_eq`, `str_cmp` and so on) adds the
+  part's start. `str_find` searches the whole where the part ends with it, as each
+  rest does of a string being split. The others make a string of Java's of it, once.
+- `Model.java` holds each of those to Java's own answer on random strings, ropes and
+  parts. An offset left out of `str_char_at`, `str_find` or `str_eq` fails it.
+- `bench/jvm/run.py --strings`, before and after: a new program, `walk`, at 200,000
+  characters, 38.04 s and 0.13 s (native 0.10, node 0.07). `small`, `back`, `front`,
+  `reads` and `record` moved by 0.01 s at most.
+- `String.findLast` in a part copies it once.
+
+**Dnene290 · `Os.Env.standardOutputTerminal` and `standardErrorTerminal` have a
+`java` row.** Java cannot ask a terminal its size, so it is 0 by 0, which their
+documentation already had for one not given a size. On Linux `/proc/self/fd` says
+whether it is a terminal. Elsewhere `System.console()` does for standard output,
+and standard error is said to be none. With them **`test-runner-os` and
+`argparse-os` serve `jdk`**, so a test program runs on Java unchanged. (`geng test` does
+not build one yet.)
