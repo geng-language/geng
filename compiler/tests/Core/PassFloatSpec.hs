@@ -47,23 +47,24 @@ spec = do
             render (bodyOf "f" (Float.run inlined)) `shouldBe` "let $n0 = g(n); a = prim($n0, 1) in a"
 
   describe "what it leaves" $ do
-    it "a name bound in two sibling scopes, which the later shadows" $
+    it "a name bound in two sibling scopes, the later under a name of its own (§WR110)" $
       let body =
             let_
               [ ("a", let_ [("b", one)] (var "b")),
                 ("c", let_ [("b", int 2)] (var "b"))
               ]
               (var "a")
-       in render (float body) `shouldBe` "let b = 1; a = b; b = 2; c = b in a"
+       in render (float body) `shouldBe` "let b = 1; a = b; b$again1 = 2; c = b$again1 in a"
 
     -- review-2026-11-21 §8.7: counted left-biased, @x@ was bound once here,
     -- since the first child's count hid the lambda's, and the inner @x@
     -- floated over the read of the lambda's. Bound twice on one path, it
-    -- stays, and so, the count being the name's, does the sibling's.
+    -- stays, and so, the count being the name's, does the sibling's. It is
+    -- given a name of its own there (§WR110).
     it "a name a lambda binds and reads, bound again in a let under it" $
       let under = lam ["x"] (let_ [("a", let_ [("x", int 2)] (var "x"))] (var "x"))
           body = let_ [("u", let_ [("x", one)] (var "x"))] under
-       in render (float body) `shouldBe` "let u = let x = 1 in x in \\x -> let a = let x = 2 in x in x"
+       in render (float body) `shouldBe` "let u = let x = 1 in x in \\x -> let a = let x$again1 = 2 in x$again1 in x"
 
     it "a let under a lambda in the right-hand side" $
       let body = let_ [("f", lam ["k"] (let_ [("b", var "k")] (var "b")))] (var "f")

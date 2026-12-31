@@ -1,0 +1,123 @@
+module Case exposing (results)
+
+{-| A value moved into the one branch that reads it keeps its own names
+(`docs/m4-refine-wrap.md` §WR110). `a` is read in one branch, so `floatin` moves
+it there, and that branch has bound `one`, as `a` does within. No pass may leave
+one name bound inside another of its name, which `GENG_CORE_LINT` says.
+-}
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "a when moved", value = String.fromInt (inBranch (Just 3) (Just 4)) }
+    , { name = "read after the branch's own", value = String.fromInt (after (Just 3) (Just 4)) }
+    , { name = "a closure moved", value = String.fromInt (closed (Just 3) 2) }
+    , { name = "and what it grows", value = grown [ 7 ] [ 9 ] 5 |> Array.map String.fromInt |> String.join "," }
+    , { name = "two deep", value = String.fromInt (deep (Just 3) (Just 4) (Just 5)) }
+    , { name = "the branch not taken", value = String.fromInt (inBranch (Just 3) Nothing) }
+    ]
+
+
+inBranch : Maybe Int -> Maybe Int -> Int
+inBranch m n =
+    let
+        a =
+            when m is
+                Just one ->
+                    one * 10
+
+                Nothing ->
+                    1
+    in
+    when n is
+        Just one ->
+            a + one
+
+        Nothing ->
+            0
+
+
+after : Maybe Int -> Maybe Int -> Int
+after m n =
+    let
+        a =
+            when m is
+                Just one ->
+                    one * 10
+
+                Nothing ->
+                    1
+    in
+    when n is
+        Just one ->
+            one * 1000 + a * one
+
+        Nothing ->
+            0
+
+
+closed : Maybe Int -> Int -> Int
+closed n k =
+    let
+        a =
+            \given ->
+                let
+                    one =
+                        given * k
+                in
+                one * one
+    in
+    when n is
+        Just one ->
+            a one + a (one + 1) + one
+
+        Nothing ->
+            0
+
+
+grown : Array Int -> Array Int -> Int -> Array Int
+grown xs ys n =
+    let
+        a =
+            when Array.first xs is
+                Just one ->
+                    Array.pushLast one (Array.pushLast n [ one ])
+
+                Nothing ->
+                    []
+    in
+    when Array.first ys is
+        Just one ->
+            Array.pushLast one (a ++ [ one ])
+
+        Nothing ->
+            []
+
+
+deep : Maybe Int -> Maybe Int -> Maybe Int -> Int
+deep m n o =
+    let
+        a =
+            when m is
+                Just one ->
+                    when o is
+                        Just two ->
+                            one * 10 + two
+
+                        Nothing ->
+                            one
+
+                Nothing ->
+                    1
+    in
+    when n is
+        Just one ->
+            when o is
+                Just two ->
+                    a * 100 + one * 10 + two
+
+                Nothing ->
+                    one
+
+        Nothing ->
+            0

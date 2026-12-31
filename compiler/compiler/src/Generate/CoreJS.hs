@@ -25,6 +25,7 @@ module Generate.CoreJS
 where
 
 import Core.AST qualified as Core
+import Core.Apart qualified as Apart
 import Core.Prim qualified as Prim
 import Core.Program (Linked (..), Program (..))
 import Core.Refs qualified as Refs
@@ -154,8 +155,9 @@ item env kernels builder linked =
 -- emitted: the uncurried @name$@ that a saturated call goes straight to, and the
 -- curried @name@ that everything else uses.
 definition :: Expr.Env -> Core.QualName -> Core.Bind -> JS.Stmt
-definition env q@(Core.QualName home name) (Core.Bind binder body) =
-  let pos = position (Core._binderSpan binder)
+definition env q@(Core.QualName home name) (Core.Bind binder shared) =
+  let body = Apart.apart shared
+      pos = position (Core._binderSpan binder)
       at = Expr.origin (inside env q) (Core._binderSpan binder)
       readable = JsName.fromGlobalHumanReadable home name
       global = JsName.fromGlobal home name

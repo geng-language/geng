@@ -49,6 +49,14 @@ spec = do
       placesOf "x" (floatIn [bind "g" (lam ["k"] (logged (var "k")))] (let_ [("x", g 1)] (cases (var "n") [var "x", one])))
         `shouldBe` [[]]
 
+  describe "a name bound in what moves" $
+    it "is set apart from one in scope where it lands (§WR110)" $
+      let value = let_ [("m", g 1)] (var "m")
+          branch = Core.Alt (Core.PVar (binder "m")) (call (globalE "g") [var "x", var "m"])
+          body = node (Core.ECase (var "n") [Core.Alt (Core.PLit (Core.LInt 1)) one, branch] Nothing)
+       in render (floatIn [] (let_ [("x", value)] body))
+            `shouldBe` "case n of 1 -> 1 | m -> let x = let m$again1 = g(1) in m$again1 in g(x, m)"
+
   -- §FI14, P1: reading d, then handing d to a write in place, keeps the
   -- read where it was; the same shape with a pure call moves it.
   describe "a read before a write in place" $ do

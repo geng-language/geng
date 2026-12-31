@@ -30,6 +30,10 @@
 --     inliner's @$nK@ names are unique per definition by construction.
 --   * A recursive group floats as a group, under the same rule.
 --
+-- What it is floated over may bind the same name, on a path of its own, so
+-- the names are set apart after ("Core.Apart", geng-lang
+-- @m4-refine-wrap.md@ §WR110).
+--
 -- It runs after "Core.Pass.Inline", which makes the shape, and before
 -- "Core.Pass.Mutual", "Core.Pass.Case" and "Core.Pass.TailCall", which then see
 -- one flat run of bindings.
@@ -39,6 +43,7 @@ module Core.Pass.Float
 where
 
 import Core.AST qualified as Core
+import Core.Apart qualified as Apart
 import Core.Pass.Specialize qualified as Specialize
 import Data.Functor.Identity (Identity (..))
 import Data.Map (Map)
@@ -54,7 +59,7 @@ topLevel :: Core.Bind -> Core.Bind
 topLevel (Core.Bind binder value) =
   let counts = bound value
       once name = Map.lookup name counts == Just (1 :: Int)
-   in Core.Bind binder (float once value)
+   in Core.Bind binder (Apart.apart (float once value))
 
 -- | Bottom up, so an inner @let@ is already flat when the one around it is
 -- looked at.

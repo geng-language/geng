@@ -1,0 +1,908 @@
+module Case
+
+-- exports
+  Case.results
+
+-- aliases
+  Case.R = { a : Basics.Int, b : Basics.Int }
+
+-- files
+  0 Case
+  1 Array
+  2 Basics
+  3 String
+
+-- typed
+  results
+  kept
+  subject
+  sides
+  inPattern
+  three
+  n0
+  big
+  known
+  knownInPattern
+
+foldlHelp$q101 : ({ a : Basics.Int, b : Basics.Int }, Basics.Int, Array.Array Basics.Int, Basics.Int, Basics.Int -> Basics.Int)
+foldlHelp$q101 =
+  \$q102, acc, array, index, len ->
+    join
+      $t0 =
+        \$q102, acc, array, index, len ->
+          let
+            $m0 =
+              prim i32_lt
+                index
+                len
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                let
+                  $q105 =
+                    prim arr_get
+                      array
+                      index
+                  $q106 =
+                    acc
+                  $n0 =
+                    prim i32_mul
+                      $q105
+                      access .a
+                        $q102
+                  $n1 =
+                    prim i32_add
+                      $q106
+                      $n0
+                  $q107 =
+                    prim i32_add
+                      $n1
+                      access .b
+                        $q102
+                  $q108 =
+                    prim i32_add
+                      index
+                      1i32
+                in
+                  jump $t0
+                    $q102
+                    $q107
+                    array
+                    $q108
+                    len
+              Basics.False#1 ->
+                acc
+
+    in
+      jump $t0
+        $q102
+        acc
+        array
+        index
+        len
+
+big : ({ a : Basics.Int, b : Basics.Int }, Array.Array Basics.Int -> Basics.Int)
+big =
+  \r, xs ->
+    let
+      $q98 =
+        prim i32_mul
+          access .a
+            r
+          3i32
+      $n0 =
+        prim arr_length
+          xs
+      $n1 =
+        app
+          Array.keepIfHelp$kI4
+          \x ->
+            prim i32_lt
+              access .a
+                r
+              x
+          xs
+          0i32
+          $n0
+          prim tr_new
+            $n0
+      $n2 =
+        prim tr_to_array
+          $n1
+      $n3 =
+        prim arr_length
+          $n2
+      $n4 =
+        app
+          Array.mapHelp$kI4I4
+          \x ->
+            prim i32_add
+              x
+              access .b
+                r
+          $n2
+          0i32
+          $n3
+          prim tr_new
+            $n3
+      $q99 =
+        prim tr_to_array
+          $n4
+    in
+      app
+        Case.foldlHelp$q101
+        r
+        $q98
+        $q99
+        0i32
+        prim arr_length
+          $q99
+
+inPattern : (Basics.Int, Array.Array Basics.Int -> Basics.Int)
+inPattern =
+  \z, xs ->
+    let
+      $n1 =
+        prim arr_length
+          xs
+    in
+      let
+        $m0 =
+          prim i32_lt
+            0i32
+            $n1
+      in
+        case
+          $m0
+        of
+          Basics.True#0 ->
+            let
+              $n0 =
+                prim arr_length
+                  xs
+            in
+              let
+                one =
+                  prim i32_mul
+                    $n0
+                    z
+              in
+                let
+                  add =
+                    \m ->
+                      prim i32_add
+                        m
+                        one
+                in
+                  let
+                    $n4 =
+                      prim arr_get
+                        xs
+                        0i32
+                  in
+                    let
+                      $n5 =
+                        app
+                          add
+                          $n4
+                      $n6 =
+                        prim i32_mul
+                          $n5
+                          100i32
+                    in
+                      prim i32_add
+                        $n6
+                        $n4
+          Basics.False#1 ->
+            0i32
+
+
+kept : (Basics.Int, Array.Array Basics.Int -> Basics.Int)
+kept =
+  \z, xs ->
+    let
+      $n0 =
+        prim arr_length
+          xs
+      one =
+        prim i32_mul
+          $n0
+          z
+      rule =
+        record
+          .check =
+            \m ->
+              prim i32_add
+                m
+                one
+          .limit =
+            one
+    in
+      let
+        one$again1 =
+          prim i32_add
+            1000i32
+            z
+        other =
+          prim i32_mul
+            one$again1
+            one$again1
+      in
+        let
+          $n1 =
+            app
+              access .check
+                rule
+              access .limit
+                rule
+        in
+          prim i32_add
+            $n1
+            other
+
+known : (Basics.Int, Array.Array Basics.Int -> Array.Array Basics.Int)
+known =
+  \z, xs ->
+    let
+      $n7 =
+        record
+          .a =
+            z
+          .b =
+            2i32
+    in
+      let
+        $n8 =
+          app
+            Case.big
+            $n7
+            xs
+      in
+        let
+          $m0 =
+            prim i32_lt
+              20i32
+              $n8
+        in
+          case
+            $m0
+          of
+            Basics.True#0 ->
+              let
+                $n9 =
+                  app
+                    Case.big
+                    $n7
+                    xs
+              in
+                let
+                  $n10 =
+                    array
+                      record
+                        .a =
+                          100i32
+                        .b =
+                          1i32
+                      record
+                        .a =
+                          200i32
+                        .b =
+                          2i32
+                in
+                  let
+                    $n11 =
+                      prim arr_length
+                        $n10
+                  in
+                    let
+                      $n13 =
+                        app
+                          Array.mapHelp$kPI4
+                          \$n12 ->
+                            prim i32_add
+                              access .a
+                                $n12
+                              $n9
+                          $n10
+                          0i32
+                          $n11
+                          prim tr_new
+                            $n11
+                    in
+                      prim tr_to_array
+                        $n13
+            Basics.False#1 ->
+              let
+                $n14 =
+                  array
+                    record
+                      .a =
+                        300i32
+                      .b =
+                        1i32
+              in
+                let
+                  $n15 =
+                    prim arr_length
+                      $n14
+                in
+                  let
+                    $n17 =
+                      app
+                        Array.mapHelp$kPI4
+                        \$n16 ->
+                          access .a
+                            $n16
+                        $n14
+                        0i32
+                        $n15
+                        prim tr_new
+                          $n15
+                  in
+                    prim tr_to_array
+                      $n17
+
+
+knownInPattern : (Basics.Int, Array.Array Basics.Int -> Basics.Int)
+knownInPattern =
+  \z, xs ->
+    let
+      $n3 =
+        record
+          .a =
+            z
+          .b =
+            2i32
+    in
+      let
+        $n4 =
+          app
+            Case.big
+            $n3
+            xs
+      in
+        let
+          $m1 =
+            let
+              $m0 =
+                prim i32_lt
+                  20i32
+                  $n4
+            in
+              case
+                $m0
+              of
+                Basics.True#0 ->
+                  let
+                    $n5 =
+                      prim arr_length
+                        xs
+                  in
+                    let
+                      $n7 =
+                        app
+                          Array.mapHelp$kI4P
+                          \$n6 ->
+                            record
+                              .a =
+                                prim i32_mul
+                                  $n6
+                                  100i32
+                              .b =
+                                app
+                                  Case.big
+                                  $n3
+                                  xs
+                          xs
+                          0i32
+                          $n5
+                          prim tr_new
+                            $n5
+                    in
+                      prim tr_to_array
+                        $n7
+                Basics.False#1 ->
+                  array
+
+        in
+          case
+            $m1
+          of
+            [_, _] ->
+              case
+                $m1
+              of
+                [r, _] ->
+                  prim i32_add
+                    access .a
+                      r
+                    access .b
+                      r
+
+            _ ->
+              0i32
+
+
+n0 : Basics.Int
+n0 =
+  1i32
+
+sides : (Basics.Int, Array.Array Basics.Int -> Basics.Int)
+sides =
+  \z, xs ->
+    let
+      $n4 =
+        record
+          .check =
+            \$n2 ->
+              let
+                $n3 =
+                  prim i32_add
+                    $n2
+                    z
+              in
+                prim i32_lt
+                  100i32
+                  $n3
+          .limit =
+            prim arr_length
+              xs
+    in
+      let
+        $m1 =
+          let
+            $m0 =
+              app
+                access .check
+                  $n4
+                access .limit
+                  $n4
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                Basics.True#0
+              Basics.False#1 ->
+                let
+                  rule =
+                    prim i32_add
+                      z
+                      1i32
+                in
+                  let
+                    $n1 =
+                      prim i32_mul
+                        rule
+                        rule
+                  in
+                    prim i32_eq
+                      $n1
+                      4i32
+
+      in
+        case
+          $m1
+        of
+          Basics.True#0 ->
+            1i32
+          Basics.False#1 ->
+            2i32
+
+
+subject : (Basics.Int, Array.Array Basics.Int -> Basics.Int)
+subject =
+  \z, xs ->
+    let
+      $n4 =
+        prim arr_length
+          xs
+      $n5 =
+        prim i32_mul
+          $n4
+          z
+    in
+      let
+        $m0 =
+          record
+            .check =
+              \$n6 ->
+                prim i32_add
+                  $n6
+                  $n5
+            .limit =
+              $n5
+      in
+        case
+          $m0
+        of
+          { check = check, limit = limit } ->
+            let
+              $n1 =
+                prim arr_length
+                  xs
+              one =
+                prim i32_add
+                  1000i32
+                  $n1
+            in
+              let
+                $n2 =
+                  app
+                    check
+                    limit
+                $n3 =
+                  prim i32_mul
+                    $n2
+                    10000i32
+              in
+                prim i32_add
+                  $n3
+                  one
+
+
+three : (Basics.Int, Array.Array Basics.Int -> Basics.Int)
+three =
+  \z, xs ->
+    let
+      n =
+        prim i32_add
+          z
+          1i32
+      a =
+        \m ->
+          let
+            $n0 =
+              prim i32_mul
+                m
+                10i32
+          in
+            prim i32_add
+              $n0
+              n
+    in
+      let
+        n$again1 =
+          prim i32_add
+            z
+            2i32
+        b =
+          \m ->
+            let
+              $n1 =
+                prim i32_mul
+                  m
+                  10i32
+            in
+              prim i32_add
+                $n1
+                n$again1
+      in
+        let
+          $n2 =
+            prim arr_length
+              xs
+          n$again2 =
+            prim i32_add
+              $n2
+              2i32
+          c =
+            \m ->
+              let
+                $n3 =
+                  prim i32_mul
+                    m
+                    10i32
+              in
+                prim i32_add
+                  $n3
+                  n$again2
+        in
+          app
+            a
+            app
+              b
+              app
+                c
+                1i32
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "a closure kept from the first let"
+      .value =
+        let
+          $n0 =
+            app
+              Case.kept
+              1i32
+              array
+                5i32
+                6i32
+        in
+          let
+            $m0 =
+              prim i32_lt
+                $n0
+                0i32
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                let
+                  $n1 =
+                    app
+                      String.intDigits
+                      $n0
+                in
+                  prim str_append_uu
+                    "-"
+                    $n1
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n0
+
+    record
+      .name =
+        "from a when's subject"
+      .value =
+        let
+          $n2 =
+            app
+              Case.subject
+              1i32
+              array
+                5i32
+                6i32
+        in
+          let
+            $m1 =
+              prim i32_lt
+                $n2
+                0i32
+          in
+            case
+              $m1
+            of
+              Basics.True#0 ->
+                let
+                  $n3 =
+                    app
+                      String.intDigits
+                      $n2
+                in
+                  prim str_append_uu
+                    "-"
+                    $n3
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n2
+
+    record
+      .name =
+        "either side of ||"
+      .value =
+        let
+          $n4 =
+            app
+              Case.sides
+              1i32
+              array
+                5i32
+                6i32
+        in
+          let
+            $m2 =
+              prim i32_lt
+                $n4
+                0i32
+          in
+            case
+              $m2
+            of
+              Basics.True#0 ->
+                let
+                  $n5 =
+                    app
+                      String.intDigits
+                      $n4
+                in
+                  prim str_append_uu
+                    "-"
+                    $n5
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n4
+
+    record
+      .name =
+        "a pattern's name"
+      .value =
+        let
+          $n6 =
+            app
+              Case.inPattern
+              1i32
+              array
+                5i32
+                6i32
+        in
+          let
+            $m3 =
+              prim i32_lt
+                $n6
+                0i32
+          in
+            case
+              $m3
+            of
+              Basics.True#0 ->
+                let
+                  $n7 =
+                    app
+                      String.intDigits
+                      $n6
+                in
+                  prim str_append_uu
+                    "-"
+                    $n7
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n6
+
+    record
+      .name =
+        "three of them"
+      .value =
+        let
+          $n8 =
+            app
+              Case.three
+              1i32
+              array
+                5i32
+                6i32
+        in
+          let
+            $m4 =
+              prim i32_lt
+                $n8
+                0i32
+          in
+            case
+              $m4
+            of
+              Basics.True#0 ->
+                let
+                  $n9 =
+                    app
+                      String.intDigits
+                      $n8
+                in
+                  prim str_append_uu
+                    "-"
+                    $n9
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n8
+
+    record
+      .name =
+        "a known record and a parameter"
+      .value =
+        let
+          $n10 =
+            String.fromInt
+          $n11 =
+            app
+              Case.known
+              1i32
+              array
+                5i32
+                6i32
+          $n12 =
+            prim arr_length
+              $n11
+          $n13 =
+            app
+              Array.mapHelp$kI4P
+              $n10
+              $n11
+              0i32
+              $n12
+              prim tr_new
+                $n12
+          $n14 =
+            prim tr_to_array
+              $n13
+        in
+          app
+            String.join
+            ","
+            $n14
+    record
+      .name =
+        "and in the other branch"
+      .value =
+        let
+          $n16 =
+            String.fromInt
+          $n17 =
+            app
+              Case.known
+              1i32
+              array
+          $n18 =
+            prim arr_length
+              $n17
+          $n19 =
+            app
+              Array.mapHelp$kI4P
+              $n16
+              $n17
+              0i32
+              $n18
+              prim tr_new
+                $n18
+          $n20 =
+            prim tr_to_array
+              $n19
+        in
+          app
+            String.join
+            ","
+            $n20
+    record
+      .name =
+        "a known record and a pattern"
+      .value =
+        let
+          $n22 =
+            app
+              Case.knownInPattern
+              1i32
+              array
+                5i32
+                6i32
+        in
+          let
+            $m5 =
+              prim i32_lt
+                $n22
+                0i32
+          in
+            case
+              $m5
+            of
+              Basics.True#0 ->
+                let
+                  $n23 =
+                    app
+                      String.intDigits
+                      $n22
+                in
+                  prim str_append_uu
+                    "-"
+                    $n23
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n22
+
+

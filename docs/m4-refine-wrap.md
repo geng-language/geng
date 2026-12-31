@@ -7178,6 +7178,48 @@ end, to a count of two billion, and copied that many: a segmentation fault, in
 0.1.0 and 0.1.1. §WR77's case for it tried a `stop` before `from`, but only by
 one. `Test.Contracts` has the ends now, on node, the BEAM and natively.
 
+## WR110 · A name used again in another scope is never read for the first (2026-12-31)
+
+From `main` (`m4-self-host.md` §SH104, §SH105 and §SH108 there), which found
+these with random whole programs and with this repository's own, renamed. All
+four are in 0.1.0 and 0.1.1. The rule is that no binder shadows another:
+the front end refuses it, `Core.Lint` states it, and the passes rely on it.
+Four places broke it or were broken by it.
+
+- **The inliner, on every target: a wrong answer with no error.** A `let` in a
+  `when`'s subject moves out over the branches, and one may bind its name
+  again. What the inliner knew of the first was then read for the second:
+
+      when (let r = { a = z, b = 2 } in …) is
+          Just n -> Array.map (\r -> r.a + n) [ … ]
+
+  answered with `z + n` for every element. When a branch binds one of the
+  scrutinee's names, the scrutinee's are now renamed first (`moved`, for a
+  `let` and for a `case` pushed into another's branches); a partial
+  application's arguments are not moved to where a name they bind is bound; and
+  a name bound again is no longer known.
+- **JavaScript: a closure read another `let`'s variable.** `Float` puts two
+  `let`s that were beside each other in one run, and both `one`s were one
+  `var one`. The closure kept from the first read the second.
+- **JavaScript: a `TypeError`.** A closure made in a loop is made by a function
+  of what it captures (`lifted`). A recursive function that captures nothing of
+  the loop's captured itself, `var go = $mk0(go)`. It stays where it is.
+- **`floatin`**, which moves a `let` into the branch that reads it, may land a
+  name bound inside that `let`'s value under one of the branch's. No wrong
+  answer from it is known.
+
+`Core.Apart` gives a variable bound within another of its name one of its own,
+`one$again1`, which a source map still calls `one`. It runs on what `Float` and
+`FloatIn` made, and on each definition before JavaScript is written.
+
+**Held by** `corpus/accept/let-name-again-beside-a-closure`,
+`let-moved-among-its-names`, two rows of `closure-in-tail-loop`, and
+`Core.ApartSpec`.
+
+`core`'s own `Set` and `Time` get such names, and their Core is otherwise what
+it was, so the simulation gate's recordings `hello-beam` and `hello-native` are
+made again.
+
 ## Decisions
 
 - **Dgmk5** — the plan and its answers (above).

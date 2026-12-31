@@ -1,0 +1,301 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+-- typed
+  results
+  inBranch
+  after
+  closed
+  grown
+  deep
+
+after : (Maybe.Maybe Basics.Int, Maybe.Maybe Basics.Int -> Basics.Int)
+after =
+  \m, n ->
+    let
+      a =
+        case
+          m
+        of
+          (Maybe.Just#0 one) ->
+            app
+              Basics.$i$Num$Int$mul
+              one
+              10i32
+          Maybe.Nothing#1 ->
+            1i32
+
+    in
+      case
+        n
+      of
+        (Maybe.Just#0 one) ->
+          app
+            Basics.$i$Num$Int$add
+            app
+              Basics.$i$Num$Int$mul
+              one
+              1000i32
+            app
+              Basics.$i$Num$Int$mul
+              a
+              one
+        Maybe.Nothing#1 ->
+          0i32
+
+
+closed : (Maybe.Maybe Basics.Int, Basics.Int -> Basics.Int)
+closed =
+  \n, k ->
+    let
+      a =
+        \given ->
+          let
+            one =
+              app
+                Basics.$i$Num$Int$mul
+                given
+                k
+          in
+            app
+              Basics.$i$Num$Int$mul
+              one
+              one
+    in
+      case
+        n
+      of
+        (Maybe.Just#0 one) ->
+          app
+            Basics.$i$Num$Int$add
+            app
+              Basics.$i$Num$Int$add
+              app
+                a
+                one
+              app
+                a
+                app
+                  Basics.$i$Num$Int$add
+                  one
+                  1i32
+            one
+        Maybe.Nothing#1 ->
+          0i32
+
+
+deep : (Maybe.Maybe Basics.Int, Maybe.Maybe Basics.Int, Maybe.Maybe Basics.Int -> Basics.Int)
+deep =
+  \m, n, o ->
+    let
+      a =
+        case
+          m
+        of
+          (Maybe.Just#0 one) ->
+            case
+              o
+            of
+              (Maybe.Just#0 two) ->
+                app
+                  Basics.$i$Num$Int$add
+                  app
+                    Basics.$i$Num$Int$mul
+                    one
+                    10i32
+                  two
+              Maybe.Nothing#1 ->
+                one
+
+          Maybe.Nothing#1 ->
+            1i32
+
+    in
+      case
+        n
+      of
+        (Maybe.Just#0 one) ->
+          case
+            o
+          of
+            (Maybe.Just#0 two) ->
+              app
+                Basics.$i$Num$Int$add
+                app
+                  Basics.$i$Num$Int$add
+                  app
+                    Basics.$i$Num$Int$mul
+                    a
+                    100i32
+                  app
+                    Basics.$i$Num$Int$mul
+                    one
+                    10i32
+                two
+            Maybe.Nothing#1 ->
+              one
+
+        Maybe.Nothing#1 ->
+          0i32
+
+
+grown : (Array.Array Basics.Int, Array.Array Basics.Int, Basics.Int -> Array.Array Basics.Int)
+grown =
+  \xs, ys, n ->
+    let
+      a =
+        case
+          app
+            Array.first
+            xs
+        of
+          (Maybe.Just#0 one) ->
+            app
+              Array.pushLast
+              one
+              app
+                Array.pushLast
+                n
+                array
+                  one
+          Maybe.Nothing#1 ->
+            array
+
+    in
+      case
+        app
+          Array.first
+          ys
+      of
+        (Maybe.Just#0 one) ->
+          app
+            Array.pushLast
+            one
+            app
+              Array.$i$Appendable$Array$append
+              a
+              array
+                one
+        Maybe.Nothing#1 ->
+          array
+
+
+inBranch : (Maybe.Maybe Basics.Int, Maybe.Maybe Basics.Int -> Basics.Int)
+inBranch =
+  \m, n ->
+    let
+      a =
+        case
+          m
+        of
+          (Maybe.Just#0 one) ->
+            app
+              Basics.$i$Num$Int$mul
+              one
+              10i32
+          Maybe.Nothing#1 ->
+            1i32
+
+    in
+      case
+        n
+      of
+        (Maybe.Just#0 one) ->
+          app
+            Basics.$i$Num$Int$add
+            a
+            one
+        Maybe.Nothing#1 ->
+          0i32
+
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "a when moved"
+      .value =
+        app
+          String.fromInt
+          app
+            Case.inBranch
+            Maybe.Just#0
+              3i32
+            Maybe.Just#0
+              4i32
+    record
+      .name =
+        "read after the branch's own"
+      .value =
+        app
+          String.fromInt
+          app
+            Case.after
+            Maybe.Just#0
+              3i32
+            Maybe.Just#0
+              4i32
+    record
+      .name =
+        "a closure moved"
+      .value =
+        app
+          String.fromInt
+          app
+            Case.closed
+            Maybe.Just#0
+              3i32
+            2i32
+    record
+      .name =
+        "and what it grows"
+      .value =
+        app
+          Basics.apR
+          app
+            Basics.apR
+            app
+              Case.grown
+              array
+                7i32
+              array
+                9i32
+              5i32
+            app
+              Array.map
+              String.fromInt
+          app
+            String.join
+            ","
+    record
+      .name =
+        "two deep"
+      .value =
+        app
+          String.fromInt
+          app
+            Case.deep
+            Maybe.Just#0
+              3i32
+            Maybe.Just#0
+              4i32
+            Maybe.Just#0
+              5i32
+    record
+      .name =
+        "the branch not taken"
+      .value =
+        app
+          String.fromInt
+          app
+            Case.inBranch
+            Maybe.Just#0
+              3i32
+            Maybe.Nothing#1
+

@@ -33,6 +33,15 @@ spec = do
     it "Int arithmetic of literals to its answer" $
       inline [addK] (call (globalE "add") [int 2, int 3]) `shouldBe` "5"
 
+  describe "a let moved out of a scrutinee" $ do
+    it "is renamed when a branch binds its name (§WR110)" $
+      inline [pureG] (cases (let_ [("r", call (globalE "g") [one])] (call (globalE "g") [var "r"])) [lam ["r"] (var "r"), one])
+        `shouldBe` "let $n0 = g(1) in case g($n0) of 1 -> \\r -> r | _ -> 1"
+
+    it "keeps its name when none does" $
+      inline [pureG] (cases (let_ [("r", call (globalE "g") [one])] (call (globalE "g") [var "r"])) [lam ["q"] (var "q"), one])
+        `shouldBe` "let r = g(1) in case g(r) of 1 -> \\q -> q | _ -> 1"
+
   describe "what it leaves" $ do
     it "a call to a recursive function" $
       inline [loopK] (call (globalE "loop") [var "n"]) `shouldBe` "loop(n)"

@@ -1,0 +1,557 @@
+module Case
+
+-- exports
+  Case.results
+
+-- aliases
+  Case.R = { a : Basics.Int, b : Basics.Int }
+
+-- files
+  0 Case
+
+-- typed
+  results
+  kept
+  subject
+  sides
+  inPattern
+  three
+  n0
+  big
+  known
+  knownInPattern
+
+big : ({ a : Basics.Int, b : Basics.Int } as Case.R, Array.Array Basics.Int -> Basics.Int)
+big =
+  \r, xs ->
+    app
+      Array.foldl
+      \x, acc ->
+        app
+          Basics.$i$Num$Int$add
+          app
+            Basics.$i$Num$Int$add
+            acc
+            app
+              Basics.$i$Num$Int$mul
+              x
+              access .a
+                r
+          access .b
+            r
+      app
+        Basics.$i$Num$Int$mul
+        access .a
+          r
+        3i32
+      app
+        Array.map
+        \x ->
+          app
+            Basics.$i$Num$Int$add
+            x
+            access .b
+              r
+        app
+          Array.keepIf
+          \x ->
+            app
+              witapp
+                Basics.gt
+                Basics.$i$Ord$Int
+              x
+              access .a
+                r
+          xs
+
+inPattern : (Basics.Int, Array.Array Basics.Int -> Basics.Int)
+inPattern =
+  \z, xs ->
+    let
+      add =
+        let
+          one =
+            app
+              Basics.$i$Num$Int$mul
+              app
+                Array.length
+                xs
+              z
+        in
+          \m ->
+            app
+              Basics.$i$Num$Int$add
+              m
+              one
+    in
+      case
+        app
+          Array.first
+          xs
+      of
+        (Maybe.Just#0 one) ->
+          app
+            Basics.$i$Num$Int$add
+            app
+              Basics.$i$Num$Int$mul
+              app
+                add
+                one
+              100i32
+            one
+        Maybe.Nothing#1 ->
+          0i32
+
+
+kept : (Basics.Int, Array.Array Basics.Int -> Basics.Int)
+kept =
+  \z, xs ->
+    let
+      rule =
+        let
+          one =
+            app
+              Basics.$i$Num$Int$mul
+              app
+                Array.length
+                xs
+              z
+        in
+          record
+            .check =
+              \m ->
+                app
+                  Basics.$i$Num$Int$add
+                  m
+                  one
+            .limit =
+              one
+    in
+      let
+        other =
+          let
+            one =
+              app
+                Basics.$i$Num$Int$add
+                1000i32
+                z
+          in
+            app
+              Basics.$i$Num$Int$mul
+              one
+              one
+      in
+        app
+          Basics.$i$Num$Int$add
+          app
+            access .check
+              rule
+            access .limit
+              rule
+          other
+
+known : (Basics.Int, Array.Array Basics.Int -> Array.Array Basics.Int)
+known =
+  \z, xs ->
+    case
+      let
+        r =
+          record
+            .a =
+              z
+            .b =
+              2i32
+      in
+        case
+          app
+            witapp
+              Basics.gt
+              Basics.$i$Ord$Int
+            app
+              Case.big
+              r
+              xs
+            20i32
+        of
+          Basics.True#0 ->
+            Maybe.Just#0
+              app
+                Case.big
+                r
+                xs
+          Basics.False#1 ->
+            Maybe.Nothing#1
+
+    of
+      (Maybe.Just#0 n) ->
+        app
+          Array.map
+          \r ->
+            app
+              Basics.$i$Num$Int$add
+              access .a
+                r
+              n
+          array
+            record
+              .a =
+                100i32
+              .b =
+                1i32
+            record
+              .a =
+                200i32
+              .b =
+                2i32
+      Maybe.Nothing#1 ->
+        app
+          Array.map
+          \r ->
+            access .a
+              r
+          array
+            record
+              .a =
+                300i32
+              .b =
+                1i32
+
+
+knownInPattern : (Basics.Int, Array.Array Basics.Int -> Basics.Int)
+knownInPattern =
+  \z, xs ->
+    case
+      let
+        r =
+          record
+            .a =
+              z
+            .b =
+              2i32
+      in
+        case
+          app
+            witapp
+              Basics.gt
+              Basics.$i$Ord$Int
+            app
+              Case.big
+              r
+              xs
+            20i32
+        of
+          Basics.True#0 ->
+            app
+              Array.map
+              \x ->
+                record
+                  .a =
+                    app
+                      Basics.$i$Num$Int$mul
+                      x
+                      100i32
+                  .b =
+                    app
+                      Case.big
+                      r
+                      xs
+              xs
+          Basics.False#1 ->
+            array
+
+    of
+      [r, _] ->
+        app
+          Basics.$i$Num$Int$add
+          access .a
+            r
+          access .b
+            r
+      _ ->
+        0i32
+
+
+n0 : Basics.Int
+n0 =
+  1i32
+
+sides : (Basics.Int, Array.Array Basics.Int -> Basics.Int)
+sides =
+  \z, xs ->
+    case
+      case
+        let
+          rule =
+            record
+              .check =
+                \m ->
+                  app
+                    witapp
+                      Basics.gt
+                      Basics.$i$Ord$Int
+                    app
+                      Basics.$i$Num$Int$add
+                      m
+                      z
+                    100i32
+              .limit =
+                app
+                  Array.length
+                  xs
+        in
+          app
+            access .check
+              rule
+            access .limit
+              rule
+      of
+        Basics.True#0 ->
+          Basics.True#0
+        Basics.False#1 ->
+          let
+            rule =
+              app
+                Basics.$i$Num$Int$add
+                z
+                1i32
+          in
+            app
+              Basics.$i$Eq$Int$eq
+              app
+                Basics.$i$Num$Int$mul
+                rule
+                rule
+              4i32
+
+    of
+      Basics.True#0 ->
+        1i32
+      Basics.False#1 ->
+        2i32
+
+
+subject : (Basics.Int, Array.Array Basics.Int -> Basics.Int)
+subject =
+  \z, xs ->
+    case
+      let
+        one =
+          app
+            Basics.$i$Num$Int$mul
+            app
+              Array.length
+              xs
+            z
+      in
+        record
+          .check =
+            \m ->
+              app
+                Basics.$i$Num$Int$add
+                m
+                one
+          .limit =
+            one
+    of
+      { check = check, limit = limit } ->
+        let
+          one =
+            app
+              Basics.$i$Num$Int$add
+              1000i32
+              app
+                Array.length
+                xs
+        in
+          app
+            Basics.$i$Num$Int$add
+            app
+              Basics.$i$Num$Int$mul
+              app
+                check
+                limit
+              10000i32
+            one
+
+
+three : (Basics.Int, Array.Array Basics.Int -> Basics.Int)
+three =
+  \z, xs ->
+    let
+      a =
+        let
+          n =
+            app
+              Basics.$i$Num$Int$add
+              z
+              1i32
+        in
+          \m ->
+            app
+              Basics.$i$Num$Int$add
+              app
+                Basics.$i$Num$Int$mul
+                m
+                10i32
+              n
+    in
+      let
+        b =
+          let
+            n =
+              app
+                Basics.$i$Num$Int$add
+                z
+                2i32
+          in
+            \m ->
+              app
+                Basics.$i$Num$Int$add
+                app
+                  Basics.$i$Num$Int$mul
+                  m
+                  10i32
+                n
+      in
+        let
+          c =
+            let
+              n =
+                app
+                  Basics.$i$Num$Int$add
+                  app
+                    Array.length
+                    xs
+                  2i32
+            in
+              \m ->
+                app
+                  Basics.$i$Num$Int$add
+                  app
+                    Basics.$i$Num$Int$mul
+                    m
+                    10i32
+                  n
+        in
+          app
+            a
+            app
+              b
+              app
+                c
+                Case.n0
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "a closure kept from the first let"
+      .value =
+        app
+          String.fromInt
+          app
+            Case.kept
+            1i32
+            array
+              5i32
+              6i32
+    record
+      .name =
+        "from a when's subject"
+      .value =
+        app
+          String.fromInt
+          app
+            Case.subject
+            1i32
+            array
+              5i32
+              6i32
+    record
+      .name =
+        "either side of ||"
+      .value =
+        app
+          String.fromInt
+          app
+            Case.sides
+            1i32
+            array
+              5i32
+              6i32
+    record
+      .name =
+        "a pattern's name"
+      .value =
+        app
+          String.fromInt
+          app
+            Case.inPattern
+            1i32
+            array
+              5i32
+              6i32
+    record
+      .name =
+        "three of them"
+      .value =
+        app
+          String.fromInt
+          app
+            Case.three
+            1i32
+            array
+              5i32
+              6i32
+    record
+      .name =
+        "a known record and a parameter"
+      .value =
+        app
+          Basics.apR
+          app
+            Basics.apR
+            app
+              Case.known
+              1i32
+              array
+                5i32
+                6i32
+            app
+              Array.map
+              String.fromInt
+          app
+            String.join
+            ","
+    record
+      .name =
+        "and in the other branch"
+      .value =
+        app
+          Basics.apR
+          app
+            Basics.apR
+            app
+              Case.known
+              1i32
+              array
+            app
+              Array.map
+              String.fromInt
+          app
+            String.join
+            ","
+    record
+      .name =
+        "a known record and a pattern"
+      .value =
+        app
+          String.fromInt
+          app
+            Case.knownInPattern
+            1i32
+            array
+              5i32
+              6i32
+

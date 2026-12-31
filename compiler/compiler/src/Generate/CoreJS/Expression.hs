@@ -42,6 +42,7 @@ module Generate.CoreJS.Expression
 where
 
 import Core.AST qualified as Core
+import Core.Apart qualified as Apart
 import Core.Prim qualified as CorePrim
 import Control.Monad.Trans.State.Strict (runState, state)
 import Core.Pass.Specialize qualified as Specialize
@@ -221,7 +222,7 @@ generate env0 whole@(Core.Expr value tipe sp) =
           | Just (a, b) <- stringAppend env whole ->
               JsExpr (appendChain env a b)
         Core.EVar name ->
-          JsExpr (JS.TrackedRef (_home env) pos (JsName.fromLocalHumanReadable name) (JsName.fromLocal name))
+          JsExpr (JS.TrackedRef (_home env) pos (JsName.fromLocalHumanReadable (Apart.written name)) (JsName.fromLocal name))
         Core.EGlobal q
           | isInboundCheck q ->
               JsExpr (inboundCheck env pos (inboundHoles tipe))
@@ -317,7 +318,7 @@ globalRef env pos (Core.QualName home@(ModuleName.Canonical pkg raw) name)
 localBind :: Env -> Core.Bind -> JS.Stmt
 localBind env (Core.Bind binder body) =
   let name = Core._binderName binder
-      var = JS.TrackedVar (origin env (Core._binderSpan binder)) (start (Core._binderSpan binder)) (JsName.fromLocalHumanReadable name) (JsName.fromLocal name)
+      var = JS.TrackedVar (origin env (Core._binderSpan binder)) (start (Core._binderSpan binder)) (JsName.fromLocalHumanReadable (Apart.written name)) (JsName.fromLocal name)
    in case generate env body of
         JsBlock stmts
           | Nothing <- conditional stmts,
@@ -1152,6 +1153,12 @@ lifted join params body =
                       ]
                     (inner', k', more) = go (k + length members) inner
                  in (e {Core._exprValue = Core.ELet binds' inner'}, k', made ++ more)
+          -- What such a group captures is itself, and is the same in every
+          -- turn. A maker of one member alone would be handed the function it
+          -- is to make (geng-lang @m4-refine-wrap.md@ §WR110).
+          Core.ELetRec binds inner ->
+            let (inner', k', more) = go k inner
+             in (e {Core._exprValue = Core.ELetRec binds inner'}, k', more)
           _ ->
             let (e', (k', acc)) =
                   runChildren

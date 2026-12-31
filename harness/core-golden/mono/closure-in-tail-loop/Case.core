@@ -11,6 +11,8 @@ module Case
 
 -- typed
   results
+  alone
+  eachOther
   show
   overLet
   overParams
@@ -21,6 +23,180 @@ module Case
   twoOverOne
   throughPipe
   overNothing
+
+eachOther : (Basics.Int, Basics.Int -> Basics.Int)
+eachOther =
+  \i, acc ->
+    join
+      $t0 =
+        \i, acc ->
+          let
+            $m2 =
+              prim i32_lt
+                0i32
+                i
+          in
+            case
+              $m2
+            of
+              Basics.True#0 ->
+                letrec
+                  $n4 =
+                    \$n6, $n7 ->
+                      let
+                        $m0 =
+                          prim i32_lt
+                            0i32
+                            $n6
+                      in
+                        case
+                          $m0
+                        of
+                          Basics.True#0 ->
+                            let
+                              $n8 =
+                                app
+                                  $n5
+                                  prim i32_sub
+                                    $n6
+                                    1i32
+                                  $n7
+                            in
+                              prim i32_add
+                                1i32
+                                $n8
+                          Basics.False#1 ->
+                            $n7
+
+                  $n5 =
+                    \$n9, $n10 ->
+                      let
+                        $m1 =
+                          prim i32_lt
+                            0i32
+                            $n9
+                      in
+                        case
+                          $m1
+                        of
+                          Basics.True#0 ->
+                            let
+                              $n11 =
+                                app
+                                  $n4
+                                  prim i32_sub
+                                    $n9
+                                    1i32
+                                  $n10
+                            in
+                              prim i32_add
+                                10i32
+                                $n11
+                          Basics.False#1 ->
+                            $n10
+
+                in
+                  jump $t0
+                    prim i32_sub
+                      i
+                      1i32
+                    app
+                      $n4
+                      3i32
+                      acc
+              Basics.False#1 ->
+                acc
+
+    in
+      jump $t0
+        i
+        acc
+
+foldlHelp$q101 : (Basics.Int, Array.Array Basics.Int, Basics.Int, Basics.Int -> Basics.Int)
+foldlHelp$q101 =
+  \acc, array, index, len ->
+    join
+      $t0 =
+        \acc, array, index, len ->
+          let
+            $m1 =
+              prim i32_lt
+                index
+                len
+          in
+            case
+              $m1
+            of
+              Basics.True#0 ->
+                let
+                  $q108 =
+                    acc
+                in
+                  letrec
+                    $q109 =
+                      \$q110, $q111 ->
+                        let
+                          $m0 =
+                            prim i32_lt
+                              0i32
+                              $q110
+                        in
+                          case
+                            $m0
+                          of
+                            Basics.True#0 ->
+                              let
+                                $n1 =
+                                  app
+                                    $q109
+                                    prim i32_sub
+                                      $q110
+                                      1i32
+                                    $q111
+                              in
+                                prim i32_add
+                                  $n1
+                                  1i32
+                            Basics.False#1 ->
+                              $q111
+
+                  in
+                    let
+                      $q112 =
+                        app
+                          $q109
+                          2i32
+                          $q108
+                      $q113 =
+                        prim i32_add
+                          index
+                          1i32
+                    in
+                      jump $t0
+                        $q112
+                        array
+                        $q113
+                        len
+              Basics.False#1 ->
+                acc
+
+    in
+      jump $t0
+        acc
+        array
+        index
+        len
+
+alone : (Array.Array Basics.Int -> Basics.Int)
+alone =
+  \xs ->
+    app
+      Case.foldlHelp$q101
+      0i32
+      xs
+      0i32
+      prim arr_length
+        xs
 
 inner : (Basics.Int, Basics.Int, Basics.Int, Array.Array (({  } -> Basics.Int)) -> Array.Array (({  } -> Basics.Int)))
 inner =
@@ -672,4 +848,84 @@ results =
             1i32
             4i32
             array
+    record
+      .name =
+        "a recursive function that takes nothing from the loop"
+      .value =
+        let
+          $n0 =
+            array
+              1i32
+              2i32
+              3i32
+          $n1 =
+            app
+              Case.foldlHelp$q101
+              0i32
+              $n0
+              0i32
+              prim arr_length
+                $n0
+        in
+          let
+            $m0 =
+              prim i32_lt
+                $n1
+                0i32
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                let
+                  $n2 =
+                    app
+                      String.intDigits
+                      $n1
+                in
+                  prim str_append_uu
+                    "-"
+                    $n2
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n1
+
+    record
+      .name =
+        "two that call each other and take nothing from it"
+      .value =
+        let
+          $n3 =
+            app
+              Case.eachOther
+              3i32
+              0i32
+        in
+          let
+            $m1 =
+              prim i32_lt
+                $n3
+                0i32
+          in
+            case
+              $m1
+            of
+              Basics.True#0 ->
+                let
+                  $n4 =
+                    app
+                      String.intDigits
+                      $n3
+                in
+                  prim str_append_uu
+                    "-"
+                    $n4
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n3
+
 

@@ -18,6 +18,9 @@
 -- a walk that ends anywhere else moves nothing. It never enters a lambda, a
 -- recursive group or a join, which could run it a different number of times.
 -- Nothing it passes may bind its name or a name its right-hand side reads.
+-- It may itself bind, inside its right-hand side, a name in scope where it
+-- lands, so the names are set apart after ("Core.Apart", geng-lang
+-- @m4-refine-wrap.md@ §WR110).
 --
 -- __What may move__ (§FI4, C2). Core is strict, so a binding is evaluated
 -- whether or not it is read; moving it is unobservable only when evaluating it
@@ -74,6 +77,7 @@ where
 
 import Core.AST qualified as Core
 import Core.Affine qualified as Affine
+import Core.Apart qualified as Apart
 import Core.Pass.Specialize qualified as Specialize
 import Core.Prim qualified as Prim
 import Core.Refs qualified as Refs
@@ -258,7 +262,7 @@ topLevel p0 home (Core.Bind b v) =
   let p = p0 {_written = Writes.writtenIn (_writing p0) v}
       (v', lines_) = walk p Map.empty v
       tag l = Name.toChars home : Name.toChars (Core._binderName b) : l
-   in (Core.Bind b v', map tag lines_)
+   in (Core.Bind b (Apart.apart v'), map tag lines_)
 
 -- | Top down: a binding moved into an alternative is looked at again there,
 -- and so goes as deep as it can.

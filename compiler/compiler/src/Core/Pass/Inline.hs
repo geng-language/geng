@@ -453,8 +453,15 @@ simplify ctx e =
             node ctx' (Core.Expr (Core.ELet binds' body') (Core.typeOf e) (Core.spanOf e))
     _ ->
       do
-        e' <- Specialize.childrenA (simplify ctx) e
+        e' <- Specialize.childrenA (simplify inner) e
         node ctx e'
+  where
+    -- a name bound here is not the one known (geng-lang
+    -- @m4-refine-wrap.md@ §WR110)
+    inner =
+      case filter (`Map.member` _known ctx) (map Core._binderName (bindersOf (Core._exprValue e))) of
+        [] -> ctx
+        again -> ctx {_known = foldr Map.delete (_known ctx) again}
 
 -- | A @let@'s bindings without those nothing names any more whose value has no
 -- effect, when there are any: a binding left behind is a variable @erlc@ warns
@@ -790,14 +797,15 @@ appliedTo fn arg =
 -- | @body@ with the one application of @v@ that saturates @h@ given @earlier@
 -- made that call ('node''s second partial-application fold). 'Nothing' when
 -- @v@ is used any other way, more than once, under a lambda, a join or a
--- recursive group, or below a binder of a name @earlier@ uses.
+-- recursive group, or below a binder of a name @earlier@ uses or binds.
 saturateOnce :: Name -> Core.Expr -> [Core.Expr] -> Int -> Core.Expr -> Maybe Core.Expr
 saturateOnce v h earlier arity body =
   case go body of
     Just (1, body') -> Just body'
     _ -> Nothing
   where
-    names = Set.unions (map Refs.freeLocals earlier)
+    -- what moves may not be bound over, nor bind what is bound there
+    names = Set.unions (map Refs.freeLocals earlier ++ map boundBy earlier)
     clear bs = clearNames (map Core._binderName bs)
     clearNames ns = not (any (\x -> Set.member x names || x == v) ns)
     many :: [Core.Expr] -> Maybe (Int, [Core.Expr])
@@ -1257,11 +1265,11 @@ caseOf ctx e scrut alts fallback =
       | Just floated <- letOfCase e scrut alts fallback ->
           do
             markFired
-            simplify ctx floated
+            moved floated (\own -> letOfCase e own alts fallback)
       | Just pushed <- caseOfCase e scrut alts fallback ->
           do
             markFired
-            simplify ctx pushed
+            moved pushed (\own -> caseOfCase e own alts fallback)
       | Just same <- allSame scrut alts fallback ->
           do
             markFired
@@ -1280,6 +1288,17 @@ caseOf ctx e scrut alts fallback =
             return (Core.Expr (Core.ECase scrut thinnedAlts fallback) (Core.typeOf e) (Core.spanOf e))
       | otherwise -> return e
   where
+    -- What a rule made of the scrutinee and the branches, whose names now
+    -- reach over the branches: made again with names of its own when a branch
+    -- binds one of them (geng-lang @m4-refine-wrap.md@ §WR110).
+    moved made again
+      | Set.null (Set.intersection (boundBy scrut) (Set.unions (maybe Set.empty boundBy fallback : [Set.union (Refs.patternBinders p) (boundBy b) | Core.Alt p b <- alts]))) =
+          simplify ctx made
+      | otherwise =
+          do
+            own <- freshen Map.empty scrut
+            maybe (return e) (simplify ctx) (again own)
+
     decides s =
       case Core._exprValue s of
         Core.ELet _ inner ->
@@ -1865,6 +1884,13 @@ spanFiles e =
   where
     binderFiles v =
       Set.fromList (map (Core._spanFile . Core._binderSpan) (bindersOf v))
+
+-- | Every name an expression binds, however deep.
+boundBy :: Core.Expr -> Set Name
+boundBy e =
+  Set.union
+    (Set.fromList (map Core._binderName (bindersOf (Core._exprValue e))))
+    (Specialize.children_ boundBy e)
 
 bindersOf :: Core.Expr_ -> [Core.Binder]
 bindersOf v =
