@@ -151,6 +151,7 @@ import Dict exposing (Dict)
 import FileSystem
 import FileSystem.Path as Path exposing (Path)
 import Geng.C.Build as Build
+import Geng.C.Print as Print
 import Geng.C.Runtime as Carried
 import Geng.Core as Core
 import Json.Decode as Decode
@@ -1425,7 +1426,7 @@ serve fs fromString request =
                                 Task.succeed (answer "refused" (Encode.string why))
 
                             Ok out ->
-                                FileSystem.writeFile fs (Bytes.fromString out.text) (Path.append (Path.fromPosixString "program.c") thePlan.work)
+                                writeC fs out (Path.append (Path.fromPosixString "program.c") thePlan.work)
                                     |> Task.andThen (\_ -> FileSystem.writeFile fs (Bytes.fromString out.rows) (Path.append (Path.fromPosixString "geng_rows.h") thePlan.work))
                                     |> Task.mapError (\e -> { what = "I cannot write the C", why = FileSystem.errorToString e })
                                     |> Task.map
@@ -1457,6 +1458,23 @@ serve fs fromString request =
                                     , { key = "because", value = Encode.string trouble.why }
                                     ]
                     )
+
+
+{-| The C, printed and written a megabyte at a time, so that the whole of it
+is never held (geng-lang `m4-compiler-ram.md` §CR13). -}
+writeC : FileSystem.Permission -> Print.Output -> Path -> Task FileSystem.Error Path
+writeC fs out path =
+    let
+        from put writing =
+            when Print.next 1000000 out writing is
+                Just read ->
+                    put fs (Bytes.fromString read.text) path
+                        |> Task.andThen (\_ -> from FileSystem.appendToFile read.writing)
+
+                Nothing ->
+                    Task.succeed path
+    in
+    from FileSystem.writeFile Print.start
 
 
 answer : String -> Encode.Value -> String

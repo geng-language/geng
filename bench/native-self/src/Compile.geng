@@ -7,6 +7,7 @@ as a native executable and `node/` on node, over the same stage.
 -}
 
 import Geng.C.Build as Build
+import Geng.C.Print as Print
 import Int64
 import Time
 
@@ -16,7 +17,7 @@ compile : Array Build.File -> Result String String
 compile files =
     Build.link files
         |> Result.andThen (Build.generate { primPrototypes = False, parts = 1, smallest = 0 })
-        |> Result.map .text
+        |> Result.map Print.whole
 
 
 isCore : String -> Bool

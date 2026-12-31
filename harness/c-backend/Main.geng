@@ -25,6 +25,7 @@ import Bytes
 import FileSystem
 import FileSystem.Path as Path exposing (Path)
 import Geng.C.Build as Build
+import Geng.C.Print as Print
 import Node
 import Task exposing (Task)
 import WebStream.Log
@@ -91,7 +92,7 @@ start env =
                         )
                     |> Task.andThen
                         (\out ->
-                            FileSystem.writeFile fs (Bytes.fromString out.text) (Path.fromPosixString to)
+                            FileSystem.writeFile fs (Bytes.fromString (Print.whole out)) (Path.fromPosixString to)
                                 |> Task.mapError FileSystem.errorToString
                                 |> Task.andThen
                                     (\_ ->

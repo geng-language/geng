@@ -280,7 +280,7 @@ With the divisor at 1, a compiler from a few commits earlier peaked at
   begin, and more than 1 GB is live while they run. What holds it has not been
   counted.
 - The printed C, 205 MB of text made whole before it is written. The peak is
-  there.
+  there. (§CR13 writes it as it is printed.)
 - The collector's divisor of 1 (D520), under which the heap about doubles
   between collections.
 
@@ -394,3 +394,34 @@ each, the last beside another compile.
 The same byte for byte as §CR11's compiler writes: puritty's C, the Core of
 its 95 modules, and the interfaces, Core and JavaScript of the `core`,
 `refine` and `front` test programs, 351 files.
+
+## CR13 · The C is written as it is printed (2026-12-31)
+
+`Print.program` printed every function to a text of its own, joined them, and
+split the whole into lines for the `#line`s, which made it again; the driver
+then made that `Bytes`. For the compiler's 205 MB, 809 MB of what was live at
+the last collection was memory without pointers, which is what text is.
+
+`Output.pieces` now has a function for each piece of the C, which prints it
+when called, and `Print.next` reads on from where it was until it has a
+megabyte, its `#line`s made. The driver writes each before it asks for the
+next. `Print.whole` is all of it, for a caller that wants one text.
+
+**With `GENG_C_PARTS`** the functions are still all printed first and held
+once, since which part has one is by its size.
+
+**Measured**, the divisor at 3, nothing cached, one run each. The C is the same
+byte for byte, 205 MB and 77 MB, and so is that of 18 stages the harness had
+left, each as one file and in six parts.
+
+| peak RSS | §CR12 | now |
+|---|---|---|
+| the compiler, compiled | 3,942 MB, 260 s | 3,004 MB, 276 s |
+| puritty for Windows, the passes and the C | 2,037 MB | 1,635 MB |
+| puritty for Windows, the whole build | 2,051 MB | 2,030 MB |
+
+One run varies: §CR9's compiler peaked at 3,231 MB on the same source. The
+printing itself took about 7 s before and 12 s now, by the collector's log.
+
+**What is left** for the compiler is before the C: 1.6 GB is live in the last
+passes (§CR9's list). Puritty's peak is its front end's.

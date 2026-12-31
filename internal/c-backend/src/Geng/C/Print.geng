@@ -1,7 +1,11 @@
 module Geng.C.Print exposing
     ( Options
     , Output
+    , Writing
+    , next
     , program
+    , start
+    , whole
     )
 
 {-| C from [`Geng.C.Low`](Geng-C-Low): the second of D4's two stages, and
@@ -20,9 +24,9 @@ where C wants an expression, as statements that compute it into a temporary
 named for the node's path, followed by the temporary.
 
 **Every line of a Geng function's C says which Geng row it is** (D511): an
-`XAt` from `Low` is a marker line here, and [`program`](#program) makes the
-markers `#line`s once the text is whole, so a debugger, a profiler and gcov
-report Geng files and rows (`docs/m3-native.md` §NA30).
+`XAt` from `Low` is a marker line here, and [`next`](#next) makes the markers
+`#line`s as the text is read, so a debugger, a
+profiler and gcov report Geng files and rows (`docs/m3-native.md` §NA30).
 
 **Every allocation goes through `geng_alloc` or `geng_alloc_atomic`** (§4.3c's
 first reversibility condition, D488), and the atomic one wherever the layout
@@ -39,7 +43,7 @@ closure carries, in its `geng_info`, a maker for each number of arguments short
 of its arity, since only the function knows the shapes of the arguments it has
 not been given yet.
 
-@docs Options, Output, program
+@docs Options, Output, program, whole, Writing, start, next
 
 -}
 
@@ -74,7 +78,10 @@ type alias Options =
     }
 
 
-{-| The C, and the primitives a program calls at more than one signature,
+{-| The C, in `pieces` that are each printed when asked for, since the whole of
+it is hundreds of megabytes for a large program (`m4-compiler-ram.md` §CR13):
+read it with [`next`](#next) or [`whole`](#whole), which make its markers
+`#line`s. And the primitives a program calls at more than one signature,
 each with the signatures: the ones a kernel written by shape has to be told
 apart. `noEntry` is why the C has no `main`, when it has none: a driver asks
 this rather than reading the text, which for a program holding the backend
@@ -89,7 +96,7 @@ so that a row defined at another type is the C compiler's error and not a
 corrupt heap (`ffi.md` F1, geng-lang `m4-puritty.md` §VA3, D893).
 -}
 type alias Output =
-    { text : String
+    { pieces : Array ({} -> String)
     , rows : String
     , noEntry : Maybe String
     , header : Maybe (String -> String)
@@ -514,36 +521,47 @@ program options low =
         inParts =
             options.parts > 1
 
+        printFun f =
+            located ctx f.body (\inner -> defineFun inner f)
+
+        printCaf c =
+            located ctx c.body (\inner -> defineCaf inner c)
+
         -- every function and top-level value as printed, and whether one
-        -- part alone has it
+        -- part alone has it, which its size says: none for one part, whose
+        -- C is printed as it is read
         funTexts =
-            Array.map
-                (\f ->
-                    let
-                        text =
-                            located ctx f.body (\inner -> defineFun inner f)
+            if inParts then
+                Array.map
+                    (\f ->
+                        let
+                            printed =
+                                printFun f
 
-                        size =
-                            if inParts then
-                                printedSize text
+                            size =
+                                printedSize printed
+                        in
+                        { name = f.name, text = printed, size = size, owned = size >= options.smallest }
+                    )
+                    allFuns
 
-                            else
-                                0
-                    in
-                    { name = f.name, text = text, size = size, owned = inParts && size >= options.smallest }
-                )
-                allFuns
+            else
+                []
 
         cafTexts =
-            Array.map
-                (\c ->
-                    let
-                        text =
-                            located ctx c.body (\inner -> defineCaf inner c)
-                    in
-                    { name = c.name, text = text, size = printedSize text, owned = inParts }
-                )
-                low.cafs
+            if inParts then
+                Array.map
+                    (\c ->
+                        let
+                            printed =
+                                printCaf c
+                        in
+                        { name = c.name, text = printed, size = printedSize printed, owned = True }
+                    )
+                    low.cafs
+
+            else
+                []
 
         owned =
             Array.foldl
@@ -558,174 +576,173 @@ program options low =
                 funTexts
 
         -- a function another part defines is declared without `static`
-        shared name text =
+        shared name declared =
             if Set.member name owned then
-                String.replace "GENG_UNUSED static " "" text
+                String.replace "GENG_UNUSED static " "" declared
 
             else
-                text
+                declared
     in
-    { text =
-        String.join ""
-            [ prologue options low
-            , "#include \"geng_prim.h\"\n"
+    { pieces =
+        Array.flatten
+            [ [ \_ -> prologue options low
+              , \_ -> "#include \"geng_prim.h\"\n"
+              , \_ ->
+                    -- A local that shadows another is an error in the program's
+                    -- C, and only there: `geng.c` and a package's own C are
+                    -- compiled with the same flags. The names `Low` hashes past
+                    -- its path limit rely on it (D780).
+                    "#pragma GCC diagnostic error \"-Wshadow\"\n"
+              , \_ ->
+                    if inParts then
+                        -- a part has every literal and helper, and uses some
+                        "#pragma GCC diagnostic ignored \"-Wunused-variable\"\n#pragma GCC diagnostic ignored \"-Wunused-const-variable\"\n#pragma GCC diagnostic ignored \"-Wunused-function\"\n"
 
-            -- A local that shadows another is an error in the program's C,
-            -- and only there: `geng.c` and a package's own C are compiled
-            -- with the same flags. The names `Low` hashes past its path
-            -- limit rely on it (D780).
-            , "#pragma GCC diagnostic error \"-Wshadow\"\n"
-            , if inParts then
-                -- a part has every literal and helper, and uses some
-                "#pragma GCC diagnostic ignored \"-Wunused-variable\"\n#pragma GCC diagnostic ignored \"-Wunused-const-variable\"\n#pragma GCC diagnostic ignored \"-Wunused-function\"\n"
+                    else
+                        ""
+              , \_ -> String.join "" (Array.map (\name -> "#error \"two record layouts hash to the struct name " ++ name ++ "\"\n") (Set.toArray found.clashes))
+              , \_ ->
+                    if options.primPrototypes then
+                        "\n/* the primitives, declared by the signatures they are called at */\n"
+                            ++ String.join ""
+                                (Dict.foldl
+                                    (\name sigs acc ->
+                                        acc ++ Array.map (\s -> "static inline " ++ ctype s.result ++ " geng_prim_" ++ name ++ "(" ++ params (Array.map ctype s.args) ++ ");\n") (Dict.values sigs)
+                                    )
+                                    []
+                                    found.prims
+                                )
 
-              else
-                ""
-            , String.join "" (Array.map (\name -> "#error \"two record layouts hash to the struct name " ++ name ++ "\"\n") (Set.toArray found.clashes))
-            , if options.primPrototypes then
-                "\n/* the primitives, declared by the signatures they are called at */\n"
-                    ++ String.join ""
+                    else
+                        ""
+              , \_ -> "\n/* the c rows this program calls, by the signature each call makes (ffi.md F2, D499) */\n"
+              , \_ ->
+                    String.join ""
                         (Dict.foldl
-                            (\name sigs acc ->
-                                acc ++ Array.map (\s -> "static inline " ++ ctype s.result ++ " geng_prim_" ++ name ++ "(" ++ params (Array.map ctype s.args) ++ ");\n") (Dict.values sigs)
+                            (\symbol sigs acc ->
+                                when Array.first (Dict.values sigs) is
+                                    Just sig ->
+                                        if Set.member symbol found.tasks then
+                                            Builder.pushLast (row symbol sig) acc
+
+                                        else
+                                            Builder.pushLast (rowPrototype False symbol sig) acc
+
+                                    Nothing ->
+                                        acc
                             )
-                            []
-                            found.prims
+                            (Builder.empty (Dict.count found.externs))
+                            found.externs
+                            |> Builder.toArray
                         )
-
-              else
-                ""
-            , "\n/* the c rows this program calls, by the signature each call makes (ffi.md F2, D499) */\n"
-            , String.join ""
-                (Dict.foldl
-                    (\symbol sigs acc ->
-                        when Array.first (Dict.values sigs) is
-                            Just sig ->
-                                if Set.member symbol found.tasks then
-                                    Builder.pushLast (row symbol sig) acc
-
-                                else
-                                    Builder.pushLast (rowPrototype False symbol sig) acc
-
-                            Nothing ->
-                                acc
-                    )
-                    (Builder.empty (Dict.count found.externs))
-                    found.externs
-                    |> Builder.toArray
-                )
-            , "\n/* string literals: static, since a String's bytes are never written (§NA22) */\n"
-            , String.join ""
-                (Dict.foldl
-                    (\text i acc ->
-                        let
-                            bytes =
-                                utf8 text
-                        in
-                        Builder.pushLast
-                            ("static uint8_t geng_sd_"
-                                ++ String.fromInt i
-                                ++ "[] = "
-                                ++ bytes.text
-                                ++ ";\nstatic geng_bytes geng_sl_"
-                                ++ String.fromInt i
-                                ++ " = { "
-                                ++ String.fromInt bytes.length
-                                ++ ", 0, geng_sd_"
-                                ++ String.fromInt i
-                                ++ ", NULL, NULL };\n"
+              , \_ -> "\n/* string literals: static, since a String's bytes are never written (§NA22) */\n"
+              , \_ ->
+                    String.join ""
+                        (Dict.foldl
+                            (\text i acc ->
+                                let
+                                    bytes =
+                                        utf8 text
+                                in
+                                Builder.pushLast
+                                    ("static uint8_t geng_sd_"
+                                        ++ String.fromInt i
+                                        ++ "[] = "
+                                        ++ bytes.text
+                                        ++ ";\nstatic geng_bytes geng_sl_"
+                                        ++ String.fromInt i
+                                        ++ " = { "
+                                        ++ String.fromInt bytes.length
+                                        ++ ", 0, geng_sd_"
+                                        ++ String.fromInt i
+                                        ++ ", NULL, NULL };\n"
+                                    )
+                                    acc
                             )
-                            acc
-                    )
-                    (Builder.empty (Dict.count strings))
-                    strings
-                    |> Builder.toArray
-                )
-            , "\n/* records */\n"
-            , String.join "" (Array.map recordStruct (Dict.values found.records))
-            , "/* constructors: the tag, then the fields (D488); a type's only constructor has no tag (Dnene7) */\n"
-            , String.join "" (Array.map ctorStructDef (Dict.values found.ctors))
-            , String.join "" (Array.map (staticCtor (Dict.values found.ctors)) (Set.toArray found.statics |> Array.mapAndKeepJust (\n -> Dict.get n found.ctors)))
-            , "/* closures */\n"
-            , String.join "" (Array.map envStruct (Dict.values found.lifted))
-            , String.join "" (Array.map papStructs closable)
-            , String.join "" (Array.map groupStruct layouts)
-            , "/* declarations */\n"
-            , (if inParts then
-                "#ifndef _WIN32\n#pragma GCC visibility push(hidden)\n#endif\n"
-
-               else
-                ""
-              )
-            , String.join "" (Array.map (\f -> shared f.name (declareFun groupOf f)) allFuns)
-            , String.join ""
-                (Array.map
-                    (\c ->
-                        (if inParts then
-                            ""
-
-                         else
-                            "GENG_UNUSED static "
+                            (Builder.empty (Dict.count strings))
+                            strings
+                            |> Builder.toArray
                         )
-                            ++ ctype c.shape
-                            ++ " "
-                            ++ c.name
-                            ++ "(void);\n"
+              , \_ -> "\n/* records */\n"
+              , \_ -> String.join "" (Array.map recordStruct (Dict.values found.records))
+              , \_ -> "/* constructors: the tag, then the fields (D488); a type's only constructor has no tag (Dnene7) */\n"
+              , \_ -> String.join "" (Array.map ctorStructDef (Dict.values found.ctors))
+              , \_ -> String.join "" (Array.map (staticCtor (Dict.values found.ctors)) (Set.toArray found.statics |> Array.mapAndKeepJust (\n -> Dict.get n found.ctors)))
+              , \_ -> "/* closures */\n"
+              , \_ -> String.join "" (Array.map envStruct (Dict.values found.lifted))
+              , \_ -> String.join "" (Array.map papStructs closable)
+              , \_ -> String.join "" (Array.map groupStruct layouts)
+              , \_ -> "/* declarations */\n"
+              , \_ ->
+                    (if inParts then
+                        "#ifndef _WIN32\n#pragma GCC visibility push(hidden)\n#endif\n"
+
+                     else
+                        ""
                     )
-                    low.cafs
-                )
-            , if inParts then
-                "#ifndef _WIN32\n#pragma GCC visibility pop\n#endif\n"
+              , \_ -> String.join "" (Array.map (\f -> shared f.name (declareFun groupOf f)) allFuns)
+              , \_ ->
+                    String.join ""
+                        (Array.map
+                            (\c ->
+                                (if inParts then
+                                    ""
 
-              else
-                ""
-            , String.join "" (Array.map declareMaker (Dict.values found.lifted))
-            , String.join "" (Array.map declarePaps closable)
-            , String.join "" (Array.map (\s -> applySignature s ++ ";\n") (Dict.values applies))
-            , String.join "" (Array.map (\sig -> "static geng_slot geng_adapt_" ++ sigName sig ++ "(void *geng_f, geng_slot *geng_a);\n") (Dict.values found.adapters))
-            , String.join "" (Array.map recordMakerDecl (Dict.values found.records))
-            , String.join "" (Array.map ctorMakerDecl (Dict.values found.ctors |> Array.keepIf (\c -> Array.length c.fields > 0)))
-            , String.join "" (Array.map fillPrototypes fills)
-            , "\n/* closure infos: each arity, and the makers of a partial application (§NA19) */\n"
-            , String.join "" (Array.map infos closable)
-            , String.join "" (Array.map staticClosure (closable |> Array.keepIf (\f -> Array.length f.captures == 0)))
-            , "\n/* allocation sites: every one calls geng_alloc or geng_alloc_atomic (D488) */\n"
-            , String.join "" (Array.map recordMaker (Dict.values found.records))
-            , String.join "" (Array.map ctorMaker (Dict.values found.ctors |> Array.keepIf (\c -> Array.length c.fields > 0)))
-            , String.join "" (Array.map dictHelper (Dict.values found.dicts))
-            , String.join "" (Array.map maker (Dict.values found.lifted |> Array.keepIf (\f -> Array.length f.captures > 0)))
-            , String.join "" (Array.map paps closable)
-            , "\n/* the adapters the runtime calls a Geng function through (D507) */\n"
-            , String.join "" (Array.map adapterDef (Dict.values found.adapters))
-            , "\n/* eval/apply */\n"
-            , String.join "" (Array.map applyHelper (Dict.values applies))
-            , "\n/* the array literals filled a part at a time (Dgmk140) */\n"
-            , String.join "" (Array.map (fillFunctions ctx) fills)
-            , "\n/* functions */\n"
-            , if inParts then
-                String.join ""
-                    (Array.mapAndKeepJust
-                        (\t ->
-                            if t.owned then
-                                Nothing
-
-                            else
-                                Just t.text
+                                 else
+                                    "GENG_UNUSED static "
+                                )
+                                    ++ ctype c.shape
+                                    ++ " "
+                                    ++ c.name
+                                    ++ "(void);\n"
+                            )
+                            low.cafs
                         )
-                        funTexts
-                    )
+              , \_ ->
+                    if inParts then
+                        "#ifndef _WIN32\n#pragma GCC visibility pop\n#endif\n"
+
+                    else
+                        ""
+              , \_ -> String.join "" (Array.map declareMaker (Dict.values found.lifted))
+              , \_ -> String.join "" (Array.map declarePaps closable)
+              , \_ -> String.join "" (Array.map (\s -> applySignature s ++ ";\n") (Dict.values applies))
+              , \_ -> String.join "" (Array.map (\sig -> "static geng_slot geng_adapt_" ++ sigName sig ++ "(void *geng_f, geng_slot *geng_a);\n") (Dict.values found.adapters))
+              , \_ -> String.join "" (Array.map recordMakerDecl (Dict.values found.records))
+              , \_ -> String.join "" (Array.map ctorMakerDecl (Dict.values found.ctors |> Array.keepIf (\c -> Array.length c.fields > 0)))
+              , \_ -> String.join "" (Array.map fillPrototypes fills)
+              , \_ -> "\n/* closure infos: each arity, and the makers of a partial application (§NA19) */\n"
+              , \_ -> String.join "" (Array.map infos closable)
+              , \_ -> String.join "" (Array.map staticClosure (closable |> Array.keepIf (\f -> Array.length f.captures == 0)))
+              , \_ -> "\n/* allocation sites: every one calls geng_alloc or geng_alloc_atomic (D488) */\n"
+              , \_ -> String.join "" (Array.map recordMaker (Dict.values found.records))
+              , \_ -> String.join "" (Array.map ctorMaker (Dict.values found.ctors |> Array.keepIf (\c -> Array.length c.fields > 0)))
+              , \_ -> String.join "" (Array.map dictHelper (Dict.values found.dicts))
+              , \_ -> String.join "" (Array.map maker (Dict.values found.lifted |> Array.keepIf (\f -> Array.length f.captures > 0)))
+              , \_ -> String.join "" (Array.map paps closable)
+              , \_ -> "\n/* the adapters the runtime calls a Geng function through (D507) */\n"
+              , \_ -> String.join "" (Array.map adapterDef (Dict.values found.adapters))
+              , \_ -> "\n/* eval/apply */\n"
+              , \_ -> String.join "" (Array.map applyHelper (Dict.values applies))
+              , \_ -> "\n/* the array literals filled a part at a time (Dgmk140) */\n"
+              , \_ -> String.join "" (Array.map (fillFunctions ctx) fills)
+              , \_ -> "\n/* functions */\n"
+              ]
+            , if inParts then
+                Array.map (\t _ -> t.text) (Array.keepIf (\t -> Basics.not t.owned) funTexts)
                     ++ inTheirParts options.parts (Array.keepIf .owned funTexts ++ cafTexts)
 
               else
-                String.join "" (Array.map .text funTexts) ++ String.join "" (Array.map .text cafTexts)
-            , marker ""
-            , if inParts then
-                "#if GENG_PART == 0\n" ++ entry low.entry ++ "#endif\n"
+                Array.map (\f _ -> printFun f) allFuns ++ Array.map (\c _ -> printCaf c) low.cafs
+            , [ \_ -> marker ""
+              , \_ ->
+                    if inParts then
+                        "#if GENG_PART == 0\n" ++ entry low.entry ++ "#endif\n"
 
-              else
-                entry low.entry
+                    else
+                        entry low.entry
+              ]
             ]
-            |> lineDirectives
     , noEntry =
         when low.entry is
             Low.EntryNone why ->
@@ -789,7 +806,7 @@ printedSize text =
 {-| Functions and top-level values each in one part, in order, the parts of
 about one size. What was `static` at the start of a line is not, but for a
 top-level value's own slot and its flag, which only its function names. -}
-inTheirParts : Int -> Array { name : String, text : String, size : Int, owned : Bool } -> String
+inTheirParts : Int -> Array { name : String, text : String, size : Int, owned : Bool } -> Array ({} -> String)
 inTheirParts parts texts =
     let
         total =
@@ -825,15 +842,15 @@ inTheirParts parts texts =
                                     []
 
                                 else
-                                    [ marker "", "#endif\n#if GENG_PART == " ++ String.fromInt part ++ "\n" ]
+                                    [ \_ -> marker "" ++ "#endif\n#if GENG_PART == " ++ String.fromInt part ++ "\n" ]
                                )
-                            ++ [ exported t ]
+                            ++ [ \_ -> exported t ]
                     }
                 )
                 { before = 0, part = 0, out = [] }
                 texts
     in
-    marker "" ++ "#if GENG_PART == 0\n" ++ String.join "" placed.out ++ marker "" ++ "#endif\n"
+    [ \_ -> marker "" ++ "#if GENG_PART == 0\n" ] ++ placed.out ++ [ \_ -> marker "" ++ "#endif\n" ]
 
 
 prologue : Options -> Low.Program -> String
@@ -1381,47 +1398,110 @@ C would claim several rows counting up from N. So **every line under a Geng
 location has its own directive**; they cost nothing measurable and change no
 code (§NA29.6). Where the Geng code ends, the directive gives the C back its own
 name and true line, so the helpers and the entry keep theirs.
+
+`out` is a string and not an array of lines: `Array.pushLast` copies on the
+JavaScript runtime, and over `prim-coverage`'s 90,000 lines that was 15 s.
 -}
-lineDirectives : String -> String
-lineDirectives text =
-    let
-        step line acc =
-            if String.startsWith "/*@L " line then
-                { acc | want = String.dropLast 2 (String.dropFirst 5 line) }
+type alias Directives =
+    { out : String, lines : Int, want : String, geng : Bool }
 
-            else if line == "/*@C*/" then
-                { acc | want = "" }
 
-            else if acc.want /= "" then
-                when String.split " " acc.want is
-                    [ at, file ] ->
-                        { acc
-                            | out = acc.out ++ "#line " ++ at ++ " \"" ++ file ++ "\"\n" ++ line ++ "\n"
-                            , lines = acc.lines + 2
-                            , geng = True
-                        }
+lineDirective : String -> Directives -> Directives
+lineDirective line acc =
+    if String.startsWith "/*@L " line then
+        { acc | want = String.dropLast 2 (String.dropFirst 5 line) }
 
-                    _ ->
-                        { acc | out = acc.out ++ line ++ "\n", lines = acc.lines + 1 }
+    else if line == "/*@C*/" then
+        { acc | want = "" }
 
-            else if acc.geng then
-                -- The directive is line `lines + 1`, so the line after it is
-                -- `lines + 2`.
+    else if acc.want /= "" then
+        when String.split " " acc.want is
+            [ at, file ] ->
                 { acc
-                    | out = acc.out ++ "#line " ++ String.fromInt (acc.lines + 2) ++ " \"program.c\"\n" ++ line ++ "\n"
+                    | out = acc.out ++ "#line " ++ at ++ " \"" ++ file ++ "\"\n" ++ line ++ "\n"
                     , lines = acc.lines + 2
-                    , geng = False
+                    , geng = True
                 }
 
-            else
+            _ ->
                 { acc | out = acc.out ++ line ++ "\n", lines = acc.lines + 1 }
+
+    else if acc.geng then
+        -- The directive is line `lines + 1`, so the line after it is
+        -- `lines + 2`.
+        { acc
+            | out = acc.out ++ "#line " ++ String.fromInt (acc.lines + 2) ++ " \"program.c\"\n" ++ line ++ "\n"
+            , lines = acc.lines + 2
+            , geng = False
+        }
+
+    else
+        { acc | out = acc.out ++ line ++ "\n", lines = acc.lines + 1 }
+
+
+{-| How far the C has been read: the piece after those read, the line they
+end inside of, which has no newline yet, and what the lines before it left. -}
+type Writing
+    = Writing { at : Int, partial : String, directives : Directives }
+    | Written
+
+
+{-| Where to read from first. -}
+start : Writing
+start =
+    Writing { at = 0, partial = "", directives = { out = "", lines = 0, want = "", geng = False } }
+
+
+{-| The C from where the last left it, whole pieces of it until they are
+`enough` characters, and where it leaves it; `Nothing` when there is no more.
+The texts one after another are [`whole`](#whole). -}
+next : Int -> Output -> Writing -> Maybe { text : String, writing : Writing }
+next enough output writing =
+    let
+        gather at size directives partial =
+            when Array.get at output.pieces is
+                Just piece ->
+                    if size >= enough then
+                        Just { text = directives.out, writing = Writing { at = at, partial = partial, directives = { directives | out = "" } } }
+
+                    else
+                        let
+                            made =
+                                piece {}
+
+                            lines =
+                                String.split "\n" (partial ++ made)
+                        in
+                        gather (at + 1)
+                            (size + String.count made)
+                            (Array.foldl lineDirective directives (Array.dropLast 1 lines))
+                            (Array.last lines |> Maybe.withDefault "")
+
+                Nothing ->
+                    -- the last line's newline is `lineDirective`'s
+                    Just { text = String.dropLast 1 (lineDirective partial directives).out, writing = Written }
     in
-    -- A string, not an array of lines: `Array.pushLast` copies on the
-    -- JavaScript runtime, and over `prim-coverage`'s 90,000 lines that was 15 s.
-    (String.split "\n" text
-        |> Array.foldl step { out = "", lines = 0, want = "", geng = False }
-    ).out
-        |> String.dropLast 1
+    when writing is
+        Written ->
+            Nothing
+
+        Writing w ->
+            gather w.at 0 w.directives w.partial
+
+
+{-| The C, whole. -}
+whole : Output -> String
+whole output =
+    let
+        from writing acc =
+            when next 1000000 output writing is
+                Just read ->
+                    from read.writing (Array.pushLast read.text acc)
+
+                Nothing ->
+                    String.join "" acc
+    in
+    from start []
 
 
 voids : Low.Fun -> String
