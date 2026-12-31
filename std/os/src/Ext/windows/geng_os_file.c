@@ -246,14 +246,34 @@ geng_cancel geng_os_file_copy(void *from, void *to, geng_wait *wait) {
     return geng_os_succeed(wait, geng_slot_U(0));
 }
 
+/* Whether a failed replacement may do better in a moment: Windows refuses to
+ * replace a file while any process has it open, however it is shared, where
+ * Linux replaces it. A read-only file and a directory are refused for good. */
+static int replaced_soon(const wchar_t *target, DWORD code) {
+    if (code != ERROR_ACCESS_DENIED && code != ERROR_SHARING_VIOLATION) return 0;
+    DWORD attributes = GetFileAttributesW(target);
+    return attributes != INVALID_FILE_ATTRIBUTES && !(attributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_READONLY));
+}
+
 /* MoveFileExW: a file or a directory, replacing a file at `to`. A failure is
- * reported as the first path's, as Linux's rename(2) is. */
+ * reported as the first path's, as Linux's rename(2) is. One about a file that
+ * is open is tried again for some tens of milliseconds, so that two programs
+ * that replace and read one file, as two builds do the compiler's cache, do
+ * not fail each other. FILE_RENAME_FLAG_POSIX_SEMANTICS replaces an open file
+ * at once, but a program that opens it meanwhile can find none there. */
 geng_cancel geng_os_file_move(void *from, void *to, geng_wait *wait) {
     GENG_OS_WPATH(source, from, wait);
     int target_code = 0;
     wchar_t *target = geng_os_wide(to, &target_code);
     if (target == NULL) return geng_os_fail(wait, target_code + GENG_OS_SECOND);
-    if (!MoveFileExW(source, target, MOVEFILE_REPLACE_EXISTING)) return fail_at(wait, source, 0);
+    for (int tries = 0; !MoveFileExW(source, target, MOVEFILE_REPLACE_EXISTING); tries++) {
+        DWORD code = GetLastError();
+        if (tries == 40 || !replaced_soon(target, code)) {
+            SetLastError(code);
+            return fail_at(wait, source, 0);
+        }
+        Sleep(tries < 10 ? 0 : 1);
+    }
     return geng_os_succeed(wait, geng_slot_U(0));
 }
 

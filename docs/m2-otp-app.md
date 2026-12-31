@@ -518,6 +518,7 @@ tool, `build/geng_release.erl`:
 | `releases/<name>-<vsn>.tar.gz` | the tarball to deploy, `vm.args` included (`systools` packs `sys.config` and the relup and not it) |
 | `releases/RELEASES`, `start_erl.data` | `release_handler`'s own files, naming this version as the one that boots |
 | `bin/<name>` | the start script in relx's shape: `foreground [args]`, `daemon` (`run_erl`), `stop`, `ping`, `eval EXPR`, `remote`, `upgrade VSN`; a command's helper node boots `start_clean`, so running one never starts the application twice |
+| `bin/<name>.cmd` | a release made on Windows has this instead, the same commands without `daemon`, since `run_erl` is Unix's; its `upgrade` accepts `make_permanent`'s `service_name_missmatch`, OTP's answer on Windows for a node that is not a Windows service, given once the new version is saved as the one that boots |
 
 **A directory that already holds an earlier version is upgraded (D438).** The
 new version goes beside the old one, the application's `.appup` is written as

@@ -8,7 +8,8 @@
 %% system: `erts-*/`, `lib/<app>-<vsn>/` for the application and every OTP
 %% application it needs, `releases/<VSN>/` with the `.rel`, `start.boot`,
 %% `sys.config` and `vm.args`, `releases/RELEASES` and `start_erl.data`, the
-%% tarball `releases/<NAME>-<VSN>.tar.gz`, and `bin/<NAME>`, the start script.
+%% tarball `releases/<NAME>-<VSN>.tar.gz`, and `bin/<NAME>`, the start script
+%% (`bin/<NAME>.cmd` on Windows, whose ERTS a release made there carries).
 %% The script's helper nodes boot the toolchain's own `start_clean.boot`,
 %% copied beside it.
 %%
@@ -81,9 +82,7 @@ release(Otp, App, Vsn, Root, StartClean) ->
     ok = release_handler:create_RELEASES(Root, filename:join(Root, "releases"), RelBase ++ ".rel", []),
     ok = filelib:ensure_path(filename:join(Root, "bin")),
     {ok, _} = file:copy(StartClean, filename:join([Root, "bin", "start_clean.boot"])),
-    Script = filename:join([Root, "bin", atom_to_list(App)]),
-    ok = file:write_file(Script, start_script(App)),
-    ok = file:change_mode(Script, 8#755),
+    write_start_script(os:type(), filename:join([Root, "bin", atom_to_list(App)]), App),
     io:format("~s ~s: ~s, ~s~n",
               [App, Vsn, Tar,
                case Earlier of
@@ -238,6 +237,12 @@ keep_or_write(Path, Text) ->
 
 term(Term) -> io_lib:format("~p.~n", [Term]).
 
+write_start_script({win32, _}, Script, App) ->
+    ok = file:write_file(Script ++ ".cmd", windows_start_script(App));
+write_start_script(_, Script, App) ->
+    ok = file:write_file(Script, start_script(App)),
+    ok = file:change_mode(Script, 8#755).
+
 %% The start script, in relx's shape: `foreground`, `daemon`, `stop`, `ping`,
 %% `eval`, `remote`, `upgrade`. A helper node boots `start_clean`, so that
 %% running a command never starts the application a second time.
@@ -290,3 +295,84 @@ start_script(App) ->
      "    echo \"usage: $0 foreground [ARGS] | daemon | stop | ping | eval EXPR | remote | upgrade VSN\" >&2\n"
      "    exit 1 ;;\n"
      "esac\n"].
+
+%% The same script for Windows' cmd.exe, with its line ends. There is no
+%% `daemon`: `run_erl` is Unix's.
+windows_start_script(App) ->
+    Name = atom_to_list(App),
+    [
+     "@echo off\r\n"
+     "rem Written by geng release (m2-otp-app.md D437): the release ", Name, ", on Windows.\r\n"
+     "setlocal DisableDelayedExpansion\r\n"
+     "set \"NAME=", Name, "\"\r\n"
+     "for %%d in (\"%~dp0..\") do set \"ROOTDIR=%%~fd\"\r\n"
+     "rem release_handler rewrites this file on an upgrade, with no newline at the end.\r\n"
+     "for /f \"usebackq tokens=1,2\" %%a in (\"%ROOTDIR%\\releases\\start_erl.data\") do (\r\n"
+     "  set \"ERTS_VSN=%%a\"\r\n"
+     "  set \"REL_VSN=%%b\"\r\n"
+     ")\r\n"
+     "set \"BINDIR=%ROOTDIR%\\erts-%ERTS_VSN%\\bin\"\r\n"
+     "set \"REL_DIR=%ROOTDIR%\\releases\\%REL_VSN%\"\r\n"
+     "set \"EMU=beam\"\r\n"
+     "set \"PROGNAME=erl\"\r\n"
+     "set \"NODE=\"\r\n"
+     "for /f \"usebackq tokens=1,2\" %%a in (\"%REL_DIR%\\vm.args\") do (\r\n"
+     "  if \"%%a\"==\"-sname\" if not defined NODE set \"NODE=%%b\"\r\n"
+     "  if \"%%a\"==\"-name\" if not defined NODE set \"NODE=%%b\"\r\n"
+     ")\r\n"
+     "if \"%~1\"==\"foreground\" goto foreground\r\n"
+     "if \"%~1\"==\"stop\" goto stop\r\n"
+     "if \"%~1\"==\"ping\" goto ping\r\n"
+     "if \"%~1\"==\"eval\" goto eval\r\n"
+     "if \"%~1\"==\"remote\" goto remote\r\n"
+     "if \"%~1\"==\"upgrade\" goto upgrade\r\n"
+     "echo usage: %~nx0 foreground [ARGS] ^| stop ^| ping ^| eval EXPR ^| remote ^| upgrade VSN 1>&2\r\n"
+     "exit /b 1\r\n"
+     "\r\n"
+     ":foreground\r\n"
+     "set \"ARGS=\"\r\n"
+     ":more\r\n"
+     "shift\r\n"
+     "if [%1]==[] goto start\r\n"
+     "set ARGS=%ARGS% %1\r\n"
+     "goto more\r\n"
+     ":start\r\n"
+     "\"%BINDIR%\\erl.exe\" -boot \"%REL_DIR%\\start\" -config \"%REL_DIR%\\sys\" -args_file \"%REL_DIR%\\vm.args\" -mode embedded -noinput -extra%ARGS%\r\n"
+     "exit /b %ERRORLEVEL%\r\n"
+     "\r\n"
+     ":stop\r\n"
+     "set \"GENG_EXPR=init:stop().\"\r\n"
+     "call :rpc >nul\r\n"
+     "exit /b %ERRORLEVEL%\r\n"
+     "\r\n"
+     ":ping\r\n"
+     "set \"GENG_EXPR=pong.\"\r\n"
+     "goto rpc\r\n"
+     "\r\n"
+     ":eval\r\n"
+     "set \"GENG_EXPR=%~2\"\r\n"
+     "goto rpc\r\n"
+     "\r\n"
+     ":remote\r\n"
+     "\"%BINDIR%\\erl.exe\" -boot \"%ROOTDIR%\\bin\\start_clean\" -hidden -sname \"%NAME%_remsh_%RANDOM%\" -remsh \"%NODE%@%COMPUTERNAME%\"\r\n"
+     "exit /b %ERRORLEVEL%\r\n"
+     "\r\n"
+     ":upgrade\r\n"
+     "rem The tarball geng release wrote, copied into releases\\, goes where\r\n"
+     "rem release_handler looks for it: releases\\VSN\\NAME.tar.gz, unpacked as VSN/NAME.\r\n"
+     "if exist \"%ROOTDIR%\\releases\\%NAME%-%~2.tar.gz\" (\r\n"
+     "  if not exist \"%ROOTDIR%\\releases\\%~2\" mkdir \"%ROOTDIR%\\releases\\%~2\"\r\n"
+     "  move /y \"%ROOTDIR%\\releases\\%NAME%-%~2.tar.gz\" \"%ROOTDIR%\\releases\\%~2\\%NAME%.tar.gz\" >nul\r\n"
+     ")\r\n"
+     "rem On Windows make_permanent ends by renaming the node's Windows service. This\r\n"
+     "rem script starts no service, so it answers service_name_missmatch once the new\r\n"
+     "rem version is saved as the one that boots, and leaves init:make_permanent undone.\r\n"
+     "set GENG_EXPR={ok, V} = release_handler:unpack_release(\"%~2/%NAME%\"), {ok, _, _} = release_handler:install_release(V), true = lists:member(release_handler:make_permanent(V), [ok, {error, {service_update_failed, service_name_missmatch}}]), ok = init:make_permanent(filename:join([code:root_dir(), releases, V, start]), filename:join([code:root_dir(), releases, V, sys])), V.\r\n"
+     "goto rpc\r\n"
+     "\r\n"
+     "rem One expression evaluated on the running node, printed. The expression and the\r\n"
+     "rem node go by the environment, and the code here has no double quote in it.\r\n"
+     ":rpc\r\n"
+     "set \"GENG_NODE=%NODE%\"\r\n"
+     "\"%BINDIR%\\erl.exe\" -boot \"%ROOTDIR%\\bin\\start_clean\" -noshell -hidden -sname \"%NAME%_rpc_%RANDOM%\" -eval \"[_, H] = string:split(atom_to_list(node()), [64]), T = list_to_atom(os:getenv(atom_to_list('GENG_NODE')) ++ [64] ++ H), {ok, Ts, _} = erl_scan:string(os:getenv(atom_to_list('GENG_EXPR'))), {ok, Es} = erl_parse:parse_exprs(Ts), case rpc:call(T, erl_eval, exprs, [Es, []]) of {value, V, _} -> io:format('~p~n', [V]), halt(0); {badrpc, R} -> io:format(standard_error, '~p~n', [R]), halt(1) end.\"\r\n"
+     "exit /b %ERRORLEVEL%\r\n"].

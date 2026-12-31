@@ -66,13 +66,16 @@ internal/c-backend/boehm/LICENSE        Boehm-GC.txt
 | work | by | what of it | licence (`LICENSES/`) |
 |---|---|---|---|
 | [Boehm-Demers-Weiser garbage collector](https://github.com/ivmai/bdwgc) 8.2.12 | Hans-J. Boehm, Alan J. Demers, Xerox, Silicon Graphics, HP and others | the collector, unmodified (`internal/c-backend/boehm/`): the front end carries its source with its licence first, and every native program Geng builds links it | its own (`Boehm-GC.txt`) |
+| [mingw-w64](https://www.mingw-w64.org) | the mingw-w64 project and others | its C runtime's start-up and support code, which a native program built for Windows links, `geng.exe` among them. Geng carries none of its source: it comes with the C compiler | its own (`mingw-w64-runtime.txt`) |
 
 `geng` is a native program, and carries it too. Its licence asks that its
 notices be kept on every copy. A native program you
-give to others carries the collector, so give its notice with the program.
+give to others carries the collector, so give its notice with the program. One
+built for Windows carries mingw-w64's runtime too, whose licence asks the same.
 
 ## Linked from your system, not shipped
 
 `geng`, as any native program, loads the C library from the system it runs on,
 and no Geng install carries it: the GNU C library's licence is
-LGPL-2.1-or-later.
+LGPL-2.1-or-later. On Windows it is Microsoft's, which
+comes with Windows.

@@ -255,7 +255,18 @@ static DWORD WINAPI program_thread(LPVOID arg) {
     return 0;
 }
 
+/* The collector cannot go on. Its own answer on Windows is a dialog, which a
+ * program run by another, or with no one at the screen, waits in for good. It
+ * is told of every exit too, with no message, and there it does nothing. */
+static void GC_CALLBACK collector_aborted(const char *why) {
+    if (why == NULL) return;
+    char message[256];
+    int n = snprintf(message, sizeof message, "the garbage collector cannot go on: %s\n", why);
+    geng_sys_die(message, n < (int) sizeof message ? (size_t) n : sizeof message - 1);
+}
+
 int geng_sys_program(int (*entry)(int argc, char **argv), int argc, char **argv) {
+    GC_set_abort_func(collector_aborted);
     /* A Geng program's output is bytes (D546): no `\n` becomes `\r\n` on the
      * way out, and no `\r\n` becomes `\n` on the way in (§WN4.2). */
     _setmode(_fileno(stdin), _O_BINARY);

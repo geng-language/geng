@@ -1840,3 +1840,57 @@ was not read to confirm this.
 itself keeps the status. A `run` failure of this case on
 `geng-c-windows`, exited 0 with the stall line printed, is this. Rerun
 it before looking further.
+
+## WN30 · Geng itself on Windows: `geng.exe` (2026-12-31)
+
+**What it is.** The native compiler, cross-compiled from Linux as any program
+is (§WN3's toolchain), runs on Windows 11 and builds for `node`, `browser`,
+`beam` and `native` there. A user installs what their programs need:
+`INSTALL.md`'s "On Windows", which the Windows zip's README
+(`release/windows/README.md`) repeats.
+
+**Changed for it.**
+
+| Where | What |
+|---|---|
+| `compiler/native/src/Ext/windows/geng_host.c` | the compiler's own C for Windows. It answers with Linux's `errno` numbers, which the Geng side reads. What both systems share is `Ext/geng_host_requests.c` |
+| `compiler/native/src/FileSystem.geng` | `realPath` drops Windows' `\\?\` and `\\?\UNC\`: clang does not find an `#include` by such a path |
+| `compiler/src/Terminal/Run.geng` | `geng run` and `geng test` name a native program `.exe` |
+| `compiler/src/Terminal/Native.geng` | `-D_WIN32_WINNT=0x0A00`, without which llvm-mingw's headers hide `GetCurrentThreadStackLimits` |
+| `compiler/src/Main.geng` | `help` is also looked for beside `bin` |
+| `internal/c-backend/runtime/geng.h`, `geng.c` | the CAFs' section has marks of its own on Windows, `geng_cafs$a` and `$z`: LLD defines no `__start_` and `__stop_` for COFF |
+| `std/os`'s `geng_os_file.c` | a rename over a file another process has open is tried again, up to 40 times. Windows refuses it for as long as the file is open, and builds at once share a cache |
+| `internal/beam-backend/build/geng_release.erl` | a release made on Windows has `bin/<name>.cmd` (m2-otp-app.md §OA12) |
+
+**The collector's limit on heap sections.** Boehm's collector allows 1,024
+sections on Windows with threads, and Geng's heap reached that at about
+0.7 to 1.2 GB. The collector then opened a message box, which a build with no
+window waits on for ever. The limit is now 81,920, and a collector that cannot
+go on says so on standard error and ends the program.
+
+**Measured.** On a laptop with 16 GB.
+
+| | |
+|---|---|
+| the rename, one writer against readers | about 73% of writes failed before; 0 of about 9,900 after, with 157,000 reads |
+| five builds at once from an empty cache | 15 of 15 in three rounds |
+| the heap | aborted at 682 MB before; 3,500 MB live in 6,501 sections after, a full collection in 1.10 s |
+| puritty's 95 modules, built on Windows | 706 s, 8.3 GB at the peak, 7.6 GB of it Geng's |
+| `geng.exe`, cross-compiled | 7.9 GB at the peak with `GENG_C_PARTS=2`, 10.0 GB with 8; Geng's own part is about 5.2 GB in both |
+
+puritty then opened, ran a command in a terminal and drew Korean.
+
+**The release's start script**, run on Windows with Erlang not on `PATH`, from
+a path with a space in it: `foreground`, `stop`, `ping`, `eval`, two upgrades
+of a running node and a restart on the newest version. `remote` was not run.
+
+**The zip.** `release/windows/zip.py` packs a `geng.exe` with `std/`, `help/`,
+the licences and the README: 9.9 MB, 537 files. It carries `core-proved`
+beside the program. Without it, a warm build of a new node project took about
+8.0 s on the laptop, against 2.9 s with it. `geng.exe` links mingw-w64's
+runtime, whose notice is now in `THIRD-PARTY-NOTICES.md`.
+
+**Not done.** No gate runs `geng.exe`. The long gates have not run on this
+change; they are for the nightly machine, which is also where a build of
+`geng.exe` and a short run of it belong. `stage0` ran out of memory on the
+laptop, whose WSL has 9 GB: it builds two compilers at once, 8.3 GB together.

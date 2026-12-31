@@ -140,6 +140,24 @@ fromOs path =
     fromString (Os.Path.toString path)
 
 
+{-| A real path as node gives it. `os` keeps Windows' verbatim form, `\\?\C:\x`
+(geng-lang `docs/m4-windows.md` §WN17), which a C compiler cannot include a
+file by. -}
+plain : String -> String
+plain path =
+    if not windows then
+        path
+
+    else if String.startsWith "\\\\?\\UNC\\" path then
+        "\\\\" ++ String.dropFirst 8 path
+
+    else if String.startsWith "\\\\?\\" path then
+        String.dropFirst 4 path
+
+    else
+        path
+
+
 {-| `Os.Path` reads `\` as a separator on Windows alone. -}
 windows : Bool
 windows =
@@ -246,7 +264,7 @@ it that is not there. -}
 realPath : Permission -> Path -> Task Error Path
 realPath (Permission fs) path =
     Os.File.realPath fs (toOs path)
-        |> Task.map fromOs
+        |> Task.map (\real -> fromString (plain (Os.Path.toString real)))
         |> Task.onError
             (\e ->
                 Os.Env.workingDirectory
