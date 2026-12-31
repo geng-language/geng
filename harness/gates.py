@@ -175,9 +175,11 @@ FIRST_WALL = {
     "gen": 1500, "semver-oracle": 90, "suites-optimize": 600,
 }  # fmt: skip
 
-# The first guess at a gate's memory where 4 GiB is not enough: three of the
-# `fuzz` gate's programs that call all of `core` build at once, 7 GB together.
-FIRST_MB = {"fuzz": 10240}
+# The least a gate is given where 4 GiB is not enough, before it has a history
+# and after: three of the `fuzz` gate's programs that call all of `core` build
+# at once, 7 GB together, and a history from before those programs capped it at
+# 6 GiB.
+LEAST_MB = {"fuzz": 10240}
 
 # The two gates split into a job per target: `run.py` runs its targets one
 # after another, so as one job it is the longest gate by an hour, with the
@@ -382,7 +384,7 @@ def jobs_for(names: list[str], default_workers: int, build: bool, history: sched
             after.append("suites")
         if g in WARMED_BY:
             after.append(warm(WARMED_BY[g]))
-        jobs.append(sched.Job(g, cmd, LOGS / f"{g}.log", cores=workers if g in TAKES_JOBS else 1, mem_mb=FIRST_MB.get(g, 4096),
+        jobs.append(sched.Job(g, cmd, LOGS / f"{g}.log", cores=workers if g in TAKES_JOBS else 1, mem_mb=LEAST_MB.get(g, 4096), least_mb=LEAST_MB.get(g, 0),
                               wall=120 if cases else FIRST_WALL.get(g, 300), after=after, alone=g in QUIET,
                               group=g, cwd=REPO, workers=workers, escapes=g in ESCAPES, narrowed=bool(cases)))  # fmt: skip
     # Each host's mirror is synced once the build is done, and every job that
@@ -500,10 +502,11 @@ def main() -> int:
     if args.changed is not None:
         names, targets, filters, self_test = commit_tier(args.changed)
         if self_test and not args.plan:
-            print("\n=== the gate runner's own test (harness/test_tiers.py)")
-            sys.stdout.flush()
-            if subprocess.run([sys.executable, str(HERE / "test_tiers.py")], cwd=REPO).returncode != 0:
-                return 1
+            for test in ("test_tiers.py", "test_jobsched.py"):
+                print(f"\n=== the gate runner's own test (harness/{test})")
+                sys.stdout.flush()
+                if subprocess.run([sys.executable, str(HERE / test)], cwd=REPO).returncode != 0:
+                    return 1
         if not names:
             print("\nno gate can be moved by this change")
             return 0

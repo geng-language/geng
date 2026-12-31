@@ -697,7 +697,8 @@ def ran_on(target: str, where: Path, e: dict[str, str], *flags: str, module: str
     try:
         made = subprocess.run([str(APP), "make", module, *flags, f"--output={out.name}"], cwd=where, env=e, capture_output=True, timeout=600)
         if made.returncode or not out.exists():
-            raise Unrun(f"does not build for {target}", (made.stdout + made.stderr).decode("utf-8", "replace")[-6000:])
+            how = f"its build for {target} is killed by signal {-made.returncode}" if made.returncode < 0 else f"does not build for {target}"
+            raise Unrun(how, (made.stdout + made.stderr).decode("utf-8", "replace")[-6000:])
         ran = subprocess.run([*([str(NODE)] if target == "node" else []), str(out)], cwd=where, env=e, capture_output=True, timeout=120)
     except subprocess.TimeoutExpired:
         raise Unrun(f"hangs on {target}", "") from None

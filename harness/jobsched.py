@@ -85,6 +85,9 @@ class Job:
     # Its work runs in systemd scopes of its own, outside its cgroup, so what
     # it learns understates it: schedule it at least at its declaration.
     escapes: bool = False
+    # Never scheduled for less, whatever it learned: a job that grew has runs in
+    # its history from when it was smaller, and their cap would kill it.
+    least_mb: int = 0
     # It may run on a remote host: it reads the repository and writes only
     # its work directory and its log.
     remote: bool = False
@@ -200,6 +203,7 @@ class History:
         mem = int(peak * MEM_MARGIN) + 256
         if job.escapes:
             cores, mem = max(cores, job.cores), max(mem, job.mem_mb)
+        mem = max(mem, job.least_mb)
         if job.narrowed:
             return Need(min(job.cores, ncpu), mem, job.wall, False)
         return Need(cores, mem, wall, True)

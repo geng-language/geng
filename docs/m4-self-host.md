@@ -8063,3 +8063,11 @@ nothing in the canonical tree.
 The same run found `Inline.geng` not formatted. `gates.py --changed` ran `fmt`
 for a corpus case and for the formatter, and for no other source; a changed
 `.geng` outside `corpus/` is now held to its format before a commit.
+
+That run's `fuzz` failed too, and not by the compiler: four of six programs of
+promises "do not build for native". The gate's scope ran out of memory at each,
+at 6 GiB, and the kernel killed the build. 61970bd0e had given the gate 10 GiB
+as its first guess, which a history overrides, and beelink1's was three runs of
+the gate before those programs, at 1.7 GB. `LEAST_MB` now holds whatever was
+learned (`harness/test_jobsched.py`), and a build ended by a signal is reported
+as killed by it.

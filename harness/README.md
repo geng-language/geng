@@ -1516,6 +1516,10 @@ the load average near 4 on 32 cores. Now `gates.py` hands a graph of jobs to
   One job starts at a time, three seconds apart while others run, so each
   shows in the load before the next is judged. Among the jobs that fit, the
   one with the longest chain of work behind it goes first.
+- **A gate that grew.** What a job needs is learned from its last good runs, and
+  its cap is a multiple of that, so a gate given bigger work is capped by what
+  it was. `LEAST_MB` in `gates.py` is what a gate is given whatever it learned;
+  a job killed at its cap is given more the next time.
 - **Dependencies.** A job names the jobs it waits for, and does not run if
   one of them failed (nor do the jobs waiting on it; they are reported as
   skipped). `--build` is a job every gate waits for. `suites` still runs
@@ -1721,7 +1725,8 @@ first rule a path matches:
   narrowed to it. Before that only the nightly run looked, and `Inline.geng`
   was committed unformatted (`m4-self-host.md` §SH109).
 - A gate's own script or data is that gate; the runner itself
-  (`gates.py`, `jobsched.py`, `tiers.py`) runs `harness/test_tiers.py`.
+  (`gates.py`, `jobsched.py`, `tiers.py`) runs `harness/test_tiers.py` and
+  `harness/test_jobsched.py`.
   Documents run nothing, `devbox.json` and its lock run the nightly set, and
   the parser runs `fmt` and `fmt-fuzz`.
 - **The compiler is one of the programs** since the one in Haskell went
