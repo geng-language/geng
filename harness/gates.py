@@ -171,9 +171,13 @@ FIRST_WALL = {
     "run": 5080, "optimize": 2229, "core-golden": 1699, "fmt": 2092, "native": 520,
     "wire": 1182, "cache": 1692, "proto": 16, "resolve": 62, "refine": 211,
     "oracle": 214, "own": 207, "quad": 50, "browser": 310, "docs": 120, "suites": 135,
-    "beam": 1080, "embed": 2137, "scaling": 2113, "simulation": 600, "stage0": 70, "reports": 110, "js": 1500, "outputs": 600, "rehearse": 3800, "self": 320, "self-faults": 900, "fuzz": 2500, "fmt-fuzz": 2100,
+    "beam": 1080, "embed": 2137, "scaling": 2113, "simulation": 600, "stage0": 70, "reports": 110, "js": 1500, "outputs": 600, "rehearse": 3800, "self": 320, "self-faults": 900, "fuzz": 2800, "fmt-fuzz": 2100,
     "gen": 1500, "semver-oracle": 90, "suites-optimize": 600,
 }  # fmt: skip
+
+# The first guess at a gate's memory where 4 GiB is not enough: three of the
+# `fuzz` gate's programs that call all of `core` build at once, 7 GB together.
+FIRST_MB = {"fuzz": 10240}
 
 # The two gates split into a job per target: `run.py` runs its targets one
 # after another, so as one job it is the longest gate by an hour, with the
@@ -377,7 +381,7 @@ def jobs_for(names: list[str], default_workers: int, build: bool, history: sched
             after.append("suites")
         if g in WARMED_BY:
             after.append(warm(WARMED_BY[g]))
-        jobs.append(sched.Job(g, cmd, LOGS / f"{g}.log", cores=workers if g in TAKES_JOBS else 1, mem_mb=4096,
+        jobs.append(sched.Job(g, cmd, LOGS / f"{g}.log", cores=workers if g in TAKES_JOBS else 1, mem_mb=FIRST_MB.get(g, 4096),
                               wall=120 if cases else FIRST_WALL.get(g, 300), after=after, alone=g in QUIET,
                               group=g, cwd=REPO, workers=workers, escapes=g in ESCAPES, narrowed=bool(cases)))  # fmt: skip
     # Each host's mirror is synced once the build is done, and every job that

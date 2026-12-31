@@ -603,4 +603,14 @@ LIMITS = {
     "Bytes.Builder.primNewOrCrash": "0 <= n && n < 5000",
     "Bytes.Encode.primNewOrCrash": "0 <= n && n < 5000",
     "Bytes.Transient.new": "n < 5000",
+    # what only `mutants` calls
+    "BigInt.powBy": "_0 < 50",
+    "BigInt.shiftLeftBy": "_0 < 5000",
+    "BigInt.maskTo": "_0 < 5000",
+    "BigInt.fitsSigned": "_0 < 5000",
+    "BigInt.toSigned": "_0 < 5000",
+    "String.pad": "_0 < 5000",
+    "String.padLeft": "_0 < 5000",
+    "String.padRight": "_0 < 5000",
+    "String.repeat": "_0 < 5000",
 }

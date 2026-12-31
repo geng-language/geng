@@ -173,7 +173,7 @@ observable output. Twenty-nine gates, and three more before a release, each with
 | `rehearse` | `resolve`, `docs`, `simulation` and `cache` at two versions no release has had, and the version written only where `set-version.py` writes it |
 | `self` | the compiler's own proofs and overflow reports held to lists, and its memory and time on large programs and on itself |
 | `self-faults` | the compiler built under UBSan and with its collector stressed, answering as the plain one does |
-| `fuzz` | random programs, new each day: damaged sources, edits built from a cache and without, proofs tried at the edges of `Int` and of every other integer type, and every promise in `core`'s signatures called on each backend |
+| `fuzz` | random programs, new each day: damaged sources, edits built from a cache and without, proofs tried at the edges of `Int` and of every other integer type, every promise in `core`'s signatures called on each backend, and `core`'s proved functions broken and run where they still prove |
 | `fmt-fuzz` | the formatter's fuzzers, 35 minutes: only when Geng's syntax changed |
 | `gen` | release set: 200 generated programs on geng-hs, geng-beam, geng-c with Core.Lint |
 | `semver-oracle` | release set: `geng package diff` held to a consumer of every exposed thing |

@@ -89,7 +89,7 @@ RULES: list[tuple[list[str], list[str], str]] = [
     (["harness/browser-runner/*"], ["browser"], "the browser runner"),
     (["harness/gates.py", "harness/jobsched.py", "harness/jobwrap.py", "harness/tiers.py",
       "harness/test_tiers.py"], ["tiers"], "the gate runner itself"),
-    (["harness/fuzz_data.py", "harness/fuzz_layout.py", "harness/fuzz_promises.py", "harness/fuzz_widths.py", "harness/fuzz_elements.py"], ["fuzz"], "what the fuzz gate makes"),
+    (["harness/fuzz_data.py", "harness/fuzz_layout.py", "harness/fuzz_promises.py", "harness/fuzz_widths.py", "harness/fuzz_elements.py", "harness/fuzz_mutants.py"], ["fuzz"], "what the fuzz gate makes"),
     (["harness/run.py"], ["common"], "the corpus runner"),
     # The backends.
     (["internal/c-backend/runtime/*"], ["c", "stage0", "self", "self-faults", "run:geng-c-gc", "run:geng-c-gcc"],

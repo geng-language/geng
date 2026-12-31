@@ -3,7 +3,7 @@
 §SH97, Dgmk146).
 
     ./harness/fuzz.py                        # every part, five minutes each, a seed of today's
-    ./harness/fuzz.py -p sound --seconds 60  # one part: damage, edits, sound, data, layout, promises, widths or elements
+    ./harness/fuzz.py -p sound --seconds 60  # one part: damage, edits, sound, data, layout, promises, widths, elements or mutants
     ./harness/fuzz.py -p edits --seed 41     # the seed a failure named
 
 The nightly gate that looks for what nobody wrote a case for. The seed is the
@@ -37,6 +37,8 @@ day's, so each night's programs are new, and it is printed.
   (`fuzz_widths.py`).
 - **elements**: the same of what is in arrays, sets, dictionaries, builders and
   `Maybe`s that went through `core`'s functions (`fuzz_elements.py`).
+- **mutants**: `core`'s proved functions with a change in each, what the checker
+  then refuses changed back, and what it still proves run (`fuzz_mutants.py`).
 
 A failure is written to `.harness-work/fuzz/failures/`, whole. Keep it as a
 corpus case with its fix."""
@@ -47,6 +49,7 @@ import argparse
 import collections
 import concurrent.futures
 import datetime
+import json
 import os
 import random
 import re
@@ -62,6 +65,7 @@ sys.path.insert(0, str(HERE))
 import fuzz_data  # noqa: E402
 import fuzz_elements  # noqa: E402
 import fuzz_layout  # noqa: E402
+import fuzz_mutants  # noqa: E402
 import fuzz_promises  # noqa: E402
 import fuzz_widths  # noqa: E402
 import run  # noqa: E402
@@ -72,7 +76,7 @@ APP_NODE = REPO / "compiler" / "app-node"
 NODE = REPO / "compiler" / ".devbox" / "nix" / "profile" / "default" / "bin" / "node"
 WORK = REPO / ".harness-work" / "fuzz"
 FAILURES = WORK / "failures"
-PARTS = ("damage", "edits", "sound", "data", "layout", "promises", "widths", "elements")
+PARTS = ("damage", "edits", "sound", "data", "layout", "promises", "widths", "elements", "mutants")
 MANIFEST = '[application]\ngeng = "0.1.0 <= v"\nruntime = "node"\n'
 
 
@@ -568,6 +572,107 @@ def elements(r: random.Random, tag: str, n: int, worker: int) -> str:
     return answered("elements", fuzz_elements.Maker(r), tag, n, worker)
 
 
+def judged(where: Path, std: Path, home: str) -> tuple[str, list[dict]]:
+    """The checker's goals over all of the `core` in STD, or why there are none."""
+    for old in ("report.json", "report.txt", "errors.txt"):
+        (where / old).unlink(missing_ok=True)
+    e = {**environment(home), "GENG_STD": str(std), "GENG_REFINE_CORE": "1", "GENG_UNCHECKED_REFINEMENTS": "1", "GENG_CORE_FINGERPRINT": str(where / "fingerprint")}
+    e |= {"GENG_REFINE_REPORT": str(where / "report.txt"), "GENG_REFINE_ERRORS": str(where / "errors.txt"), "GENG_REFINE_JSON": str(where / "report.json")}
+    try:
+        done = subprocess.run([str(APP), "make", "Main", "--output=app"], cwd=where, env=e, capture_output=True, timeout=300)
+    except subprocess.TimeoutExpired:
+        return "the checker takes more than 300 s", []
+    if done.returncode or not (where / "report.json").exists():
+        return re.sub(r"[^\n]*\r", "", (done.stdout + done.stderr).decode("utf-8", "replace")), []
+    return "", json.loads((where / "report.json").read_text())["goals"]
+
+
+def mutants(r: random.Random, tag: str, n: int, worker: int) -> str:
+    """`core` with some of its functions changed, what the checker refuses
+    changed back, and what it proves run."""
+    base = WORK / "mutants" / f"w{worker}"
+    home = f"home-mutants{worker}"
+    sources = fuzz_mutants.read(REPO / "std" / "core")
+    calls = fuzz_mutants.Calls(sources)
+    fuzz_mutants.copied(REPO / "std", base / "std")
+    asked = fresh(base / "asked")
+    shutil.copy(REPO / "corpus" / "refine" / "core" / "src" / "Main.geng", asked / "src" / "Main.geng")
+    left = fuzz_mutants.changes(r, sources, calls, 40)
+    refused = 0
+    while left:
+        fuzz_mutants.written(sources, left, base / "std" / "core")
+        why, goals = judged(asked, base / "std", home)
+        if why:
+            # one that is not a program: undone, and not the checker's doing
+            bad = set()
+            for part in re.split(r"(?m)^(?=-- [A-Z])", why):
+                module = re.match(r"-- [A-Z ]+ -+ (?:core/)?([\w./]+)", part)
+                module = module[1].removesuffix(".geng").replace("/", ".") if module else ""
+                if module in sources:
+                    bad |= {sources[module].at_row(int(row)) for row in re.findall(r"^(\d+)\|", part, re.M)}
+        else:
+            bad = {f"{g['module']}.{g['definition']}" for g in goals if not UNCHECKED and g["verdict"] in ("refuted", "undecided")}
+            if not bad:
+                break
+        undone = [c for c in left if c.d.whole in bad]
+        if not undone:
+            # what a function may be called with is worked out from its
+            # module's calls, so a change can be refused where it leads
+            undone = [c for c in left if any(c.d.module == b.rpartition(".")[0] for b in bad)]
+        if not undone:
+            failure("mutants", f"{tag}-{n}", "the checker answers with neither goals nor an error of a changed function", why + "\n" + "\n".join(map(str, left)))
+            return "failed"
+        counts["not programs" if why else "refused"] += len(undone)
+        refused += 0 if why else len(undone)
+        left = [c for c in left if c not in undone]
+    if not left:
+        return "refused whole"
+    counts["proved"] += len(left)
+    changed = {c.d.whole: c for c in left}
+    ran = base / "ran"
+    fuzz_promises.opened(base / "std", ran)
+    fuzz_mutants.guarded(ran / "core")
+    found = [fuzz_mutants.Everything(m, sources[m].text) for m in fuzz_mutants.MODULES]
+    e = {**environment(home), "GENG_STD": str(ran), "GENG_UNCHECKED_REFINEMENTS": "1"}
+    where = fresh(base / "calls")
+    seed = r.random()
+    while True:
+        maker = fuzz_mutants.Caller(random.Random(seed), found, lambda f: bool(calls.of(f) & changed.keys()))
+        text, made = maker.calling(3, uncalled)
+        if not made:
+            return "not called"
+        (where / "src" / "Main.geng").write_text(text)
+        built = subprocess.run([str(APP), "make", "Main", "--output=app"], cwd=where, env=e, capture_output=True, timeout=300)
+        if not built.returncode:
+            break
+        # a call the maker cannot write is not written again
+        out, lines = (built.stdout + built.stderr).decode("utf-8", "replace"), text.split("\n")
+        rows = [next((m[1] for k in range(int(row) - 1, -1, -1) if (m := re.match(r"t(\d+) ", lines[k]))), "") for row in re.findall(r"^(\d+)\|", out, re.M)]
+        bad = {made[int(i)][0] for i in rows if i}  # which another worker may have found too
+        if not bad:
+            failure("mutants", f"{tag}-{n}", "the program that calls them does not build", f"{out[-6000:]}\n\n{text}")
+            return "failed"
+        uncalled.update(bad)
+    ended = "held"
+    for i, how in fuzz_mutants.outcomes([str(NODE), "--max-old-space-size=1500"], where, made, e, 2.0).items():
+        counts[re.sub(r"\d+", "N", how[:60]) if how.startswith("stopped") else how.split(" ")[0]] += 1
+        if not how.startswith(("broke", "outside")):
+            continue
+        reached = set().union(*(calls.of(f) for f in made[i][0].split(" ")))
+        behind = [str(changed[f]) for f in sorted(reached & changed.keys())]
+        trusted = [f for f in reached if "@trusted" in calls.marks.get(f, "") and calls.of(f) & changed.keys()]
+        if trusted:
+            counts["behind a trusted function"] += 1
+            continue
+        failure("mutants", f"{tag}-{n}-{i}", f"proved and false: {made[i][0]} {how}", "\n".join(behind) + f"\n\n{made[i][1]}")
+        ended = "failed"
+    return ended
+
+
+# `core`'s functions the calls of `mutants` cannot be written for.
+uncalled: set[str] = set()
+
+
 class Unrun(Exception):
     """A program that did not build, or did not end well."""
 
@@ -609,7 +714,7 @@ def main() -> int:
     ap.add_argument("--seconds", type=float, default=300, help="how long each part looks (default 300)")
     ap.add_argument("--seed", type=int, default=int(datetime.date.today().strftime("%Y%m%d")))
     ap.add_argument("-j", "--jobs", type=int, default=4)
-    ap.add_argument("--unchecked", action="store_true", help="build `sound`, `data`, `widths` and `elements` with the checker off, to see that it finds what is false")
+    ap.add_argument("--unchecked", action="store_true", help="build `sound`, `data`, `widths`, `elements` and `mutants` with the checker off, to see that it finds what is false")
     a = ap.parse_args()
     if a.unchecked:
         UNCHECKED["GENG_UNCHECKED_REFINEMENTS"] = "1"
@@ -636,6 +741,8 @@ def main() -> int:
         if part == "promises" and met:
             never = sorted(name for name, times in met.items() if not times)
             more = f"; {len(met) // 3} signatures called {sum(met.values())} times" + (f", never within its requirements: {', '.join(never)}" if never else "")
+        if part == "mutants":
+            more = "; changes: " + ", ".join(f"{counts[k]} {k}" for k in ("proved", "refused", "not programs")) + "; calls: " + ", ".join(f"{v} {k}" for k, v in sorted(counts.items()) if k not in ("proved", "refused", "not programs"))
         print(f"{part}: {sum(total.values())} programs: {', '.join(f'{v} {k}' for k, v in sorted(total.items()))}{more}", flush=True)
         failed += total["failed"]
     print(f"fuzz: seed {a.seed}, {'no failures' if not failed else f'{failed} failures'}")

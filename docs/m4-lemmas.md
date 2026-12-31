@@ -43,6 +43,7 @@ measure's body owe what it looks at, or code's call of it is not its value.
 §LM53 keeps a branch's sum's range in that branch, §LM54 knows a measure
 that adds up sizes is at least 0, and §LM55 has `Bytes` promise its lengths.
 §LM56 looks for false proofs with random programs over data.
+§LM58 breaks `core`'s proved functions and runs what the checker still proves.
 §LM57 calls what is taken without proof: `core`'s promises, and what the
 checker knows of each integer type and each container.
 
@@ -4149,6 +4150,40 @@ order or an equality of the program's own, which only the toolchain's packages
 may declare today, and which `Dict`'s and `Set`'s promises rest on; other
 packages than `core`; and the callbacks' requirements, but where the callback
 answers an `Int`.
+
+## LM58 · `core`'s proved functions are broken, and what is still proved is run (2026-12-30, on gmktec7)
+
+**Why.** §LM56 and §LM57 ask the checker about programs made up for it, which
+are small. `core` has 851 goals over real code, loops and helpers whose
+requirements the checker works out itself, and all of them are proved, so none
+of it says what the checker does with such code when it is wrong.
+
+**Dgmk155: a part `mutants` of the `fuzz` gate** (`harness/fuzz_mutants.py`).
+Up to 40 functions of ten of `core`'s modules get one change each: `<` for `<=`,
+`+ 1` left out, a number moved, `&&` for `||`, `min` for `max`. The checker is
+asked for all of `core`'s goals, about three seconds. A change in a function
+with a goal refuted or undecided is undone, and it is asked again, until it
+proves all that is left. That is run on node, with every primitive that has a
+requirement testing it before the call. A promise broken, or a primitive
+called outside its requirement, is a false proof. A change may well make a
+function wrong in what nobody promised, or endless: a call that does not end
+in two seconds, or that ends the program for its size or its stack, is passed
+over.
+
+Left as they are: `@trusted` functions, and what `BigInt` functions the checker
+reads as arithmetic by their names (`Check.Ops`), `fitsSigned` among them. A
+body changed there breaks what is taken on trust. The first try did, and
+`BigInt.toInt`'s promise with it. `widths` holds those to what they answer.
+
+**Measured**, on gmktec7, 300 seconds with ten workers: 95 programs; 1,077
+changes refused, 2,583 proved, 140 that were not programs. 10,478 calls held,
+none broke a promise or a requirement, and 1,170 were passed over. With
+`--unchecked`, which undoes nothing, all 12 programs of 40 seconds failed, in
+dozens of functions. With nothing changed no call fails.
+
+**Not covered.** The BEAM and native, since what is judged is the proof and
+not a backend; a function that no exposed one with arguments the harness can
+make reaches; and a change of more than one place in a function.
 
 ## Dbee1 · Beelink1's work is on `proofs`, its decisions `Dbee<N>`
 
