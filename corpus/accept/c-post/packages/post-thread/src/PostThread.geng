@@ -1,4 +1,4 @@
-module PostThread exposing (later, refused, count, forgets, blocked)
+module PostThread exposing (later, held, release, refused, count, forgets, blocked)
 
 {-| Rows whose answers come from C threads of their own, through a post
 (D897, `m4-puritty.md` §VA6). -}
@@ -11,6 +11,18 @@ import Task exposing (Task)
 cancelled one closes its post, and the thread's answer is refused. -}
 @extern(c, "post_thread_later")
 later : Int -> Int -> Task x Int
+
+
+{-| Answers `value` from a thread of its own, but not before `release` has
+run. An answer sent before the loop has closed its post is taken and dropped,
+not refused, so a thread that only slept could be either on a loaded machine. -}
+@extern(c, "post_thread_held")
+held : Int -> Task x Int
+
+
+{-| Lets every thread of `held` answer. -}
+@extern(c, "post_thread_release")
+release : Int -> Task x Int
 
 
 {-| How many answers a closed post has refused so far. -}

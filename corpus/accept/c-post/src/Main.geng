@@ -37,15 +37,32 @@ answers =
         |> Task.map (\all -> "a hundred threads' answers, summed while the program allocates: " ++ String.fromInt (Array.foldl (+) 0 all) ++ "\n")
 
 
+{-| How many late answers were refused, once all fifty were. A loaded machine
+may run a slow thread long after it may answer, so this looks every 50 ms,
+`looks` times at most: a refusal that never comes is a short count. -}
+refusals : Int -> Task x Int
+refusals looks =
+    PostThread.refused 0
+        |> Task.andThen
+            (\n ->
+                if n >= 50 || looks <= 0 then
+                    Task.succeed n
+
+                else
+                    Process.sleep 50
+                        |> Task.andThen (\_ -> refusals (looks - 1))
+            )
+
+
 races : Task x String
 races =
     Array.range 1 50
-        |> Array.map (\k -> Task.race (PostThread.later 300 0) [ PostThread.later 10 k ])
+        |> Array.map (\k -> Task.race (PostThread.held 0) [ PostThread.later 10 k ])
         |> Task.concurrent
         |> Task.andThen
             (\won ->
-                Process.sleep 500
-                    |> Task.andThen (\_ -> PostThread.refused 0)
+                PostThread.release 0
+                    |> Task.andThen (\_ -> refusals 600)
                     |> Task.map
                         (\n ->
                             "fifty races won by the quick thread, summed: "

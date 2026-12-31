@@ -11,6 +11,7 @@ void post_thread_sleep(int32_t ms);
 int32_t post_thread_signals_blocked(void);
 
 static int32_t refused;
+static int32_t released;
 
 static void start(void *(*work)(void *), void *arg) {
     if (geng_thread_start(work, arg) != 0) geng_crash("post_thread: no thread");
@@ -26,13 +27,17 @@ static geng_post *open_or_crash(void (*ready)(void *, void *), void *env) {
 
 typedef struct later_job {
     geng_post *post;
-    int32_t ms;
+    int32_t ms; /* below 0: until post_thread_release */
     int32_t value;
 } later_job;
 
 static void *later_work(void *arg) {
     later_job *j = arg;
-    post_thread_sleep(j->ms);
+    if (j->ms < 0) {
+        while (!__atomic_load_n(&released, __ATOMIC_SEQ_CST)) post_thread_sleep(1);
+    } else {
+        post_thread_sleep(j->ms);
+    }
     int32_t *answer = malloc(sizeof *answer);
     *answer = j->value;
     if (!geng_post_send(j->post, answer)) {
@@ -62,6 +67,15 @@ geng_cancel post_thread_later(int32_t ms, int32_t value, geng_wait *wait) {
     j->value = value;
     start(later_work, j);
     return (geng_cancel) {later_cancel, j->post};
+}
+
+geng_cancel post_thread_held(int32_t value, geng_wait *wait) { return post_thread_later(-1, value, wait); }
+
+geng_cancel post_thread_release(int32_t unused, geng_wait *wait) {
+    (void) unused;
+    __atomic_store_n(&released, 1, __ATOMIC_SEQ_CST);
+    geng_succeed(wait, geng_slot_I4(0));
+    return (geng_cancel) {0};
 }
 
 geng_cancel post_thread_refused(int32_t unused, geng_wait *wait) {

@@ -721,6 +721,12 @@ def main() -> int:
     if args.filter:
         items = [i for i in items if any(f in i.id for f in args.filter)]
     if not items:
+        # `gates.py --changed` names the case that changed, and one only another
+        # target can build (a C thread's, `accept/c-post`) has no Core here.
+        cases = [f"accept/{c.name}" for c in ((args.corpus or REPO / "corpus") / "accept").iterdir() if (c / "case.json").is_file()]
+        if args.filter and all(any(f in c for c in cases) for f in args.filter):
+            print("no case of these is one geng-hs builds: nothing to compare")
+            return 0
         print("no items selected", file=sys.stderr)
         return 2
 

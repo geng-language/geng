@@ -649,9 +649,12 @@ thread and sends to a post per request.
   sixteen cores the post build gives the same output 30 runs of 30.
 - `corpus/accept/c-post`, on `geng-c` and `geng-c-gc`: a hundred threads'
   answers while the program allocates 3,000 arrays of a thousand records;
-  fifty races whose fifty losers' answers are refused; a hundred thousand
-  messages from one thread into a `Source`, in order; and a thread from
-  `geng_thread_start` blocking `SIGTERM` and `SIGUSR1` but not `SIGSEGV`.
+  fifty races whose fifty losers' answers are refused, each loser holding its
+  answer until its race is won (one that only slept 300 ms could send before
+  the loop had closed its post, or not run in time to be counted, on a loaded
+  machine: 12 of 24 runs short at 40% of a CPU, and 0 of 48 now); a hundred
+  thousand messages from one thread into a `Source`, in order; and a thread
+  from `geng_thread_start` blocking `SIGTERM` and `SIGUSR1` but not `SIGSEGV`.
   `corpus/accept/c-post-stall`: a thread that lets go of its post without
   answering leaves `main` stalled, status 1 and D263's line.
 - Three mutations of the runtime, each caught: a post that always counts
