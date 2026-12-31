@@ -177,7 +177,7 @@ SUITES = [
     # Builder's primSlice's length, through slice and copy (§SR13).
     # 1058 since Dgmk96 (releasing.md §RL22.19): Unicode.Grapheme is core's
     # own, so its 19 tests are 18 through String.graphemes, and Geng's 3.
-    Suite("core", "std/core/tests", [Run("Main", {"passed": 1058, "failed": 0})], beam=True, native=True),
+    Suite("core", "std/core/tests", [Run("Main", {"passed": 1059, "failed": 0})], beam=True, native=True),
     Suite(
         "test",
         "std/test/tests",

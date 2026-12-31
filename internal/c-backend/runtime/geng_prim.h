@@ -1316,8 +1316,10 @@ static inline void *geng_prim_tr_append_narrowed(void *transient, void *source, 
     geng_transient *s = source;
     int32_t end = stop < s->live ? stop : s->live;
     int32_t start = from < 0 ? 0 : from;
+    /* Compared, and then subtracted: a `stop` far below 0 took the difference
+     * past `Int`'s end, to a count of two billion (m4-refine-wrap.md §WR109). */
+    if (end <= start) return t;
     int32_t n = end - start;
-    if (n <= 0) return t;
     int32_t index = t->live;
     geng_array *buffer = geng_transient_run(t, index, n, 1, 0);
     uint8_t *to = (uint8_t *) GENG_ITEMS(buffer) + index;

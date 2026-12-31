@@ -18,6 +18,9 @@ Each release's notes, with what it adds and what it breaks, are in
 - Fixed: natively, a function defined in a `let` and used at two types, an `Int`
   and a `Float` say, inside the function handed to `Array.foldl`, `Dict.foldl`
   or another loop crashed the program or gave a wrong answer.
+- Fixed: natively, `Array.Builder.appendNarrowed from stop` crashed the program
+  where `stop - from` is below `Int`'s least, `appendNarrowed 5 -2147483648`. It
+  adds nothing there, as it does on JavaScript and the BEAM.
 - Fixed: `Bytes.toStringLossy` of many bytes that are not UTF-8, such as a
   binary file read as text, no longer runs out of stack on node.
 - Fixed: a JWK exported by `crypto` is the same text on every engine, its

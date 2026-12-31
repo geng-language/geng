@@ -7169,6 +7169,15 @@ is as it was. And `Mono` types a local whose quantifier names a variable that th
 definition around it has a type for as it judges it, where it wrote `{}`.
 **Held by** `corpus/accept/captured-generic`.
 
+## WR109 · `appendNarrowed` compares its ends before it subtracts them (2026-12-30)
+
+From `main` (`m4-lemmas.md` §LM57 there), which found it by calling every
+promise in `core`'s signatures at random. Natively
+`Array.Builder.appendNarrowed 5 -2147483648` took `stop - from` past `int32_t`'s
+end, to a count of two billion, and copied that many: a segmentation fault, in
+0.1.0 and 0.1.1. §WR77's case for it tried a `stop` before `from`, but only by
+one. `Test.Contracts` has the ends now, on node, the BEAM and natively.
+
 ## Decisions
 
 - **Dgmk5** — the plan and its answers (above).

@@ -121,6 +121,13 @@ builders =
          in
          added 0 3 == 3 && added 3 3 == 0 && added 1 2 == 1 && added 2 1 >= 0 && added 0 4 >= 0
         )
+    , holds "primAppendNarrowed (appendNarrowed) adds nothing at `Int`'s ends, where stop - from is past them (geng-lang m4-refine-wrap.md §WR109)"
+        (let
+            added from stop =
+                Builder.length (Builder.appendNarrowed from stop (builderOf [ Int64.fromInt 1, Int64.fromInt 2 ]) (builderOf [ UInt8.fromInt 9 ])) - 1
+         in
+         added 5 -2147483648 == 0 && added 2147483647 -2 == 0 && added 2147483647 -2147483648 == 0 && added -2147483648 2147483647 == 2
+        )
     , holds "primSetArray (setMany, append) inside, to the end, and past it"
         (Builder.toArray (Builder.setMany 0 [ 1, 2 ] (builderOf three)) == [ 1, 2, 30 ]
             && Builder.toArray (Builder.setMany 3 [ 4 ] (builderOf three)) == [ 10, 20, 30, 4 ]
