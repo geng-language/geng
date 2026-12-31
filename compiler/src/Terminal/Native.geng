@@ -2276,7 +2276,9 @@ keepCommand config thePlan theSteps =
 {-| D490's flags, the optimization, `-g` when asked for, and the `#line` names
 mapped to the files (D513), which a program and a library are compiled with.
 For Windows, `-fstack-clash-protection` is `__chkstk`'s, which every compiler
-for it emits, and `String.toFloat` is mingw's `strtod` (D1079). -}
+for it emits, and `String.toFloat` is mingw's `strtod` (D1079). The runtime
+calls Windows 10's functions, which a mingw whose own default is an older
+Windows, as llvm-mingw's is, declares only when asked. -}
 programFlags : Config -> Plan -> Array String
 programFlags config thePlan =
     let
@@ -2291,7 +2293,7 @@ programFlags config thePlan =
     in
     [ "-std=c11", config.optimization, "-ffp-contract=off", "-fno-fast-math" ]
         ++ (if config.platform == Runtime.Windows then
-                [ "-D__USE_MINGW_STRTOX=1" ]
+                [ "-D__USE_MINGW_STRTOX=1", "-D_WIN32_WINNT=0x0A00" ]
 
             else
                 [ "-fstack-clash-protection" ]

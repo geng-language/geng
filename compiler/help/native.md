@@ -1,8 +1,8 @@
 # Running Geng natively
 
-A program built for `target = "native"` is a Linux executable, or a
-Windows one built on Linux, and this page says what it needs, what it costs
-and how it differs from the others.
+A program built for `target = "native"` is a Linux or a Windows
+executable, and this page says what it needs, what it costs and how it
+differs from the others.
 
 A native program is built by a C compiler from the C that Geng writes. It
 means what the same program means on JavaScript and on
@@ -11,7 +11,7 @@ fails, and what it needs from the machine.
 
 The short version:
 
-1. You need a C compiler, clang by default, and Linux on x86-64.
+1. You need a C compiler, clang by default, and Linux or Windows on x86-64.
 2. An executable runs on the machine that built it, or, built with
    `--platform=windows` by a mingw-w64 compiler, on Windows 10 and 11
    (below).
@@ -67,15 +67,19 @@ the compiler carries, so the machine needs no Boehm of its own. That is
 about 1.4 s of every `-O2` build; a one-line program takes about 4.4 s to
 build. The compiled collector is not cached yet.
 
-*Linux, x86-64.* A build runs on Linux, for Linux or for Windows; nothing
-else is supported: `darwin` is a platform name with no runtime behind it,
+*Linux or Windows, x86-64.* A build runs on Linux, for Linux or for
+Windows, or on Windows, for Windows; nothing else is supported: `darwin` is a platform name with no runtime behind it,
 and a library's stack switch is written for x86-64 alone. The `os` package starts and waits for children
-through pidfds, so it needs Linux 5.4 or later.
+through pidfds, so on Linux it needs 5.4 or later.
 
 ## Building for Windows
 
-A Windows program is built on Linux, by a cross-compiler; Geng does not yet
-run on Windows itself.
+On Windows, unzip llvm-mingw, the file ending in `-ucrt-x86_64.zip` from
+https://github.com/mstorsjo/llvm-mingw/releases, and put its `bin` folder on
+your `PATH`. Then `geng make Main` makes `app.exe`. Visual Studio's C compiler
+does not work.
+
+On Linux, a Windows program is built by a cross-compiler:
 
 ```
 geng make Main --platform=windows --output=app.exe

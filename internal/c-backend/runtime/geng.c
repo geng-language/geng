@@ -1445,8 +1445,19 @@ static void weak_check(void) {
  * there in a program with none: they were weak references once, which gcc's
  * link for Windows leaves undefined (m4-windows.md §WN14). */
 static void *no_caf GENG_CAF;
+#ifdef _WIN32
+/* GNU ld names a section's ends on Windows and LLVM's lld does not, so they
+ * are marked by a slot of the runtime's on either side, always empty. */
+static void *cafs_before[1] __attribute__((section("geng_cafs$a"), used));
+static void *cafs_after[1] __attribute__((section("geng_cafs$z"), used));
+#define CAFS_START (cafs_before + 1)
+#define CAFS_STOP (cafs_after + 0)
+#else
 extern void *__start_geng_cafs[];
 extern void *__stop_geng_cafs[];
+#define CAFS_START __start_geng_cafs
+#define CAFS_STOP __stop_geng_cafs
+#endif
 
 static __attribute__((noinline)) void minor_scan(void) {
     close_chunk();
@@ -1492,7 +1503,7 @@ static __attribute__((noinline)) void minor_scan(void) {
 #endif
         scan(object, ((geng_header *) object)[-1], 0);
     }
-    for (void **c = __start_geng_cafs; c < __stop_geng_cafs; c++) *c = forward(*c);
+    for (void **c = CAFS_START; c < CAFS_STOP; c++) *c = forward(*c);
     N.slots_next.count = 0;
 #ifdef GENG_GC_STRESS
     scanning_from = "remembered slot's";
@@ -1907,7 +1918,7 @@ static void nursery_start(void) {
     if (N.state == NULL || N.pins == NULL || N.free == NULL) geng_crash("out of memory");
     geng_sys_statics((void *) &geng_nursery_next, program_statics);
     statics_leave_out((uintptr_t) geng_gc_tables_low, (uintptr_t) geng_gc_tables_high);
-    statics_leave_out((uintptr_t) __start_geng_cafs, (uintptr_t) __stop_geng_cafs);
+    statics_leave_out((uintptr_t) CAFS_START, (uintptr_t) CAFS_STOP);
     pushed_before = GC_get_push_other_roots();
     GC_set_push_other_roots(push_nursery);
     if (runtime_env("GENG_NURSERY_STATS")) atexit(write_stats);

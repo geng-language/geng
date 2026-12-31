@@ -44,8 +44,14 @@
  * m4-windows.md D1073): the defines above less the five that are POSIX's
  * (_REENTRANT, HANDLE_FORK, HAVE_DLADDR, HAVE_DL_ITERATE_PHDR and the
  * pthread name), with Wine's getenv allowed for and no user32 import. The
- * threads are Win32's, win32_threads.c's, not winpthreads'. */
+ * threads are Win32's, win32_threads.c's, not winpthreads'.
+ *
+ * MAX_HEAP_SECTS is not configure's: it is what the release's LARGE_CONFIG
+ * sets for 64 bits. Every growth of the heap is a section on Windows, never
+ * joined to the one before, and the default, 1,024, was reached at a heap of
+ * 0.7 to 1.2 GB, where the collector aborts. */
 #if defined(GC_THREADS) && defined(_WIN32)
+# define MAX_HEAP_SECTS 81920
 # define ALL_INTERIOR_POINTERS 1
 # define DONT_USE_USER32_DLL 1
 # define EMPTY_GETENV_RESULTS 1

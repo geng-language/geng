@@ -88,6 +88,40 @@ What you need beside the compiler depends on what you build:
 
 The top-level `devbox.json` has all of these except the Windows cross compiler.
 
+## On Windows
+
+Geng for Windows needs 64-bit Windows 10 or 11. The compiler needs nothing
+else to check, format and document code. Install only what the programs you
+build need:
+
+| To build or run | Install | From |
+|---|---|---|
+| native programs (`.exe`) | llvm-mingw, a C compiler: the file ending in `-ucrt-x86_64.zip` | <https://github.com/mstorsjo/llvm-mingw/releases> |
+| programs for Node.js | Node.js 22 or later | <https://nodejs.org/en/download> |
+| programs for the BEAM | Erlang/OTP 28.1 or a later 28, the Windows installer | <https://www.erlang.org/downloads> |
+| programs for the browser | nothing more | |
+| anything that uses packages from GitHub | Git for Windows | <https://git-scm.com/downloads/win> |
+
+- **llvm-mingw** has no installer. Unzip it where you want to keep it, such as
+  `C:\llvm-mingw`, and add its `bin` folder to your `PATH`. Geng runs its
+  `x86_64-w64-mingw32-clang`. Visual Studio's C compiler does not work.
+- **Node.js**'s installer adds itself to your `PATH`.
+- **Erlang**: add the `bin` folder of where it was installed to your `PATH`.
+- **Git**'s installer adds itself to your `PATH`.
+
+A few packages use a C library they find with `pkg-config`, which Windows does
+not have. Such a package's build stops and says so: install a `pkg-config` for
+Windows, or name one with the `GENG_PKG_CONFIG` environment variable.
+
+To change your `PATH`, search the Start menu for "environment variables".
+Then open a new terminal, and check what you installed:
+
+```
+x86_64-w64-mingw32-clang --version
+node --version
+where erlc
+```
+
 ## Checking a change
 
 `./harness/run.py` runs every corpus program on every target and compares

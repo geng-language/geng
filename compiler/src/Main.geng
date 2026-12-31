@@ -1892,18 +1892,27 @@ commandHelp context opts =
 
 `GENG_HELP`, when it is set. Otherwise the `help` directory beside the
 front end, found from the script's own path as `findCore` finds `core`:
-a checkout's `compiler/help` beside its `app`. An install's
-`bin/geng` sets `GENG_HELP` to its `lib/geng/help`, as it would set `GENG_STD`
-(geng-lang `release/tree/build.sh`).
+a checkout's `compiler/help` beside its `app`, or else an install's
+`lib/geng/help` beside its `lib/geng/bin`. On Linux an install's `bin/geng`
+sets `GENG_HELP` to that one, as it would set `GENG_STD` (geng-lang
+`release/tree/build.sh`); on Windows nothing starts `geng.exe` for it.
 -}
 findHelp : Context -> Task x Path
 findHelp context =
     let
-        beside script =
-            script
-                |> Path.parentPath
+        help directory =
+            directory
                 |> Maybe.withDefault Path.empty
                 |> Path.append (Path.fromPosixString "help")
+
+        beside script =
+            let
+                checkout =
+                    help (Path.parentPath script)
+            in
+            FileSystem.metadata context.fsPermission { resolveLink = True } checkout
+                |> Task.map (\_ -> checkout)
+                |> Task.onError (\_ -> Task.succeed (help (Path.parentPath script |> Maybe.andThen Path.parentPath)))
     in
     when Dict.get "GENG_HELP" context.envVars is
         Just dir ->
@@ -1911,8 +1920,8 @@ findHelp context =
 
         Nothing ->
             FileSystem.realPath context.fsPermission (context.pathFromString context.script)
-                |> Task.map beside
-                |> Task.onError (\_ -> Task.succeed (beside (context.pathFromString context.script)))
+                |> Task.onError (\_ -> Task.succeed (context.pathFromString context.script))
+                |> Task.andThen beside
 
 
 {-| The lookup `geng doc` and `geng help --llm` read, answered by `respond`

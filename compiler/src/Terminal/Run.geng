@@ -165,7 +165,13 @@ type alias Build =
 
 makeProjectWith : { a | fsPermission : FileSystem.Permission, cacheRoot : Compiler.Paths.CacheRoot, corePath : Path, cpPermission : ChildProcess.Permission, useColor : Bool, pathToString : Path -> String } -> Build -> ProjectOutline -> Task Error Compiling
 makeProjectWith config build projectOutline =
-    when getOutputPath build.outputName projectOutline is
+    Node.getPlatform
+        |> Task.andThen (\system -> makeProjectOn (system == Node.Win32) config build projectOutline)
+
+
+makeProjectOn : Bool -> { a | fsPermission : FileSystem.Permission, cacheRoot : Compiler.Paths.CacheRoot, corePath : Path, cpPermission : ChildProcess.Permission, useColor : Bool, pathToString : Path -> String } -> Build -> ProjectOutline -> Task Error Compiling
+makeProjectOn windows config build projectOutline =
+    when getOutputPath windows build.outputName projectOutline is
         Nothing ->
             Task.fail NotAnApplication
 
@@ -420,8 +426,11 @@ getProjectOutline fsPermission path =
             )
 
 
-getOutputPath : String -> ProjectOutline -> Maybe { outputType : (String -> Backend.MakeOutput), outputPath : Path }
-getOutputPath exeName projectOutline =
+{-| Where a build's program goes under the project's `.geng/`. A native one on
+Windows is named `.exe`, as `make`'s own is, since the C compiler adds it to a
+name without it. -}
+getOutputPath : Bool -> String -> ProjectOutline -> Maybe { outputType : (String -> Backend.MakeOutput), outputPath : Path }
+getOutputPath windows exeName projectOutline =
     let
         platform =
             when projectOutline.outline is
@@ -442,7 +451,15 @@ getOutputPath exeName projectOutline =
     in
     when platform is
         Platform.Node ->
-            Just (getPath Backend.Exe exeName)
+            Just
+                (getPath Backend.Exe
+                    (if windows && Terminal.Native.isTarget projectOutline.outline then
+                        exeName ++ ".exe"
+
+                     else
+                        exeName
+                    )
+                )
 
         Platform.Browser ->
             Just (getPath Backend.Html "app.html")
