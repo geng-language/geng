@@ -782,6 +782,10 @@ tests, `argparse`'s (§TS10), `core`'s `BigInt` suite
 `civil-time`'s with its slow probe, `toml`'s, `geng-diff`'s, the `gren-format` CLI's (`docs/m1a-fmt.md`
 §F18, with the CLI built into its checkout first, since the suite spawns it),
 and the official toml-test runner against `toml`.
+`explore`, `geng-diff`, `geng-i18next` and two applications, the Story Point
+Saloon and Oh No! Type!, are repositories of their own: each is built at the
+commit `harness/pinned.tsv` names, fetched once into `.harness-work/pinned/`
+(`docs/m1b-test.md` §TS12), and the applications are compiled and not run.
 Five of them, `core`'s, `gren-lang/test`'s, `compiler`'s, `url`'s and
 `geng-diff`'s, are built for the BEAM too and run there as `NAME-beam`, held to
 the same count (`docs/m2-beam-toptier.md` D459): each is a project derived into
@@ -1725,8 +1729,8 @@ first rule a path matches:
   narrowed to it. Before that only the nightly run looked, and `Inline.geng`
   was committed unformatted (`m4-self-host.md` §SH109).
 - A gate's own script or data is that gate; the runner itself
-  (`gates.py`, `jobsched.py`, `tiers.py`) runs `harness/test_tiers.py` and
-  `harness/test_jobsched.py`.
+  (`gates.py`, `jobsched.py`, `tiers.py`) runs `harness/test_tiers.py`,
+  `harness/test_jobsched.py` and `harness/test_pinned.py`.
   Documents run nothing, `devbox.json` and its lock run the nightly set, and
   the parser runs `fmt` and `fmt-fuzz`.
 - **The compiler is one of the programs** since the one in Haskell went

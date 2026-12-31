@@ -54,6 +54,8 @@ import sys
 import time
 from pathlib import Path
 
+import pinned
+
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
 WORK = REPO / ".harness-work" / "coverage"
@@ -203,6 +205,14 @@ def suite_programs() -> tuple[list[Program], list[str]]:
     for suite in suites.SUITES:
         if suite.kind == "toml-test":
             notes.append(f"suite {suite.name}: not measured, since it runs a node process per file")
+            continue
+        if suite.kind == "compile":  # built and not run
+            continue
+        try:
+            for name in suite.pinned:
+                pinned.fetch(name)
+        except pinned.Unfetched as e:
+            notes.append(f"suite {suite.name}: {e}")
             continue
         project = REPO / suite.project
         for where, module, output in suite.prebuild:

@@ -1061,3 +1061,30 @@ window; a gate for the puritty runs, which are by hand;
 `gren-unit-node`'s `examples/cli-tests`, stock Gren on the published 1.x,
 is untouched.
 
+## TS12 · Other repositories' projects are built at a pinned commit — **DONE 2026-12-31** (Dgmk161, on gmktec7)
+
+`suites` built `explore`, `geng-diff` and `geng-i18next` from the checkouts in
+`vendor/`, at whatever they held. They are there because they are programs people
+wrote and not test cases, so a change to one of them could turn a run red that
+says something of the compiler only when nothing else moved.
+
+- **`harness/pinned.tsv`** names each project's repository and commit, and
+  `harness/pinned.py` fetches that commit from GitHub over https without
+  credentials into `.harness-work/pinned/NAME-COMMIT/`, three tries, once. After
+  that no network is asked. A new release is taken by writing its commit there.
+  A pin no suite reads fails the gate.
+- **The three packages** are at their `v0.1.0`, with the counts they had.
+- **Two applications are compiled and not run**, a kind of suite of its own
+  (`compile`): the Story Point Saloon's page (`saloon-web`) and BEAM server
+  (`saloon-server`), and Oh No! Type!'s game (`ohnotype`). Neither has a tag, so
+  each is at the head of its public `main` on this date. A build may not warn,
+  the specializer may give up on nothing in a JavaScript one, and node must be
+  able to read what it writes. They are in `suites-optimize` too.
+- **The server's Erlang library:** its externs are checked against cowboy, which
+  its own build has rebar3 fetch. `cowlib`, `ranch` and `cowboy` are pinned at its
+  `rebar.lock`'s versions and compiled with the devbox's `erlc`, 21 s once.
+- **puritty's `vt` stays at its checkout:** it is worked on beside the compiler,
+  and a commit here may need one there.
+
+**Held by** `harness/test_pinned.py`, four cases on repositories it makes, which
+`gates.py --changed` runs with the gate runner's own tests.

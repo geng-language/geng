@@ -8,8 +8,9 @@
 A library's own suite is its check, and none of them is a corpus case
 (`m1b-test.md` §TS5). What this gate adds is that they are run at all: `core`'s
 suite had not built since D131 and nothing said so (`open-items.md`), which is
-the failure a suite nobody runs has. Each suite is built from its checkout under
-`vendor/`, run on node, and must report exactly the
+the failure a suite nobody runs has. Each suite is built from this tree, or, for
+a package with a repository of its own, from the commit `pinned.tsv` names
+(§TS12), run on node, and must report exactly the
 count recorded here, with nothing failing, so a suite that loses tests is
 noticed as surely as one that fails them. The counts and where they came from
 are `m1b-test.md` §TS6.1 and §TS7.
@@ -63,6 +64,10 @@ Its binary is `std/toml/toml-test/.bin/toml-test`, which
 `toml-test/conformance.sh` installs with `go install` the first time, under
 that directory's own devbox, which has Go (`devbox run test` there); the gate
 fails, saying so, when it is not there.
+
+A `compile` suite is an application's programs, built and not run (§TS12): the
+Story Point Saloon's page and its BEAM server, and Oh No! Type!'s game. What a
+JavaScript build writes must be something node reads.
 """
 
 from __future__ import annotations
@@ -79,6 +84,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import pinned
 import warning_policy
 
 HERE = Path(__file__).resolve().parent
@@ -90,7 +96,7 @@ WORK = REPO / ".harness-work" / "suites"
 # directory of its own.
 OPTIMIZE: list[str] = []
 # The kinds a `make` builds and a count holds, which `--optimize`'s set takes.
-OPTIMIZABLE = ("test-runner-node", "beam", "native", "unit-node", "unit-node-native")
+OPTIMIZABLE = ("test-runner-node", "beam", "native", "unit-node", "unit-node-native", "compile")
 TOML_TEST = REPO / "std" / "toml" / "toml-test" / ".bin" / "toml-test"
 
 
@@ -140,10 +146,21 @@ class Suite:
     # A suite outside this repository, under `$GENG_PURITTY` (default
     # ~/prj/puritty): skipped, saying so, where it is not checked out.
     outside: bool = False
+    # The projects of `pinned.tsv` it reads, fetched before anything is built.
+    pinned: list[str] = field(default_factory=list)
+    # For a `compile` suite: a command run first in the project, and the
+    # Erlang libraries compiled into the project's directory of that name.
+    first: list[str] = field(default_factory=list)
+    erlang: tuple[str, list[str]] | None = None
     # Lines a `geng-test` run's output must have, each before the first result.
     announced: list[str] = field(default_factory=list)
     # Text a `geng-test` run's output must have anywhere.
     said: list[str] = field(default_factory=list)
+
+
+def pin(name: str, project: str) -> str:
+    """A project of a repository `pinned.tsv` names."""
+    return str((pinned.where(name) / project).relative_to(REPO))
 
 
 # A `test` runner, on any platform, ends with "OK — N passed" or "FAILED — N
@@ -406,7 +423,7 @@ SUITES = [
     # lock checked, a node of builders, the limit; §MK16: `eventually` on a
     # spin lock, with and without fairness, a hung holder, a give-up weakly
     # and strongly fair, a wait that blocks, and breadthFirst's count beside
-    Suite("explore", "vendor/geng-language/explore/tests", [Run("Main", {"passed": 11, "failed": 0})], beam=True, native=True),
+    Suite("explore", pin("explore", "tests"), [Run("Main", {"passed": 11, "failed": 0})], beam=True, native=True, pinned=["explore"]),
     # m4-terminal.md §TU20, §TU21: `ansi`'s `Ansi.Decode` (std/ansi since
     # §TU38), named cases and every key, mouse report and paste puritty's `vt`
     # sends, read back; its writer, fed to `vt` and read back from it; and its
@@ -598,9 +615,10 @@ SUITES = [
     ),
     Suite(
         "diff",
-        "vendor/gilramir/geng-diff/tests",
+        pin("geng-diff", "tests"),
         # 12 since 2026-10-20: an empty side's hunk is 0,0 (m4-refine.md §RF15).
         [Run("Main", {"passed": 12, "failed": 0})],
+        pinned=["geng-diff"],
         beam=True,
         native=True,
     ),
@@ -610,8 +628,9 @@ SUITES = [
     # which the Gren version on main passes too.
     Suite(
         "i18next",
-        "vendor/gilramir/geng-i18next/tests",
+        pin("geng-i18next", "tests"),
         [Run("Main", {"passed": 39, "failed": 0})],
+        pinned=["geng-i18next"],
         beam=True,
         native=True,
     ),
@@ -752,14 +771,36 @@ SUITES += [
 PURITTY = Path(os.environ.get("GENG_PURITTY", str(Path.home() / "prj" / "puritty")))
 SUITES.append(Suite("vt", str(PURITTY / "vt" / "tests"), [Run("Main", {"passed": 271, "failed": 0})], beam=True, native=True, outside=True))
 
+# Two applications, built and not run (§TS12). The saloon's server is held to the
+# Erlang library its glue calls, which its own build has rebar3 fetch.
+SUITES += [
+    Suite("saloon-web", pin("story-point-saloon", "web"), [Run("Main", {}, output="main.js")], kind="compile", pinned=["story-point-saloon"]),
+    Suite(
+        "saloon-server",
+        pin("story-point-saloon", "server"),
+        [Run("Saloon.Server.Tree Saloon.Server.Socket", {}, output="saloon")],
+        kind="compile",
+        pinned=["story-point-saloon", "cowlib", "ranch", "cowboy"],
+        erlang=("_build/default/lib", ["cowlib", "ranch", "cowboy"]),
+    ),
+    Suite(
+        "ohnotype",
+        pin("ohnotype", "game"),
+        [Run("Main", {}, output="game.js")],
+        kind="compile",
+        pinned=["ohnotype"],
+        first=["python3", "../tools/embed-locales.py", "../locales", "../build/gen/Locales.geng"],
+    ),
+]
+
 # Each suite marked `beam`, again, for the BEAM (D459), and each marked
 # `native`, again, as a native executable (D759).
 SUITES += [
-    Suite(f"{s.name}-beam", s.project, s.runs, kind="beam", beam_skip=s.beam_skip, beam_reachable=s.beam_reachable, optimize=s.optimize, outside=s.outside)
+    Suite(f"{s.name}-beam", s.project, s.runs, kind="beam", beam_skip=s.beam_skip, beam_reachable=s.beam_reachable, optimize=s.optimize, outside=s.outside, pinned=s.pinned)
     for s in SUITES
     if s.beam
 ] + [
-    Suite(f"{s.name}-native", s.project, s.runs, kind="native", beam_skip=s.beam_skip, optimize=s.optimize, outside=s.outside)
+    Suite(f"{s.name}-native", s.project, s.runs, kind="native", beam_skip=s.beam_skip, optimize=s.optimize, outside=s.outside, pinned=s.pinned)
     for s in SUITES
     if s.native
 ]
@@ -1007,8 +1048,13 @@ def run_suite(suite: Suite, verbose: bool) -> tuple[Suite, bool, list[str], floa
     project = REPO / suite.project
     if suite.outside and not project.exists():
         return suite, True, [f"skipped: {project} is not checked out (GENG_PURITTY)"], 0.0
+    missing = [unfetched[n] for n in suite.pinned if n in unfetched]
+    if missing:
+        return suite, False, missing, 0.0
     work = WORK / suite.name
     work.mkdir(parents=True, exist_ok=True)
+    if suite.kind == "compile":
+        return run_compile(suite, project, work, start)
     if suite.kind in PLATFORMS:
         project = derive(suite, work, PLATFORMS[suite.kind])
     lines: list[str] = []
@@ -1130,6 +1176,60 @@ def run_suite(suite: Suite, verbose: bool) -> tuple[Suite, bool, list[str], floa
             if verbose:
                 lines += ["    " + l for l in output.splitlines()]
     return suite, ok, lines, time.monotonic() - start
+
+
+# Why each pinned project that could not be fetched was not.
+unfetched: dict[str, str] = {}
+
+
+def run_compile(suite: Suite, project: Path, work: Path, start: float) -> tuple[Suite, bool, list[str], float]:
+    """A `compile` suite: each of its programs is built, without a warning and
+    with nothing the specializer gave up on, and is not run."""
+    lines: list[str] = []
+
+    def ended(ok: bool) -> tuple[Suite, bool, list[str], float]:
+        return suite, ok, lines, time.monotonic() - start
+
+    if suite.erlang:
+        at, names = suite.erlang
+        try:
+            pinned.erlang_libraries(names, DEVBOX_BIN / "erlc", work / "erlang")
+        except pinned.Unfetched as e:
+            lines.append(str(e))
+            return ended(False)
+        (project / at).parent.mkdir(parents=True, exist_ok=True)
+        (project / at).unlink(missing_ok=True)
+        (project / at).symlink_to(work / "erlang", target_is_directory=True)
+    if suite.first:
+        (project / suite.first[-1]).parent.mkdir(parents=True, exist_ok=True)
+        done = subprocess.run(suite.first, cwd=project, env=env(), capture_output=True, text=True, timeout=300)
+        if done.returncode:
+            lines += [f"{' '.join(suite.first)}: exit {done.returncode}", *(done.stdout + done.stderr).splitlines()[-20:]]
+            return ended(False)
+    ok = True
+    for run in suite.runs:
+        out = work / run.output
+        report = work / f"{run.output}.unspecialized"
+        for old in (out, report):
+            old.unlink(missing_ok=True)
+        shutil.rmtree(f"{out}.otp", ignore_errors=True)
+        js = out.suffix == ".js"
+        build = subprocess.run([str(FORK / "app"), "make", *run.module.split(), f"--output={out}", *OPTIMIZE],
+                               cwd=project, env=env(report), capture_output=True, text=True, timeout=900)  # fmt: skip
+        said = build.stdout + build.stderr
+        if build.returncode or not (out if js else Path(f"{out}.otp")).exists():
+            ok = False
+            lines += [f"{run.module}: does not build", *("    " + l for l in said.splitlines())]
+            continue
+        wrong = unspecialized_against(report, run.unspecialized) if js else None
+        if js and not wrong:
+            read = subprocess.run([str(DEVBOX_BIN / "node"), "--check", str(out)], capture_output=True, text=True, timeout=120)
+            wrong = f"node cannot read it: {read.stderr[:600]}" if read.returncode else None
+        if wrong:
+            lines.append(f"{run.module}: {wrong}")
+        ok = not (warns(run.module, said, False, lines) or wrong) and ok
+        lines.append(f"{run.module}: built")
+    return ended(ok)
 
 
 def run_pty(suite: Suite, project: Path, work: Path, verbose: bool, start: float) -> tuple[Suite, bool, list[str], float]:
@@ -1268,6 +1368,12 @@ def run_geng_test(suite: Suite, project: Path, verbose: bool, start: float) -> t
     return suite, ok, lines, time.monotonic() - start
 
 
+def pins_agree() -> list[str]:
+    """What is wrong between `pinned.tsv` and the suites that read it."""
+    used = {n for s in SUITES for n in s.pinned}
+    return [f"pinned.tsv has {n}, which no suite reads" for n in sorted(set(pinned.PINS) - used)]
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("-s", "--suite", action="append", choices=[s.name for s in SUITES], help="suite(s) to run")
@@ -1283,7 +1389,15 @@ def main() -> int:
         WORK = WORK.parent / "suites-optimize"
         chosen = [s for s in chosen if s.kind in OPTIMIZABLE and s.optimize]
     start = time.monotonic()
+    for name in sorted({n for s in chosen for n in s.pinned}):
+        try:
+            pinned.fetch(name)
+        except pinned.Unfetched as e:
+            unfetched[name] = str(e)
     failed = []
+    for wrong in pins_agree():
+        print(wrong)
+        failed.append("pinned.tsv")
     with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, args.jobs)) as ex:
         results = list(ex.map(lambda s: run_suite(s, args.verbose), chosen))
     for suite, ok, lines, seconds in results:

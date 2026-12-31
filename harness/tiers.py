@@ -68,7 +68,7 @@ RULES: list[tuple[list[str], list[str], str]] = [
     (["CLAUDE.md", "README.md", "CHANGELOG.md", "INSTALL.md", "THIRD-PARTY-NOTICES.md", "LICENSE",
       "LICENSES/*", "corpus/README.md", "harness/README.md", "docs/*"], [], "a document no gate reads"),
     (["bench/*", "tools/vim/*", "tools/textmate/*", "tools/check-keywords.py"], [], "no gate reads it"),
-    (["scripts/vendor-pins.tsv"], ["suites"], "the separate packages the suites build"),
+    (["harness/pinned.py", "harness/pinned.tsv", "harness/test_pinned.py"], ["suites", "tiers"], "the other repositories' projects the suites build"),
     (["scripts/windows-toolchain.sh"], ["run:geng-c-windows"], "the Windows cross toolchain"),
     (["scripts/*"], [], "a script no gate runs"),
     (["release/*"], ["rehearse"], "what a release writes"),

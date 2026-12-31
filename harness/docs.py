@@ -129,13 +129,11 @@ def env() -> dict[str, str]:
 
 
 def packages_by_name() -> dict[str, Path]:
-    """Every package checkout in the tree, by its manifest's name."""
+    """Every package of the tree, by its manifest's name."""
     found = {}
     manifests = (
         list(REPO.glob("std/*/geng.toml"))
         + list(REPO.glob("internal/*/geng.toml"))
-        + list(REPO.glob("vendor/geng-language/*/geng.toml"))
-        + list(REPO.glob("vendor/gilramir/*/geng.toml"))
     )
     for manifest in manifests:
         t = tomllib.loads(manifest.read_text())

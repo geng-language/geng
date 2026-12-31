@@ -502,7 +502,7 @@ def main() -> int:
     if args.changed is not None:
         names, targets, filters, self_test = commit_tier(args.changed)
         if self_test and not args.plan:
-            for test in ("test_tiers.py", "test_jobsched.py"):
+            for test in ("test_tiers.py", "test_jobsched.py", "test_pinned.py"):
                 print(f"\n=== the gate runner's own test (harness/{test})")
                 sys.stdout.flush()
                 if subprocess.run([sys.executable, str(HERE / test)], cwd=REPO).returncode != 0:

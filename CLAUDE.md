@@ -20,7 +20,8 @@ directories here, with their history:
 `scripts/vendor-pins.tsv`: the separate packages, each a repository of its
 own read on `main` (`vendor/geng-language/explore`,
 `vendor/gilramir/geng-diff` and `geng-i18next`, releasing.md §RL21.8), and
-reference sources. `scripts/vendor.sh` sets them up,
+reference sources. No gate builds from those packages' checkouts: `suites` fetches
+each at the commit `harness/pinned.tsv` names (m1b-test.md §TS12). `scripts/vendor.sh` sets them up,
 `scripts/push.sh` backs them up, and `scripts/pull.sh` brings another
 machine's checkouts, puritty's, the Story Point Saloon's, Oh No! Type!'s, the site's
 (`~/prj/geng-language.github.io`) and the standard library documentation's
@@ -164,7 +165,7 @@ observable output. Twenty-nine gates, and three more before a release, each with
 | `quad` | the quadratic shapes report |
 | `browser` | `corpus/browser/` in Chromium, Firefox and WebKit |
 | `docs` | `geng generate docs` on every standard package, `corpus/docs/`, `geng generate ast` on `corpus/ast/` and every standard module, `geng doc` on `corpus/doc/` and every standard module, `geng package preview` on `rough`, and `geng help`'s pages, examples and `--llm` budget |
-| `suites` | the ported packages' own suites and puritty's `vt`, on node and where they run on the BEAM and natively, their counts and give-ups (D356) |
+| `suites` | the ported packages' own suites and puritty's `vt`, on node and where they run on the BEAM and natively, their counts and give-ups (D356); the Story Point Saloon and Oh No! Type! compiled; the separate packages and both at `harness/pinned.tsv`'s commits |
 | `beam` | the BEAM runtime, linker, prims, `-file` rows and `dialyzer` |
 | `embed` | every pure case as a host library, from C and Go |
 | `scaling` | how instructions and bytes grow over three sizes (D726) |
