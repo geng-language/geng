@@ -239,3 +239,84 @@ a build out of reach, so **the build stays as it is**: `-with-rtsopts=-N`,
 no `-c`. A user whose machine is short of memory can set `GHCRTS=-c` once
 the binary is built with `-rtsopts`, which it is not today; that is for the
 release's notes if a report asks for it.
+
+## CR9 · The compiler in Geng: one erased type a module (2026-12-31)
+
+Everything above measured the Haskell front end. This is the native compiler
+written in Geng, building itself (110 modules) on a laptop with 16 GB, with a C
+compiler that does nothing, so that the memory is `geng`'s alone. The peak is
+now in the whole program's stage, not in the type checker.
+
+**What it was.** Stopped with gdb at the start of each pass, and the modules'
+data walked and counted:
+
+| | before `Erase.aliases` | after it | after it, now |
+|---|---|---|---|
+| the modules | 165 MB | 976 MB | 165 MB |
+| type objects | 131,765 | 5,842,825 | 131,765 |
+| different types among them | 75,402 | 67,383 | 67,383 |
+
+`Erase.aliases` erased a type at every node that had it, and each time made a
+copy of its own. The Haskell erased each interned type once. Now each module's
+types are erased once each, by id, the inner ones first, and every node is
+given the one result. No later pass brings the copies back: the modules are
+175 to 291 MB from there to `inplace`, where they had been about 900 MB.
+
+**Measured**, two compilers built alike, each compiling the same source, one
+run each:
+
+| `GC_FREE_SPACE_DIVISOR` | | peak RSS | wall |
+|---|---|---|---|
+| 3 | before | 5,035 MB | 279 s |
+| 3 | now | 3,231 MB | 283 s |
+| 1, the runtime's | now | 4,975 MB | not comparable: its front end was cached |
+
+With the divisor at 1, a compiler from a few commits earlier peaked at
+7,172 MB. The C the two compilers wrote is the same, byte for byte: 205 MB.
+
+**What is left.**
+
+- The `inplace`, `drop` and `appends` walks. The modules are 291 MB when they
+  begin, and more than 1 GB is live while they run. What holds it has not been
+  counted.
+- The printed C, 205 MB of text made whole before it is written. The peak is
+  there.
+- The collector's divisor of 1 (D520), under which the heap about doubles
+  between collections.
+
+**The output is the same** in every build compared: the C of the compiler and
+of puritty, the JavaScript of `core`'s and `refine`'s tests, and the BEAM
+output of `bench/otp-app` and nine corpus programs, but for one,
+`inbound-collections`, whose output one compiler alone does not repeat
+(`open-items.md`, "`geng_rt.beam` is not the same from one build to the
+next").
+
+## CR10 · Puritty: two climbs, and what `Main` costs (2026-12-31)
+
+Puritty for Windows, 95 modules, nothing cached, the divisor at 3, one run
+each. The generated C is the same, 77 MB.
+
+| peak RSS | before §CR9 | now |
+|---|---|---|
+| the front end, the first 240 s | 6,210 MB | 6,210 MB |
+| the passes and the C, from 300 s | 7,609 MB | 2,292 MB |
+| the build | 7,609 MB | 6,210 MB |
+
+The wall times are not given: other work ran beside the second build.
+
+The front end's climb, stopped with gdb every 6 s in a third build:
+
+| seconds | RSS | what runs |
+|---|---|---|
+| to 20 | to 1.8 GB | the other 94 modules, `TmuxMode` among them |
+| 20 to 101 | 1.8 to 4.4 GB | `Main` alone: about half its samples in the solver, most of those in `Names.toNodeTypes`, then `Lower.Module` |
+| from 101 | 4.5 to 5.9 GB in this build | the refinement checker (`Refine.Check.checkModule`) |
+
+**It is not the number of lines.** `TmuxMode` has 14,773 and `Main` 11,534.
+What `Main` has more of is not measured. 281 of its 387 top-level signatures
+name `Model`, a wide closed record alias, which is what §CR2 found
+expensive in the Haskell front end; that is a lead and not a finding.
+
+**Not known:** how much of the 6.2 GB is live and how much is garbage not yet
+collected, since this is RSS; which module the checker is in at the peak; and
+whether splitting `Main` lowers it.

@@ -1,6 +1,5 @@
 module Geng.Pass.Erase exposing
     ( aliases
-    , eraseType
     , retype
     )
 
@@ -12,22 +11,34 @@ Lowering names a closed record by its alias for the refinement checker, which
 reads Core before any pass runs; the passes compare types by identity, so
 `aliases` runs before them and before any backend reads a module.
 
-The Haskell erases each interned type once a run, by its id, since an update
-of an n-field record names its type at every node (the `scaling` gate's
-`source/records`). Here a type is a tree and is erased where it is met; a type
-with no alias in it is handed back as it is.
+Each type is erased once a module, by its id, and every node of that type is
+given the one result (geng-lang `m4-compiler-ram.md` §CR9): an update of an
+n-field record names its type at every node, and erasing it where it was met
+made a copy for each. A type with no alias in it is handed back as it is.
 
 -}
 
+import Dict exposing (Dict)
 import Geng.Core as Core exposing (Expr, Type)
 import Geng.Pass.Walk as Walk
 
 
-{-| A type with every named record in it unnamed. -}
-eraseType : Type -> Type
-eraseType t =
+{-| Types with an alias in them, erased, each by the id of the type it was. -}
+type alias Erased =
+    Dict Int Type
+
+
+{-| A type with every named record in it unnamed: the one in the table, or for
+a type the table was not given, its own. -}
+eraseType : Erased -> Type -> Type
+eraseType known t =
     if hasAlias t then
-        erase1 t
+        when Dict.get (Core.typeId t) known is
+            Just done ->
+                done
+
+            Nothing ->
+                erase1 known t
 
     else
         t
@@ -40,23 +51,63 @@ hasAlias t =
     Core.typeNamed t
 
 
-erase1 : Type -> Type
-erase1 t =
+erase1 : Erased -> Type -> Type
+erase1 known t =
     when t is
         Core.TVar _ ->
             t
 
         Core.TCon c ->
-            Core.tCon { name = c.name, args = Array.map eraseType c.args }
+            Core.tCon { name = c.name, args = Array.map (eraseType known) c.args }
 
         Core.TFun f ->
-            Core.tFun { args = Array.map eraseType f.args, result = eraseType f.result }
+            Core.tFun { args = Array.map (eraseType known) f.args, result = eraseType known f.result }
 
         Core.TRecord r ->
-            Core.tRecord { fields = Array.map (\f -> { field = f.field, type_ = eraseType f.type_ }) r.fields, row = r.row, alias = Nothing }
+            Core.tRecord { fields = Array.map (\f -> { field = f.field, type_ = eraseType known f.type_ }) r.fields, row = r.row, alias = Nothing }
 
         Core.TForall f ->
-            Core.tForall { vars = f.vars, constraints = Array.map (\c -> { className = c.className, type_ = eraseType c.type_ }) f.constraints, body = eraseType f.body }
+            Core.tForall { vars = f.vars, constraints = Array.map (\c -> { className = c.className, type_ = eraseType known c.type_ }) f.constraints, body = eraseType known f.body }
+
+
+{-| The table with a type in it, and every type inside that one first, so that
+what is erased shares its parts too. -}
+learn : Type -> Erased -> Erased
+learn t known =
+    if not (hasAlias t) || Dict.member (Core.typeId t) known then
+        known
+
+    else
+        let
+            inside =
+                when t is
+                    Core.TVar _ ->
+                        known
+
+                    Core.TCon c ->
+                        Array.foldl learn known c.args
+
+                    Core.TFun f ->
+                        learn f.result (Array.foldl learn known f.args)
+
+                    Core.TRecord r ->
+                        Array.foldl (\f acc -> learn f.type_ acc) known r.fields
+
+                    Core.TForall f ->
+                        learn f.body (Array.foldl (\c acc -> learn c.type_ acc) known f.constraints)
+        in
+        Dict.set (Core.typeId t) (erase1 inside t) inside
+
+
+{-| The table with every type `retype` passes to its function in it. -}
+learnExpr : Expr -> Erased -> Erased
+learnExpr e known =
+    Array.foldl learnExpr (Array.foldl learnBinder (learn e.type_ known) (Walk.binders e.node)) (Walk.children e)
+
+
+learnBinder : Core.Binder -> Erased -> Erased
+learnBinder b known =
+    learn b.type_ known
 
 
 {-| `Core/Pass/Specialize.hs`'s `retype`: every node's type, and the type of
@@ -129,29 +180,40 @@ contracts and invariants.
 aliases : Core.Module -> Core.Module
 aliases m =
     let
+        known =
+            Dict.empty
+                |> (\acc -> Array.foldl (\b -> learnBinder b.binder >> learnExpr b.value) acc m.defs)
+                |> (\acc -> Array.foldl (\i sofar -> Array.foldl (\mi -> learnExpr mi.body) (learn i.head sofar) i.methods) acc m.instances)
+                |> (\acc -> Array.foldl (\s sofar -> Array.foldl (\n -> learnBinder n.binder) (learnBinder s.binder sofar) s.named) acc m.signatures)
+                |> (\acc -> Array.foldl (\a -> learn a.type_) acc m.aliases)
+                |> (\acc -> Array.foldl learnBinder acc m.typed)
+
+        erase =
+            eraseType known
+
         expr =
-            retype eraseType
+            retype erase
 
         binder b =
-            { name = b.name, type_ = eraseType b.type_, span = b.span }
+            { name = b.name, type_ = erase b.type_, span = b.span }
 
         named n =
             { path = n.path, binder = binder n.binder, predicate = Maybe.map expr n.predicate, source = n.source, taken = n.taken }
 
         ctor c =
-            { name = c.name, tag = c.tag, fields = Array.map eraseType c.fields, refinement = Maybe.map named c.refinement, doc = c.doc, elements = Array.map named c.elements }
+            { name = c.name, tag = c.tag, fields = Array.map erase c.fields, refinement = Maybe.map named c.refinement, doc = c.doc, elements = Array.map named c.elements }
     in
     { m
         | dataDecls = Array.map (\d -> { d | ctors = Array.map ctor d.ctors }) m.dataDecls
-        , classes = Array.map (\c -> { c | methods = Array.map (\s -> { name = s.name, type_ = eraseType s.type_ }) c.methods }) m.classes
-        , instances = Array.map (\i -> { i | head = eraseType i.head, methods = Array.map (\mi -> { name = mi.name, body = expr mi.body }) i.methods }) m.instances
+        , classes = Array.map (\c -> { c | methods = Array.map (\s -> { name = s.name, type_ = erase s.type_ }) c.methods }) m.classes
+        , instances = Array.map (\i -> { i | head = erase i.head, methods = Array.map (\mi -> { name = mi.name, body = expr mi.body }) i.methods }) m.instances
         , defs = Array.map (\b -> { binder = binder b.binder, value = expr b.value }) m.defs
         , externs = Array.map (\x -> { x | binder = binder x.binder }) m.externs
         , aliases =
             Array.map
                 (\a ->
                     { a
-                        | type_ = eraseType a.type_
+                        | type_ = erase a.type_
                         , invariant = Maybe.map named a.invariant
                         , elements = Array.map (\fe -> { field = fe.field, record = fe.record, named = named fe.named }) a.elements
                     }
