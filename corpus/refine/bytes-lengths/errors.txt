@@ -1,0 +1,198 @@
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`afterWrong` promises this of its result:
+
+    Bytes.length r == Bytes.length b - n
+
+and I cannot show it here:
+
+27|     Bytes.slice n (Bytes.length b) b
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Here, with this value for its result, that is:
+
+    Bytes.length b == n + Bytes.length (slice's result at 27:5)
+
+What I know here:
+
+    0 <= n    from the refinement on `n`
+    Bytes.length (slice's result at 27:5) <= Bytes.length b
+        && (Bytes.length b < 0 || (0 <= Bytes.length b && Bytes.length (slice's
+            result at 27:5) <= Bytes.length b))
+        && (n < 0 || (0 <= n && (Bytes.length b < n || (n <= Bytes.length b &&
+            Bytes.length b == n + Bytes.length (slice's result at 27:5)))))
+        from the result refinement of `slice`
+
+With `Bytes.length (slice's result at 27:5) = 0`, `Bytes.length b = 0` and `n =
+1`, it is False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`bothWrong` promises this of its result:
+
+    Bytes.length r == Bytes.length a
+
+and I cannot show it here:
+
+97|     Bytes.flatten [ a, b ]
+        ^^^^^^^^^^^^^^^^^^^^^^
+
+Here, with this value for its result, that is:
+
+    Bytes.length a == Bytes.length (flatten's result at 97:5)
+
+What I know here:
+
+    totalLength (the array at 97:19) == Bytes.length (flatten's result at 97:5)
+        from the result refinement of `flatten`
+    Bytes.length a + Bytes.length b == totalLength (the array at 97:19)
+        from the measure `totalLength`
+
+With `Bytes.length (flatten's result at 97:5) = 1`, `Bytes.length a = 0`,
+`Bytes.length b = 1` and `totalLength (the array at 97:19) = 1`, it is False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`fromEnd` promises this of its result:
+
+    Bytes.length r == Bytes.length b - 1
+
+and I cannot show it here:
+
+51|     Bytes.slice 0 -1 b
+        ^^^^^^^^^^^^^^^^^^
+
+Here, with this value for its result, that is:
+
+    Bytes.length b == Bytes.length (slice's result at 51:5) + 1
+
+What I know here:
+
+    0 < Bytes.length b    from the refinement on `b`
+    Bytes.length (slice's result at 51:5) <= Bytes.length b
+        from the result refinement of `slice`
+
+With `Bytes.length (slice's result at 51:5) = 0` and `Bytes.length b = 2`, it is
+False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`fromEndWrong` promises this of its result:
+
+    Bytes.length r == Bytes.length b
+
+and I cannot show it here:
+
+57|     Bytes.slice 1 (Bytes.length b) b
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Here, with this value for its result, that is:
+
+    Bytes.length b == Bytes.length (slice's result at 57:5)
+
+What I know here:
+
+    0 < Bytes.length b    from the refinement on `b`
+    Bytes.length (slice's result at 57:5) <= Bytes.length b
+        && (Bytes.length b < 0 || (0 <= Bytes.length b && Bytes.length (slice's
+            result at 57:5) <= Bytes.length b))
+        && (Bytes.length b <= 0 || (0 < Bytes.length b && Bytes.length b ==
+            Bytes.length (slice's result at 57:5) + 1))
+        from the result refinement of `slice`
+
+With `Bytes.length (slice's result at 57:5) = 0` and `Bytes.length b = 1`, it is
+False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`short` promises this of its result:
+
+    0 < Bytes.length r
+
+and I cannot show it here:
+
+119|     Bytes.flatten pieces
+         ^^^^^^^^^^^^^^^^^^^^
+
+Here, with this value for its result, that is:
+
+    0 < Bytes.length (flatten's result at 119:5)
+
+What I know here:
+
+    0 < Array.length pieces    from the refinement on `pieces`
+    totalLength pieces == Bytes.length (flatten's result at 119:5)
+        from the result refinement of `flatten`
+    0 < Array.length pieces || totalLength pieces == 0
+        from the measure `totalLength`
+
+With `Array.length pieces = 1`, `Bytes.length (flatten's result at 119:5) = 0`
+and `totalLength pieces = 0`, it is False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`summedWrong` promises this of its result:
+
+    r == Bytes.totalLength pieces
+
+and I cannot show it here:
+
+126|     Bytes.totalLength pieces
+         ^^^^^^^^^^^^^^^^^^^^^^^^
+
+Here, with this value for its result, that is:
+
+    totalLength pieces == foldl's step's result at 978:5
+
+What I know here:
+
+    0 <= Array.length pieces
+        from the invariant of `foldl's step`, whose result is its parameter
+    0 < Array.length pieces || totalLength pieces == 0
+        from the measure `totalLength`
+
+With `Array.length pieces = 1`, `foldl's step's result at 978:5 = 0` and
+`totalLength pieces = 1`, it is False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`weighedWrong` promises this of its result:
+
+    weight r == k + 7
+
+and I cannot show it here:
+
+173|     [ { heavy = True, count = 5 }, { heavy = False, count = k } ]
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Here, with this value for its result, that is:
+
+    weight (the array at 173:5) == k + 7
+
+What I know here:
+
+    weight (Array.slice (Array.length (the array at 173:5)) (Array.length (the
+        array at 173:5)) (the array at 173:5)) + k == weight (Array.slice
+        (Array.length (the array at 173:5) - 1) (Array.length (the array at
+        173:5)) (the array at 173:5))
+        from the measure `weight`'s step
+    weight (Array.slice (Array.length (the array at 173:5)) (Array.length (the
+        array at 173:5)) (the array at 173:5)) == 1
+        from the measure `weight`
+    weight (the array at 173:5) == 2 * weight (Array.slice (Array.length (the
+        array at 173:5) - 1) (Array.length (the array at 173:5)) (the array at
+        173:5)) + 5
+        from the measure `weight`'s step
+
+With `k = -1`, `weight (Array.slice (Array.length (the array at 173:5) - 1)
+(Array.length (the array at 173:5)) (the array at 173:5)) = 0`, `weight
+(Array.slice (Array.length (the array at 173:5)) (Array.length (the array at
+173:5)) (the array at 173:5)) = 1` and `weight (the array at 173:5) = 5`, it is
+False.
+

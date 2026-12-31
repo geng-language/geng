@@ -1,0 +1,369 @@
+module Case
+
+-- exports
+  Case.results
+
+-- aliases
+  Case.Whole = { apples : String.String, beans : Array.Array Basics.Int, code : Basics.Int, geng : String.String, zed : Basics.Int }
+
+-- files
+  0 Case
+
+-- typed
+  whole
+  sameName
+  otherName
+  openRecord
+  closedRecord
+  aliasOfAlias
+  swapped
+  boxed
+  crated
+  look
+  each
+  moved
+  results
+
+data Case.Box r
+  | 0 Case.Box { r | beans : Array.Array Basics.Int, zed : Basics.Int }
+
+data Case.Crate a r
+  | 0 Case.Empty
+  | 1 Case.Crate { box : Case.Box r, first : a, more : Case.Crate a r }
+
+
+each : (Array.Array Basics.Int, (Basics.Int -> Basics.Int) -> String.String)
+each =
+  \items, f ->
+    app
+      String.join
+      ","
+      app
+        Array.map
+        \n ->
+          app
+            String.fromInt
+            app
+              f
+              n
+        items
+
+look : ({ a | beans : Array.Array Basics.Int, zed : Basics.Int }, Basics.Int -> Basics.Int)
+look =
+  \file, n ->
+    case
+      app
+        witapp
+          Basics.gt
+          Basics.$i$Ord$Int
+        n
+        100i32
+    of
+      Basics.True#0 ->
+        app
+          Case.look
+          file
+          app
+            Basics.$i$Num$Int$sub
+            n
+            100i32
+      Basics.False#1 ->
+        app
+          Basics.$i$Num$Int$add
+          n
+          access .zed
+            file
+
+
+aliasOfAlias : ({ z | beans : Array.Array Basics.Int, code : Basics.Int, zed : Basics.Int } -> String.String)
+aliasOfAlias =
+  \file ->
+    app
+      Case.each
+      access .beans
+        file
+      \n ->
+        app
+          Basics.$i$Num$Int$sub
+          app
+            Case.look
+            file
+            n
+          access .code
+            file
+
+boxed : (Case.Box k -> String.String)
+boxed =
+  \box ->
+    case
+      box
+    of
+      (Case.Box#0 file) ->
+        app
+          Case.each
+          access .beans
+            file
+          app
+            Case.look
+            file
+
+
+closedRecord : ({ apples : String.String, beans : Array.Array Basics.Int, code : Basics.Int, geng : String.String, zed : Basics.Int } as Case.Tables -> String.String)
+closedRecord =
+  \file ->
+    app
+      Case.each
+      access .beans
+        file
+      \n ->
+        app
+          Basics.$i$Num$Int$add
+          app
+            Basics.$i$Num$Int$add
+            app
+              Case.look
+              file
+              n
+            access .code
+              file
+          app
+            String.count
+            access .geng
+              file
+
+crated : (Case.Crate Basics.Int k -> String.String)
+crated =
+  \crate ->
+    case
+      crate
+    of
+      Case.Empty#0 ->
+        "."
+      (Case.Crate#1 { box = box, first = first, more = more }) ->
+        app
+          String.$i$Appendable$String$append
+          app
+            String.fromInt
+            first
+          app
+            String.$i$Appendable$String$append
+            ":"
+            app
+              String.$i$Appendable$String$append
+              app
+                Case.boxed
+                box
+              app
+                String.$i$Appendable$String$append
+                " "
+                app
+                  Case.crated
+                  more
+
+
+moved : ({ c | beans : Array.Array Basics.Int, zed : Basics.Int } -> { c | beans : Array.Array Basics.Int, zed : Basics.Int })
+moved =
+  \file ->
+    update
+      file
+      .zed =
+        app
+          Basics.$i$Num$Int$add
+          access .zed
+            file
+          1i32
+
+openRecord : ({ b | beans : Array.Array Basics.Int, code : Basics.Int, zed : Basics.Int } -> String.String)
+openRecord =
+  \file ->
+    app
+      Case.each
+      access .beans
+        file
+      \n ->
+        app
+          Basics.$i$Num$Int$add
+          app
+            Case.look
+            file
+            n
+          access .code
+            file
+
+otherName : ({ c | beans : Array.Array Basics.Int, zed : Basics.Int } -> String.String)
+otherName =
+  \file ->
+    app
+      Case.each
+      access .beans
+        file
+      app
+        Case.look
+        file
+
+sameName : ({ a | beans : Array.Array Basics.Int, zed : Basics.Int } -> String.String)
+sameName =
+  \file ->
+    app
+      Case.each
+      access .beans
+        file
+      app
+        Case.look
+        file
+
+swapped : ({ left : { b | beans : Array.Array Basics.Int, zed : Basics.Int }, right : { a | beans : Array.Array Basics.Int, zed : Basics.Int } } -> String.String)
+swapped =
+  \sides ->
+    app
+      String.$i$Appendable$String$append
+      app
+        Case.sameName
+        access .right
+          sides
+      app
+        String.$i$Appendable$String$append
+        "/"
+        app
+          Case.otherName
+          access .left
+            sides
+
+whole : { apples : String.String, beans : Array.Array Basics.Int, code : Basics.Int, geng : String.String, zed : Basics.Int } as Case.Whole
+whole =
+  record
+    .apples =
+      "a"
+    .beans =
+      array
+        1i32
+        200i32
+        3i32
+    .code =
+      1000i32
+    .geng =
+      "g"
+    .zed =
+      7i32
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "the alias's own name"
+      .value =
+        app
+          Case.sameName
+          Case.whole
+    record
+      .name =
+        "another name"
+      .value =
+        app
+          Case.otherName
+          Case.whole
+    record
+      .name =
+        "an open record"
+      .value =
+        app
+          Case.openRecord
+          Case.whole
+    record
+      .name =
+        "a closed record"
+      .value =
+        app
+          Case.closedRecord
+          Case.whole
+    record
+      .name =
+        "an alias of an alias"
+      .value =
+        app
+          Case.aliasOfAlias
+          Case.whole
+    record
+      .name =
+        "two at once"
+      .value =
+        app
+          Case.swapped
+          record
+            .left =
+              Case.whole
+            .right =
+              record
+                .beans =
+                  array
+                    5i32
+                .y =
+                  2.5f64
+                .zed =
+                  1i32
+    record
+      .name =
+        "a type"
+      .value =
+        app
+          Case.boxed
+          Case.Box#0
+            Case.whole
+    record
+      .name =
+        "a type, another record"
+      .value =
+        app
+          Case.boxed
+          Case.Box#0
+            record
+              .beans =
+                array
+                  5i32
+              .y =
+                2.5f64
+              .zed =
+                1i32
+    record
+      .name =
+        "a type through another"
+      .value =
+        app
+          Case.crated
+          Case.Crate#1
+            record
+              .box =
+                Case.Box#0
+                  Case.whole
+              .first =
+                1i32
+              .more =
+                Case.Crate#1
+                  record
+                    .box =
+                      Case.Box#0
+                        Case.whole
+                    .first =
+                      2i32
+                    .more =
+                      Case.Empty#0
+    record
+      .name =
+        "an update"
+      .value =
+        app
+          String.$i$Appendable$String$append
+          app
+            Case.otherName
+            app
+              Case.moved
+              Case.whole
+          app
+            String.$i$Appendable$String$append
+            " "
+            access .geng
+              app
+                Case.moved
+                Case.whole
+

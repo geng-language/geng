@@ -1,0 +1,393 @@
+module Case
+
+-- exports
+  Case.results
+
+-- aliases
+  Case.Sums = { c : Char.Char, f : Basics.Float, i : Basics.Int, s : String.String }
+
+-- files
+  0 Case
+
+-- typed
+  sums
+  shown
+  fields
+  nested
+  both
+  results
+
+both : (Array.Array Basics.Float -> String.String)
+both =
+  \items ->
+    let
+      keep =
+        \x ->
+          x
+    in
+      let
+        pair =
+          \a, b ->
+            record
+              .a =
+                a
+              .b =
+                b
+      in
+        app
+          Array.indexedFoldl
+          \i, x, acc ->
+            let
+              p =
+                app
+                  pair
+                  app
+                    keep
+                    i
+                  app
+                    keep
+                    x
+            in
+              let
+                q =
+                  app
+                    pair
+                    app
+                      keep
+                      x
+                    app
+                      keep
+                      i
+              in
+                app
+                  String.$i$Appendable$String$append
+                  acc
+                  app
+                    String.$i$Appendable$String$append
+                    app
+                      String.fromInt
+                      app
+                        Basics.$i$Num$Int$add
+                        access .a
+                          p
+                        access .b
+                          q
+                    app
+                      String.$i$Appendable$String$append
+                      "/"
+                      app
+                        String.$i$Appendable$String$append
+                        app
+                          String.fromFloat
+                          app
+                            Basics.$i$Num$Float$add
+                            access .b
+                              p
+                            access .a
+                              q
+                        " "
+          ""
+          items
+
+fields : (Basics.Bool, Array.Array Basics.Int -> String.String)
+fields =
+  \flip, items ->
+    let
+      zed =
+        \wit $w0 ->
+          \r ->
+            case
+              flip
+            of
+              Basics.True#0 ->
+                access .zed
+                  r
+              Basics.False#1 ->
+                app
+                  access .add
+                    $w0
+                  access .zed
+                    r
+                  app
+                    access .fromInt
+                      $w0
+                    1i32
+
+    in
+      app
+        Array.foldl
+        \n, acc ->
+          app
+            String.$i$Appendable$String$append
+            acc
+            app
+              String.$i$Appendable$String$append
+              app
+                String.fromInt
+                app
+                  witapp
+                    zed
+                    Basics.$i$Num$Int
+                  record
+                    .a =
+                      1.5f64
+                    .zed =
+                      n
+              app
+                String.$i$Appendable$String$append
+                ","
+                app
+                  String.$i$Appendable$String$append
+                  app
+                    String.fromInt
+                    app
+                      witapp
+                        zed
+                        Basics.$i$Num$Int
+                      record
+                        .able =
+                          "x"
+                        .beta =
+                          n
+                        .zed =
+                          7i32
+                  ";"
+        ""
+        items
+
+nested : (Dict.Dict Basics.Int Basics.Float -> String.String)
+nested =
+  \dict ->
+    let
+      second =
+        \$0, b ->
+          b
+    in
+      app
+        Dict.foldl
+        \k, v, acc ->
+          app
+            Array.foldl
+            \n, inner ->
+              app
+                String.$i$Appendable$String$append
+                inner
+                app
+                  String.$i$Appendable$String$append
+                  app
+                    String.fromInt
+                    app
+                      second
+                      v
+                      app
+                        Basics.$i$Num$Int$add
+                        k
+                        n
+                  app
+                    String.$i$Appendable$String$append
+                    ":"
+                    app
+                      String.$i$Appendable$String$append
+                      app
+                        String.fromFloat
+                        app
+                          second
+                          n
+                          v
+                      " "
+            acc
+            array
+              10i32
+              20i32
+        ""
+        dict
+
+shown : ({ c : Char.Char, f : Basics.Float, i : Basics.Int, s : String.String } as Case.Sums -> String.String)
+shown =
+  \r ->
+    app
+      String.$i$Appendable$String$append
+      app
+        String.fromInt
+        access .i
+          r
+      app
+        String.$i$Appendable$String$append
+        " "
+        app
+          String.$i$Appendable$String$append
+          app
+            String.fromFloat
+            access .f
+              r
+          app
+            String.$i$Appendable$String$append
+            " "
+            app
+              String.$i$Appendable$String$append
+              access .s
+                r
+              app
+                String.fromChar
+                access .c
+                  r
+
+sums : (Basics.Bool, Array.Array Basics.Int -> { c : Char.Char, f : Basics.Float, i : Basics.Int, s : String.String } as Case.Sums)
+sums =
+  \flip, items ->
+    let
+      choose =
+        \a, b ->
+          case
+            flip
+          of
+            Basics.True#0 ->
+              b
+            Basics.False#1 ->
+              a
+
+    in
+      app
+        Array.foldl
+        \n, acc ->
+          let
+            $fi =
+              app
+                choose
+                app
+                  Basics.$i$Num$Int$add
+                  access .i
+                    acc
+                  n
+                access .i
+                  acc
+          in
+            let
+              $ff =
+                app
+                  choose
+                  app
+                    Basics.$i$Num$Float$add
+                    access .f
+                      acc
+                    0.5f64
+                  access .f
+                    acc
+            in
+              let
+                $fs =
+                  app
+                    choose
+                    app
+                      String.$i$Appendable$String$append
+                      access .s
+                        acc
+                      "x"
+                    access .s
+                      acc
+              in
+                let
+                  $fc =
+                    app
+                      choose
+                      char#98
+                      access .c
+                        acc
+                in
+                  record
+                    .c =
+                      $fc
+                    .f =
+                      $ff
+                    .i =
+                      $fi
+                    .s =
+                      $fs
+        record
+          .c =
+            char#97
+          .f =
+            0.25f64
+          .i =
+            0i32
+          .s =
+            ""
+        items
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "sums, the first"
+      .value =
+        app
+          Case.shown
+          app
+            Case.sums
+            Basics.False#1
+            array
+              1i32
+              2i32
+              3i32
+    record
+      .name =
+        "sums, the second"
+      .value =
+        app
+          Case.shown
+          app
+            Case.sums
+            Basics.True#0
+            array
+              1i32
+              2i32
+              3i32
+    record
+      .name =
+        "fields, one more"
+      .value =
+        app
+          Case.fields
+          Basics.False#1
+          array
+            1i32
+            2i32
+    record
+      .name =
+        "fields"
+      .value =
+        app
+          Case.fields
+          Basics.True#0
+          array
+            1i32
+            2i32
+    record
+      .name =
+        "nested"
+      .value =
+        app
+          Case.nested
+          app
+            witapp
+              Dict.set
+              Basics.$i$Ord$Int
+            2i32
+            2.5f64
+            app
+              witapp
+                Dict.singleton
+                Basics.$i$Ord$Int
+              1i32
+              1.5f64
+    record
+      .name =
+        "both"
+      .value =
+        app
+          Case.both
+          array
+            0.75f64
+            1.25f64
+

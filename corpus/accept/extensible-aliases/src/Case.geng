@@ -1,0 +1,116 @@
+module Case exposing (results)
+
+{-| A record that extends a variable, where the variable becomes something else:
+an alias used at another name, at an open record and at a closed one, an alias
+of an alias, and a type that holds one. Each has fields on both sides of the
+alias's own, so that a layout made of those alone reads the wrong memory
+(`docs/m4-self-host.md` §SH101). Only a native program shows it.
+-}
+
+
+type alias Tables a =
+    { a | beans : Array Int, zed : Int }
+
+
+type alias Coded a =
+    Tables { a | code : Int }
+
+
+type Box r
+    = Box { r | beans : Array Int, zed : Int }
+
+
+type alias Whole =
+    { apples : String, beans : Array Int, code : Int, geng : String, zed : Int }
+
+
+whole : Whole
+whole =
+    { apples = "a", beans = [ 1, 200, 3 ], code = 1000, geng = "g", zed = 7 }
+
+
+sameName : Tables a -> String
+sameName file =
+    each file.beans (look file)
+
+
+otherName : Tables c -> String
+otherName file =
+    each file.beans (look file)
+
+
+openRecord : Tables { b | code : Int } -> String
+openRecord file =
+    each file.beans (\n -> look file n + file.code)
+
+
+closedRecord : Tables { apples : String, code : Int, geng : String } -> String
+closedRecord file =
+    each file.beans (\n -> look file n + file.code + String.count file.geng)
+
+
+aliasOfAlias : Coded z -> String
+aliasOfAlias file =
+    each file.beans (\n -> look file n - file.code)
+
+
+swapped : { left : Tables b, right : Tables a } -> String
+swapped sides =
+    sameName sides.right ++ "/" ++ otherName sides.left
+
+
+boxed : Box k -> String
+boxed box =
+    when box is
+        Box file ->
+            each file.beans (look file)
+
+
+type Crate a r
+    = Empty
+    | Crate { first : a, box : Box r, more : Crate a r }
+
+
+{-| A row through another type, and through itself. -}
+crated : Crate Int k -> String
+crated crate =
+    when crate is
+        Empty ->
+            "."
+
+        Crate { first, box, more } ->
+            String.fromInt first ++ ":" ++ boxed box ++ " " ++ crated more
+
+
+look : Tables a -> Int -> Int
+look file n =
+    if n > 100 then
+        look file (n - 100)
+
+    else
+        n + file.zed
+
+
+each : Array Int -> (Int -> Int) -> String
+each items f =
+    String.join "," (Array.map (\n -> String.fromInt (f n)) items)
+
+
+moved : Tables c -> Tables c
+moved file =
+    { file | zed = file.zed + 1 }
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "the alias's own name", value = sameName whole }
+    , { name = "another name", value = otherName whole }
+    , { name = "an open record", value = openRecord whole }
+    , { name = "a closed record", value = closedRecord whole }
+    , { name = "an alias of an alias", value = aliasOfAlias whole }
+    , { name = "two at once", value = swapped { left = whole, right = { beans = [ 5 ], y = 2.5, zed = 1 } } }
+    , { name = "a type", value = boxed (Box whole) }
+    , { name = "a type, another record", value = boxed (Box { beans = [ 5 ], y = 2.5, zed = 1 }) }
+    , { name = "a type through another", value = crated (Crate { first = 1, box = Box whole, more = Crate { first = 2, box = Box whole, more = Empty } }) }
+    , { name = "an update", value = otherName (moved whole) ++ " " ++ (moved whole).geng }
+    ]

@@ -1252,7 +1252,11 @@ substitute subst tipe =
             Core.tFun { args = Array.map (substitute subst) f.args, result = substitute subst f.result }
 
         Core.TRecord r ->
-            Core.tRecord { fields = Array.map (\ft -> { field = ft.field, type_ = substitute subst ft.type_ }) r.fields, row = r.row, alias = Nothing }
+            let
+                more =
+                    Core.extended (\v -> Dict.get v subst) { fields = Array.map (\ft -> { field = ft.field, type_ = substitute subst ft.type_ }) r.fields, row = r.row }
+            in
+            Core.tRecord { fields = more.fields, row = more.row, alias = Nothing }
 
         Core.TForall f ->
             let

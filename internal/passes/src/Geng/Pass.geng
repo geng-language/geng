@@ -44,9 +44,17 @@ run names asked program modules =
         linting =
             Set.member "GENG_CORE_LINT" asked
 
+        -- the externs of the host's, once a type is a layout
+        laidOut what =
+            if Array.member "mono" names && (what == "case and tailcall" || Array.findIndex (\n -> n == what) order >= Array.findIndex (\n -> n == "mono") order) then
+                Just (Mono.hosted (language program.target) (Set.member "GENG_EXTERN_BODIES" asked) erased)
+
+            else
+                Nothing
+
         lint what ms =
             if linting then
-                Lint.checked what ms
+                Lint.checked (laidOut what) what ms
 
             else
                 Ok ms

@@ -12387,6 +12387,13 @@ the way to build the first Geng-written compiler from source.
       (`internNode`) could answer the type it has instead of its number, and
       every type would be one copy. Measure what of the 2.8 GB still live in
       puritty's `app` is that before building it.
+- [ ] **A measure of a part matched inside another is not known**
+      (`m4-lemmas.md` §LM55, 2026-12-30): after `when p is Cons c -> when
+      c.tail is Nil ->`, the checker knows `c.tail is Nil` and `total Nil == 0`
+      and not `total c.tail == 0`, so a list rebuilt with `Nil` there is
+      refused, where one rebuilt with `c.tail` is proved. Nothing false is
+      proved by it. Define a measure's atom of what a `when` matches in each
+      arm, as a parameter's is.
 - [ ] **Two shapes the compiler is slow on** (2026-12-29, §SH96): a chain of
       4,000 nested lambdas takes 6.4 s and 1.3 GB, in more than proportion,
       and an unannotated `when` on 2,000 numbers takes 10.7 s to be refused,

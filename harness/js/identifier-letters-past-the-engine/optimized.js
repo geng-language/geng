@@ -1654,7 +1654,7 @@ var $core$$Bitwise$$i$Bits$Int$shiftRightZfBy$ = function(offset, value) {
 	return (value >>> offset) | 0;
 };
 var $core$$Bitwise$$i$Bits$Int$shiftRightZfBy = F2($core$$Bitwise$$i$Bits$Int$shiftRightZfBy$);
-var $app$$Case$foldlHelp$q101$ = function(acc, array, index, len) {
+var $app$$Case$foldlHelp$q112$ = function(acc, array, index, len) {
 	$t0$0:
 	while (true) {
 		var $m0 = index < len;
@@ -1673,7 +1673,7 @@ var $app$$Case$foldlHelp$q101$ = function(acc, array, index, len) {
 		return acc;
 	}
 };
-var $app$$Case$foldlHelp$q101 = F4($app$$Case$foldlHelp$q101$);
+var $app$$Case$foldlHelp$q112 = F4($app$$Case$foldlHelp$q112$);
 var $app$$Case$$u1DF41$rec = { g: 1, h: 'astral' };
 var $core$$Char$$i$Eq$Char$eq$ = function(a, b) {
 	return a === b;
@@ -2012,8 +2012,8 @@ var $app$$Case$results = function () {
 		break fromPattern$9;
 	}
 	return [ { a: 'a top-level value', b: $core$$String$fromInt(3) }, { a: 'a local', b: $core$$String$fromInt(4) }, { a: 'a two-argument function, saturated', b: $core$$String$fromInt(5) }, { a: 'a two-argument function, partly applied', b: $core$$String$fromInt(function () {
-			var $q99 = [ 1, 2, 3 ];
-			return $app$$Case$foldlHelp$q101$(0, $q99, 0, _Arr_len($q99));
+			var $q110 = [ 1, 2, 3 ];
+			return $app$$Case$foldlHelp$q112$(0, $q110, 0, _Arr_len($q110));
 		}()) }, { a: 'a field', b: $core$$String$fromInt($app$$Case$$u1DF41$rec.g) + ' ' + $app$$Case$$u1DF41$rec.h }, { a: 'a field through an accessor', b: $core$$String$join$(',', $core$$Array$map$(function($r) {
 				return $r.h;
 			}, [ $app$$Case$$u1DF41$rec, updated ])) }, { a: 'an updated field', b: $core$$String$fromInt(updated.g) }, { a: 'a record pattern', b: fromPattern }, { a: 'a constructor and its pattern', b: $app$$Case$describe({ $: 0, a: 3 }) + ', ' + $app$$Case$describe($app$$Case$Flat) }, { a: 'inspect of the record', b: $core$$Inspect$record([ { a: 'x꟝', b: $core$$Inspect$$i$Inspect$Int$inspect(updated.g) }, { a: '𝽁', b: $core$$Inspect$$i$Inspect$String$inspect(updated.h) } ]) } ];

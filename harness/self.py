@@ -19,7 +19,8 @@ answers. This one looks at the compiler itself:
   out.
 - **limits**: the peak memory and the CPU time of the compiler on programs of
   one large shape each, and of `report overflow` on itself, held to
-  `harness/self/limits.tsv`. A shape is built at a size and at four times it,
+  `harness/self/limits.tsv`, or to the machine's own `limits-<host>.tsv` where
+  there is one, as CPU time is a machine's. A shape is built at a size and at four times it,
   and the second may take at most eight times the first's CPU time.
 - **ubsan**: the compiler built under UBSan, and **gc**: built with
   `GENG_GC_STRESS`, its nursery collected every so many allocations and its
@@ -38,6 +39,7 @@ import queue
 import random
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import time
@@ -192,7 +194,8 @@ def limits(a: argparse.Namespace) -> bool:
     home = WORK / "home-limits"
     measured([str(APP), "make", "Main"], project(WORK / "limits" / "warm", "module Main exposing (value)\n\n\nvalue =\n    1\n"), home)
     ok, rows, was = True, [], {}
-    path = LISTS / "limits.tsv"
+    own = LISTS / f"limits-{socket.gethostname().lower()}.tsv"
+    path = own if own.exists() else LISTS / "limits.tsv"
     if path.exists():
         was = {n: (float(s), int(m)) for n, s, m in (l.split("\t") for l in path.read_text().splitlines()[1:])}
 

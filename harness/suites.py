@@ -196,7 +196,9 @@ SUITES = [
     # own, so its 19 tests are 18 through String.graphemes, and Geng's 3.
     # 1060 since Dgmk108 (unicode.md U3): Unicode 18.0.0's GB9c, a linker
     # with no consonant before it, and a linker that is not an Extend.
-    Suite("core", "std/core/tests", [Run("Main", {"passed": 1060, "failed": 0})], beam=True, native=True),
+    # 1062 since Dgmk149 (m4-lemmas.md §LM55): the lengths of flatten and
+    # slice, which their refinements promise.
+    Suite("core", "std/core/tests", [Run("Main", {"passed": 1062, "failed": 0})], beam=True, native=True),
     Suite(
         "test",
         "std/test/tests",
@@ -389,7 +391,7 @@ SUITES = [
     # (review-2026-11-21 §8.5), and every primitive's code pinned (core.md
     # C13). The compiler in Haskell held both in its own tests, which no gate
     # ran (m4-self-host.md §SH94).
-    Suite("passes", "internal/passes/tests", [Run("Main", {"passed": 27, "failed": 0})]),
+    Suite("passes", "internal/passes/tests", [Run("Main", {"passed": 38, "failed": 0})]),
     # The BEAM backend's own (review-2026-11-21 E6): `Geng.Beam.Range`, which
     # the corpus reaches only through whole programs.
     Suite("beam-backend", "internal/beam-backend/tests", [Run("Main", {"passed": 15, "failed": 0})], beam=True, native=True),

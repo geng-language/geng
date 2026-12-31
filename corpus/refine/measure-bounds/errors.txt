@@ -101,7 +101,7 @@ and I cannot show it here:
 
 Here, with this value for its result, that is:
 
-    total r + 5 == 0
+    total (pushLast's result at 67:5) + 5 == 0
 
 What I know here:
 
@@ -109,16 +109,19 @@ What I know here:
     Array.length (pushLast's result at 67:5) == Array.length xs + 1
         from the result refinement of `pushLast`
     0 < Array.length xs || total xs == 0    from the measure `total`
-    total r == total xs + 1
-        && (0 < Array.length (pushLast's result at 67:5) || total r == 0)
+    total (pushLast's result at 67:5) == total xs + 1
+        && (0 < Array.length (pushLast's result at 67:5) || total (pushLast's
+            result at 67:5) == 0)
         from the measure `total`'s step
 
 With `Array.length (pushLast's result at 67:5) = 2`, `Array.length xs = 1`,
-`total r = 2147483648` and `total xs = 2147483647`, it is False.
+`total (pushLast's result at 67:5) = 2147483648` and `total xs = 2147483647`, it
+is False.
 
-`total r` is outside `Int`'s range here: in a refinement every number is an
-integer, a measure's answer too, and none wraps as code's `Int` does. A bound
-this needs must be given, as a refinement on an argument gives one.
+`total (pushLast's result at 67:5)` is outside `Int`'s range here: in a
+refinement every number is an integer, a measure's answer too, and none wraps as
+code's `Int` does. A bound this needs must be given, as a refinement on an
+argument gives one.
 
 
 -- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
@@ -132,22 +135,28 @@ and I cannot show it here:
 60|     Array.pushLast x xs
         ^^^^^^^^^^^^^^^^^^^
 
+Here, with this value for its result, that is:
+
+    total (pushLast's result at 60:5) <= 2147483647
+
 What I know here:
 
     Array.length (pushLast's result at 60:5) == Array.length xs + 1
         from the result refinement of `pushLast`
     0 < Array.length xs || total xs == 0    from the measure `total`
-    total xs + x == total r
-        && (0 < Array.length (pushLast's result at 60:5) || total r == 0)
+    total xs + x == total (pushLast's result at 60:5)
+        && (0 < Array.length (pushLast's result at 60:5) || total (pushLast's
+            result at 60:5) == 0)
         from the measure `total`'s step
 
 With `Array.length (pushLast's result at 60:5) = 2`, `Array.length xs = 1`,
-`total r = 2147483648`, `total xs = 2147483648` and `x = 0`, it is False.
+`total (pushLast's result at 60:5) = 2147483648`, `total xs = 2147483648` and `x
+= 0`, it is False.
 
-`total xs` and `total r` are outside `Int`'s range here: in a refinement every
-number is an integer, a measure's answer too, and none wraps as code's `Int`
-does. A bound this needs must be given, as a refinement on an argument gives
-one.
+`total xs` and `total (pushLast's result at 60:5)` are outside `Int`'s range
+here: in a refinement every number is an integer, a measure's answer too, and
+none wraps as code's `Int` does. A bound this needs must be given, as a
+refinement on an argument gives one.
 
 
 -- ARITHMETIC MAY WRAP ------------------------------------------- src/Main.geng

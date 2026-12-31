@@ -3,7 +3,7 @@
 §SH97, Dgmk146).
 
     ./harness/fuzz.py                        # every part, five minutes each, a seed of today's
-    ./harness/fuzz.py -p sound --seconds 60  # one part: damage, edits or sound
+    ./harness/fuzz.py -p sound --seconds 60  # one part: damage, edits, sound, data or layout
     ./harness/fuzz.py -p edits --seed 41     # the seed a failure named
 
 The nightly gate that looks for what nobody wrote a case for. The seed is the
@@ -21,6 +21,14 @@ day's, so each night's programs are new, and it is printed.
   here at the edges of `Int`: an answer its refinement refuses is a proof of
   something false. The oracle gate holds the solver to Z3; this holds what the
   solver is asked.
+
+- **data**: the same over arrays, lists, bytes and records, measures of them,
+  lemmas, and functions that call each other and rely on what each promises
+  (`fuzz_data.py`).
+- **layout**: programs that hand records to code that knows some of their
+  fields (`fuzz_layout.py`), which must print natively and on Java what they print on node.
+  They are built with `GENG_CORE_LINT`, whose `Geng.Pass.Layout` names the
+  place a wrong layout first is.
 
 A failure is written to `.harness-work/fuzz/failures/`, whole. Keep it as a
 corpus case with its fix."""
@@ -42,6 +50,8 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+import fuzz_data  # noqa: E402
+import fuzz_layout  # noqa: E402
 import run  # noqa: E402
 
 REPO = HERE.parent
@@ -50,7 +60,7 @@ APP_NODE = REPO / "compiler" / "app-node"
 NODE = REPO / "compiler" / ".devbox" / "nix" / "profile" / "default" / "bin" / "node"
 WORK = REPO / ".harness-work" / "fuzz"
 FAILURES = WORK / "failures"
-PARTS = ("damage", "edits", "sound")
+PARTS = ("damage", "edits", "sound", "data", "layout")
 MANIFEST = '[application]\ngeng = "0.1.0 <= v"\nruntime = "node"\n'
 
 
@@ -392,6 +402,72 @@ def sound(r: random.Random, tag: str, n: int, worker: int) -> str:
     return "checked"
 
 
+def data(r: random.Random, tag: str, n: int, worker: int) -> str:
+    """A module in rounds: what one proved is kept, for the next's to call."""
+    maker = fuzz_data.Maker(r, number, test, wrap)
+    for turn in range(4):
+        text = maker.module(16)
+        where = fresh(WORK / "data" / f"w{worker}")
+        (where / "src" / "Main.geng").write_text(text)
+        try:
+            done = subprocess.run([str(APP), "make", "Main"], cwd=where, env={**environment("home-data"), **UNCHECKED}, capture_output=True, timeout=300)
+        except subprocess.TimeoutExpired:
+            failure("data", f"{tag}-{n}", "the checker hangs", text)
+            return "failed"
+        said = re.sub(r"[^\n]*\r", "", (done.stdout + done.stderr).decode("utf-8", "replace"))
+        titles = set(re.findall(r"^-- ([A-Z][A-Z ]+[A-Z])", said, re.M))
+        if done.returncode == 1 and titles & {"AMBIGUOUS TYPE", "VALUE WITH A CONTEXT"}:
+            return "skipped"  # an empty array whose elements nothing says
+        starts = sorted((text[: text.index(f"\n{name} :")].count("\n") + 2, name) for name in maker.made)
+        rows = [int(x) for x in re.findall(r"^(\d+)\|", said, re.M)]
+        if done.returncode not in (0, 1) or titles - REFUSALS or (done.returncode == 1) != bool(rows) or any(row < starts[0][0] - 1 for row in rows):
+            failure("data", f"{tag}-{n}", f"exit {done.returncode}, {', '.join(sorted(titles)) or 'no report'}", f"{said[-6000:]}\n\n{text}")
+            return "failed"
+        # a report shows the row it is about, and a name in one may be a callee's
+        refused = {max(((s, name) for s, name in starts if s <= row), default=starts[0])[1] for row in rows}
+        judged = list(maker.judged(refused, 120))
+        counts["proved"] += len(judged)
+        counts["not proved"] += len(maker.new) - len(judged)
+        for name, wrong in judged:
+            if wrong:
+                failure("data", f"{tag}-{n}-{name}", f"proved and false: {name} of {wrong}", f"{maker.made[name]['text']}\n=== it relies on {sorted(maker.made[name]['calls'])}\n\n=== the module\n{text}")
+                return "failed"
+        maker.keep(refused)
+    return "checked"
+
+
+def layout(r: random.Random, tag: str, n: int, worker: int) -> str:
+    """One program on node, natively and on Java."""
+    text = fuzz_layout.Maker(r).program(24)
+    where = fresh(WORK / "layout" / f"w{worker}")
+    (where / "src" / "Main.geng").write_text(text)
+    said = {}
+    for target, command, runtime in (("node", [str(NODE)], 'runtime = "node"'), ("native", [], 'target = "native"\nruntime = "os"'), ("java", [str(run.java_home() / "bin/java"), "-jar"], 'target = "jvm"\nruntime = "jdk"')):
+        (where / "geng.toml").write_text(MANIFEST.replace('runtime = "node"', runtime))
+        out = where / (f"on-{target}" + (".jar" if target == "java" else ""))
+        out.unlink(missing_ok=True)
+        # a home of each worker's own: the two targets' objects are not shared
+        e = {**environment(f"home-layout{worker}"), "GENG_CORE_LINT": "1", "JAVA_HOME": str(run.java_home())}
+        try:
+            made = subprocess.run([str(APP), "make", "Main", f"--output={out.name}"], cwd=where, env=e, capture_output=True, timeout=300)
+            if made.returncode or not out.exists():
+                failure("layout", f"{tag}-{n}", f"does not build for {target}", f"{(made.stdout + made.stderr).decode('utf-8', 'replace')[-6000:]}\n\n{text}")
+                return "failed"
+            ran = subprocess.run([*command, str(out)], cwd=where, env=e, capture_output=True, timeout=60)
+        except subprocess.TimeoutExpired:
+            failure("layout", f"{tag}-{n}", f"hangs on {target}", text)
+            return "failed"
+        said[target] = (ran.returncode, (ran.stdout + ran.stderr).decode("utf-8", "replace"))
+    for other in "native", "java":
+        if not said["node"][0] and said["node"] == said[other]:
+            continue
+        pairs = zip(said["node"][1].split("\n"), said[other][1].split("\n"))
+        first = next((f"node says {a!r} and {other} {b!r}" for a, b in pairs if a != b), f"node ends with {said['node'][0]} and {other} with {said[other][0]}")
+        failure("layout", f"{tag}-{n}", first, text)
+        return "failed"
+    return "same"
+
+
 # The titles a refinement's refusal has.
 REFUSALS = {"CANNOT SHOW A REFINEMENT", "CANNOT DECIDE A REFINEMENT", "ARITHMETIC MAY WRAP", "RECURSION MAY NOT END"}
 UNCHECKED: dict[str, str] = {}
@@ -407,7 +483,7 @@ def main() -> int:
     ap.add_argument("--seconds", type=float, default=300, help="how long each part looks (default 300)")
     ap.add_argument("--seed", type=int, default=int(datetime.date.today().strftime("%Y%m%d")))
     ap.add_argument("-j", "--jobs", type=int, default=4)
-    ap.add_argument("--unchecked", action="store_true", help="build `sound` with the checker off, to see that it finds what is false")
+    ap.add_argument("--unchecked", action="store_true", help="build `sound` and `data` with the checker off, to see that it finds what is false")
     a = ap.parse_args()
     if a.unchecked:
         UNCHECKED["GENG_UNCHECKED_REFINEMENTS"] = "1"
@@ -416,6 +492,7 @@ def main() -> int:
     print(f"fuzz: seed {a.seed}, {a.seconds:.0f} s a part", flush=True)
     for part in a.part or PARTS:
         make, end = globals()[part], time.time() + a.seconds
+        counts.clear()
         for old in WORK.glob(f"home-{part}*"):
             shutil.rmtree(old, ignore_errors=True)
 
@@ -429,7 +506,7 @@ def main() -> int:
 
         with concurrent.futures.ThreadPoolExecutor(a.jobs) as ex:
             total = sum(ex.map(work, range(a.jobs)), collections.Counter())
-        more = f"; {counts['proved']} functions proved, {counts['not proved']} not" if part == "sound" else ""
+        more = f"; {counts['proved']} functions proved, {counts['not proved']} not" if part in ("sound", "data") else ""
         print(f"{part}: {sum(total.values())} programs: {', '.join(f'{v} {k}' for k, v in sorted(total.items()))}{more}", flush=True)
         failed += total["failed"]
     print(f"fuzz: seed {a.seed}, {'no failures' if not failed else f'{failed} failures'}")

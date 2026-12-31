@@ -44,6 +44,7 @@ module Geng.Core exposing
     , Transparency(..)
     , Type(..)
     , TypeMeta
+    , extended
     , tCon
     , tForall
     , tFun
@@ -98,7 +99,7 @@ the content it is given, which is what makes a round trip through this model a
 test of D92–D94 rather than of a memcpy.
 
 @docs Module, Meant, ProofBudget, Available, ModuleName, QualName, FileEntry, Span
-@docs Type, FieldType, Constraint
+@docs Type, FieldType, Constraint, extended
 @docs DataDecl, Ctor, Transparency, Alias, ClassDecl, MethodSig, Openness
 @docs InstanceDecl, MethodImpl, Origin, Main
 @docs Extern, ExternImpl, ExternLanguage
@@ -354,6 +355,30 @@ tRecord r =
             , named = r.alias /= Nothing || Array.any typeNamed types
             }
         }
+
+
+{-| A record's fields and row when variables become types: a row that is one of
+them is renamed, or is the fields and the row of the record it stands for. The
+fields given are substituted already. A row left as it was would name a variable
+that nothing binds, and `Mono` lay the record out by the fields it can see
+(`m4-self-host.md` §SH101). On a name in both, the row's own is kept, as the
+solver has it. -}
+extended : (String -> Maybe Type) -> { fields : Array FieldType, row : Maybe String } -> { fields : Array FieldType, row : Maybe String }
+extended typeOf r =
+    when Maybe.andThen typeOf r.row is
+        Just (TRecord more) ->
+            { fields =
+                Array.keepIf (\f -> not (Array.any (\m -> m.field == f.field) more.fields)) r.fields
+                    ++ more.fields
+                    |> Array.sortBy .field
+            , row = more.row
+            }
+
+        Just (TVar v) ->
+            { fields = r.fields, row = Just v.name }
+
+        _ ->
+            r
 
 
 tForall : { vars : Array String, constraints : Array Constraint, body : Type } -> Type

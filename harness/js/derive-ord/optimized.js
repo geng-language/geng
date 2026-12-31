@@ -2260,7 +2260,7 @@ var $core$$Dict$countHelp = F2($core$$Dict$countHelp$);
 var $core$$Dict$count = function(dict) {
 	return $core$$Dict$countHelp$(0, dict);
 };
-var $core$$Dict$foldl$q148$ = function(acc, dict) {
+var $core$$Dict$foldl$q159$ = function(acc, dict) {
 	$t0$0:
 	while (true) {
 		if (dict.$ === 1) {
@@ -2270,17 +2270,17 @@ var $core$$Dict$foldl$q148$ = function(acc, dict) {
 		var key = dict.d;
 		var left = dict.e;
 		var right = dict.g;
-		var $q152 = key;
-		var $q154 = $core$$Dict$foldl$q148$(acc, left);
-		var $q158 = _ArrayPrim_trPush($q154, $q152);
-		var $temp$acc = $q158,
+		var $q163 = key;
+		var $q165 = $core$$Dict$foldl$q159$(acc, left);
+		var $q169 = _ArrayPrim_trPush($q165, $q163);
+		var $temp$acc = $q169,
 		$temp$dict = right;
 		acc = $temp$acc;
 		dict = $temp$dict;
 		continue $t0$0;
 	}
 };
-var $core$$Dict$foldl$q148 = F2($core$$Dict$foldl$q148$);
+var $core$$Dict$foldl$q159 = F2($core$$Dict$foldl$q159$);
 var $core$$Dict$get$sa567cb22$ = function(targetKey, dict) {
 	$t0$0:
 	while (true) {
@@ -2337,7 +2337,7 @@ var $core$$Dict$getMin = function(dict) {
 	}
 };
 var $core$$Dict$keys = function(dict) {
-	return _ArrayPrim_trToArray($core$$Dict$foldl$q148$($core$$Array$Builder$empty(0), dict));
+	return _ArrayPrim_trToArray($core$$Dict$foldl$q159$($core$$Array$Builder$empty(0), dict));
 };
 var $core$$Dict$node$ = function(color, key, value, left, right) {
 	return function (record) {
@@ -2852,9 +2852,9 @@ var $core$$Dict$set$s80b8ad7d$ = function(setKey, setValue, dict) {
 };
 var $core$$Dict$set$s80b8ad7d = F3($core$$Dict$set$s80b8ad7d$);
 var $app$$Case$shapes = function () {
-	var $q98 = $core$$Dict$set$s80b8ad7d$({ $: 2, f: 'a', h: 1 }, 'named', $core$$Dict$RBEmpty_gren_builtin);
-	var $q97 = $core$$Dict$set$s80b8ad7d$({ $: 1, a: 1, b: 2 }, 'line', $q98);
-	return $core$$Dict$set$s80b8ad7d$($app$$Case$Dot, 'dot', $q97);
+	var $q109 = $core$$Dict$set$s80b8ad7d$({ $: 2, f: 'a', h: 1 }, 'named', $core$$Dict$RBEmpty_gren_builtin);
+	var $q108 = $core$$Dict$set$s80b8ad7d$({ $: 1, a: 1, b: 2 }, 'line', $q109);
+	return $core$$Dict$set$s80b8ad7d$($app$$Case$Dot, 'dot', $q108);
 }();
 var $core$$Maybe$$i$Ord$Maybe$compare$s72e0d833$ = function($0, $1) {
 	if (!$0.$) {

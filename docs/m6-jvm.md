@@ -1565,3 +1565,27 @@ runs what it did before, and no row asks which system it is on.
 
 The first, and TCP's `open`, have run on Android. Children, listening and the Unix
 sockets' failure have not.
+
+## JV33 · `main`'s layout fixes, and random programs on Java
+
+`main` is merged on 2026-12-30, with its fixes for records that extend a variable and for
+generic functions a loop captures (`m4-self-host.md` §SH101, §SH103). The first is
+what made Java stop with a `ClassCastException`. This backend puts no types for variables
+itself, so it needed no change.
+
+`fuzz.py`'s part `layout` (§SH102) now builds each program for Java as well, and all three
+must print the same. In the merge's gate 99 programs did.
+
+## JV34 · A watched directory's last changes were lost on Java
+
+`Os.Directory.watch` on Java could miss the last changes before `Gone`. The merge's gates
+found it, at load: `corpus/accept/os-directory-watch-gone` had `Removed d, Gone` for
+`Removed a, Removed d, Gone`, in both of its runs, and passes 6 times of 6 on a quiet machine.
+
+A key's events are read, and then the key is `reset`, which answers false once the directory is
+gone. What came between the two was still the key's, and nobody read it. It is read once
+more now, and so is what waits when the path is found to be another directory or none.
+
+**Held**: with a pause of 60 ms before each entry is removed and of 300 ms before the
+`reset`, put in for the test and taken out after, the case fails every time without the
+fix and passes with it. The gate has no such pause, so it holds this only by chance.

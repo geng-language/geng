@@ -29,24 +29,46 @@ from the cause.
 
 Types are compared no further than that. The passes keep types that differ in
 a type variable's name and agree in every other way, so a variable is taken to
-be anything, and records and quantified types are not compared.
+be anything, and records and quantified types are not compared: once `Mono` has
+run, `Geng.Pass.Layout` compares them.
 -}
 
 import Dict exposing (Dict)
 import Geng.Core as Core exposing (Binder, Expr, Pattern, Type)
 import Geng.Core.Pretty as Pretty
 import Geng.Core.Prim as Prim
+import Geng.Pass.Layout as Layout
 import Geng.Pass.Specialize as Specialize
 import Geng.Pass.Walk as Walk
 import Geng.Pass.Writes as Writes
 import Set exposing (Set)
 
 
+shadows : String
+shadows =
+    " shadows a binder in scope"
+
+
 {-| The Core a pass made, unchanged, or why the build stops: the pass and the
-first violations. -}
-checked : String -> Array Core.Module -> Result String (Array Core.Module)
-checked pass modules =
-    when check modules is
+first violations. LAIDOUT is `Mono.hosted` once `Mono` has run, and what each
+value's type lays out is checked too (`Geng.Pass.Layout`). -}
+checked : Maybe (Set String) -> String -> Array Core.Module -> Result String (Array Core.Module)
+checked laidOut pass modules =
+    let
+        -- `Float` lets a name moved out shadow one that is read no more (§JS2),
+        -- and the passes after it look for that
+        floated =
+            Array.member pass [ "float", "floatin", "mutual", "case and tailcall", "inplace", "drop", "appends" ]
+
+        layouts =
+            when laidOut is
+                Just hosted ->
+                    Layout.check hosted modules
+
+                Nothing ->
+                    []
+    in
+    when Array.keepIf (\p -> not (floated && String.endsWith shadows p)) (check modules) ++ layouts is
         [] ->
             Ok modules
 
@@ -285,7 +307,7 @@ expr program scope e =
                 shadow =
                     names
                         |> Array.keepIf (\n -> Set.member n scope.locals || Set.member n scope.joins)
-                        |> Array.map (\n -> n ++ " shadows a binder in scope")
+                        |> Array.map (\n -> n ++ shadows)
 
                 inner =
                     { scope | joins = Array.foldl Set.set scope.joins names }
@@ -343,7 +365,7 @@ bindAll scope bs =
         shadow =
             names
                 |> Array.keepIf (\n -> Basics.not (generated n) && (Set.member n scope.locals || Set.member n scope.joins))
-                |> Array.map (\n -> n ++ " shadows a binder in scope")
+                |> Array.map (\n -> n ++ shadows)
     in
     { problems = shadow ++ Array.map (\n -> n ++ " is bound twice in one place") (twice (Array.sort names))
     , scope = { scope | locals = Array.foldl Set.set scope.locals names }

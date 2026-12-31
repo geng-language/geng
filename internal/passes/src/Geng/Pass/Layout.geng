@@ -1,0 +1,504 @@
+module Geng.Pass.Layout exposing (check)
+
+{-| Layouts, checked after `Geng.Pass.Mono` and each pass that follows it when
+`GENG_CORE_LINT` is set (`docs/m4-self-host.md` §SH102).
+
+From `Mono` on, a type is a layout: a native program reads a record's field at
+the offset its type gives, and a call passes a value in the register its type
+asks for. node and the BEAM find a field by its name and take a value as it
+is, so a type that is wrong there is a right answer, and natively a wrong one.
+A value's type must therefore have the layout of the type of the place it goes
+to: a call's argument and its parameter, a definition and its uses, a branch
+and the `when` it is in, a constructor's argument and its field, a pattern and
+what it matches, and a field read from the record that has it.
+
+A type variable left is a pointer. `{}` inside a type is `Mono`'s for what nothing determines, the element of an
+`[]`, and goes to a place of anything (`fits`).
+
+@docs check
+
+-}
+
+import Dict exposing (Dict)
+import Geng.Core as Core exposing (Bind, Binder, Expr, Pattern, Type)
+import Geng.Core.Pretty as Pretty
+import Geng.Pass.FoldSpec as FoldSpec
+import Geng.Pass.Mono as Mono
+import Geng.Pass.Walk as Walk
+import Set exposing (Set)
+
+
+type alias Program =
+    { globals : Dict String Type
+    , ctors : Dict String { data : Core.DataDecl, fields : Array Type }
+    , enums : Set String
+    , rows : Dict String (Array Bool)
+    }
+
+
+type alias Scope =
+    { locals : Dict String Type
+    , joins : Dict String (Array Type)
+    }
+
+
+{-| Each place whose value has another layout, one line naming the definition.
+HOSTED is `Mono.hosted`, whose bodies are not read. -}
+check : Set String -> Array Core.Module -> Array String
+check hosted modules =
+    let
+        decls =
+            Array.mapAndFlatten .dataDecls modules
+
+        named m name =
+            Walk.qualKey { home = m.name, name = name }
+
+        -- an extern is code of the host's, which has no copies: one whose type
+        -- has variables takes and gives what they are at each use
+        externed key t acc =
+            if Core.typeClosed t then
+                Dict.set key t acc
+
+            else
+                Dict.remove key acc
+
+        program =
+            { globals =
+                Array.foldl
+                    (\m acc ->
+                        Array.foldl (\b inner -> Dict.set (named m b.binder.name) b.binder.type_ inner) acc m.defs
+                            |> (\with -> Array.foldl (\x inner -> externed (named m x.binder.name) x.binder.type_ inner) with m.externs)
+                    )
+                    Dict.empty
+                    modules
+            , ctors = Array.foldl (\d acc -> Array.foldl (\c inner -> Dict.set (Walk.qualKey c.name) { data = d, fields = c.fields } inner) acc d.ctors) Dict.empty decls
+            , enums = Mono.enumsOf decls
+            , rows = Mono.rowParams decls
+            }
+
+        bodies =
+            Array.foldl (\m acc -> Array.foldl (\b inner -> Dict.set (named m b.binder.name) b inner) acc m.defs) Dict.empty modules
+                |> Dict.keepIf (\key _ -> not (Set.member key hosted))
+
+        live =
+            Dict.foldl
+                (\key b acc ->
+                    if Core.typeClosed b.binder.type_ then
+                        reached bodies [ key ] acc
+
+                    else
+                        acc
+                )
+                Set.empty
+                bodies
+    in
+    Array.mapAndFlatten
+        (\m ->
+            Array.mapAndFlatten
+                (\b -> bind program { locals = Dict.empty, joins = Dict.empty } b |> Array.map (\p -> m.name.module_ ++ "." ++ b.binder.name ++ ": " ++ p))
+                (Array.keepIf (\b -> Set.member (named m b.binder.name) live) m.defs)
+        )
+        modules
+
+
+{-| The definitions these reach, with those reached before. A definition with
+a type variable stays after `Mono`: called, it is the copy whose variables are
+all pointers, and is checked as that; and otherwise nothing calls it, and its
+body is as it was. -}
+reached : Dict String Bind -> Array String -> Set String -> Set String
+reached bodies todo seen =
+    when Array.popLast todo is
+        Nothing ->
+            seen
+
+        Just { last = key, initial } ->
+            when Dict.get key bodies is
+                Just b ->
+                    if Set.member key seen then
+                        reached bodies initial seen
+
+                    else
+                        reached bodies (initial ++ globalsOf b.value) (Set.set key seen)
+
+                Nothing ->
+                    reached bodies initial seen
+
+
+globalsOf : Expr -> Array String
+globalsOf e =
+    when e.node is
+        Core.EGlobal q ->
+            [ Walk.qualKey q ]
+
+        _ ->
+            Array.mapAndFlatten globalsOf (Walk.children e)
+
+
+bind : Program -> Scope -> Bind -> Array String
+bind program scope b =
+    flows program "a definition's value" b.value.type_ b.binder.type_ ++ expr program scope b.value
+
+
+expr : Program -> Scope -> Expr -> Array String
+expr program scope e =
+    let
+        go =
+            expr program scope
+
+        to =
+            flows program
+
+        within binders =
+            { scope | locals = Array.foldl (\b acc -> Dict.set b.name b.type_ acc) scope.locals binders }
+    in
+    when e.node is
+        Core.EVar n ->
+            when Dict.get n scope.locals is
+                Just t ->
+                    to ("the variable " ++ n) t e.type_
+
+                Nothing ->
+                    []
+
+        Core.EGlobal q ->
+            when Dict.get (Walk.qualKey q) program.globals is
+                Just t ->
+                    to ("the global " ++ q.name) t e.type_
+
+                Nothing ->
+                    []
+
+        Core.ELam l ->
+            let
+                f =
+                    signature e.type_
+            in
+            (if Array.length f.args == Array.length l.binders then
+                Array.map2 (\t b -> to ("the parameter " ++ b.name) t b.type_) f.args l.binders
+                    |> Array.flatten
+                    |> (\ps -> ps ++ to "a function's result" l.body.type_ f.result)
+
+             else
+                []
+            )
+                ++ expr program (within l.binders) l.body
+
+        Core.EApp a ->
+            let
+                f =
+                    signature a.fn.type_
+            in
+            go a.fn
+                ++ Array.mapAndFlatten go a.args
+                ++ Array.flatten (Array.map2 (\arg t -> to "an argument" arg.type_ t) a.args f.args)
+                ++ (if Array.length f.args == Array.length a.args then
+                        to "a call's result" f.result e.type_
+
+                    else
+                        []
+                   )
+
+        Core.ELet l ->
+            let
+                walked =
+                    Array.foldl
+                        (\b acc ->
+                            { problems = acc.problems ++ bind program acc.scope b
+                            , scope = { locals = Dict.set b.binder.name b.binder.type_ acc.scope.locals, joins = acc.scope.joins }
+                            }
+                        )
+                        { problems = [], scope = scope }
+                        l.binds
+            in
+            walked.problems ++ to "a let's body" l.body.type_ e.type_ ++ expr program walked.scope l.body
+
+        Core.ELetRec l ->
+            let
+                inner =
+                    within (Array.map .binder l.binds)
+            in
+            Array.mapAndFlatten (bind program inner) l.binds ++ to "a let's body" l.body.type_ e.type_ ++ expr program inner l.body
+
+        Core.ECase c ->
+            go c.scrutinee
+                ++ Array.mapAndFlatten
+                    (\alt ->
+                        pattern program c.scrutinee.type_ alt.pattern
+                            ++ to "a branch" alt.body.type_ e.type_
+                            ++ expr program (within (Walk.patternBinders alt.pattern)) alt.body
+                    )
+                    c.alts
+                ++ (when c.fallback is
+                        Just f ->
+                            go f
+
+                        Nothing ->
+                            []
+                   )
+
+        Core.ECtor c ->
+            Array.mapAndFlatten go c.args
+                ++ Array.flatten (Array.map2 (\arg t -> to ("an argument of " ++ c.name.name) arg.type_ t) c.args (fieldsAt program c.name e.type_))
+
+        Core.ERecord r ->
+            Array.mapAndFlatten (\f -> go f.value ++ into program e.type_ f.field f.value.type_) r.fields
+                ++ (if Array.map .field r.fields == Array.map .field (recordFields e.type_) then
+                        []
+
+                    else
+                        [ "a record of the fields " ++ String.join ", " (Array.map .field r.fields) ++ " is " ++ shown e.type_ ]
+                   )
+
+        Core.EUpdate u ->
+            go u.base ++ to "an updated record" u.base.type_ e.type_ ++ Array.mapAndFlatten (\f -> go f.value ++ into program u.base.type_ f.field f.value.type_) u.fields
+
+        Core.EAccess a ->
+            go a.base
+                ++ (when Array.findFirst (\f -> f.field == a.field) (recordFields a.base.type_) is
+                        Just found ->
+                            to ("the field " ++ a.field) found.value.type_ e.type_
+
+                        Nothing ->
+                            [ "the field " ++ a.field ++ " is read from " ++ shown a.base.type_ ]
+                   )
+
+        Core.EArray a ->
+            Array.mapAndFlatten
+                (\item ->
+                    go item
+                        ++ (when bare e.type_ is
+                                Core.TCon { args = [ element ] } ->
+                                    to "an element" item.type_ element
+
+                                _ ->
+                                    []
+                           )
+                )
+                a.items
+
+        Core.EJoin j ->
+            let
+                params v =
+                    when v.node is
+                        Core.ELam l ->
+                            Array.map .type_ l.binders
+
+                        _ ->
+                            []
+
+                inner =
+                    { scope | joins = Array.foldl (\b acc -> Dict.set b.binder.name (params b.value) acc) scope.joins j.binds }
+
+                value b =
+                    when b.value.node is
+                        Core.ELam l ->
+                            to "a join's result" l.body.type_ e.type_
+                                ++ expr program { inner | locals = Array.foldl (\x acc -> Dict.set x.name x.type_ acc) inner.locals l.binders } l.body
+
+                        _ ->
+                            to "a join's result" b.value.type_ e.type_ ++ expr program inner b.value
+            in
+            Array.mapAndFlatten value j.binds ++ to "a join's body" j.body.type_ e.type_ ++ expr program inner j.body
+
+        Core.EJump j ->
+            Array.mapAndFlatten go j.args
+                ++ Array.flatten (Array.map2 (\arg t -> to ("an argument of the join " ++ j.join) arg.type_ t) j.args (Maybe.withDefault [] (Dict.get j.join scope.joins)))
+
+        _ ->
+            Array.mapAndFlatten go (Walk.children e)
+
+
+{-| A record's new field, and the field it becomes. -}
+into : Program -> Type -> String -> Type -> Array String
+into program record field value =
+    when Array.findFirst (\f -> f.field == field) (recordFields record) is
+        Just found ->
+            flows program ("the field " ++ field) value found.value.type_
+
+        Nothing ->
+            [ "the field " ++ field ++ " is written to " ++ shown record ]
+
+
+pattern : Program -> Type -> Pattern -> Array String
+pattern program t p =
+    when p is
+        Core.PVar b ->
+            flows program ("the matched " ++ b.name) t b.type_
+
+        Core.PAs a ->
+            flows program ("the matched " ++ a.binder.name) t a.binder.type_ ++ pattern program t a.pattern
+
+        Core.PCtor c ->
+            Array.map2 (\one field -> pattern program field one) c.args (fieldsAt program c.name t) |> Array.flatten
+
+        Core.PRecord r ->
+            Array.mapAndFlatten
+                (\f ->
+                    when Array.findFirst (\g -> g.field == f.field) (recordFields t) is
+                        Just found ->
+                            pattern program found.value.type_ f.pattern
+
+                        Nothing ->
+                            [ "the field " ++ f.field ++ " is matched in " ++ shown t ]
+                )
+                r.fields
+
+        Core.PArray a ->
+            when bare t is
+                Core.TCon { args = [ element ] } ->
+                    Array.mapAndFlatten (pattern program element) a.items
+
+                _ ->
+                    []
+
+        _ ->
+            []
+
+
+{-| A constructor's fields at the type its value has, or none where that type
+is not its datatype's. -}
+fieldsAt : Program -> Core.QualName -> Type -> Array Type
+fieldsAt program name t =
+    when { ctor = Dict.get (Walk.qualKey name) program.ctors, type_ = bare t } is
+        { ctor = Just c, type_ = Core.TCon at } ->
+            let
+                sub =
+                    Array.map2 (\p a -> { p = p, a = a }) c.data.params at.args |> Array.foldl (\pair d -> Dict.set pair.p pair.a d) Dict.empty
+            in
+            if Walk.qualKey at.name == Walk.qualKey c.data.name then
+                Array.map (FoldSpec.rowSubst sub) c.fields
+
+            else
+                []
+
+        _ ->
+            []
+
+
+{-| What goes FROM one type TO a place of another, when the layouts differ. -}
+flows : Program -> String -> Type -> Type -> Array String
+flows program what from to =
+    if fits program False from to then
+        []
+
+    else
+        [ what ++ " is " ++ shown from ++ " where " ++ shown to ++ " goes" ]
+
+
+{-| Whether a value of one type may go where another is asked for. INNER says
+these are parts of the two: there `{}` may be what nothing determines, which is
+in no value there is, as an `[]` has no element. So it goes to any place, and
+only a value of it, or of a copy made for any pointer, comes to a place of it. -}
+fits : Program -> Bool -> Type -> Type -> Bool
+fits program inner from to =
+    if Core.typeId from == Core.typeId to then
+        True
+
+    else if inner && (isUnit from || (isUnit to && isAny from)) then
+        True
+
+    else
+        when { a = bare from, b = bare to } is
+            { a = Core.TRecord x, b = Core.TRecord y } ->
+                Array.length x.fields == Array.length y.fields
+                    && Array.all (\both -> both) (Array.map2 (\f g -> f.field == g.field && fits program True f.type_ g.type_) x.fields y.fields)
+
+            { a = Core.TCon x, b = Core.TCon y } ->
+                if Walk.qualKey x.name == Walk.qualKey y.name then
+                    Array.all (\both -> both) (Array.map2 (fits program True) x.args y.args)
+                        && Array.all (\both -> both) (Array.map2 (\isRow arg -> not isRow || isRecord arg) (rowsOf program x.name) x.args)
+                        && Array.all (\both -> both) (Array.map2 (\isRow arg -> not isRow || isRecord arg) (rowsOf program x.name) y.args)
+
+                else
+                    sameShape program from to
+
+            { a = Core.TFun x, b = Core.TFun y } ->
+                -- C3 gives a function the parameters its type has, and a call
+                -- short of them is handed on
+                Array.length x.args /= Array.length y.args
+                    || (Array.all (\both -> both) (Array.map2 (fits program True) y.args x.args) && fits program True x.result y.result)
+
+            _ ->
+                sameShape program from to
+
+
+{-| What a copy made for pointers calls one: a variable, or the shape. -}
+isAny : Type -> Bool
+isAny t =
+    when bare t is
+        Core.TVar _ ->
+            True
+
+        Core.TCon c ->
+            c.name.name == "$P"
+
+        _ ->
+            False
+
+
+{-| Which of a datatype's parameters are the rest of a record. What such a one
+stands for says where each field is, so it is a record written out, and no
+pointer like another. -}
+rowsOf : Program -> Core.QualName -> Array Bool
+rowsOf program name =
+    Maybe.withDefault [] (Dict.get (Walk.qualKey name) program.rows)
+
+
+isRecord : Type -> Bool
+isRecord t =
+    when bare t is
+        Core.TRecord _ ->
+            True
+
+        _ ->
+            False
+
+
+sameShape : Program -> Type -> Type -> Bool
+sameShape program a b =
+    Mono.shapeOf program.enums (bare a) == Mono.shapeOf program.enums (bare b)
+
+
+isUnit : Type -> Bool
+isUnit t =
+    when t is
+        Core.TRecord r ->
+            Array.isEmpty r.fields
+
+        _ ->
+            False
+
+
+bare : Type -> Type
+bare t =
+    when t is
+        Core.TForall f ->
+            bare f.body
+
+        _ ->
+            t
+
+
+signature : Type -> { args : Array Type, result : Type }
+signature t =
+    when bare t is
+        Core.TFun f ->
+            { args = f.args, result = f.result }
+
+        other ->
+            { args = [], result = other }
+
+
+recordFields : Type -> Array Core.FieldType
+recordFields t =
+    when bare t is
+        Core.TRecord r ->
+            r.fields
+
+        _ ->
+            []
+
+
+shown : Type -> String
+shown =
+    Pretty.type_ Pretty.defaultOptions

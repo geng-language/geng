@@ -1028,7 +1028,7 @@ site1 env ctx st fn g positions info orig args e =
                             args
 
                     capArgs =
-                        Array.map (\cap -> { node = Core.EVar cap.name, type_ = cap.type_, span = e.span }) c.caps
+                        Array.map (\cap -> { node = Core.EVar cap.var, type_ = cap.type_, span = e.span }) c.caps
 
                     copyT =
                         when fn.type_ is
@@ -1179,18 +1179,10 @@ rowSubst sub tipe =
 
             Core.TRecord r ->
                 let
-                    fields =
-                        Array.map (\f -> { field = f.field, type_ = rowSubst sub f.type_ }) r.fields
+                    more =
+                        Core.extended (\v -> Dict.get v sub) { fields = Array.map (\f -> { field = f.field, type_ = rowSubst sub f.type_ }) r.fields, row = r.row }
                 in
-                when r.row |> Maybe.andThen (\row -> Dict.get row sub) is
-                    Just (Core.TRecord more) ->
-                        Core.tRecord { fields = Array.sortBy .field (fields ++ more.fields), row = more.row, alias = Nothing }
-
-                    Just (Core.TVar { name = v }) ->
-                        Core.tRecord { fields = fields, row = Just v, alias = Nothing }
-
-                    _ ->
-                        Core.tRecord { fields = fields, row = r.row, alias = Nothing }
+                Core.tRecord { fields = more.fields, row = more.row, alias = Nothing }
 
             Core.TForall f ->
                 let
@@ -1349,8 +1341,10 @@ substVars sub e =
 -- THE COPY
 
 
+{-| What a copy is handed of its caller: VAR, at one type. NAME is what the
+functions call it once `apart` has told its types apart. -}
 type alias Cap =
-    { name : String, type_ : Type }
+    { name : String, var : String, type_ : Type }
 
 
 type alias Known =
@@ -1358,8 +1352,14 @@ type alias Known =
 
 
 specialise : Env -> Ctx -> St -> QualName -> Info -> Array Known -> Core.Span -> { st : St, copy : Maybe { name : QualName, caps : Array Cap, fresh : Bool } }
-specialise env ctx st g info known sp =
+specialise env ctx st g info given sp =
     let
+        told =
+            apart given
+
+        known =
+            told.known
+
         capNames =
             Set.toArray (Array.foldl (\k acc -> Set.union (Walk.freeIn k.expr) acc) Set.empty known)
 
@@ -1367,7 +1367,7 @@ specialise env ctx st g info known sp =
             Array.foldl (\k acc -> Dict.union acc (varTypes k.expr)) Dict.empty known
 
         caps =
-            Array.map (\n -> { name = n, type_ = Maybe.withDefault (Core.tVar "") (Dict.get n capTypes) }) capNames
+            Array.map (\n -> { name = n, var = Maybe.withDefault n (Dict.get n told.vars), type_ = Maybe.withDefault (Core.tVar "") (Dict.get n capTypes) }) capNames
 
         knownAt j =
             Array.any (\k -> k.index == j) known
@@ -1504,6 +1504,87 @@ specialise env ctx st g info known sp =
                 { st = { st | fresh = body3.st.fresh, copies = body3.st.copies, made = Array.pushLast { name = q, value = copied, size = size body3.expr } body3.st.made, log = body3.st.log }
                 , copy = Just { name = q, caps = caps, fresh = True }
                 }
+
+
+{-| The functions with each name they capture at several types called by a name
+for each. A generic function of the caller's own, `choose` in
+
+    Array.foldl (\_ acc -> { i = choose acc.i 1, f = choose acc.f 0.5 }) start items
+
+is one name in the caller, and a parameter has one type: natively a function
+of an `Int` and one of a `Float` are called differently, so the copy takes one
+of each (`m4-self-host.md` §SH103). VARS says what the new names are. -}
+apart : Array Known -> { known : Array Known, vars : Dict String String }
+apart known =
+    let
+        free =
+            Array.foldl (\k acc -> Set.union (Walk.freeIn k.expr) acc) Set.empty known
+
+        several =
+            Array.foldl (\k acc -> typesOf free k.expr acc) Dict.empty known
+                |> Dict.keepIf (\_ types -> Array.length types > 1)
+    in
+    if Dict.isEmpty several then
+        { known = known, vars = Dict.empty }
+
+    else
+        { known = Array.map (\k -> { k | expr = named several k.expr }) known
+        , vars = Dict.foldl (\n types acc -> Array.indexedFoldl (\i _ inner -> Dict.set (nameAt n i) n inner) acc types) Dict.empty several
+        }
+
+
+nameAt : String -> Int -> String
+nameAt n i =
+    if i == 0 then
+        n
+
+    else
+        n ++ "$v" ++ String.fromInt i
+
+
+{-| The types each free name is used at, by `typeKey`, as they are met. -}
+typesOf : Set String -> Expr -> Dict String (Array String) -> Dict String (Array String)
+typesOf free e acc =
+    when e.node is
+        Core.EVar n ->
+            if Set.member n free then
+                let
+                    key =
+                        Specialize.typeKey e.type_
+
+                    met =
+                        Maybe.withDefault [] (Dict.get n acc)
+                in
+                if Array.member key met then
+                    acc
+
+                else
+                    Dict.set n (Array.pushLast key met) acc
+
+            else
+                acc
+
+        _ ->
+            Array.foldl (typesOf free) acc (Walk.children e)
+
+
+named : Dict String (Array String) -> Expr -> Expr
+named several e =
+    when e.node is
+        Core.EVar n ->
+            when Dict.get n several is
+                Just types ->
+                    let
+                        key =
+                            Specialize.typeKey e.type_
+                    in
+                    { e | node = Core.EVar (nameAt n (Maybe.withDefault 0 (Maybe.map .index (Array.findFirst (\t -> t == key) types)))) }
+
+                Nothing ->
+                    e
+
+        _ ->
+            Walk.mapChildren (named several) e
 
 
 resultOf : Type -> Type

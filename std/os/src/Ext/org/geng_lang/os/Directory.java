@@ -159,21 +159,29 @@ public final class Directory {
       System.arraycopy(name, 0, all, 1, name.length);
       post.send(() -> { if (!into.emit(build.call((Object) all)) || kind == GONE) stop(); });
     }
+    void tell(WatchKey key) {
+      for (WatchEvent<?> e : key.pollEvents()) {
+        if (e.kind() == StandardWatchEventKinds.OVERFLOW) { say(LOST, new byte[0]); continue; }
+        int kind = e.kind() == StandardWatchEventKinds.ENTRY_CREATE ? ADDED : e.kind() == StandardWatchEventKinds.ENTRY_DELETE ? REMOVED : CHANGED;
+        say(kind, Row.bytes((Path) e.context()));
+      }
+    }
     /** Java says a directory was removed and not that it was moved away, so each second its path is asked what is there. */
     void watch(Path path, Object key) {
       try {
         for (;;) {
           WatchKey got = service.poll(1, TimeUnit.SECONDS);
           if (got != null) {
-            for (WatchEvent<?> e : got.pollEvents()) {
-              if (e.kind() == StandardWatchEventKinds.OVERFLOW) { say(LOST, new byte[0]); continue; }
-              int kind = e.kind() == StandardWatchEventKinds.ENTRY_CREATE ? ADDED : e.kind() == StandardWatchEventKinds.ENTRY_DELETE ? REMOVED : CHANGED;
-              say(kind, Row.bytes((Path) e.context()));
-            }
-            if (!got.reset()) break;
+            tell(got);
+            // What came between the two is still the key's, and the directory's own end is no event.
+            if (!got.reset()) { tell(got); break; }
           } else {
             BasicFileAttributes is = Row.at(path);
-            if (is == null || !Objects.equals(is.fileKey(), key)) break;
+            if (is == null || !Objects.equals(is.fileKey(), key)) {
+              WatchKey last = service.poll();
+              if (last != null) tell(last);
+              break;
+            }
           }
         }
         say(GONE, new byte[0]);

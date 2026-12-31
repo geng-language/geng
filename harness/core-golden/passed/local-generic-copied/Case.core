@@ -14,12 +14,12 @@ module Case
   twice
   results
 
-foldlHelp$q101 : ((a -> { count : Basics.Int, items : Array.Transient.Transient a }), { count : Basics.Int, items : Array.Transient.Transient a }, Array.Array a, Basics.Int, Basics.Int -> { count : Basics.Int, items : Array.Transient.Transient a })
-foldlHelp$q101 =
-  \$q102, acc, array, index, len ->
+foldlHelp$q112 : ((a -> { count : Basics.Int, items : Array.Transient.Transient a }), { count : Basics.Int, items : Array.Transient.Transient a }, Array.Array a, Basics.Int, Basics.Int -> { count : Basics.Int, items : Array.Transient.Transient a })
+foldlHelp$q112 =
+  \$q113, acc, array, index, len ->
     join
       $t0 =
-        \$q102, acc, array, index, len ->
+        \$q113, acc, array, index, len ->
           let
             $m1 =
               prim i32_lt
@@ -31,18 +31,18 @@ foldlHelp$q101 =
             of
               Basics.True#0 ->
                 let
-                  $q107 =
+                  $q118 =
                     prim arr_get
                       array
                       index
-                  $q108 =
+                  $q119 =
                     acc
-                  $q111 =
+                  $q122 =
                     let
                       $m0 =
                         prim i32_eq
                           access .count
-                            $q108
+                            $q119
                           0i32
                     in
                       case
@@ -50,46 +50,46 @@ foldlHelp$q101 =
                       of
                         Basics.True#0 ->
                           app
-                            $q102
-                            $q107
+                            $q113
+                            $q118
                         Basics.False#1 ->
                           let
-                            $q109 =
+                            $q120 =
                               prim tr_push
                                 access .items
-                                  $q108
-                                $q107
+                                  $q119
+                                $q118
                           in
                             let
-                              $q110 =
+                              $q121 =
                                 prim i32_add
                                   access .count
-                                    $q108
+                                    $q119
                                   1i32
                             in
                               record
                                 .count =
-                                  $q110
+                                  $q121
                                 .items =
-                                  $q109
+                                  $q120
 
-                  $q112 =
+                  $q123 =
                     prim i32_add
                       index
                       1i32
                 in
                   jump $t0
-                    $q102
-                    $q111
+                    $q113
+                    $q122
                     array
-                    $q112
+                    $q123
                     len
               Basics.False#1 ->
                 acc
 
     in
       jump $t0
-        $q102
+        $q113
         acc
         array
         index
@@ -120,7 +120,7 @@ collect =
         $n3 =
           access .items
             let
-              $q98 =
+              $q109 =
                 record
                   .count =
                     0i32
@@ -129,9 +129,9 @@ collect =
                       0i32
             in
               app
-                Case.foldlHelp$q101
+                Case.foldlHelp$q112
                 single$s0
-                $q98
+                $q109
                 xs
                 0i32
                 prim arr_length

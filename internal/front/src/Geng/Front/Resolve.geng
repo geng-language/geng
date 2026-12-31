@@ -20,7 +20,6 @@ module Geng.Front.Resolve exposing
     , localNames
     , resolveInstances
     , run
-    , substitute
     , withContexts
     , witnessParams
     , witnessRecord
@@ -39,7 +38,7 @@ are made the solver's once, by `Geng.Front.Constrain.Type`. What it answers
 is shown by `Geng.Front.Resolve.Show` as the binary's `.elab.txt` and
 `.refused.txt` show it.
 
-@docs resolveInstances, Resolved, withContexts, Answer, Elaboration, Use, Witness, Param, Substitution, Error, Wanted, Because, Env, Head, ClassDecl, Context, env, run, contextOrder, dealias, classKey, witnessRecord, witnessType, witnessParams, localNames, substitute
+@docs resolveInstances, Resolved, withContexts, Answer, Elaboration, Use, Witness, Param, Substitution, Error, Wanted, Because, Env, Head, ClassDecl, Context, env, run, contextOrder, dealias, classKey, witnessRecord, witnessType, witnessParams, localNames
 
 -}
 
@@ -301,7 +300,7 @@ witnessType e cls tipe =
             witnessRecord Dict.empty
 
         Just decl ->
-            witnessRecord (Dict.map (\_ a -> substitute (Dict.singleton decl.param tipe) a.tipe) decl.methods)
+            witnessRecord (Dict.map (\_ a -> T.substitute (Dict.singleton decl.param tipe) a.tipe) decl.methods)
 
 
 {-| The witness parameters a context binds, in `contextOrder`. -}
@@ -321,34 +320,12 @@ localNames count =
 -- TYPES
 
 
-{-| `AST.Utils.Type.substitute`: variables replaced by types, an alias's
-arguments included and its body left as it is.
--}
-substitute : Dict String CanType -> CanType -> CanType
-substitute table tipe =
-    when tipe is
-        TLambda { arg, result } ->
-            TLambda { arg = substitute table arg, result = substitute table result }
-
-        TVar x ->
-            Dict.get x table |> Maybe.withDefault tipe
-
-        TRecord { fields, ext } ->
-            TRecord { fields = Dict.map (\_ f -> { order = f.order, tipe = substitute table f.tipe }) fields, ext = ext }
-
-        TAlias { home, name, args, aliasType } ->
-            TAlias { home = home, name = name, args = Array.map (\a -> { name = a.name, tipe = substitute table a.tipe }) args, aliasType = aliasType }
-
-        TType { home, name, args } ->
-            TType { home = home, name = name, args = Array.map (substitute table) args }
-
-
 {-| `AST.Utils.Type.dealias`: an alias one step expanded. -}
 dealias : Array T.CanArg -> T.AliasType -> CanType
 dealias args aliasType =
     when aliasType is
         T.Holey { tipe } ->
-            substitute (Array.foldl (\a d -> Dict.set a.name a.tipe d) Dict.empty args) tipe
+            T.substitute (Array.foldl (\a d -> Dict.set a.name a.tipe d) Dict.empty args) tipe
 
         T.Filled { tipe } ->
             tipe
@@ -531,7 +508,7 @@ witnessFor e bound region wanted because cls tipe =
                                     { home = h.home
                                     , name = h.witness
                                     , args = args
-                                    , tipe = witnessRecord (Dict.map (\_ m -> substitute sub m) h.methods)
+                                    , tipe = witnessRecord (Dict.map (\_ m -> T.substitute sub m) h.methods)
                                     }
                             )
 
@@ -1475,13 +1452,13 @@ closeAnnotation sub anns =
 
         Just name ->
             Dict.update name
-                (Maybe.map (\a -> { vars = Array.keepIf (\v -> not (Dict.member v.name sub.types)) a.vars, tipe = substitute sub.types a.tipe }))
+                (Maybe.map (\a -> { vars = Array.keepIf (\v -> not (Dict.member v.name sub.types)) a.vars, tipe = T.substitute sub.types a.tipe }))
                 anns
 
 
 closeNodes : Substitution -> Dict Int CanType -> Dict Int CanType
 closeNodes sub types =
-    Array.foldr (\nid acc -> Dict.update nid (Maybe.map (substitute sub.types)) acc) types sub.nodes
+    Array.foldr (\nid acc -> Dict.update nid (Maybe.map (T.substitute sub.types)) acc) types sub.nodes
 
 
 {-| `Compile.withContexts`: each open context put back on the annotation

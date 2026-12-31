@@ -60,6 +60,7 @@ module Geng.Solve.Type exposing
     , outermostRank
     , sameHome
     , stringHome
+    , substitute
     , toDeclared
     , union
     )
@@ -306,7 +307,7 @@ iteratedDealiasCan tipe =
         TAlias { args, aliasType } ->
             when aliasType is
                 Holey { tipe = real } ->
-                    iteratedDealiasCan (dealiasHelp (Array.foldl (\a d -> Dict.set a.name a.tipe d) Dict.empty args) real)
+                    iteratedDealiasCan (substitute (Array.foldl (\a d -> Dict.set a.name a.tipe d) Dict.empty args) real)
 
                 Filled { tipe = real } ->
                     iteratedDealiasCan real
@@ -315,23 +316,39 @@ iteratedDealiasCan tipe =
             tipe
 
 
-dealiasHelp : Dict String CanType -> CanType -> CanType
-dealiasHelp table tipe =
+{-| `AST.Utils.Type.substitute`: variables replaced by types, an alias's
+arguments included and its body left as it is. A record that extends one of them
+extends what it became: another variable, or a record, whose fields it then has
+(`m4-self-host.md` §SH101). -}
+substitute : Dict String CanType -> CanType -> CanType
+substitute table tipe =
     when tipe is
         TLambda { arg, result } ->
-            TLambda { arg = dealiasHelp table arg, result = dealiasHelp table result }
+            TLambda { arg = substitute table arg, result = substitute table result }
 
         TVar x ->
             Dict.get x table |> Maybe.withDefault tipe
 
         TRecord { fields, ext } ->
-            TRecord { fields = Dict.map (\_ f -> { order = f.order, tipe = dealiasHelp table f.tipe }) fields, ext = ext }
+            let
+                own =
+                    Dict.map (\_ f -> { order = f.order, tipe = substitute table f.tipe }) fields
+            in
+            when Maybe.map iteratedDealiasCan (Maybe.andThen (\x -> Dict.get x table) ext) is
+                Just (TRecord more) ->
+                    TRecord { fields = Dict.union (Dict.map (\_ f -> { order = f.order + Dict.count own, tipe = f.tipe }) more.fields) own, ext = more.ext }
+
+                Just (TVar x) ->
+                    TRecord { fields = own, ext = Just x }
+
+                _ ->
+                    TRecord { fields = own, ext = ext }
 
         TAlias { home, name, args, aliasType } ->
-            TAlias { home = home, name = name, args = Array.map (\a -> { name = a.name, tipe = dealiasHelp table a.tipe }) args, aliasType = aliasType }
+            TAlias { home = home, name = name, args = Array.map (\a -> { name = a.name, tipe = substitute table a.tipe }) args, aliasType = aliasType }
 
         TType { home, name, args } ->
-            TType { home = home, name = name, args = Array.map (dealiasHelp table) args }
+            TType { home = home, name = name, args = Array.map (substitute table) args }
 
 
 -- ERRORS

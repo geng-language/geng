@@ -99,8 +99,8 @@ floats =
         "["
         $n4
 
-foldlHelp$q101 : (Basics.Int, Array.Array { x : Basics.Int }, Basics.Int, Basics.Int -> Basics.Int)
-foldlHelp$q101 =
+foldlHelp$q112 : (Basics.Int, Array.Array { x : Basics.Int }, Basics.Int, Basics.Int -> Basics.Int)
+foldlHelp$q112 =
   \acc, array, index, len ->
     join
       $t0 =
@@ -116,84 +116,17 @@ foldlHelp$q101 =
             of
               Basics.True#0 ->
                 let
-                  $q104 =
-                    prim arr_get
-                      array
-                      index
-                  $q105 =
-                    acc
-                  $q106 =
-                    prim i32_add
-                      $q105
-                      access .x
-                        $q104
-                  $q107 =
-                    prim i32_add
-                      index
-                      1i32
-                in
-                  jump $t0
-                    $q106
-                    array
-                    $q107
-                    len
-              Basics.False#1 ->
-                acc
-
-    in
-      jump $t0
-        acc
-        array
-        index
-        len
-
-foldlHelp$q112 : (Basics.Int, Array.Array String.String, Basics.Int, Basics.Int -> Basics.Int)
-foldlHelp$q112 =
-  \acc, array, index, len ->
-    join
-      $t0 =
-        \acc, array, index, len ->
-          let
-            $m1 =
-              prim i32_lt
-                index
-                len
-          in
-            case
-              $m1
-            of
-              Basics.True#0 ->
-                let
                   $q115 =
                     prim arr_get
                       array
                       index
                   $q116 =
                     acc
-                  $n2 =
-                    let
-                      $m0 =
-                        app
-                          String.toInt
-                          $q115
-                    in
-                      case
-                        $m0
-                      of
-                        (Maybe.Just#0 _) ->
-                          case
-                            $m0
-                          of
-                            (Maybe.Just#0 $n1) ->
-                              $n1
-
-                        Maybe.Nothing#1 ->
-                          0i32
-
                   $q117 =
                     prim i32_add
                       $q116
-                      $n2
+                      access .x
+                        $q115
                   $q118 =
                     prim i32_add
                       index
@@ -214,8 +147,75 @@ foldlHelp$q112 =
         index
         len
 
-foldlHelp$q124 : (Basics.Int, Array.Array Basics.Int, Basics.Int, Basics.Int -> Basics.Int)
-foldlHelp$q124 =
+foldlHelp$q123 : (Basics.Int, Array.Array String.String, Basics.Int, Basics.Int -> Basics.Int)
+foldlHelp$q123 =
+  \acc, array, index, len ->
+    join
+      $t0 =
+        \acc, array, index, len ->
+          let
+            $m1 =
+              prim i32_lt
+                index
+                len
+          in
+            case
+              $m1
+            of
+              Basics.True#0 ->
+                let
+                  $q126 =
+                    prim arr_get
+                      array
+                      index
+                  $q127 =
+                    acc
+                  $n2 =
+                    let
+                      $m0 =
+                        app
+                          String.toInt
+                          $q126
+                    in
+                      case
+                        $m0
+                      of
+                        (Maybe.Just#0 _) ->
+                          case
+                            $m0
+                          of
+                            (Maybe.Just#0 $n1) ->
+                              $n1
+
+                        Maybe.Nothing#1 ->
+                          0i32
+
+                  $q128 =
+                    prim i32_add
+                      $q127
+                      $n2
+                  $q129 =
+                    prim i32_add
+                      index
+                      1i32
+                in
+                  jump $t0
+                    $q128
+                    array
+                    $q129
+                    len
+              Basics.False#1 ->
+                acc
+
+    in
+      jump $t0
+        acc
+        array
+        index
+        len
+
+foldlHelp$q135 : (Basics.Int, Array.Array Basics.Int, Basics.Int, Basics.Int -> Basics.Int)
+foldlHelp$q135 =
   \acc, array, index, len ->
     join
       $t0 =
@@ -392,17 +392,17 @@ results =
                 0i32
                 5i32
                 $n18
-            $q99 =
+            $q110 =
               prim tr_to_array
                 $n22
             $n23 =
               app
-                Case.foldlHelp$q101
+                Case.foldlHelp$q112
                 0i32
-                $q99
+                $q110
                 0i32
                 prim arr_length
-                  $q99
+                  $q110
             $n25 =
               let
                 $m0 =
@@ -784,17 +784,17 @@ results =
               0i32
               2000i32
               $n96
-          $q110 =
+          $q121 =
             prim tr_to_array
               $n100
           $n101 =
             app
-              Case.foldlHelp$q112
+              Case.foldlHelp$q123
               0i32
-              $q110
+              $q121
               0i32
               prim arr_length
-                $q110
+                $q121
         in
           let
             $m6 =
@@ -993,7 +993,7 @@ results =
                                     Maybe.Nothing#1
 
 
-            $q119 =
+            $q130 =
               prim tr_to_array
                 $n134
           in
@@ -1006,14 +1006,14 @@ results =
               let
                 $n136 =
                   prim arr_length
-                    $q119
+                    $q130
               in
                 let
                   $n137 =
                     app
                       Array.mapHelp
                       $n135
-                      $q119
+                      $q130
                       0i32
                       $n136
                       prim tr_new
@@ -1337,17 +1337,17 @@ results =
                 $n178
               prim tr_new
                 0i32
-          $q122 =
+          $q133 =
             prim tr_to_array
               $n179
           $n180 =
             app
-              Case.foldlHelp$q124
+              Case.foldlHelp$q135
               0i32
-              $q122
+              $q133
               0i32
               prim arr_length
-                $q122
+                $q133
         in
           let
             $m11 =

@@ -1136,9 +1136,11 @@ cannot wrap.
 
 ## Random programs: `fuzz.py`
 
-`./harness/fuzz.py` (§SH97, Dgmk146) runs its three parts for five minutes
+`./harness/fuzz.py` (§SH97, Dgmk146) runs its five parts for five minutes
 each. `-p sound --seed N` makes a night's programs again, and `--unchecked`
-builds `sound` with the checker off, which must fail. Failures are in
+builds `sound` and `data` with the checker off, which must fail.
+`data` (`docs/m4-lemmas.md` §LM56) is `fuzz_data.py`, and `layout`
+(`docs/m4-self-host.md` §SH102) is `fuzz_layout.py`. Failures are in
 `.harness-work/fuzz/failures/`.
 
 ## How work grows: `scaling.py`
@@ -1811,7 +1813,8 @@ setup (no `explore` checkout, no Go, no Playwright, and `scaling` skipped for
   toolchain and Playwright's browsers.
 - **`scripts/nightly/inputs.sh`**, which `setup.sh` and every pass run: the
   submodules, two suites' npm packages, toml-test's runner, and puritty moved
-  forward when nothing in it is changed. It says when there is no gcc.
+  forward when nothing in it is changed, from its origin and then from gmktec7
+  and nene. It says when there is no gcc.
 - **`scripts/nightly/loop.sh`**, started at logon by a scheduled task,
   runs `nightly.py` again and again, from a copy outside the checkout.
 - **`scripts/nightly/nightly.py`**, one pass: fetch both `main`s; pick a

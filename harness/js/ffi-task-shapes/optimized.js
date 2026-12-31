@@ -2183,8 +2183,8 @@ var $core$$Inspect$unannotated$ = function(tipe, rendered) {
 			break $m1$9;
 		}
 		if ($m1) {
-			var $q243 = $core$$String$dropFirst$(1, rendered);
-			return $core$$String$dropLast$($core$$String$count(suffix), $q243);
+			var $q254 = $core$$String$dropFirst$(1, rendered);
+			return $core$$String$dropLast$($core$$String$count(suffix), $q254);
 		} else {
 		}
 		return rendered;

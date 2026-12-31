@@ -7,7 +7,7 @@ import Bytes.Encode
 import Expect
 import Fuzz
 import Int8
-import Test exposing (fuzz, fuzz2, group, pure)
+import Test exposing (fuzz, fuzz2, fuzz3, group, pure)
 import UInt8
 
 
@@ -46,6 +46,28 @@ suites =
                             , Bytes.fromString s
                             ]
                         )
+                , fuzz (Fuzz.array Fuzz.string) "is totalLength of the pieces long, which its refinement promises (m4-lemmas.md LM55)" <| \strings ->
+                    let
+                        pieces =
+                            Array.map Bytes.fromString strings
+
+                        joined =
+                            Bytes.flatten pieces
+                    in
+                    Expect.equal
+                        [ Bytes.totalLength pieces, Array.foldl (\piece total -> total + Bytes.length piece) 0 pieces ]
+                        [ Bytes.length joined, Bytes.length joined ]
+                , fuzz3 (Fuzz.intRange -12 12) (Fuzz.intRange -12 12) (Fuzz.array (Fuzz.intRange 0 255)) "a slice is as long as its refinement promises (m4-lemmas.md LM55)" <| \from to values ->
+                    let
+                        bytes =
+                            Bytes.fromUInt8s (Array.map UInt8.fromInt values)
+
+                        count =
+                            Bytes.length (Bytes.slice from to bytes)
+                    in
+                    Expect.equal
+                        True
+                        (count <= Bytes.length bytes && (from < 0 || to < from || Bytes.length bytes < to || count == to - from))
                 ]
             , group "String conversion"
                 [ pure "Byte order mark at start of bytes survives" <| \{} ->

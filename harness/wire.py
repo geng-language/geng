@@ -1855,7 +1855,8 @@ def codec_says(harness, app: Path, paths: list[Path], command: str = "check", ar
         env=target.env(),
         capture_output=True,
         text=True,
-        timeout=900,
+        # beelink1 passed 900 s beside the other gates (`m4-self-host.md` §SH100)
+        timeout=3600,
     )
     if proc.returncode != 0 or proc.stderr:
         raise RuntimeError(f"the generated codec exited {proc.returncode}:\n{proc.stderr}")

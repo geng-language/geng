@@ -216,7 +216,7 @@ harness and `geng profile` set some.
 | `GENG_WIRE` | `1` | Round-trip every module through the wire format (D90). |
 | `GENG_STAGE_READ` | `stage:dir` | Start the build at a stage. A malformed value is fatal. |
 | `GENG_STAGE_WRITE` | `stage:dir` | Stop after a stage and write it. |
-| `GENG_CORE_LINT` | non-empty | Lint the Core between passes. |
+| `GENG_CORE_LINT` | non-empty | Lint the Core between passes, and natively the layout of every value (`m4-self-host.md` §SH102). |
 | `GENG_SPECIALIZE_REPORT` | file | Bindings left with witnesses (`suites.py`, D356). |
 | `GENG_INLINE_REPORT` | file | The calls Inline left as calls; `geng profile` sets it (D1005). |
 | `GENG_INPLACE_REPORT`, `GENG_DROP_REPORT`, `GENG_APPEND_REPORT` | file | What the InPlace pass did. |

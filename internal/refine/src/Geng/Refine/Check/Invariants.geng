@@ -5,6 +5,7 @@ module Geng.Refine.Check.Invariants exposing
     , elementsFromNamed
     , fieldTypeOf
     , fieldsRead
+    , foldLiteral
     , foldPushed
     , isTypeVar
     , recordBuilt
@@ -30,9 +31,9 @@ import Geng.Refine.Atom as Atom
 import Geng.Refine.Check.Facts exposing (define, headOf, isCore, isJust, know, qualKey)
 import Geng.Refine.Check.Ops exposing (measureCallAtom)
 import Geng.Refine.Check.Predicate exposing (isPlainCtor, nameBitCalls, pathValue, patternMatch, predicate, seqTerm, simplify, term)
-import Geng.Refine.Check.Show exposing (callShown, pathShown, tagShown)
+import Geng.Refine.Check.Show exposing (callShown, keyDisplay, pathShown, tagShown)
 import Geng.Refine.Check.Types exposing (FoldMeasure, Identity(..), Integral(..), Kind(..), MeasureDef, MeasureDefined, Operation(..), State, SumUse(..), Unfolding, Value(..))
-import Geng.Refine.Check.Values exposing (containerKey, containerOrInt, elementAtom, fieldValue, foldBase, foldKey, foldSequence, foldSequenceKey, knowElements, userMeasureKey, valueKeys)
+import Geng.Refine.Check.Values exposing (containerKey, containerOrInt, elementAtom, fieldValue, foldBase, foldKey, foldPrefixKey, foldSequence, foldSequenceKey, knowElements, userMeasureKey, valueKeys)
 import Geng.Refine.Formula as F
 import Geng.Refine.Goal exposing (About(..), Outcome(..))
 import Geng.Refine.Lin as Lin exposing (Lin)
@@ -156,7 +157,13 @@ unfoldMeasures state0 names e =
                                     callShown acc d.shown (Array.map argumentValue parts.args)
 
                                 Nothing ->
-                                    d.shown
+                                    -- a measure's by what it is asked of,
+                                    -- not by a callee's name for it
+                                    if Atom.foldAtomParts d.key == Nothing then
+                                        d.shown
+
+                                    else
+                                        keyDisplay { acc | display = Dict.remove d.key acc.display } d.key
                     in
                     if d.origin == "" || (Atom.foldAtomParts d.key /= Nothing && Dict.member d.key acc.defined) then
                         -- a name only: a tag's, or a call's atom; or a fold
@@ -576,14 +583,14 @@ foldPushed atLast value onto key measures shownOnto state =
                             define ontoAtom (foldBase fm onto) ("from the measure `" ++ fm.measure.name ++ "`") st
 
                     step =
-                        { params = [ fm.element, fm.made ], body = fm.step, recursive = False, atomic = False, fold = Nothing, wraps = False, nonNegative = False, shared = True }
+                        stepOf fm
                 in
                 when fm.sequence is
                     Just bytes ->
                         sequencePushed fm bytes value onto key withOnto
 
                     Nothing ->
-                        foldStepped fm step value key ontoAtom resultAtom shown origin withOnto
+                        foldStepped fm step value [ foldBase fm key ] ontoAtom resultAtom shown origin withOnto
 
             else
                 st
@@ -592,11 +599,118 @@ foldPushed atLast value onto key measures shownOnto state =
         measures
 
 
+{-| What an array written out, `[ a, b ]`, makes of each `Int` fold measure of
+it (`m4-lemmas.md` §LM55): the fold's steps over its elements, from the last
+for a measure whose step only counts from the first end, a `foldr`'s that is
+not additive. The steps are one sum, `Bytes.length a + Bytes.length b`, but
+that a step with an `if` is of an array with a name, as a fold's turns are
+named, and the array of the elements before it with it. One written with more
+elements than `literalSteps` is known only by what any array is.
+-}
+foldLiteral : String -> Array Value -> Array FoldMeasure -> State -> State
+foldLiteral key values measures state =
+    let
+        count =
+            Array.length values
+
+        origin fm =
+            "from the measure `" ++ fm.measure.name ++ "`"
+
+        measured fm start st =
+            let
+                atLast =
+                    fm.left || fm.additive
+
+                atom n =
+                    if n == count then
+                        foldKey fm key
+
+                    else
+                        foldKey fm (foldPrefixKey (Basics.not atLast) key (Lin.fromInt n))
+
+                named n made to =
+                    if made == Lin.variable (atom n) then
+                        to
+
+                    else
+                        define (atom n) (F.eq (Lin.variable (atom n)) made) (origin fm) to
+
+                step =
+                    stepOf fm
+
+                inline value made to =
+                    when fm.step.node is
+                        ECase _ ->
+                            Nothing
+
+                        _ ->
+                            when measureValue to.measureDefs [ qualKey fm.measure ] fm.measure step [ value, VInt made ] fm.resultType "" [] Nothing is
+                                Just { value = VInt l, defined = [] } ->
+                                    Just l
+
+                                _ ->
+                                    Nothing
+
+                turn i value acc =
+                    when inline value acc.made acc.state is
+                        Just l ->
+                            { acc | made = l }
+
+                        Nothing ->
+                            { made = Lin.variable (atom (i + 1))
+                            , state =
+                                named i acc.made acc.state
+                                    |> foldStepped fm step value [] (atom i) (atom (i + 1)) "" (origin fm ++ "'s step")
+                            }
+
+                done =
+                    Array.indexedFoldl turn
+                        { made = start, state = st }
+                        (if atLast then
+                            values
+
+                         else
+                            Array.reverse values
+                        )
+            in
+            named count done.made done.state
+    in
+    if count == 0 || count > literalSteps then
+        state
+
+    else
+        Array.foldl
+            (\fm st ->
+                when { start = fm.start, sequence = fm.sequence } is
+                    { start = Just start, sequence = Nothing } ->
+                        measured fm start st
+
+                    _ ->
+                        st
+            )
+            state
+            measures
+
+
+{-| The most elements an array written out is folded over: a question about the
+array carries a definition for each. -}
+literalSteps : Int
+literalSteps =
+    64
+
+
+{-| A fold measure's step as a measure of its own, of the element and what
+the fold has made. -}
+stepOf : FoldMeasure -> MeasureDef
+stepOf fm =
+    { params = [ fm.element, fm.made ], body = fm.step, recursive = False, atomic = False, fold = Nothing, wraps = False, nonNegative = False, shared = True }
+
+
 {-| An `Int` fold measure's step at an element put at an end: the measure of
-the new array the step's of the element and the old one's
-(`m4-lemmas.md` §LM43). -}
-foldStepped : FoldMeasure -> MeasureDef -> Value -> String -> String -> String -> String -> String -> State -> State
-foldStepped fm step value key ontoAtom resultAtom shown origin withOnto =
+the new array the step's of the element and the old one's, and what else is
+known of the new one (`m4-lemmas.md` §LM43). -}
+foldStepped : FoldMeasure -> MeasureDef -> Value -> Array F.Formula -> String -> String -> String -> String -> State -> State
+foldStepped fm step value also ontoAtom resultAtom shown origin withOnto =
     when measureValue withOnto.measureDefs [ qualKey fm.measure ] fm.measure step [ value, VInt (Lin.variable ontoAtom) ] fm.resultType shown [] (Just resultAtom) is
         Just measured ->
             let
@@ -607,7 +721,7 @@ foldStepped fm step value key ontoAtom resultAtom shown origin withOnto =
                 withOnto
 
             else
-                define resultAtom (F.all (stepFacts ++ [ foldBase fm key ])) origin withOnto
+                define resultAtom (F.all (stepFacts ++ also)) origin withOnto
 
         Nothing ->
             withOnto
