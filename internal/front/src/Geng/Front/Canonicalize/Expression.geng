@@ -274,7 +274,9 @@ canonicalize env e =
                         S.map exprValue (canonicalize env { region = region, value = bare.value })
 
                     _ ->
-                        S.map exprValue (canonicalize env inner)
+                        -- from the innermost, not `inner`: this looks through
+                        -- all of them, so a look at each is n² (§SH109)
+                        S.map exprValue (canonicalize env bare)
 
             Src.Annotated a ->
                 S.map2 (\expr annotation -> Can.Annotated { expr = expr, annotation = annotation })

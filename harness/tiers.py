@@ -188,6 +188,9 @@ def select(paths: list[str], gate_scripts: dict[str, str] | None = None) -> Sele
             gate = scripts[path[len("harness/"):]]
             sel.add(gate, f"{path}: the {gate} gate's own script")
             continue
+        if path.endswith(".geng") and not path.startswith("corpus/"):
+            # the whole of `fmt` is the nightly's, and it reads this one too
+            sel.add("fmt", f"{path}: its own formatting", path)
         needs, why = rule_for(path)
         if not needs:
             sel.quiet.append(path)

@@ -1713,6 +1713,9 @@ first rule a path matches:
   `outputs.py` and `fmt.py` take `-f` more than once, so a change to two
   cases is one job per gate, narrowed to them. A narrowed job writes no
   history (`Job.narrowed`), so the whole job is still scheduled by whole runs.
+- **A Geng source outside `corpus/`** is also held to its format, by `fmt.py`
+  narrowed to it. Before that only the nightly run looked, and `Inline.geng`
+  was committed unformatted (`m4-self-host.md` §SH109).
 - A gate's own script or data is that gate; the runner itself
   (`gates.py`, `jobsched.py`, `tiers.py`) runs `harness/test_tiers.py`.
   Documents run nothing, `devbox.json` and its lock run the nightly set, and

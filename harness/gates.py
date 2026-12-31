@@ -297,12 +297,13 @@ def workers_for(name: str, default: int, history: sched.History, aim: float) -> 
 def narrow(job: str, cases: list[str]) -> list[str]:
     """The `-f`s that narrow JOB to CASES (`kind/name`), in each gate's own
     terms: `run.py` and `core-golden.py` match a case's id, `outputs.py` its
-    name, and `fmt.py` a source's path, `corpus/kind/name/...`."""
+    name, and `fmt.py` a source's path, `corpus/kind/name/...`, or the whole
+    path of a source outside `corpus/`."""
     gate = job.split(":", 1)[0]
     if gate == "outputs":
         cases = [c.split("/", 1)[1] for c in cases]
     elif gate == "fmt":
-        cases = [f"{c}/" for c in cases]
+        cases = [c if c.endswith(".geng") else f"{c}/" for c in cases]
     return [a for c in sorted(cases) for a in ("-f", c)]
 
 

@@ -544,6 +544,10 @@ def main() -> int:
             if bad:
                 print(f"\n{len(bad)} fixture(s) not reproduced")
             return 1 if bad else 0
+        if args.filter and all(o.endswith(".geng") and (REPO / o).is_file() for o in args.filter):
+            # `gates.py --changed` names sources of this repository's own,
+            # which check 6 has read.
+            return 0
         print("no sources matched", file=sys.stderr)
         return 1
 

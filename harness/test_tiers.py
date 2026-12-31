@@ -51,6 +51,15 @@ class Memory(unittest.TestCase):
 
 
 class Tiers(unittest.TestCase):
+    def test_a_source_of_the_repositorys_own_is_held_to_its_format(self) -> None:
+        """The nightly run of 0dcf782e7 found one that was not, which the
+        commit tier had let by (m4-self-host.md §SH109)."""
+        path = "internal/passes/src/Geng/Pass/Inline.geng"
+        sel = select(path)
+        self.assertEqual(sel.filters["fmt"], {path})
+        self.assertEqual(gates.narrow("fmt", [path, "accept/closures"]), ["-f", "accept/closures/", "-f", path])
+        self.assertNotIn("fmt", select("internal/c-backend/runtime/geng_rt.c").jobs)
+
     def test_a_document_runs_nothing(self) -> None:
         sel = select("docs/m4-terminal.md", "CLAUDE.md", "harness/README.md")
         self.assertEqual(sel.jobs, {})
@@ -97,7 +106,7 @@ class Tiers(unittest.TestCase):
     def test_a_whole_run_wins_over_a_case(self) -> None:
         sel = select("corpus/accept/closures/expected.txt", "compiler/src/Main.geng")
         self.assertNotIn("run:geng-hs", sel.filters)
-        self.assertEqual(sel.filters["fmt"], {"accept/closures"})
+        self.assertEqual(sel.filters["fmt"], {"accept/closures", "compiler/src/Main.geng"})
         sel = select("compiler/src/Main.geng", "corpus/accept/closures/expected.txt")
         self.assertNotIn("run:geng-hs", sel.filters)
 

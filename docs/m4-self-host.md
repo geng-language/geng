@@ -8043,3 +8043,23 @@ with the lint after every pass.
 
 **Held by** `corpus/accept/let-moved-among-its-names`, whose Core is recorded
 with the lint on.
+
+## SH109 · The first nightly run that could count found n² in parentheses (2026-12-31, on gmktec7)
+
+beelink1 had no `perf` until the night of 0dcf782e7, and `scaling`'s last run on
+gmktec7 was on 2026-12-28, the day before the compiler in Haskell went from
+`main`. So the port's own step (556c9d744) was first counted that night. One
+series of 1,045 failed, `source/nesting KIND=parens front instructions`: 7.19 and
+8.07 times the work for 4 times the depth where the bound is 6, and the same on
+gmktec7.
+
+`Canonicalize.Expression` looks through a parenthesis to the innermost
+expression, since an expression with its reason (`Src.Meant`) takes the
+region of the parentheses around it, and then went on with the expression one
+level in, which looked through all the rest again. It
+goes on with the innermost now; what lies between is parentheses, which leave
+nothing in the canonical tree.
+
+The same run found `Inline.geng` not formatted. `gates.py --changed` ran `fmt`
+for a corpus case and for the formatter, and for no other source; a changed
+`.geng` outside `corpus/` is now held to its format before a commit.
