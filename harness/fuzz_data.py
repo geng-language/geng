@@ -1,6 +1,7 @@
 """`fuzz.py`'s `data` part (`docs/m4-lemmas.md` §LM56): random functions over
-arrays, a list of the program's own, bytes and records, which match, loop, fold
-and call each other, with claims about lengths, sums, counts and contents.
+arrays, a list of the program's own, bytes, dicts, sets, records, `BigInt`,
+`Int64` and functions they are given, which match, loop, recur, fold and call each
+other, with claims about lengths, sums, counts, contents and sizes.
 
 An expression is its text and a function of the environment, a dict, which is
 evaluated here as the program would run: `Int` wraps, and a measure in a claim
@@ -107,6 +108,34 @@ class Broken(Exception):
     """A requirement not met where the program calls something."""
 
 
+class Given:
+    """A function an argument is: its text, for a report, and what it answers."""
+
+    def __init__(self, text: str, value):
+        self.text, self.value = text, value
+
+    def __call__(self, x: int) -> int:
+        return self.value(x)
+
+    def __repr__(self) -> str:
+        return f"<{self.text}>"
+
+
+def wrap32(n: int) -> int:
+    return (n + 2**31) % 2**32 - 2**31
+
+
+def wrap64(n: int) -> int:
+    return (n + 2**63) % 2**64 - 2**63
+
+
+GIVEN = {
+    "F": [Given("x", lambda x: x), Given("0", lambda x: 0), Given("x + 1", lambda x: wrap32(x + 1)), Given("negate x", lambda x: wrap32(-x)), Given("x // 2", lambda x: int(x / 2)),
+          Given("x * x", lambda x: wrap32(x * x)), Given("2147483647", lambda x: 2**31 - 1), Given("-2147483648", lambda x: -(2**31))],
+    "G": [Given("0", lambda x: 0), Given("99", lambda x: 99), Given("modBy 100 x", lambda x: x % 100), Given("clamp 0 99 x", lambda x: max(0, min(99, x))), Given("Bitwise.and 1 x", lambda x: x & 1)],
+}  # fmt: skip
+
+
 def folded(xs) -> int:
     n = 1
     for x in reversed(xs):
@@ -121,12 +150,17 @@ TERMS = {
     "L": [("total {}", sum), ("count {}", len), ("below 2 {}", lambda v: sum(x < 2 for x in v))],
     "Y": [("Bytes.length {}", len)],
     "D": [("Dict.count {}", len)],
+    "T": [("Set.count {}", len)],
+    "B": [("{}", lambda v: v)],
+    "W": [("{}", lambda v: v)],
     "E": [("Array.length {}", len), ("sumOf {}", sum), ("small {}", lambda v: sum(x < 3 for x in v))],
     "K": [("{}.n", lambda v: v["n"]), ("Array.length {}.ys", lambda v: len(v["ys"])), ("sumOf {}.ys", lambda v: sum(v["ys"]))],
     "S": [("{}.s", lambda v: v["s"]), ("sumOf {}.zs", lambda v: sum(v["zs"])), ("Array.length {}.zs", lambda v: len(v["zs"]))],
 }
-TYPES = {"I": "Int", "A": "Array Int", "L": "Items", "Y": "Bytes", "D": "Dict Int Int", "E": "Array (e# : Int where 0 <= e# && e# < 100)", "K": "Kept", "S": "Summed"}
-ARGS = {"a": "I", "xs": "A", "p": "L", "b": "Y", "d": "D", "es": "E"}
+TYPES = {"I": "Int", "A": "Array Int", "L": "Items", "Y": "Bytes", "D": "Dict Int Int", "E": "Array (e# : Int where 0 <= e# && e# < 100)", "K": "Kept", "S": "Summed",
+         "T": "Set Int", "B": "BigInt", "W": "Int64", "F": "(Int -> Int)", "G": "(Int -> (n# : Int where 0 <= n# && n# < 100))"}  # fmt: skip
+# `n` and `s` are fields, and a name in a signature must be read by a claim.
+ARGS = {"a": "I", "xs": "A", "p": "L", "b": "Y", "d": "D", "es": "E", "t": "T", "m": "B", "w": "W", "g": "F", "u": "G"}
 # What an argument may be required to be: whose it is, the text, its value.
 NEEDS = [
     ("a", "0 <= a", lambda e: 0 <= e["a"]),
@@ -138,6 +172,11 @@ NEEDS = [
     ("a", "0 <= a && a < Array.length es", lambda e: 0 <= e["a"] < len(e["es"])),
     ("es", "Array.length es == Array.length xs", lambda e: len(e["es"]) == len(e["xs"])),
     ("xs", "Array.length xs <= Bytes.length b", lambda e: len(e["xs"]) <= len(e["b"])),
+    ("a", "Set.member a t", lambda e: e["a"] in e["t"]),
+    ("t", "0 < Set.count t", lambda e: len(e["t"]) > 0),
+    ("m", "0 <= m", lambda e: e["m"] >= 0),
+    ("m", "BigInt.fromInt a <= m", lambda e: e["a"] <= e["m"]),
+    ("w", "0 <= w && w < 1000", lambda e: 0 <= e["w"] < 1000),
 ]
 
 
@@ -148,7 +187,22 @@ def held(t: str, v):
         raise Broken(f"the invariant of {TYPES[t]}, with {v}")
     if t == "E" and any(not 0 <= x < 100 for x in v):
         raise Broken(f"an element's `0 <= e && e < 100`, with {v}")
+    if t == "G" and not isinstance(v, Given):
+
+        def answers(x):
+            n = v(x)
+            if not 0 <= n < 100:
+                raise Broken(f"a given function's `0 <= n && n < 100`, with {n} of {x}")
+            return n
+
+        return answers
     return v
+
+
+def big(n: int) -> int:
+    if n.bit_length() > 3000:
+        raise OutOfTurns
+    return n
 
 
 def sized(v):
@@ -171,7 +225,9 @@ WHOLE = {
     "Y": [("r == b", lambda e, v: v == e["b"]), ("r == Bytes.slice 0 a b", lambda e, v: v == cut(e["b"], 0, e["a"])), ("r /= b", lambda e, v: v != e["b"]), ("Bytes.slice 0 (Bytes.length r) b == r", lambda e, v: e["b"][: len(v)] == v)],
     "D": [("Dict.member a r", lambda e, v: e["a"] in v), ("not (Dict.member a r)", lambda e, v: e["a"] not in v), ("Dict.member a r == Dict.member a d", lambda e, v: (e["a"] in v) == (e["a"] in e["d"])),
           ("Dict.member a d || Dict.count r <= Dict.count d", lambda e, v: e["a"] in e["d"] or len(v) <= len(e["d"]))],
-    "I": [("Dict.member r d", lambda e, v: v in e["d"]), ("r == 0 || Dict.member a d", lambda e, v: v == 0 or e["a"] in e["d"]), ("0 <= r && (r < Array.length xs || r == 0)", lambda e, v: 0 <= v and (v < len(e["xs"]) or v == 0))],
+    "T": [("Set.member a r", lambda e, v: e["a"] in v), ("not (Set.member a r)", lambda e, v: e["a"] not in v), ("Set.member a r == Set.member a t", lambda e, v: (e["a"] in v) == (e["a"] in e["t"])),
+          ("Set.member a t || Set.count r <= Set.count t", lambda e, v: e["a"] in e["t"] or len(v) <= len(e["t"]))],
+    "I": [("Set.member r t", lambda e, v: v in e["t"]), ("Dict.member r d", lambda e, v: v in e["d"]), ("r == 0 || Dict.member a d", lambda e, v: v == 0 or e["a"] in e["d"]), ("0 <= r && (r < Array.length xs || r == 0)", lambda e, v: 0 <= v and (v < len(e["xs"]) or v == 0))],
 }  # fmt: skip
 
 
@@ -219,7 +275,7 @@ class Maker:
 
     def exprI(self, env: dict, d: int):
         ints = self.of(env, "I")
-        how = self.r.randrange(14) if d > 0 else 9
+        how = self.r.randrange(22) if d > 0 else 9
         if how == 0:
             at, a = self.expr("A", env, d - 1)
             return f"(Array.length {at})", lambda e: len(a(e))
@@ -279,7 +335,115 @@ class Maker:
                 return now
 
             return f"(Dict.foldl (\\{k} {x} {acc} -> {ft}) 0 {at})", along
+        if how in (14, 15):
+            at, a = self.expr("T", env, d - 1)
+            if how == 14:
+                return f"(Set.count {at})", lambda e: len(a(e))
+            x, acc = self.name("x"), self.name("acc")
+            ft, f = self.expr("I", {**env, x: "I", acc: "I"}, d - 1)
+
+            def through(e):
+                now = 0
+                for item in sorted(a(e)):
+                    now = f({**e, x: item, acc: now})
+                return now
+
+            return f"(Set.foldl (\\{x} {acc} -> {ft}) 0 {at})", through
+        if how in (16, 17):
+            g, (it, i) = self.r.choice(self.of(env, "F") + self.of(env, "G")), self.expr("I", env, d - 1)
+            return f"({g} {it})", lambda e: e[g](i(e))
+        if how == 18:
+            at, a = self.expr("B", env, d - 1)
+            return f"(BigInt.toInt {at} |> Maybe.withDefault 0)", lambda e: v if LOW <= (v := a(e)) <= HIGH else 0
+        if how == 19:
+            at, a = self.expr("W", env, d - 1)
+            return f"(Int64.toIntWrap {at})", lambda e: wrap32(a(e))
         return self.arithmetic(self.r, ints, max(0, min(d, 2)))
+
+    def exprF(self, env: dict, d: int):
+        if d <= 0 or self.r.random() < 0.5:
+            v = self.r.choice(self.of(env, "F") + self.of(env, "G"))
+            return v, lambda e: e[v]
+        x = self.name("x")
+        bt, b = self.expr("I", {**env, x: "I"}, min(d - 1, 1))
+        return f"(\\{x} -> {bt})", lambda e: lambda n: b({**e, x: n})
+
+    def exprG(self, env: dict, d: int):
+        """A function whose answers are within 0 to 99, or nearly."""
+        if d <= 0 or self.r.random() < 0.4:
+            v = self.r.choice(self.of(env, "G"))
+            return v, lambda e: e[v]
+        x = self.name("x")
+        bt, b = self.expr("I", {**env, x: "I"}, min(d - 1, 1))
+        u = self.r.choice(self.of(env, "G"))
+        ways = [(f"modBy 100 {bt}", lambda e, n: n % 100), (f"clamp 0 99 {bt}", lambda e, n: max(0, min(99, n))), (f"max 0 {bt}", lambda e, n: max(0, n)), (f"Bitwise.and 63 {bt}", lambda e, n: n & 63),
+                (f"99 - {u} {bt}", lambda e, n: 99 - e[u](n)), (f"{u} {bt} + 1", lambda e, n: e[u](n) + 1), (f"{u} {bt} // 2", lambda e, n: e[u](n) // 2)]  # fmt: skip
+        ft, f = self.r.choice(ways)
+        return f"(\\{x} -> {ft})", lambda e: lambda n: f(e, b({**e, x: n}))
+
+    def exprT(self, env: dict, d: int):
+        v = self.r.choice(self.of(env, "T"))
+        if d <= 0 or self.r.random() < 0.25:
+            if self.r.random() < 0.8:
+                return v, lambda e: e[v]
+            return "Set.empty", lambda e: frozenset()
+        how = self.r.randrange(10)
+        if how == 9:
+            at, a = self.expr("A", env, d - 1)
+            return f"(Set.fromArray {at})", lambda e: frozenset(a(e))
+        at, a = self.expr("T", env, d - 1)
+        it, i = self.small(env)
+        if how <= 2:
+            return f"(Set.set {it} {at})", lambda e: a(e) | {i(e)}
+        if how <= 4:
+            return f"(Set.remove {it} {at})", lambda e: a(e) - {i(e)}
+        if how == 5:
+            return f"(Set.toggle {it} {at})", lambda e: a(e) ^ {i(e)}
+        if how == 6:
+            x = self.name("x")
+            ct, c = self.compare(self.r, [x, *self.of(env, "I")], 0)
+            return f"(Set.keepIf (\\{x} -> {ct}) {at})", lambda e: frozenset(y for y in a(e) if c({**e, x: y}))
+        if how == 7:
+            ft, f = self.expr("F", env, d - 1)
+            return f"(Set.map {ft} {at})", lambda e: frozenset(map(f(e), a(e)))
+        bt, b = self.expr("T", env, d - 1)
+        name, f = self.r.choice([("union", frozenset.union), ("intersect", frozenset.intersection), ("diff", frozenset.difference)])
+        return f"(Set.{name} {at} {bt})", lambda e: f(a(e), b(e))
+
+    def wide(self, t: str, env: dict, d: int):
+        """`BigInt`, which has no end, and `Int64`, which wraps."""
+        v = self.r.choice(self.of(env, t))
+        module, fit = {"B": ("BigInt", big), "W": ("Int64", wrap64)}[t]
+        k = self.r.choice([0, 1, 1, 2, 3, 10, 100, 2**31, 2**32 - 1, 2**53])
+        if d <= 0 or self.r.random() < 0.15:
+            if self.r.random() < 0.8:
+                return v, lambda e: e[v]
+            return f"({k} : {TYPES[t]})", lambda e: k
+        how = self.r.randrange(10)
+        if how <= 1:
+            it, i = self.expr("I", env, d - 1)
+            return f"({module}.fromInt {it})", i
+        if how == 2 and t == "B":
+            it, i = self.expr("W", env, d - 1)
+            return f"(BigInt.fromInt64 {it})", i
+        at, a = self.expr(t, env, d - 1)
+        if how == 3:
+            return f"(negate {at})", lambda e: fit(-a(e))
+        bt, b = self.expr(t, env, d - 1) if self.r.random() < 0.5 else (str(k), lambda e: k)
+        if how == 4:
+            return f"({at} * {bt})", lambda e: fit(a(e) * b(e))
+        if how == 5:
+            name = self.r.choice(["min", "max"])
+            return f"({name} {at} {bt})", lambda e: (min if name == "min" else max)(a(e), b(e))
+        if how <= 7:
+            return f"({at} - {bt})", lambda e: fit(a(e) - b(e))
+        return f"({at} + {bt})", lambda e: fit(a(e) + b(e))
+
+    def exprB(self, env: dict, d: int):
+        return self.wide("B", env, d)
+
+    def exprW(self, env: dict, d: int):
+        return self.wide("W", env, d)
 
     def fold(self, t: str, env: dict, d: int):
         x, acc = self.name("x"), self.name("acc")
@@ -304,7 +468,13 @@ class Maker:
             if self.r.random() < 0.75:
                 return v, lambda e: e[v]
             return "[]", lambda e: ()
-        how = self.r.randrange(15)
+        how = self.r.randrange(17)
+        if how == 15:
+            (ft, f), (at, a) = self.expr("F", env, d - 1), self.expr("A", env, d - 1)
+            return f"(Array.map {ft} {at})", lambda e: tuple(map(f(e), a(e)))
+        if how == 16:
+            at, a = self.expr("T", env, d - 1)
+            return f"(Set.toArray {at})", lambda e: tuple(sorted(a(e)))
         if how == 0:
             parts = [self.expr("I", env, d - 1) for _ in range(self.r.randint(1, 3))]
             return "[ " + ", ".join(p for p, _ in parts) + " ]", lambda e: tuple(f(e) for _, f in parts)
@@ -417,7 +587,10 @@ class Maker:
             if self.r.random() < 0.85:
                 return v, lambda e: e[v]
             return "[]", lambda e: ()
-        how, x = self.r.randrange(8), self.name("x")
+        how, x = self.r.randrange(10), self.name("x")
+        if how >= 8:
+            (ft, f), (at, a) = self.expr("G", env, d - 1), self.expr("A", env, d - 1)
+            return f"(Array.map {ft} {at})", lambda e: tuple(map(f(e), a(e)))
         ints = [x, *self.of(env, "I")]
         if how <= 1:
             at, a = self.expr("A", env, d - 1)
@@ -487,7 +660,15 @@ class Maker:
         if how < 0.5:
             (it, i), v = self.small(env), self.r.choice(self.of(env, "D"))
             return f"Dict.member {it} {v}", lambda e: i(e) in e[v]
-        if how < 0.65:
+        if how < 0.57:
+            (it, i), v = self.small(env), self.r.choice(self.of(env, "T"))
+            return f"Set.member {it} {v}", lambda e: i(e) in e[v]
+        if how < 0.67:
+            t = self.r.choice("BW")
+            (at, a), (bt, b) = self.expr(t, env, min(d, 1)), self.expr(t, env, 0)
+            sign, holds = self.r.choice([("<", lambda x, y: x < y), ("<=", lambda x, y: x <= y), (">", lambda x, y: x > y), ("==", lambda x, y: x == y)])
+            return f"{at} {sign} {bt}", lambda e: holds(a(e), b(e))
+        if how < 0.78:
             (at, a), (bt, b) = self.expr("I", env, min(d, 1)), self.small(env)
             return f"{at} < {bt}", lambda e: a(e) < b(e)
         return self.compare(self.r, self.of(env, "I"), min(max(d, 0), 1))
@@ -533,7 +714,7 @@ class Maker:
     def block(self, t: str, env: dict, d: int):
         how = self.r.random()
         if d > 0 and how < 0.28:
-            k = self.r.choice("IIAALYDEKS")
+            k = self.r.choice("IIAALYDEKSTTBBW")
             x = self.name("v")
             (xt, value), (rest, inner) = self.expr(k, env, d - 1), self.block(t, {**env, x: k}, d - 1)
             if self.r.random() < 0.5:
@@ -600,13 +781,47 @@ class Maker:
         helper = f"{name}loop : {' -> '.join(types)} -> {self.type(t)}\n{name}loop {head} =\n" + "\n".join(indented(lines)) + "\n\n\n"
         return [call], run, helper
 
+    def recurred(self, t: str, name: str, needs, fits):
+        """A body that calls its function again and uses what that answers,
+        along the list or a number."""
+        r = self.r
+        along = r.random() < 0.6
+        step = r.choice([1, 1, 2])
+        rest = self.name("rest")
+        env = {**ARGS, rest: t, **({"h": "I", "q": "L"} if along else {})}
+        (et, end), (nt, nxt) = self.expr(t, dict(ARGS), 1), self.expr(t, env, 2)
+
+        def run(e):
+            calls = [e]
+            while calls[-1]["p"] if along else calls[-1]["a"] > 0:
+                now = calls[-1]
+                calls.append({**now, "p": now["p"][1:]} if along else {**now, "a": now["a"] - step})
+                if not fits(calls[-1]):
+                    raise Broken(f"{name} calling itself, which requires {needs[1]}, with {calls[-1]}")
+                if len(calls) > 600:
+                    raise OutOfTurns
+            now = held(t, end(calls.pop()))
+            for one in reversed(calls):
+                now = held(t, nxt({**one, rest: now, **({"h": one["p"][0], "q": one["p"][1:]} if along else {})}))
+            return now
+
+        again = " ".join("q" if v == "p" and along else f"(a - {step})" if v == "a" and not along else v for v in ARGS)
+        deeper = ["let", f"    {rest} =", f"        {name} {again}", "in", nt]
+        if along:
+            return ["when p is", "    End ->", f"        {et}", "", "    More { head = h, tail = q } ->", *indented(deeper, 2)], run
+        return ["if a <= 0 then", f"    {et}", "", "else", *indented(deeper)], run
+
     # CLAIMS
 
     def claim(self, t: str | None, seen: list[tuple[dict, object]]):
         """A claim about a `t` answered, or a lemma's about its arguments,
         that SEEN all bear out: its text and its value of (arguments, answer)."""
         r = self.r
-        inputs = [(m.format(v), v, f) for v, k in ARGS.items() for m, f in TERMS[k] if t is not None or v in ("a", "p")]
+        inputs = [(m.format(v), v, f) for v, k in ARGS.items() if k not in "BWFG" for m, f in TERMS[k] if t is not None or v in ("a", "p")]
+        if t in ("B", "W"):
+            # a sum is of one type, and only `BigInt.fromInt` turns one
+            ints = [("BigInt.fromInt " + (f"({m})" if " " in m else m), w, f) for m, w, f in inputs if m in ("a", "Array.length xs", "Set.count t")] if t == "B" else []
+            inputs = [(v, v, f) for v, k in ARGS.items() if k == t for _, f in TERMS[t]] * 2 + ints
         if t in WHOLE and r.random() < 0.35:
             text, holds = r.choice(WHOLE[t])
             return (text, holds) if all(holds(e, v) for e, v in seen) else None
@@ -617,7 +832,7 @@ class Maker:
         else:
             m, w, f = r.choice(inputs)
             subject = (m, lambda e, v, f=f, w=w: f(e[w]))
-        picked = r.sample(inputs, r.choice([0, 1, 1, 1, 2, 2]))
+        picked = r.sample(inputs, min(len(inputs), r.choice([0, 1, 1, 1, 2, 2])))
         signs = [r.choice([1, 1, 1, -1]) for _ in picked]
         side = lambda e: sum(k * f(e[w]) for k, (_, w, f) in zip(signs, picked))  # noqa: E731
         gaps = [subject[1](e, v) - side(e) for e, v in seen]
@@ -650,11 +865,15 @@ class Maker:
         r = self.r
         if not wide:
             some = lambda: tuple(r.randint(-5, 9) for _ in range(r.choice([0, 0, 1, 2, 3, 4])))  # noqa: E731
-            return {"d": {r.randint(-3, 6): r.randint(-5, 9) for _ in range(r.randint(0, 4))}, "es": tuple(r.randint(0, 12) for _ in range(r.randint(0, 4))),
+            return {"t": frozenset(r.randint(-3, 6) for _ in range(r.randint(0, 4))), "m": r.randint(-5, 9), "w": r.randint(-5, 9), "g": r.choice(GIVEN["F"]), "u": r.choice(GIVEN["G"]),
+                    "d": {r.randint(-3, 6): r.randint(-5, 9) for _ in range(r.randint(0, 4))}, "es": tuple(r.randint(0, 12) for _ in range(r.randint(0, 4))),
                     "a": r.randint(-3, 6), "xs": some(), "p": some(), "b": bytes(r.randrange(256) for _ in range(r.randint(0, 5)))}
         edge = lambda: r.choice([LOW, LOW + 1, -1, 0, 1, 2, 3, HIGH - 1, HIGH, r.randint(LOW, HIGH), r.randint(-9, 9), r.randint(-9, 9), 1 << 30])  # noqa: E731
         some = lambda: tuple(edge() for _ in range(r.choice([0, 1, 2, 3, 5, 9])))  # noqa: E731
-        return {"d": {edge(): edge() for _ in range(r.choice([0, 1, 2, 5]))}, "es": tuple(r.choice([0, 1, 2, 50, 98, 99]) for _ in range(r.choice([0, 1, 2, 5, 9]))),
+        ends = [s * 2**k + j for k in (31, 32, 53, 63) for s in (1, -1) for j in (-1, 0, 1)]
+        return {"t": frozenset(edge() for _ in range(r.choice([0, 1, 2, 5]))), "m": r.choice([edge(), *r.sample(ends, 2), 2**70, -(2**70)]), "w": wrap64(r.choice([edge(), *r.sample(ends, 3)])),
+                "g": r.choice(GIVEN["F"]), "u": r.choice(GIVEN["G"]),
+                "d": {edge(): edge() for _ in range(r.choice([0, 1, 2, 5]))}, "es": tuple(r.choice([0, 1, 2, 50, 98, 99]) for _ in range(r.choice([0, 1, 2, 5, 9]))),
                 "a": edge(), "xs": some(), "p": some(), "b": bytes(r.choice([0, 1, 2, 4, 9, 40]))}
 
     def signature(self, name: str, claim: str, needs, result: str) -> str:
@@ -685,15 +904,18 @@ class Maker:
         return {"text": text, "said": said, "value": lambda e: None, "fits": lambda e: True, "calls": set(), "needs": None, "type": None}
 
     def function(self, name: str):
-        t = self.r.choice("IIIIAAALLYYDDEEKKS")
+        t = self.r.choice("IIIIAAALLYYDDEEKKSTTBBW")
         self.calls = set()
         helper = ""
-        if self.r.random() < 0.3:
-            lines, value, helper = self.looped(t, name)
-        else:
-            lines, value = self.block(t, dict(ARGS), 3)
         needs = self.r.choice(NEEDS) if self.r.random() < 0.5 else None
         fits = needs[2] if needs else lambda e: True
+        how = self.r.random()
+        if how < 0.25:
+            lines, value, helper = self.looped(t, name)
+        elif how < 0.45:
+            lines, value = self.recurred(t, name, needs, fits)
+        else:
+            lines, value = self.block(t, dict(ARGS), 3)
         try:
             seen = list(self.answered(t, value, fits, 90, False))
             if self.r.random() < 0.9:
@@ -724,7 +946,7 @@ class Maker:
             if one and len(one["text"]) < 3500:
                 self.new.add(name)
                 self.made[name] = one
-        head = f"module Main exposing ({', '.join(['Items(..)', 'Kept', 'Summed', 'below', 'count', 'folded', 'small', 'sumOf', 'total', *self.made])})\n\nimport Bitwise\nimport Bytes exposing (Bytes)\nimport Dict exposing (Dict)\n"
+        head = f"module Main exposing ({', '.join(['Items(..)', 'Kept', 'Summed', 'below', 'count', 'folded', 'small', 'sumOf', 'total', *self.made])})\n\nimport Bitwise\nimport Bytes exposing (Bytes)\nimport BigInt\nimport Dict exposing (Dict)\nimport Int64\nimport Set exposing (Set)\n"
         return head + PRELUDE + "".join(f["text"] for f in self.made.values())
 
     def keep(self, refused: set[str]) -> None:

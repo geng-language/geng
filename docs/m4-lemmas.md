@@ -46,6 +46,8 @@ that adds up sizes is at least 0, and §LM55 has `Bytes` promise its lengths.
 §LM58 breaks `core`'s proved functions and runs what the checker still proves.
 §LM57 calls what is taken without proof: `core`'s promises, and what the
 checker knows of each integer type and each container.
+§LM59 gives §LM56's programs sets, `BigInt`, `Int64`, recursion and functions
+as arguments.
 
 ## LM1 · The answer
 
@@ -4088,7 +4090,8 @@ compiler refuses before the checker sees it. With `--unchecked`, 60 s: 307
 programs, 4 skipped, and all 303 others fail.
 
 **Not covered**: `Set`, `BigInt`, the narrow and wide widths, recursion that is
-not a loop, a refined function handed as an argument, and `@trusted`.
+not a loop, and a refined function handed as an argument, all since §LM59 but
+the narrow widths, which §LM57's `widths` has; and `@trusted`, which §LM57 calls.
 
 ## LM57 · What the checker takes on trust is called and held to its word (2026-12-30, on gmktec7)
 
@@ -4184,6 +4187,37 @@ dozens of functions. With nothing changed no call fails.
 **Not covered.** The BEAM and native, since what is judged is the proof and
 not a backend; a function that no exposed one with arguments the harness can
 make reaches; and a change of more than one place in a function.
+
+## LM59 · Sets, wide integers, recursion and given functions, at random too (2026-12-31, on gmktec7)
+
+**Dgmk157: `data` makes what §LM56 left out.** Every function now takes five
+arguments more: a `Set Int`, a `BigInt`, an `Int64`, an `Int -> Int` and an
+`Int -> (n : Int where 0 <= n && n < 100)`.
+
+- **Sets** are set, removed from, toggled, joined, met, taken away, mapped,
+  filtered and folded over. A claim is of a count or of what is a member.
+- **`BigInt` and `Int64`** are added, taken away, multiplied, negated, compared
+  and turned into each other and `Int`. A claim about one is in its own type,
+  and of `BigInt.fromInt` of an `Int` or a length where it is a `BigInt`.
+- **Recursion**: one function in five calls itself, along the list or down a
+  number, and uses what that answers. Its own promise is what the proof has of
+  the inner call.
+- **Given functions** are called, mapped with and handed on, or a lambda is made
+  and handed on. One that must answer 0 to 99 and is handed one that may not is
+  a false proof the first time it is called with such a number.
+
+The generator's own model of these was held to node first: 24 programs with the
+checker off, 1,824 calls, each answered as the model says.
+
+**Measured**, on gmktec7. In 1,500 s with eight workers, 2,339 programs: 30,361
+functions proved, none of them false, 86,079 not proved, and 122 programs
+skipped (§LM56). Of a sample of 1,403 proved in 70 s, 97 answer a set, 88 a
+`BigInt`, 38 an `Int64`, and 188 call themselves; as much of what is asked is
+proved as before (25%). With `--unchecked`, 40 s: 192 programs, 2 skipped, and
+all 190 others fail.
+
+**Not covered**: a function that answers a function, a promise about what a
+given function answers for one argument, and recursion between two functions.
 
 ## Dbee1 · Beelink1's work is on `proofs`, its decisions `Dbee<N>`
 
