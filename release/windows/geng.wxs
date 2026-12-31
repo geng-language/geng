@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+Geng's MSI (docs/m4-windows.md), built by release/windows/msi.py with WiX v7:
+the files of the zip, for the user who runs it and no other, in
+%LOCALAPPDATA%\Programs\geng, with its bin added to that user's PATH. It asks
+for no administrator's rights. Another version replaces the one there.
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui"
+     xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
+  <Package Name="Geng" Manufacturer="Gilbert Ramirez" Version="$(var.Version)"
+           UpgradeCode="1f425202-abd1-40e0-bf6f-147e26a26865" Scope="perUser" Language="1033"
+           InstallerVersion="500" Compressed="yes">
+    <SummaryInformation Description="Geng $(var.Version)" />
+    <MajorUpgrade AllowDowngrades="yes" />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+    <Launch Condition="Installed OR VersionNT64" Message="Geng needs 64-bit Windows." />
+    <Launch Condition="Installed OR VersionNT &gt;= 603" Message="Geng needs Windows 10 or later." />
+    <Property Id="ARPURLINFOABOUT" Value="https://geng-lang.org" />
+    <SetProperty Id="ARPINSTALLLOCATION" Value="[INSTALLDIR]" After="CostFinalize" Sequence="execute" />
+    <Property Id="PREVIOUS" Secure="yes">
+      <RegistrySearch Root="HKCU" Key="Software\Geng" Name="InstallDir" Type="raw" />
+    </Property>
+    <SetProperty Id="INSTALLDIR" Value="[PREVIOUS]" After="AppSearch" Sequence="first"
+                 Condition="PREVIOUS AND NOT INSTALLDIR" />
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="ProgramsDir" Name="Programs">
+        <Directory Id="INSTALLDIR" Name="geng">
+          <Directory Id="BINDIR" Name="bin" />
+        </Directory>
+      </Directory>
+    </StandardDirectory>
+    <Feature Id="Main" Title="Geng" Level="1">
+      <Files Directory="INSTALLDIR" Include="!(bindpath.stage)**" />
+      <Component Id="Path" Guid="a979ad51-77b1-4885-9efb-f6a3a7bd4bd4" Directory="INSTALLDIR">
+        <Environment Id="Path" Name="PATH" Value="[BINDIR]" Part="last" Action="set" System="no" Permanent="no" />
+        <RegistryValue Root="HKCU" Key="Software\Geng" Name="InstallDir" Type="string" Value="[INSTALLDIR]" KeyPath="yes" />
+      </Component>
+    </Feature>
+    <util:BroadcastEnvironmentChange />
+    <WixVariable Id="WixUILicenseRtf" Value="License.rtf" />
+    <ui:WixUI Id="WixUI_InstallDir" InstallDirectory="INSTALLDIR" />
+  </Package>
+</Wix>

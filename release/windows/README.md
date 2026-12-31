@@ -6,9 +6,16 @@ help pages.
 
 ## Installing
 
-Unzip this folder where you want to keep it, such as `C:\geng`, and add its
-`bin` folder to your `PATH`. Keep `bin`, `std` and `help` together: `geng.exe`
-finds the other two beside its own folder. Then, in a new terminal:
+**With the installer**, `geng-VERSION-windows-x64.msi`: open it. It installs
+Geng for you alone, in `%LOCALAPPDATA%\Programs\geng` unless you choose another
+folder, and adds it to your `PATH`. It needs no administrator's rights. A newer
+version's installer replaces the one there, and Settings, Apps removes it.
+
+**With the zip**, `geng-VERSION-windows-x64.zip`: unzip it where you want to keep
+it, such as `C:\geng`, and add its `bin` folder to your `PATH`. Keep `bin`, `std`
+and `help` together: `geng.exe` finds the other two beside its own folder.
+
+Then, in a new terminal:
 
 ```
 geng --version

@@ -1895,3 +1895,51 @@ the nightly machine. The long gates ran on gmktec7 when this came into its
 `main`, `stage0`, `self`, `self-faults` and `run` with `geng-c-windows` among
 them, and pass. `stage0` had run out of memory on the
 laptop, whose WSL has 9 GB: it builds two compilers at once, 8.3 GB together.
+
+## WN31 · A signed `geng.exe` and an MSI (Dgmk162, 2026-12-31, on gmktec7)
+
+0.2.0 ships a zip and an MSI for Windows, both with a signed `geng.exe`. In
+order, on Linux:
+
+| Step | Command |
+|---|---|
+| the program, cross-compiled | `release/windows/build.sh geng.exe` |
+| signed | `release/windows/sign.sh geng.exe` |
+| the zip | `release/windows/zip.py geng.exe OUTDIR` |
+| the MSI, of what the zip holds | `release/windows/msi.py ZIP` |
+| signed | `release/windows/sign.sh MSI` |
+
+**The MSI is for the user who runs it alone** (Dgmk162; Gilbert's choice). It
+installs to `%LOCALAPPDATA%\Programs\geng`, or the folder chosen, adds its `bin`
+to that user's `PATH`, and asks for no administrator's rights. Any version
+replaces the one there, an older one too, in its folder. WiX builds it on
+beelink1, and Windows Installer's checks are run on it there, but for the three
+that an install for one user cannot pass (`msi.py` says why).
+
+**Signing is puritty's**: Certum's certificate, its key in Certum's cloud, used
+by `signtool` on beelink1 while SimplySign is logged in there. `sign-check.py`
+then holds what came back to what was sent, and its signer to the certificate.
+
+**Held by** two tests that no gate runs. `scripts/nightly/windows.sh` builds the
+program, the zip and the MSI, unsigned, and runs both, on beelink1 after each
+nightly run's gates:
+
+- `release/windows/try.ps1`, run on Windows: it installs an MSI as a user
+  without an administrator's rights, builds and runs `geng init`'s program for
+  node, native and the BEAM and builds the browser's, installs another version
+  over it, and removes it, with nothing left and `PATH` as it was.
+- `release/windows/test_sign_check.py`: files signed by a certificate made for
+  it pass, and are refused changed before or after the signing, unsigned, or
+  signed by another. It found that an MSI whose last sector is short, as WiX
+  leaves one, was refused whoever signed it.
+
+**Measured.** `geng.exe` takes 3 min 7 s to build here with `GENG_C_PARTS=8` and
+is 27.0 MB; the zip is 10.1 MB and the MSI 8.3 MB. `try.ps1` takes 1 min 53 s on
+beelink1 beside its nightly run.
+
+**Signed by Certum** the same day: `geng.exe`, then the MSI made of the zip that
+holds it, each verified by `signtool verify /pa` there and by `sign-check.py`
+here.
+
+**Not done.** The MSI's screens were not looked at: `try.ps1` installs without
+them. The BEAM release's start script is still by hand.
