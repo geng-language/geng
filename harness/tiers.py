@@ -90,6 +90,7 @@ RULES: list[tuple[list[str], list[str], str]] = [
     (["harness/gates.py", "harness/jobsched.py", "harness/jobwrap.py", "harness/tiers.py",
       "harness/test_tiers.py"], ["tiers"], "the gate runner itself"),
     (["harness/fuzz_data.py", "harness/fuzz_layout.py", "harness/fuzz_promises.py", "harness/fuzz_widths.py", "harness/fuzz_elements.py", "harness/fuzz_mutants.py", "harness/fuzz_programs.py", "harness/fuzz_rewrites.py"], ["fuzz"], "what the fuzz gate makes"),
+    ([".githooks/*", "harness/test_fmt_staged.py"], ["fmt"], "the commit hook, which fmt runs"),
     (["harness/run.py"], ["common"], "the corpus runner"),
     # The backends.
     (["internal/c-backend/runtime/*"], ["c", "stage0", "self", "self-faults", "run:geng-c-gc", "run:geng-c-gcc"],

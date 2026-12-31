@@ -58,6 +58,7 @@ class Tiers(unittest.TestCase):
         sel = select(path)
         self.assertEqual(sel.filters["fmt"], {path})
         self.assertEqual(gates.narrow("fmt", [path, "accept/closures"]), ["-f", "accept/closures/", "-f", path])
+        self.assertEqual(set(select(".githooks/pre-commit").jobs), {"fmt"})
         self.assertNotIn("fmt", select("internal/c-backend/runtime/geng_rt.c").jobs)
 
     def test_a_document_runs_nothing(self) -> None:

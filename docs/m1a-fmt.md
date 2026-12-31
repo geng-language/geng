@@ -1995,3 +1995,29 @@ Commits: compiler-common 7fbe40a, gren-format-lib `geng` 6e16e8a,
 gren-format `geng` 5cffb7a; in `~/prj/gren-format/gren-format-lib`, the check's
 exposing half 92d17b3 and its import half e678022. This repository's fourteen
 reformatted sources are the commit after this section's.
+
+## F25 · A commit of an unformatted source is refused — **DONE 2026-12-31** (Dgmk159)
+
+`Inline.geng` was committed unformatted, and only the nightly run said so
+(`m4-self-host.md` §SH109). Gilbert asked for a hook before a commit, which must
+leave the formatter's own fixtures alone.
+
+**Dgmk159: `.githooks/pre-commit` checks and changes nothing.** It runs
+`harness/fmt.py --staged`, which reads each staged `.geng` file **as it is
+staged**, and refuses the commit with the `geng fmt` command to run. A hook that
+formatted and staged again would commit what was left unstaged on purpose.
+
+- **What it leaves alone** is what check 6 does, by the same function (`held`):
+  `corpus/`, both `tests/testfiles/`, `std/format/example/`, the templates, and
+  `std/test`'s one old file. The hook, the commit gate and the nightly run have
+  one list.
+- **The compiler it asks is `compiler/app`**: a released one may not read this
+  branch's syntax. With none built it says so and lets the commit by, since
+  `gates.py --changed` looks again. A source it cannot read is refused, with the
+  parser's report.
+- **It is turned on in each clone**, by `git config core.hooksPath .githooks`,
+  which git leaves to the clone's owner. It is on in gmktec7's alone, to see how
+  it goes. `git commit --no-verify` passes it over once.
+
+**Held by** `harness/test_fmt_staged.py`, eight cases run through git in a
+repository of their own, in 1.3 s: `fmt.py`'s eighth check.

@@ -95,7 +95,7 @@ it needs the front-end built:
 
 ```bash
 ./scripts/vendor.sh && (cd compiler && devbox run build)
-./harness/fmt.py                        # all seven checks
+./harness/fmt.py                        # all eight checks
 ./harness/fmt.py --no-core              # all but the Core comparison
 ./harness/fmt.py -f string -v
 ```
@@ -107,6 +107,10 @@ they are held to `geng fmt` (`docs/m1b-manifest.md` §MF10.7). The library's own
 runner was a stock application then; it is a `geng.toml` one now, and its 400
 tests are the `format` suite in `suites.py`. `-f` narrows it too, by
 `fixtures/<Suite>/<Name>`.
+
+An eighth holds the commit hook, `.githooks/pre-commit` (§F25), which refuses a
+staged source the sixth would. `git config core.hooksPath .githooks` turns it on
+in a clone.
 
 A sixth runs first: every tracked `.geng` file outside `corpus/` — the
 packages, the benches, the harness's own programs — passes `geng fmt --check`

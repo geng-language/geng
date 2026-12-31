@@ -16,8 +16,8 @@ it existed; testing the tool that ships is the point of the gate.
     ./harness/fmt.py --fmt-bin PATH   # a different front-end build
 
 Four checks over programs, in increasing strength, a fifth over the
-formatter's own fixtures, a sixth over this repository's own sources, and a
-seventh over the editor grammars:
+formatter's own fixtures, a sixth over this repository's own sources, a
+seventh over the editor grammars, and an eighth over the commit hook:
 
 1. **It parses.** The formatter accepts every source the compiler accepts.
    This is not a formality: Geng has *two* parsers of its own syntax — the
@@ -108,9 +108,11 @@ import concurrent.futures
 import filecmp
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -428,6 +430,9 @@ def fixtures(
     return failures
 
 
+# What `geng fmt` calls a source it cannot parse.
+NOT_READ = "FAILED TO PARSE"
+
 # Tracked `.geng` files check 6 leaves out. The formatter's own fixtures, its
 # test inputs (`*.dirty.geng`, written unformatted on purpose), the CLI's test
 # projects and the examples of its divergences, are what they are to show something. `std/test`'s
@@ -449,24 +454,65 @@ def picked(only: list[str] | None, name: str) -> bool:
     return not only or any(o in name for o in only)
 
 
+def held(name: str) -> bool:
+    """Whether NAME is a source check 6 and the commit hook hold to its format.
+
+    A package's `tools/templates/` holds Jinja2 templates of the test modules
+    its generators write, which are not Geng until rendered: the rendered
+    modules are held here, the templates never (`std/civil-time`'s and
+    `std/toml`'s, releasing.md §RL16)."""
+    return (
+        name.endswith(".geng")
+        and not name.startswith("corpus/")
+        and "/tools/templates/" not in name
+        and not name.startswith(NOT_CHECKED)
+    )
+
+
+def staged(fmt: Formatter) -> int:
+    """`.githooks/pre-commit`: what is staged of the sources `held` names, as
+    it is staged and not as it is on disk, is formatted (docs/m1a-fmt.md §F25).
+    It changes nothing. A clone with no compiler built is let through, since
+    `gates.py --changed` looks again."""
+
+    def git(*args: str, given: bytes | None = None) -> bytes:
+        return subprocess.run(["git", *args], input=given, capture_output=True, check=True).stdout
+
+    listed = git("diff", "--cached", "--name-only", "--no-renames", "--diff-filter=ACM", "-z")
+    files = [f for f in listed.decode("utf-8", "surrogateescape").split("\0") if held(f)]
+    if not files:
+        return 0
+    if not fmt.app.exists():
+        print(f"pre-commit: {fmt.app} is not built, so the format of {len(files)} source(s) was not checked", file=sys.stderr)
+        return 0
+    with tempfile.TemporaryDirectory(prefix="geng-staged-") as d:
+        git("checkout-index", f"--prefix={d}/", "-z", "--stdin", given="\0".join(files).encode("utf-8", "surrogateescape"))
+        unformatted, unread = [], []
+        for f in files:
+            proc = subprocess.run([str(fmt.app), "fmt", "--check", f], cwd=d, env=fmt.env(), capture_output=True, timeout=300)
+            if proc.returncode == 0:
+                continue
+            said = (proc.stdout + proc.stderr).decode("utf-8", "replace")
+            (unread if NOT_READ in said else unformatted).append((f, said))
+    for f, said in unread:
+        print(f"pre-commit: compiler/app cannot read {f}:\n\n{said.strip()}\n", file=sys.stderr)
+    if unread:
+        print("If the syntax is new, build the compiler first: (cd compiler && devbox run build)\n", file=sys.stderr)
+    if unformatted:
+        print("pre-commit: not formatted as staged:\n", file=sys.stderr)
+        for f, _ in unformatted:
+            print(f"    {f}", file=sys.stderr)
+        print(f"\nFormat and stage again:\n\n    {os.path.relpath(fmt.app)} fmt {' '.join(shlex.quote(f) for f, _ in unformatted)}\n", file=sys.stderr)
+    return 1 if unread or unformatted else 0
+
+
 def own_sources(fmt: Formatter, only: list[str] | None) -> list[str]:
     """Check 6: the tracked `.geng` files outside `corpus/` and templates that
     `geng fmt --check` says are not formatted, read back off its report."""
     listed = subprocess.run(
         ["git", "ls-files", "*.geng"], cwd=REPO, capture_output=True, text=True, check=True
     ).stdout.split()
-    # A package's `tools/templates/` holds Jinja2 templates of the test modules
-    # its generators write, which are not Geng until rendered: the rendered
-    # modules are held here, the templates never (`std/civil-time`'s and
-    # `std/toml`'s, releasing.md §RL16).
-    files = [
-        f
-        for f in listed
-        if not f.startswith("corpus/")
-        and "/tools/templates/" not in f
-        and not f.startswith(NOT_CHECKED)
-        and picked(only, f)
-    ]
+    files = [f for f in listed if held(f) and picked(only, f)]
     if not files:
         return []
     proc = subprocess.run(
@@ -501,9 +547,12 @@ def main() -> int:
         default=max(1, (os.cpu_count() or 2) // 2),
         help="files formatted at once, and core-golden.py's workers",
     )
+    ap.add_argument("--staged", action="store_true", help="only what is staged for a commit, as .githooks/pre-commit asks")
     args = ap.parse_args()
 
     fmt = Formatter(args.fmt_bin)
+    if args.staged:
+        return staged(fmt)
     why = fmt.available()
     if why:
         print(f"formatter unavailable: {why}", file=sys.stderr)
@@ -528,6 +577,13 @@ def main() -> int:
         print(f"[ FAIL ] {(vim.stderr or vim.stdout).strip()}")
         return 1
     print(f"[  ok  ] {vim.stdout.strip()}")
+
+    # 8 — THE COMMIT HOOK refuses what 6 would, and lets the rest by
+    hook = subprocess.run([sys.executable, str(HERE / "test_fmt_staged.py")], capture_output=True, text=True)
+    if hook.returncode != 0:
+        print(f"[ FAIL ] the commit hook\n{hook.stderr.strip()}")
+        return 1
+    print("[  ok  ] the commit hook")
 
     roots = mirror(WORK / "first")
     files = sources(roots)

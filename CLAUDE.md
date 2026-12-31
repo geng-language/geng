@@ -84,6 +84,9 @@ is reported with its errors, then `PROBLEM BUILDING DEPENDENCIES` naming it
   unpushed commits.
   `scripts/push.sh --dry-run` does work here and is a way to check that a
   checkout with new work has a backup remote.
+- **A hook refuses an unformatted Geng source** where a clone has turned it on
+  (`git config core.hooksPath .githooks`; so far only gmktec7's, `m1a-fmt.md`
+  §F25). It changes nothing: run the `geng fmt` it names and stage again.
 - The commit message says what changed and why, in the style of the log already
   there: a sentence, not a label. Section references (`§J8`, `D82`, `C4`) are
   how the log points at the documents.
