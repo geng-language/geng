@@ -1933,6 +1933,13 @@ nightly run's gates:
   signed by another. It found that an MSI whose last sector is short, as WiX
   leaves one, was refused whoever signed it.
 
+**A program's C in parts did not build on Windows**, nor did a package's C++:
+each source is compiled to an object of its own then, and the object's name was
+taken from the source's path by its `/`, which has `\` there. `Native.geng` reads
+either. `try.ps1` makes a program with `GENG_C_PARTS=2`, and
+`corpus/accept/c-row-cxx` was built and run there by hand with llvm-mingw, less
+its `--defsym`, which LLD has not on Windows.
+
 **Measured.** `geng.exe` takes 3 min 7 s to build here with `GENG_C_PARTS=8` and
 is 27.0 MB; the zip is 10.1 MB and the MSI 8.3 MB. `try.ps1` takes 1 min 53 s on
 beelink1 beside its nightly run.

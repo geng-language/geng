@@ -2102,10 +2102,18 @@ steps config thePlan compiled flags sources after =
     in
     if compiled.cxx || parts > 1 then
         let
+            -- a source is the host's text of its path, whose separator is `\`
+            -- on Windows
+            fileName source =
+                String.replace "\\" "/" source |> String.split "/" |> Array.last |> Maybe.withDefault source
+
+            program =
+                config.toString (Path.append (Path.fromPosixString "program.c") thePlan.work)
+
             objectOf name source =
                 config.toString
                     (Path.append
-                        (Path.fromPosixString ("program-" ++ name ++ "-" ++ Path.filenameWithExtension (Path.fromPosixString source) ++ ".o"))
+                        (Path.fromPosixString ("program-" ++ name ++ "-" ++ fileName source ++ ".o"))
                         thePlan.work
                     )
 
@@ -2121,7 +2129,7 @@ steps config thePlan compiled flags sources after =
                 sources
                     |> Array.indexedMap
                         (\index source ->
-                            if parts > 1 && Path.filenameWithExtension (Path.fromPosixString source) == "program.c" then
+                            if parts > 1 && source == program then
                                 Array.initialize parts 0 (\part -> one [ "-DGENG_PART=" ++ String.fromInt part ] (objectOf (String.fromInt index ++ "." ++ String.fromInt part) source) source)
 
                             else

@@ -97,6 +97,17 @@ try {
         Hold ($made -eq 0) "$verb for ${target}: $shown"
         if ($made -ne 0) { Say $out }
     }
+    # its C in parts, each compiled to an object, as a package's C++ is
+    Set-Location "$here\a program\os"
+    $env:GENG_C_PARTS = "2"
+    $ErrorActionPreference = "Continue"
+    $out = & geng.exe make Main --output=parts.exe 2>&1 | Out-String
+    $made = $LASTEXITCODE
+    if ($made -eq 0) { $out = & .\parts.exe 2>&1 | Out-String; $made = $LASTEXITCODE }
+    $ErrorActionPreference = "Stop"
+    $env:GENG_C_PARTS = $null
+    Hold ($made -eq 0) "make for os in two parts: $(($out -split "[\r\n]+" | Where-Object { $_.Trim() }) | Select-Object -Last 1)"
+    if ($made -ne 0) { Say $out }
     Set-Location $here
 
     $last = $Next
