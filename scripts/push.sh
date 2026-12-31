@@ -44,7 +44,7 @@ backup_remote="gilramir"
 branches=("0.1_fixes")
 
 # puritty's, likewise: pushed whichever of its branches is checked out.
-puritty_branches=("proofs" "android")
+puritty_branches=("main" "proofs" "android")
 
 siblings=("$HOME/prj/puritty" "$HOME/prj/story-point-saloon" "$HOME/prj/ohnotype" "$HOME/prj/geng-language.github.io" "$HOME/prj/packages.geng-lang.org" "$HOME/prj/ghidra-geng")
 
