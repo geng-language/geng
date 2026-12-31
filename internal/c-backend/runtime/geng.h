@@ -76,8 +76,14 @@ extern "C" {
 
 /* A top-level value's static slot of a pointer shape: in a section of its
  * own, which a minor collection forwards precisely and leaves out of the
- * statics it scans for words that pin (geng.c, D767). */
+ * statics it scans for words that pin (geng.c, D767). On Windows a linker
+ * joins the sections named alike before a `$` in the order of what follows
+ * it, which puts these between geng.c's two marks. */
+#ifdef _WIN32
+#define GENG_CAF __attribute__((section("geng_cafs$m"), used))
+#else
 #define GENG_CAF __attribute__((section("geng_cafs"), used))
+#endif
 
 /* `{}`: one value, so its contents are never read. */
 typedef uint8_t geng_unit;
