@@ -3,7 +3,7 @@
 §SH97, Dgmk146).
 
     ./harness/fuzz.py                        # every part, five minutes each, a seed of today's
-    ./harness/fuzz.py -p sound --seconds 60  # one part: damage, edits, sound, data or layout
+    ./harness/fuzz.py -p sound --seconds 60  # one part: damage, edits, sound, data, layout, promises, widths or elements
     ./harness/fuzz.py -p edits --seed 41     # the seed a failure named
 
 The nightly gate that looks for what nobody wrote a case for. The seed is the
@@ -29,6 +29,14 @@ day's, so each night's programs are new, and it is printed.
   fields (`fuzz_layout.py`), which must print natively what they print on node.
   They are built with `GENG_CORE_LINT`, whose `Geng.Pass.Layout` names the
   place a wrong layout first is.
+- **promises**: what `core`'s signatures promise, which the checker takes from
+  a primitive and a `@trusted` function with no proof, evaluated on node, the
+  BEAM and natively (`fuzz_promises.py`).
+- **widths**: claims about arithmetic, bits and conversions at every integer
+  type, made of what a program answered and held to all it answered
+  (`fuzz_widths.py`).
+- **elements**: the same of what is in arrays, sets, dictionaries, builders and
+  `Maybe`s that went through `core`'s functions (`fuzz_elements.py`).
 
 A failure is written to `.harness-work/fuzz/failures/`, whole. Keep it as a
 corpus case with its fix."""
@@ -45,13 +53,17 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import fuzz_data  # noqa: E402
+import fuzz_elements  # noqa: E402
 import fuzz_layout  # noqa: E402
+import fuzz_promises  # noqa: E402
+import fuzz_widths  # noqa: E402
 import run  # noqa: E402
 
 REPO = HERE.parent
@@ -60,13 +72,17 @@ APP_NODE = REPO / "compiler" / "app-node"
 NODE = REPO / "compiler" / ".devbox" / "nix" / "profile" / "default" / "bin" / "node"
 WORK = REPO / ".harness-work" / "fuzz"
 FAILURES = WORK / "failures"
-PARTS = ("damage", "edits", "sound", "data", "layout")
+PARTS = ("damage", "edits", "sound", "data", "layout", "promises", "widths", "elements")
 MANIFEST = '[application]\ngeng = "0.1.0 <= v"\nruntime = "node"\n'
 
 
 def environment(home: str) -> dict[str, str]:
     e = {k: v for k, v in os.environ.items() if not k.startswith("GENG_")}
-    return {**e, "GENG_HOME": str(WORK / home), "GENG_STD": str(REPO / "std"), "NO_COLOR": "1"}
+    # devbox's Erlang and clang, whatever shell this is started from; and, under
+    # `devbox run`, clang without the `-fwrapv` its hardening adds, which hides
+    # a signed overflow from UBSan
+    path = f"{run.devbox_bin()}:{e.get('PATH', '')}"
+    return {**e, **run.c_env(), "PATH": path, "GENG_HOME": str(WORK / home), "GENG_STD": str(REPO / "std"), "NO_COLOR": "1"}
 
 
 def fresh(where: Path) -> Path:
@@ -466,10 +482,122 @@ def layout(r: random.Random, tag: str, n: int, worker: int) -> str:
     return "same"
 
 
+def promises(r: random.Random, tag: str, n: int, worker: int) -> str:
+    """One program of calls, on each backend in turn."""
+    std = WORK / "promises" / f"std{worker}"
+    found = fuzz_promises.opened(REPO / "std", std) if n == worker else fuzz_promises.modules(REPO / "std" / "core")
+    maker = fuzz_promises.Maker(r, found)
+    text, order = maker.program(4)
+    if maker.uncovered:
+        failure("promises", f"{tag}-{n}", f"no argument is made for {maker.uncovered}: give it one, or its reason in SKIPPED", text)
+        return "failed"
+    where = fresh(WORK / "promises" / f"w{worker}")
+    (where / "src" / "Main.geng").write_text(text)
+    for target in ("node", "beam", "native"):
+        e = {**environment(f"home-promises{worker}"), "GENG_STD": str(std), "GENG_UNCHECKED_REFINEMENTS": "1", "GENG_CFLAGS": SANITIZED}
+        try:
+            printed = ran_on(target, where, e)
+        except Unrun as e:
+            failure("promises", f"{tag}-{n}", e.args[0], f"{e.args[1]}\n\n{text}")
+            return "failed"
+        said = [one.split(":") for one in printed.split()]
+        broken = [(name, f"t{i} at turn {one[1]}") for i, (name, one) in enumerate(zip(order, said)) if one[-1] != "-1"]
+        if len(said) != len(order) or broken:
+            what = f"on {target}: " + (", ".join(f"{name} breaks its promise ({t})" for name, t in broken) or f"{len(said)} answers for {len(order)} calls")
+            failure("promises", f"{tag}-{n}", what, text)
+            return "failed"
+        with met_lock:
+            for name, one in zip(order, said):
+                met[f"{name} on {target}"] += int(one[0])
+    return "held"
+
+
+def answered(part: str, maker, tag: str, n: int, worker: int) -> str:
+    """Functions run on each backend, and then claims about them checked."""
+    text = maker.program(24)
+    where = fresh(WORK / part / f"w{worker}")
+    (where / "src" / "Main.geng").write_text(text)
+    said = {}
+    # node's answers are the ones the claims are of; one program in eight is
+    # also run on the others, whose builds take the longer
+    for target in ("node", "beam", "native") if n % 8 == worker % 8 else ("node",):
+        try:
+            done = ran_on(target, where, {**environment(f"home-{part}{worker}"), "GENG_CFLAGS": SANITIZED})
+        except Unrun as e:
+            failure(part, f"{tag}-{n}", e.args[0], f"{e.args[1]}\n\n{text}")
+            return "failed"
+        said[target] = done
+        if done != said["node"]:
+            at = next(i for i, (x, y) in enumerate(zip(said["node"].split("\n"), done.split("\n"))) if x != y)
+            failure(part, f"{tag}-{n}", f"f{at} answers otherwise on {target} than on node", text)
+            return "failed"
+    if not maker.answers(said["node"]):
+        failure(part, f"{tag}-{n}", "the answers are not one for each call", f"{said['node'][:3000]}\n\n{text}")
+        return "failed"
+    text = maker.claims()
+    (where / "geng.toml").write_text(MANIFEST)
+    (where / "src" / "Main.geng").write_text(text)
+    try:
+        done = subprocess.run([str(APP), "make", "Main"], cwd=where, env={**environment(f"home-{part}{worker}"), **UNCHECKED}, capture_output=True, timeout=300)
+    except subprocess.TimeoutExpired:
+        failure(part, f"{tag}-{n}", "the checker hangs", text)
+        return "failed"
+    out = re.sub(r"[^\n]*\r", "", (done.stdout + done.stderr).decode("utf-8", "replace"))
+    titles = set(re.findall(r"^-- ([A-Z][A-Z ]+[A-Z])", out, re.M))
+    rows = [int(x) for x in re.findall(r"^(\d+)\|", out, re.M)]
+    if done.returncode not in (0, 1) or titles - REFUSALS or (done.returncode == 1) != bool(rows):
+        failure(part, f"{tag}-{n}", f"exit {done.returncode}, {', '.join(sorted(titles)) or 'no report'}", f"{out[-6000:]}\n\n{text}")
+        return "failed"
+    starts = sorted((text[: text.index(f"\n{c['name']} :")].count("\n") + 2, c["name"]) for c in maker.claimed)
+    refused = {max(((s, name) for s, name in starts if s <= row), default=starts[0])[1] for row in rows}
+    judged = list(maker.judged(refused))
+    counts["proved"] += len(judged)
+    counts["not proved"] += len(maker.claimed) - len(judged)
+    for c, wrong in judged:
+        if wrong:
+            failure(part, f"{tag}-{n}-{c['name']}", f"proved and false: {wrong}", f"{c['text']}\n=== the module\n{text}")
+            return "failed"
+    return "checked"
+
+
+def widths(r: random.Random, tag: str, n: int, worker: int) -> str:
+    return answered("widths", fuzz_widths.Maker(r), tag, n, worker)
+
+
+def elements(r: random.Random, tag: str, n: int, worker: int) -> str:
+    return answered("elements", fuzz_elements.Maker(r), tag, n, worker)
+
+
+class Unrun(Exception):
+    """A program that did not build, or did not end well."""
+
+
+def ran_on(target: str, where: Path, e: dict[str, str]) -> str:
+    """What `Main` prints, built for TARGET."""
+    runtime = {"native": "os"}.get(target, target)
+    also = "" if target == "node" else f'target = "{target}"\n'
+    (where / "geng.toml").write_text(MANIFEST.replace('runtime = "node"\n', f'runtime = "{runtime}"\n{also}'))
+    out = where / f"on-{target}"
+    try:
+        made = subprocess.run([str(APP), "make", "Main", f"--output={out.name}"], cwd=where, env=e, capture_output=True, timeout=600)
+        if made.returncode or not out.exists():
+            raise Unrun(f"does not build for {target}", (made.stdout + made.stderr).decode("utf-8", "replace")[-6000:])
+        ran = subprocess.run([*([str(NODE)] if target == "node" else []), str(out)], cwd=where, env=e, capture_output=True, timeout=120)
+    except subprocess.TimeoutExpired:
+        raise Unrun(f"hangs on {target}", "") from None
+    if ran.returncode:
+        raise Unrun(f"on {target}: it ends with {ran.returncode}", (ran.stdout + ran.stderr).decode("utf-8", "replace")[-6000:])
+    return ran.stdout.decode("utf-8", "replace")
+
+
 # The titles a refinement's refusal has.
 REFUSALS = {"CANNOT SHOW A REFINEMENT", "CANNOT DECIDE A REFINEMENT", "ARITHMETIC MAY WRAP", "RECURSION MAY NOT END"}
 UNCHECKED: dict[str, str] = {}
 counts: collections.Counter = collections.Counter()
+SANITIZED = "-O1 -fsanitize=undefined,float-cast-overflow -fno-sanitize-recover=all"
+# How often each signature was called with arguments its requirements take.
+met: collections.Counter = collections.Counter()
+met_lock = threading.Lock()
 CORPUS = corpus()
 ONE_MODULE = [c for c in CORPUS if len(c[1]) == 1 and c[1][0].stat().st_size < 12000]
 SEVERAL = [c for c in CORPUS if len(c[1]) >= 2]
@@ -481,7 +609,7 @@ def main() -> int:
     ap.add_argument("--seconds", type=float, default=300, help="how long each part looks (default 300)")
     ap.add_argument("--seed", type=int, default=int(datetime.date.today().strftime("%Y%m%d")))
     ap.add_argument("-j", "--jobs", type=int, default=4)
-    ap.add_argument("--unchecked", action="store_true", help="build `sound` and `data` with the checker off, to see that it finds what is false")
+    ap.add_argument("--unchecked", action="store_true", help="build `sound`, `data`, `widths` and `elements` with the checker off, to see that it finds what is false")
     a = ap.parse_args()
     if a.unchecked:
         UNCHECKED["GENG_UNCHECKED_REFINEMENTS"] = "1"
@@ -504,7 +632,10 @@ def main() -> int:
 
         with concurrent.futures.ThreadPoolExecutor(a.jobs) as ex:
             total = sum(ex.map(work, range(a.jobs)), collections.Counter())
-        more = f"; {counts['proved']} functions proved, {counts['not proved']} not" if part in ("sound", "data") else ""
+        more = f"; {counts['proved']} functions proved, {counts['not proved']} not" if part in ("sound", "data", "widths", "elements") else ""
+        if part == "promises" and met:
+            never = sorted(name for name, times in met.items() if not times)
+            more = f"; {len(met) // 3} signatures called {sum(met.values())} times" + (f", never within its requirements: {', '.join(never)}" if never else "")
         print(f"{part}: {sum(total.values())} programs: {', '.join(f'{v} {k}' for k, v in sorted(total.items()))}{more}", flush=True)
         failed += total["failed"]
     print(f"fuzz: seed {a.seed}, {'no failures' if not failed else f'{failed} failures'}")

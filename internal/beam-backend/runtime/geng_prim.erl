@@ -1202,10 +1202,13 @@ clamp(N, _Len) -> N.
 %% On JavaScript it counts surrogate pairs; here it counts characters. The
 %% first `Offset` bytes of a two-part string are the last `Offset` of `Rev`
 %% while they are inside it.
+%% An offset past the end is the end, as `String` promises (geng-lang
+%% `m4-lemmas.md` §LM57).
 str_offset_to_index(S, Offset) when erlang:is_binary(S) ->
-    codepoints_in(binary:part(S, 0, Offset), 0);
-str_offset_to_index({gs, R, K}, Offset) ->
+    codepoints_in(binary:part(S, 0, erlang:min(Offset, erlang:byte_size(S))), 0);
+str_offset_to_index({gs, R, K}, At) ->
     RL = erlang:byte_size(R),
+    Offset = erlang:min(At, RL + erlang:byte_size(K)),
     case Offset =< RL of
         true -> codepoints_in(binary:part(R, RL - Offset, Offset), 0);
         false -> codepoints_in(R, 0) + codepoints_in(binary:part(K, 0, Offset - RL), 0)

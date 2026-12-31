@@ -36,6 +36,10 @@ Each release's notes, with what it adds and what it breaks, are in
   and a `Float` say, inside the function handed to `Array.foldl`, `Dict.foldl`
   or another loop crashed the program or gave a wrong answer, in 0.1.0
   and 0.1.1 too.
+- Fixed: natively, `Array.Builder.appendNarrowed from stop` crashed the program
+  where `stop - from` is below `Int`'s least, `appendNarrowed 5 -2147483648`,
+  in 0.1.0 and 0.1.1 too. It adds nothing there, as it does on JavaScript and
+  the BEAM.
 - The refinement checker knows that a `@measure` which adds up sizes, such as
   the bytes in a list of `Bytes`, is at least 0.
 - `Bytes.slice`, `Bytes.empty` and `Bytes.flatten` promise how long their

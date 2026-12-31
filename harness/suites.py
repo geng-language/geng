@@ -198,7 +198,7 @@ SUITES = [
     # with no consonant before it, and a linker that is not an Extend.
     # 1062 since Dgmk149 (m4-lemmas.md §LM55): the lengths of flatten and
     # slice, which their refinements promise.
-    Suite("core", "std/core/tests", [Run("Main", {"passed": 1062, "failed": 0})], beam=True, native=True),
+    Suite("core", "std/core/tests", [Run("Main", {"passed": 1063, "failed": 0})], beam=True, native=True),
     Suite(
         "test",
         "std/test/tests",

@@ -1091,11 +1091,14 @@ cannot wrap.
 
 ## Random programs: `fuzz.py`
 
-`./harness/fuzz.py` (§SH97, Dgmk146) runs its five parts for five minutes
+`./harness/fuzz.py` (§SH97, Dgmk146) runs its eight parts for five minutes
 each. `-p sound --seed N` makes a night's programs again, and `--unchecked`
-builds `sound` and `data` with the checker off, which must fail.
-`data` (`docs/m4-lemmas.md` §LM56) is `fuzz_data.py`, and `layout`
-(`docs/m4-self-host.md` §SH102) is `fuzz_layout.py`. Failures are in
+builds `sound`, `data`, `widths` and `elements` with the checker off, which must
+fail. `data` (`docs/m4-lemmas.md` §LM56) is `fuzz_data.py`, `layout`
+(`docs/m4-self-host.md` §SH102) is `fuzz_layout.py`, and `promises`, `widths`
+and `elements` (`docs/m4-lemmas.md` §LM57, Dgmk154) are `fuzz_promises.py`,
+`fuzz_widths.py` and `fuzz_elements.py`: what the checker takes with no proof,
+held to what a program answers. Failures are in
 `.harness-work/fuzz/failures/`.
 
 ## How work grows: `scaling.py`

@@ -43,6 +43,8 @@ measure's body owe what it looks at, or code's call of it is not its value.
 §LM53 keeps a branch's sum's range in that branch, §LM54 knows a measure
 that adds up sizes is at least 0, and §LM55 has `Bytes` promise its lengths.
 §LM56 looks for false proofs with random programs over data.
+§LM57 calls what is taken without proof: `core`'s promises, and what the
+checker knows of each integer type and each container.
 
 ## LM1 · The answer
 
@@ -4086,6 +4088,67 @@ programs, 4 skipped, and all 303 others fail.
 
 **Not covered**: `Set`, `BigInt`, the narrow and wide widths, recursion that is
 not a loop, a refined function handed as an argument, and `@trusted`.
+
+## LM57 · What the checker takes on trust is called and held to its word (2026-12-30, on gmktec7)
+
+**Why.** A proof is as good as what it starts from. Three things are taken with
+no proof: a primitive's signature and a `@trusted` function's (D847); what the
+checker itself knows of arithmetic, bits and conversions at each integer type;
+and its table of what `core`'s functions do with elements
+(`Check.Table`, `m4-refine-wrap.md` §WR78). `core`'s suite has called 50 of the
+first by hand since §WR77, and nothing random reached any of the three.
+
+**Dgmk154: three more parts of the `fuzz` gate.** In each the running program is
+the judge, not a model of it written in the harness, which could repeat the
+checker's own mistake.
+
+- **`promises`** (`harness/fuzz_promises.py`). A refinement is an expression, so
+  each one in `core`'s signatures is read from its source, the function is
+  called with arguments made up, and the promise is evaluated beside the
+  answer, on node, the BEAM and natively under UBSan. It is built against a copy
+  of `core` that exposes everything, so primitives are called themselves. 143
+  signatures: every exposed function's, every primitive's and every `@trusted`
+  one's. A new one is met with nothing written, and one whose arguments cannot
+  be made fails the part. A helper that is neither exposed nor trusted is left
+  out: its module's calls can say more than its signature does, as
+  `keepIfHelp`'s `len == Array.length array`, which the checker infers.
+  A refinement counts in whole numbers, so it is evaluated at `Int64`.
+- **`widths`** (`harness/fuzz_widths.py`). Random expressions at the nine
+  integer types and `BigInt`, with conversions between them, are run at ordinary
+  arguments and at every type's ends. A claim is made of what some of the runs
+  answered, and one the checker proves must be so of all of them.
+- **`elements`** (`harness/fuzz_elements.py`). The same through `core`'s
+  functions on arrays, sets, dictionaries, builders, `Maybe` and `Result`. Each
+  argument has numbers no other has, so an answer says where it came from.
+
+**Found.**
+
+1. **`Array.Builder.appendNarrowed` crashed a native program**, in 0.1.0 and
+   0.1.1 too. `appendNarrowed 5 -2147483648` took `stop - from` past `int32_t`'s
+   end, to a count of two billion, and copied that many. It compares first now.
+   §WR77's case for it tried a `stop` before `from`, but only by one.
+2. **`String.primOffsetToIndex` promised an index within the string for any
+   offset of at least 0.** An offset past the end broke it, and natively would
+   have been read past the string's bytes. No caller gives it one. A comment
+   said so and the signature did not, and the signature could not: a
+   refinement may only call a measure, and a string's end is not one. So the
+   promise is made true: each backend takes an offset past the end as the end.
+
+**Measured**, on gmktec7, 300 seconds a part. `promises`: 548,481 calls in 6
+programs, each on three backends. `widths`: 4,082 claims proved in 166 programs,
+none false, and 3,391 not proved. `elements`: 2,733 proved in 131 programs, none
+false, and 3,555 not. `devbox run` sets nixpkgs' hardening list, whose `-fwrapv`
+hides a signed overflow from UBSan, so `fuzz.py` empties it (§NA20, D500): the
+first runs, made that way, could not have reported one, and these could.
+With `--unchecked` every program of `widths` and `elements` fails. Six promises
+or bodies of `core`'s broken by hand, one at a time, were each caught by
+`promises` in its first program, `start <= r` written `start < r` among them.
+
+**Not covered.** A size above 5,000 where a function allocates that much; an
+order or an equality of the program's own, which only the toolchain's packages
+may declare today, and which `Dict`'s and `Set`'s promises rest on; other
+packages than `core`; and the callbacks' requirements, but where the callback
+answers an `Int`.
 
 ## Dbee1 · Beelink1's work is on `proofs`, its decisions `Dbee<N>`
 

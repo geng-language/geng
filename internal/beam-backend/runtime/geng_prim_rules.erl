@@ -619,6 +619,8 @@ str_rows() ->
         fun() -> geng_prim:str_offset_to_index(<<"a", 16#F0, 16#9F, 16#99, 16#82, "b">>, 5) end),
     row("str_offset_to_index: of the end is the length", 4,
         fun() -> geng_prim:str_offset_to_index(<<"caf", 16#C3, 16#A9>>, 5) end),
+    row("str_offset_to_index: past the end is the end", 4,
+        fun() -> geng_prim:str_offset_to_index(<<"caf", 16#C3, 16#A9>>, 2147483647) end),
 
     %% A byte slice, at offsets that came from the primitives above.
     row("str_slice: is a byte slice", <<16#F0, 16#9F, 16#99, 16#82>>,

@@ -967,7 +967,8 @@ function _Str_pairsBefore(s, u) {
   return pairs;
 }
 function _Str_length(s) { return s.length - _Str_pairsBefore(s, s.length); }
-function _Str_offsetToIndex(s, u) { return u - _Str_pairsBefore(s, u); }
+// An offset past the end is the end, as `String` promises (m4-lemmas.md §LM57).
+function _Str_offsetToIndex(s, u) { if (u > s.length) u = s.length; return u - _Str_pairsBefore(s, u); }
 
 // Codepoint order (D8, m1b-str.md §T13): `<` is code unit order, and the two
 // differ only where a surrogate is involved, so the regex guards the scan.

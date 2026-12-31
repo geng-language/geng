@@ -643,6 +643,8 @@ static inline int32_t geng_prim_str_find_last(void *s, void *needle, int32_t fro
 
 /* §Z3's one conversion, to the codepoint index D8's API speaks in. */
 static inline int32_t geng_prim_str_offset_to_index(void *s, int32_t offset) {
+    /* One past the end is the end, as `String` promises (m4-lemmas.md §LM57). */
+    offset = geng_clamp(offset, ((geng_bytes *) s)->length);
     /* A string counted to be all ASCII has its index at its offset (D778). */
     if (geng_str_counted(s) == ((geng_bytes *) s)->length) return offset;
     return geng_utf8_count(((geng_bytes *) s)->data, offset);
@@ -1316,8 +1318,10 @@ static inline void *geng_prim_tr_append_narrowed(void *transient, void *source, 
     geng_transient *s = source;
     int32_t end = stop < s->live ? stop : s->live;
     int32_t start = from < 0 ? 0 : from;
+    /* Compared, and then subtracted: a `stop` far below 0 took the difference
+     * past `Int`'s end, to a count of two billion (m4-lemmas.md §LM57). */
+    if (end <= start) return t;
     int32_t n = end - start;
-    if (n <= 0) return t;
     int32_t index = t->live;
     geng_array *buffer = geng_transient_run(t, index, n, 1, 0);
     uint8_t *to = (uint8_t *) GENG_ITEMS(buffer) + index;
