@@ -1491,7 +1491,7 @@ class GengBeam(GengJs):
             return base
         for tool in ("erlc", "erl", "escript"):
             if not (devbox_bin() / tool).exists():
-                return f"no {tool} in the devbox profile (`devbox.json` pins OTP 28.5.0.6)"
+                return f"no {tool} in the devbox profile (`devbox.json` pins OTP 28.5.0.11)"
         return None
 
     # What the compiler writes when it will not emit a program

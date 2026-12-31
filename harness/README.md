@@ -1019,7 +1019,7 @@ print what OTP logged (D406, §EI16), and `process` holds `Beam.Process`'s
 driver starting a `peer` (§EI20).
 
 Erlang comes from this repository's own devbox (`devbox.json` pins
-OTP 28.5.0.6, `m2-beam.md` §BM27 and `m4-terminal.md` Dgmk117, and `erl`, `erlc`, `escript` and `dialyzer` are in
+OTP 28.5.0.11, `m2-beam.md` §BM27 and `m4-terminal.md` Dgmk117, and `erl`, `erlc`, `escript` and `dialyzer` are in
 `.devbox/nix/profile/default/bin`), so nothing outside the checkout is needed.
 
 ```bash

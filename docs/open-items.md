@@ -5912,21 +5912,19 @@ without the Haskell binary (D1, C11). The commits are §BM17.8's six.
       upgrade otherwise met as `badfun`; D435, one build to a release.
       Then D436, `Beam.Supervisor` (§OA11), and D437 and D438, `geng
       release` with its appup and relup (§OA12).*
-- [ ] **`geng_rt.beam` is not the same from one build to the next**
-      (2026-12-31, found comparing two compilers' output). `erlc` of OTP 28
-      (compiler 9.0.6.2) gives one of two codes for the same `geng_rt.erl`:
-      7 of 30 compiles differed, and 7 of 30 with `+S 1:1`. The difference
-      seen is one `is_map` test in `source_pass`, kept or dropped. With
-      `+no_type_opt` 48 of 48 agree, and with `+no_ssa_opt` 32 of 32, so it
-      is the compiler's type analysis. That walks maps keyed by function
-      name, whose order was different in each of 24 fresh nodes: the likely
-      cause, not shown. `+deterministic` does not help.
-      It changes `geng_build`, so two nodes built apart from one source can
-      log that they run different builds; their `geng_rt` does differ.
-      Building once and copying the output avoids it. Five other spellings of
-      the comprehension vary as well, and `+no_ssa_opt_type_start` crashes
-      `erlc`. Left: `+no_type_opt` for `geng_rt` alone, once its cost to the
-      scheduler is measured, or a report to OTP with a small module.
+- [x] **`geng_rt.beam` is not the same from one build to the next**
+      (2026-12-31, found comparing two compilers' output). `erlc` can give
+      one of two codes for the same `geng_rt.erl`, one `is_map` test kept or
+      dropped, which moves `geng_build`: two nodes built apart from one
+      source can log that they run different builds.
+      *Closed 2026-12-31 (Gilbert): it is erlang/otp#11748, whose fix
+      (erlang/otp#11753) works only with `+deterministic` and is in 28.5.0.8,
+      27.3.4.19 and 29.1.2. `geng make` gives `erlc` that option, and the pin
+      is 28.5.0.11. `geng_rt.erl` compiled 60 times each way: on 28.5.0.6
+      two codes with the option and without; on 28.5.0.11 two without, one
+      with. The minimum stays 27.3.4.3 and 28.1, and `INSTALL.md` says what
+      the older ones do. `simulation` can compare a recording's `.beam` files
+      by content again once its machines all have the new pin.*
 
 ### M2 — a top-tier BEAM target (D440)
 

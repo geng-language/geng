@@ -12,7 +12,9 @@ core library, and the standard library packages.
 - Node 22 or later, for programs that run on Node only
 - Erlang/OTP 27.3.4.3 or a later 27, or 28.1 or later, for BEAM programs
   only (28 is the one tested): few distributions package one, and kerl, asdf
-  or Erlang Solutions' packages give it
+  or Erlang Solutions' packages give it. With 28.5.0.8 or later, or 27.3.4.19
+  or a later 27, a program built twice from one source has the same `.beam`
+  files; an older `erlc` can compile it in two ways.
 
 Building takes about five minutes with clang and seven with gcc, and about
 9 GB of memory. Nothing is downloaded.

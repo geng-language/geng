@@ -1031,8 +1031,10 @@ it?** Proposed: now, since beelink1 can test it and the shape is known.
 - **Q10:** Ctrl-C is a key on the BEAM, as it is on `os` and node.
 - **Q11:** Windows' layer 3 is built now, and tested on beelink1.
 
-The pin is 28.5.0.6 (`beam28Packages.erlang` in the nixpkgs `devbox.json`
-already named, and `release/containers/otp.sh` from its source tarball). The
+The pin is 28.5.0.11 since 2026-12-31, for `erlc +deterministic`
+(`open-items.md`, "`geng_rt.beam` is not the same"), with a nixpkgs of its own
+in `devbox.json`. It was 28.5.0.6 (`beam28Packages.erlang` in the nixpkgs
+`devbox.json` already named, and `release/containers/otp.sh` from its source tarball). The
 minimum for BEAM output stays 27.3.4.3, or 28.1 or later on the 28 line
 (m2-beam.md §BM27), but only 28 is tested now.
 

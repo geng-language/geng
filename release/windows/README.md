@@ -33,6 +33,8 @@ build need:
   `x86_64-w64-mingw32-clang`. Visual Studio's C compiler does not work.
 - **Node.js**'s installer adds itself to your `PATH`.
 - **Erlang**: add the `bin` folder of where it was installed to your `PATH`.
+  Take 28.5.0.8 or later if you want the same `.beam` files each time you
+  build the same source: older versions of `erlc` can compile it in two ways.
 - **Git**'s installer adds itself to your `PATH`.
 
 A few packages use a C library they find with `pkg-config`, which Windows does
