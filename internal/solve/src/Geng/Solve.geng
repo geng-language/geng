@@ -288,7 +288,7 @@ run variables held constraint =
                 Names.rigidNames (mark + 3) envVars nodeTypes swept
 
             annotated =
-                annotate rigids.names (Dict.keys st.env) envVars 0 Dict.empty rigids.store
+                annotate rigids.names (Dict.keys st.env) envVars 0 Dict.empty Dict.empty rigids.store
 
             typed =
                 Names.toNodeTypes (mark + 2) envVars nodes annotated.store
@@ -328,15 +328,15 @@ makeVariables contents i store =
             makeVariables contents (i + 1) (UF.fresh { content = content, rank = T.noRank, mark = T.noMark, copy = -1 } store).store
 
 
-annotate : Dict String {} -> Array String -> Array Var -> Int -> Dict String Annotation -> (taken store : UF.Store) -> { store : UF.Store, annotations : Dict String Annotation }
-annotate rigids names vars i acc store =
+annotate : Dict String {} -> Array String -> Array Var -> Int -> Dict Int CanType -> Dict String Annotation -> (taken store : UF.Store) -> { store : UF.Store, annotations : Dict String Annotation }
+annotate rigids names vars i written acc store =
     when { name = Array.get i names, var = Array.get i vars } is
         { name = Just name, var = Just var } ->
             let
                 one =
-                    Names.toAnnotationAvoiding rigids var store
+                    Names.toAnnotationAvoiding rigids written var store
             in
-            annotate rigids names vars (i + 1) (Dict.set name one.annotation acc) one.store
+            annotate rigids names vars (i + 1) one.written (Dict.set name one.annotation acc) one.store
 
         _ ->
             { store = store, annotations = acc }

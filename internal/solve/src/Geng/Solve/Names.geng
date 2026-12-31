@@ -52,10 +52,13 @@ makeNameState taken =
     }
 
 
-{-| The store and the name state, which every naming walk changes. -}
+{-| The store and the name state, which every naming walk changes, and what
+each alias without arguments was written as, by its variable's point
+(`variableToCanType`). -}
 type alias N =
     { store : UF.Store
     , ns : NameState
+    , written : Dict Int CanType
     }
 
 
@@ -335,7 +338,7 @@ toErrorType var store =
             getVarNames var Dict.empty store
 
         done =
-            variableToErrorType var { store = named.store, ns = makeNameState named.names }
+            variableToErrorType var { store = named.store, ns = makeNameState named.names, written = Dict.empty }
     in
     { store = done.n.store, tipe = done.tipe }
 
@@ -350,7 +353,7 @@ toErrorTypePair v1 v2 store =
             getVarNames v2 named1.names named1.store
 
         one =
-            variableToErrorType v1 { store = named2.store, ns = makeNameState named2.names }
+            variableToErrorType v1 { store = named2.store, ns = makeNameState named2.names, written = Dict.empty }
 
         two =
             variableToErrorType v2 one.n
@@ -397,7 +400,7 @@ contentToErrorType var content n =
                         fresh =
                             freshVarName n.ns
                     in
-                    { n = { store = UF.setContent var (FlexVar (Just fresh.name)) n.store, ns = fresh.ns }, tipe = EFlexVar fresh.name }
+                    { n = { store = UF.setContent var (FlexVar (Just fresh.name)) n.store, ns = fresh.ns, written = n.written }, tipe = EFlexVar fresh.name }
 
         FlexSuper { classes, name } ->
             when name is
@@ -409,7 +412,7 @@ contentToErrorType var content n =
                         fresh =
                             freshSuperName n.ns
                     in
-                    { n = { store = UF.setContent var (FlexSuper { classes = classes, name = Just fresh.name }) n.store, ns = fresh.ns }
+                    { n = { store = UF.setContent var (FlexSuper { classes = classes, name = Just fresh.name }) n.store, ns = fresh.ns, written = n.written }
                     , tipe = EFlexSuper { classes = classes, name = fresh.name }
                     }
 
@@ -570,9 +573,10 @@ isRefined end =
 
 
 {-| `Type.Type.toAnnotationAvoiding`: the variable's type, its names avoiding
-`avoid` but for a rigid variable's, which are its author's. -}
-toAnnotationAvoiding : Dict String {} -> Var -> (taken store : UF.Store) -> { store : UF.Store, annotation : Annotation }
-toAnnotationAvoiding avoid var store =
+`avoid` but for a rigid variable's, which are its author's. `written` is what
+the annotations before this one wrote (`variableToCanType`). -}
+toAnnotationAvoiding : Dict String {} -> Dict Int CanType -> Var -> (taken store : UF.Store) -> { store : UF.Store, written : Dict Int CanType, annotation : Annotation }
+toAnnotationAvoiding avoid written var store =
     let
         found =
             getVarNames var Dict.empty store
@@ -602,7 +606,7 @@ toAnnotationAvoiding avoid var store =
             makeNameState userNames
 
         done =
-            variableToCanType var { store = renamed.store, ns = { start | taken = Dict.union (Dict.map (\_ _ -> {}) userNames) others } }
+            variableToCanType var { store = renamed.store, ns = { start | taken = Dict.union (Dict.map (\_ _ -> {}) userNames) others }, written = written }
 
         freeVars =
             Dict.diff done.n.ns.taken others
@@ -616,6 +620,7 @@ toAnnotationAvoiding avoid var store =
                     Array.map (\c -> T.toDeclared c) (T.classList classes)
     in
     { store = done.n.store
+    , written = done.n.written
     , annotation =
         { vars = Dict.foldl (\name _ acc -> Array.pushLast { name = name, classes = contextOf name } acc) [] freeVars
         , tipe = done.tipe
@@ -672,6 +677,13 @@ freeName avoid taken name i =
         candidate
 
 
+{-| `Type.Type.variableToCanType`. An alias without arguments has no type
+variable in it, so no name in what it is written as is this annotation's, and
+the solver has one variable for all its mentions (Dgmk41): it is written once,
+and every annotation of the module has that one. Written for each, puritty's
+`Main`, most of whose functions name a record of 60 fields, held 1.2 GB of
+them (geng-lang `m4-compiler-ram.md` §CR11).
+-}
 variableToCanType : Var -> (taken n : N) -> { n : N, tipe : CanType }
 variableToCanType var n =
     when (UF.get var n.store).content is
@@ -688,7 +700,7 @@ variableToCanType var n =
                         fresh =
                             freshVarName n.ns
                     in
-                    { n = { store = UF.setContent var (FlexVar (Just fresh.name)) n.store, ns = fresh.ns }, tipe = TVar fresh.name }
+                    { n = { store = UF.setContent var (FlexVar (Just fresh.name)) n.store, ns = fresh.ns, written = n.written }, tipe = TVar fresh.name }
 
         FlexSuper { classes, name } ->
             when name is
@@ -703,6 +715,7 @@ variableToCanType var n =
                     { n =
                         { store = UF.setContent var (FlexSuper { classes = classes, name = Just fresh.name }) n.store
                         , ns = fresh.ns |> noteClasses fresh.name classes |> noteFlexible fresh.name classes
+                        , written = n.written
                         }
                     , tipe = TVar fresh.name
                     }
@@ -714,34 +727,59 @@ variableToCanType var n =
             { n = { n | ns = noteClasses name classes n.ns }, tipe = TVar name }
 
         Alias { home, name, args, real } ->
-            let
-                canArgs =
-                    canTypeArgs args 0 [] n
+            if Array.isEmpty args then
+                let
+                    point =
+                        UF.pointId var n.store
+                in
+                when Dict.get point n.written is
+                    Just tipe ->
+                        { n = n, tipe = tipe }
 
-                canReal =
-                    variableToCanType real canArgs.n
+                    Nothing ->
+                        let
+                            done =
+                                aliasToCanType home name args real n
 
-                nominal =
-                    isRefined (rowEnd real canReal.n.store)
-            in
-            { n = canReal.n
-            , tipe =
-                when canReal.tipe is
-                    TAlias inner ->
-                        if T.sameHome inner.home home && inner.name == name then
-                            TAlias { home = home, name = name, args = canArgs.args, aliasType = inner.aliasType }
+                            after =
+                                done.n
+                        in
+                        { n = { after | written = Dict.set point done.tipe after.written }, tipe = done.tipe }
 
-                        else
-                            TAlias { home = home, name = name, args = canArgs.args, aliasType = T.Filled { nominal = nominal, tipe = canReal.tipe } }
-
-                    _ ->
-                        TAlias { home = home, name = name, args = canArgs.args, aliasType = T.Filled { nominal = nominal, tipe = canReal.tipe } }
-            }
+            else
+                aliasToCanType home name args real n
 
         Error ->
             -- The Haskell stops here: `variableToCanType` is never asked
             -- about an error. Lowering refuses the name.
             { n = n, tipe = TVar T.impossibleName }
+
+
+aliasToCanType : T.ModuleName -> String -> Array T.VarArg -> Var -> (taken n : N) -> { n : N, tipe : CanType }
+aliasToCanType home name args real n =
+    let
+        canArgs =
+            canTypeArgs args 0 [] n
+
+        canReal =
+            variableToCanType real canArgs.n
+
+        nominal =
+            isRefined (rowEnd real canReal.n.store)
+    in
+    { n = canReal.n
+    , tipe =
+        when canReal.tipe is
+            TAlias inner ->
+                if T.sameHome inner.home home && inner.name == name then
+                    TAlias { home = home, name = name, args = canArgs.args, aliasType = inner.aliasType }
+
+                else
+                    TAlias { home = home, name = name, args = canArgs.args, aliasType = T.Filled { nominal = nominal, tipe = canReal.tipe } }
+
+            _ ->
+                TAlias { home = home, name = name, args = canArgs.args, aliasType = T.Filled { nominal = nominal, tipe = canReal.tipe } }
+    }
 
 
 canTypeArgs : Array T.VarArg -> Int -> Array T.CanArg -> (taken n : N) -> { n : N, args : Array T.CanArg }
@@ -994,7 +1032,7 @@ toNodeTypes visited annotated types store =
             renameAll flexible 0 kept collected.store
 
         start =
-            { store = renamed.store, ns = makeNameState renamed.names }
+            { store = renamed.store, ns = makeNameState renamed.names, written = Dict.empty }
 
         both =
             bothAll (Dict.keys types) typeList 0 { can = Dict.empty, core = Dict.empty } { n = start, memo = Dict.empty, closed = Dict.empty }

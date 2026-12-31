@@ -320,3 +320,38 @@ expensive in the Haskell front end; that is a lead and not a finding.
 **Not known:** how much of the 6.2 GB is live and how much is garbage not yet
 collected, since this is RSS; which module the checker is in at the peak; and
 whether splitting `Main` lowers it.
+
+## CR11 · A module's annotations share what its aliases are (2026-12-31)
+
+§CR10's lead was `Model`, and it is that. Stopped with gdb when `Main` is
+solved and before it is lowered, and what each value reaches counted:
+
+| what the front end holds for `Main` | |
+|---|---|
+| the solver's annotations, one for each of its 387 definitions | 1,193 MB, 43 million objects |
+| the canonical module | 66 MB |
+| the node types, canonical and Core | 7 MB |
+| what instance resolution made | under 1 MB |
+
+The solver has one variable for all the mentions of a closed alias (Dgmk41),
+and `Names.toAnnotationAvoiding` wrote out all it stands for at each mention,
+in each annotation. They stayed in memory while the refinement checker ran,
+whose own input, every module's Core, is 97 MB. `variableToCanType` now writes
+an alias without arguments once a module and gives every annotation that one.
+No name in it is an annotation's own, since it has no type variable.
+
+**Measured**: puritty for Windows, nothing cached, the divisor at 3, one run
+each. The C is the same byte for byte.
+
+| peak RSS | before §CR9 | §CR9 | now |
+|---|---|---|---|
+| the front end | 6,210 MB | 6,210 MB | 4,060 MB |
+| the passes and the C | 7,609 MB | 2,292 MB | 2,141 MB |
+
+**So splitting `Main` is not what it needed**: the cost was the number of
+annotations times the size of `Model`, and modules that each name `Model`
+would have had the same.
+
+**What is left** is the refinement checker: about 0.2 GB is live when it
+starts and 2 GB at the last collection before its peak. What holds that is not
+counted.
