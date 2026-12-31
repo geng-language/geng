@@ -1091,7 +1091,7 @@ cannot wrap.
 
 ## Random programs: `fuzz.py`
 
-`./harness/fuzz.py` (§SH97, Dgmk146) runs its ten parts for five minutes
+`./harness/fuzz.py` (§SH97, Dgmk146) runs its eleven parts for five minutes
 each. `-p sound --seed N` makes a night's programs again, and `--unchecked`
 builds `sound`, `data`, `widths`, `elements` and `mutants` with the checker's
 word ignored, which must fail. `data` (`docs/m4-lemmas.md` §LM56) is `fuzz_data.py`, `layout`
@@ -1102,6 +1102,9 @@ held to what a program answers. `mutants` (§LM58, Dgmk155) is
 `fuzz_mutants.py`: `core`'s proved functions with a change in each, and what the
 checker still proves of them run. `programs` (`docs/m4-self-host.md` §SH106, Dgmk156) is
 `fuzz_programs.py`: whole programs, built eight ways that must print the same.
+`rewrites` (§SH107, Dgmk158) is `fuzz_rewrites.py`: a program with its locals
+renamed, its declarations reordered or its values wrapped, which must answer as
+it did.
 Failures are in
 `.harness-work/fuzz/failures/`.
 

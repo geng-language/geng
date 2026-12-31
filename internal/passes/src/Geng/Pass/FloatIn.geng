@@ -9,10 +9,15 @@ writes: a line for each binding it looks at, its module, definition and
 binding, the outcome, and `grows` when the binding grows an `Array`. Its lines
 are made only when it is asked for.
 
+What moves crosses no binder of a name it reads (`sink`'s `clash`), but it may
+bind one that is in scope where it lands, so the names are set apart after
+(`Geng.Core.Apart`, §SH108).
+
 -}
 
 import Dict exposing (Dict)
 import Geng.Core as Core exposing (Bind, Expr, Type)
+import Geng.Core.Apart as Apart
 import Geng.Core.Prim as Prim
 import Geng.Pass.Affine as Affine
 import Geng.Pass.Walk as Walk
@@ -314,7 +319,7 @@ topLevel p0 m b =
         r =
             walk p Dict.empty b.value
     in
-    { bind = { binder = b.binder, value = r.expr }, lines = Array.map (\l -> String.join "\t" ([ m.name.module_, b.binder.name ] ++ l)) r.lines }
+    { bind = { binder = b.binder, value = Apart.apart r.expr }, lines = Array.map (\l -> String.join "\t" ([ m.name.module_, b.binder.name ] ++ l)) r.lines }
 
 
 type alias Numbered =

@@ -3,7 +3,7 @@
 §SH97, Dgmk146).
 
     ./harness/fuzz.py                        # every part, five minutes each, a seed of today's
-    ./harness/fuzz.py -p sound --seconds 60  # one part: damage, edits, sound, data, layout, promises, widths, elements, mutants or programs
+    ./harness/fuzz.py -p sound --seconds 60  # one part: damage, edits, sound, data, layout, promises, widths, elements, mutants, programs or rewrites
     ./harness/fuzz.py -p edits --seed 41     # the seed a failure named
 
 The nightly gate that looks for what nobody wrote a case for. The seed is the
@@ -22,13 +22,18 @@ day's, so each night's programs are new, and it is printed.
   something false. The oracle gate holds the solver to Z3; this holds what the
   solver is asked.
 
-- **data**: the same over arrays, lists, bytes and records, measures of them,
-  lemmas, and functions that call each other and rely on what each promises
+- **data**: the same over arrays, lists, bytes, dictionaries, sets, records and
+  wide integers, measures of them, lemmas, and functions that call themselves,
+  each other and what they are given, and rely on what each promises
   (`fuzz_data.py`).
 - **programs**: whole programs of every kind of value (`fuzz_programs.py`), on
   node with no pass but `tailcall`, with all, with one left out and with `--optimize`, on
   the BEAM, and natively under UBSan, with the collector stressed and with a
   pass left out. All print the same (§SH106).
+- **rewrites**: a corpus program, or a random one, and the same with its locals
+  named again, its declarations in another order or its values wrapped
+  (`fuzz_rewrites.py`), which must answer the same and be refused the same
+  (§SH107).
 - **layout**: programs that hand records to code that knows some of their
   fields (`fuzz_layout.py`), which must print natively what they print on node.
   They are built with `GENG_CORE_LINT`, whose `Geng.Pass.Layout` names the
@@ -72,6 +77,7 @@ import fuzz_layout  # noqa: E402
 import fuzz_mutants  # noqa: E402
 import fuzz_programs  # noqa: E402
 import fuzz_promises  # noqa: E402
+import fuzz_rewrites  # noqa: E402
 import fuzz_widths  # noqa: E402
 import run  # noqa: E402
 
@@ -81,7 +87,7 @@ APP_NODE = REPO / "compiler" / "app-node"
 NODE = REPO / "compiler" / ".devbox" / "nix" / "profile" / "default" / "bin" / "node"
 WORK = REPO / ".harness-work" / "fuzz"
 FAILURES = WORK / "failures"
-PARTS = ("damage", "edits", "sound", "data", "layout", "promises", "widths", "elements", "mutants", "programs")
+PARTS = ("damage", "edits", "sound", "data", "layout", "promises", "widths", "elements", "mutants", "programs", "rewrites")
 MANIFEST = '[application]\ngeng = "0.1.0 <= v"\nruntime = "node"\n'
 
 
@@ -682,14 +688,14 @@ class Unrun(Exception):
     """A program that did not build, or did not end well."""
 
 
-def ran_on(target: str, where: Path, e: dict[str, str], *flags: str) -> str:
-    """What `Main` prints, built for TARGET."""
+def ran_on(target: str, where: Path, e: dict[str, str], *flags: str, module: str = "Main") -> str:
+    """What MODULE prints, built for TARGET."""
     runtime = {"native": "os"}.get(target, target)
     also = "" if target == "node" else f'target = "{target}"\n'
     (where / "geng.toml").write_text(MANIFEST.replace('runtime = "node"\n', f'runtime = "{runtime}"\n{also}'))
     out = where / f"on-{target}"
     try:
-        made = subprocess.run([str(APP), "make", "Main", *flags, f"--output={out.name}"], cwd=where, env=e, capture_output=True, timeout=600)
+        made = subprocess.run([str(APP), "make", module, *flags, f"--output={out.name}"], cwd=where, env=e, capture_output=True, timeout=600)
         if made.returncode or not out.exists():
             raise Unrun(f"does not build for {target}", (made.stdout + made.stderr).decode("utf-8", "replace")[-6000:])
         ran = subprocess.run([*([str(NODE)] if target == "node" else []), str(out)], cwd=where, env=e, capture_output=True, timeout=120)
@@ -744,6 +750,93 @@ def programs(r: random.Random, tag: str, n: int, worker: int) -> str:
             first = next((f"{a[:200]!r} with loops alone and {b[:200]!r}" for a, b in zip(want.split("\n"), said.split("\n")) if a != b), "one is longer")
             failure("programs", f"{tag}-{n}", f"{name}: {first}", text)
             return "failed"
+    return "same"
+
+
+# REWRITES
+
+
+def tree(where: Path, at: str, home: str) -> dict:
+    done = subprocess.run([str(APP), "generate", "ast", at], cwd=where, env=environment(home), capture_output=True, timeout=120)
+    if done.returncode:
+        raise Unrun("a module gives no tree", (done.stdout + done.stderr).decode("utf-8", "replace")[-3000:])
+    return json.loads(done.stdout)
+
+
+def rewrites(r: random.Random, tag: str, n: int, worker: int) -> str:
+    """A program and the same one written another way: one answer, and one
+    verdict (docs/m4-self-host.md §SH107)."""
+    where, home = WORK / "rewrites" / f"w{worker}", f"home-rewrites{worker}"
+    way, kind = r.choice(["again", "again", "apart", "order", "order", "wrapped"]), r.random()
+    module, flags, more = "Main", [], {"GENG_CORE_LINT": "1"}
+    if kind < 0.6:
+        case, _ = r.choice(CORPUS)
+        module, name = staged(where, case), case.name
+    elif kind < 0.8:
+        case, name = None, "a random program"
+        (fresh(where) / "src" / "Main.geng").write_text(fuzz_programs.Maker(r).program(6, 5))
+    else:
+        # proofs: what is refused is held, and nothing is run
+        case, name = None, "a module of proofs"
+        way = r.choice(["again", "apart", "order"])
+        maker = fuzz_data.Maker(r, number, test, wrap)
+        (fresh(where) / "src" / "Main.geng").write_text(maker.module(16))
+    target = r.choice(["node", "node", "beam", "native", "native"])
+    if target == "node" and r.random() < 0.5:
+        flags = ["--optimize"]
+    if target == "native":
+        more["GENG_CFLAGS"] = r.choice([SANITIZED, "-O1 -DGENG_GC_STRESS=1000"])
+
+    def answered() -> str:
+        if name == "a module of proofs":
+            done = subprocess.run([str(APP), "make", "Main"], cwd=where, env=environment(home), capture_output=True, timeout=300)
+            said = (done.stdout + done.stderr).decode("utf-8", "replace")
+            # each refusal by whose promise it is of, which no rewriting moves
+            titles = re.findall(r"^-- ([A-Z][A-Z ]+[A-Z])", said, re.M)
+            whose = re.findall(r"^(?:The lemma )?`(\w+)` (?:promises|states|requires)", said, re.M)
+            return f"exit {done.returncode}\n" + "\n".join(sorted(titles) + sorted(whose))
+        return ran_on(target, where, {**environment(home), **more}, *flags, module=module)
+
+    sources = [p for p in sorted((where / "src").rglob("*.geng")) if "Harness" not in p.parts]
+    old = {p: p.read_text() for p in sources}
+    try:
+        want = answered()
+    except Unrun:
+        return "passed over"  # not a program of this target's, or one that ends itself
+    if case is None:
+        # one name longer than another moves what follows it on the line, and a
+        # `let` that starts there with it, so each is laid out on its own first
+        done = subprocess.run([str(APP), "fmt", "src"], cwd=where, env=environment(home), capture_output=True, timeout=300)
+        if done.returncode:
+            failure("rewrites", f"{tag}-{n}", "geng fmt fails on a program that builds", f"{(done.stdout + done.stderr).decode('utf-8', 'replace')[-3000:]}\n\n{old[sources[0]]}")
+            return "failed"
+        laid = {p: p.read_text() for p in sources}
+    else:
+        laid = old
+    changed = 0
+    for p in sources:
+        try:
+            p.write_text(fuzz_rewrites.WAYS[way](fuzz_rewrites.Source(laid[p], tree(where, str(p.relative_to(where)), home)), r))
+            changed += 1
+        except (fuzz_rewrites.Unsuited, RecursionError):
+            pass
+    if not changed:
+        return "passed over"
+    on = " ".join([target, *flags])
+    both = "\n\n".join(f"=== {p.relative_to(where)}, rewritten\n{p.read_text()}\n=== as it was\n{old[p]}" for p in sources)
+    try:
+        said = answered()
+    except Unrun as e:
+        # what was known of a value does not reach past its wrapping, and one
+        # that is no longer written out has one type (`effect-restriction`)
+        if way == "wrapped" and set(re.findall(r"^-- ([A-Z][A-Z ]+[A-Z])", e.args[1], re.M)) & (REFUSALS | {"ANNOTATION TOO GENERAL"}):
+            return "refused"
+        failure("rewrites", f"{tag}-{n}", f"{name}, `{way}`: {e.args[0]}, and as it was it did", f"{e.args[1]}\n\n{both}")
+        return "failed"
+    if said != want:
+        first = next((f"{a[:200]!r} before and {b[:200]!r} after" for a, b in zip(want.split("\n"), said.split("\n")) if a != b), "one is longer")
+        failure("rewrites", f"{tag}-{n}", f"{name}, `{way}`, on {on if kind < 0.8 else 'the checker'}: {first}", both)
+        return "failed"
     return "same"
 
 

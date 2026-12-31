@@ -7978,3 +7978,68 @@ builds.
 
 **Not covered**: which passes are left out is one of nine at a time, and what a
 program does outside itself, since it only prints.
+
+## SH107 · A program written another way is judged and answers the same (2026-12-31, on gmktec7)
+
+**Dgmk158: a part `rewrites` of the `fuzz` gate** (`harness/fuzz_rewrites.py`).
+§SH106's programs are made up. This takes what people
+wrote, the corpus's programs, with some of `fuzz_programs.py`'s and of
+`fuzz_data.py`'s proofs, and changes what should not matter:
+
+- **`again`**: every local is named from a few, each used again wherever its
+  scope has ended, as often as the language lets it be. Written by hand, a name
+  is used again now and then; so written, in nearly every function.
+- **`apart`**: every local has a name nothing else in the module has.
+- **`order`**: the declarations, or each `let`'s, in another order.
+- **`wrapped`**: some operands and arguments go through a function that answers
+  what it is given, or a test that is true.
+
+The program is run before and after, on one target of node, node with
+`--optimize`, the BEAM and native, there under UBSan or with the collector
+stressed, all with `GENG_CORE_LINT`. Proofs are not run: which functions are
+refused, and for what, is what must not change. `wrapped` may hide what a proof
+or a type rested on, so a refusal there passes. A random program goes through
+`geng fmt` first, so that holds the formatter to the same answer too. The
+places are from `geng generate ast`.
+
+**It would have found §SH104's and §SH105's.** `let-name-again-beside-a-closure`
+through `apart` is a program the compiler before those fixes gets right, on node
+and natively; through `again`, one it gets wrong on both.
+
+**The compiler and `std` themselves, once, by hand.** 588 modules through
+`again`: the build stopped at §SH108. With that fixed, the compiler built from
+them, with the lint and every proof asked, writes what the plain one does: 60
+corpus programs for node and natively, byte for byte, and the reports of 150
+refused ones. On the BEAM the escripts differ as often as one compiler's own do
+from build to build.
+
+**Measured**, on gmktec7: 1,215 programs in 1,500 s with eight workers, 1,058
+the same and 149 passed over, as the case is not one of that target's or has
+nothing to rewrite. One failure was §SH108; seven were the rewriter's own, since
+put right.
+
+**Not covered**: a corpus case that asks for a package or a host's feature, and
+what a program does outside itself.
+
+## SH108 · What `floatin` moves is set apart from where it lands (2026-12-31, on gmktec7)
+
+`floatin` moves a `let` into the one branch that reads it. It is not moved past
+a binder of a name it *reads*. One it *binds*, deep in its own value, it may
+land under:
+
+    let a = case m of Just one -> one * 10 in case n of Just one -> a + one
+        ⟹     case n of Just one -> let a = case m of Just one -> … in a + one
+
+The inner `one` shadows the outer, which §SH105 says no pass may leave: a pass
+after it that keeps a fact by a name takes one for the other. `again` over the
+compiler's source made 159 of these, on every target, and `programs`' 740
+programs none: a value with a scope inside it, read in one branch only that uses
+the same name.
+
+No wrong answer from it is known. The new case is right on every target without
+the fix, and in 0.1.0 and 0.1.1. `Geng.Core.Apart` now runs on what `floatin`
+made, as on what `float` did. No later pass left one: the 588 modules build
+with the lint after every pass.
+
+**Held by** `corpus/accept/let-moved-among-its-names`, whose Core is recorded
+with the lint on.
