@@ -30,7 +30,8 @@ backup_remote="gilramir"
 
 # Repositories outside this checkout that are part of the same work. They are
 # ordinary clones with an `origin` the user owns, so the branch they are on is
-# what gets pushed. puritty, the Story Point Saloon and Oh No! Type!, whose
+# what gets pushed, and for puritty the branches `puritty_branches` names below
+# as well. puritty, the Story Point Saloon and Oh No! Type!, whose
 # apps are built against this repository's compiler, and the site, geng-language.github.io,
 # whose pages document it, and packages.geng-lang.org, the standard library's
 # documentation, and ghidra-geng, the Ghidra analyzer that reads what
@@ -41,6 +42,9 @@ backup_remote="gilramir"
 # branch is listed here rather than every local branch pushed, so that a
 # scratch branch never goes out by accident.
 branches=("0.1_fixes")
+
+# puritty's, likewise: pushed whichever of its branches is checked out.
+puritty_branches=("proofs" "android")
 
 siblings=("$HOME/prj/puritty" "$HOME/prj/story-point-saloon" "$HOME/prj/ohnotype" "$HOME/prj/geng-language.github.io" "$HOME/prj/packages.geng-lang.org" "$HOME/prj/ghidra-geng")
 
@@ -135,17 +139,25 @@ push_branch() {
     fi
 }
 
+# push_named <dir> <label> <branch>...: the branch checked out, and then each
+# named one that is not it.
+push_named() {
+    local dir="$1" label="$2" current branch
+    shift 2
+    current="$(git -C "$dir" rev-parse --abbrev-ref HEAD)"
+    push_branch "$dir" origin "$current" "$label"
+    for branch in "$@"; do
+        [ "$branch" = "$current" ] && continue
+        if ! git -C "$dir" show-ref --verify --quiet "refs/heads/$branch"; then
+            printf '  %-30s no such branch here\n' "$label $branch"
+            continue
+        fi
+        push_branch "$dir" origin "$branch" "$label $branch" not-checked-out
+    done
+}
+
 say "This repository"
-current="$(git -C "$root" rev-parse --abbrev-ref HEAD)"
-push_branch "$root" origin "$current" "geng-lang"
-for branch in "${branches[@]}"; do
-    [ "$branch" = "$current" ] && continue
-    if ! git -C "$root" show-ref --verify --quiet "refs/heads/$branch"; then
-        printf '  %-30s no such branch here\n' "geng-lang $branch"
-        continue
-    fi
-    push_branch "$root" origin "$branch" "geng-lang $branch" not-checked-out
-done
+push_named "$root" geng-lang "${branches[@]}"
 
 say
 say "Vendored checkouts with work on their branch (geng, or main for a separate package)"
@@ -212,7 +224,9 @@ if [ "$do_siblings" = 1 ]; then
             printf '  %-30s not present, skipped\n' "$(basename "$dir")"
             continue
         fi
-        push_branch "$dir" origin "$(git -C "$dir" rev-parse --abbrev-ref HEAD)" "$(basename "$dir")"
+        named=()
+        [ "$(basename "$dir")" = puritty ] && named=("${puritty_branches[@]}")
+        push_named "$dir" "$(basename "$dir")" "${named[@]}"
     done
 fi
 
