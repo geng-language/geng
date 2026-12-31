@@ -55,11 +55,6 @@ value's type lays out is checked too (`Geng.Pass.Layout`). -}
 checked : Maybe (Set String) -> String -> Array Core.Module -> Result String (Array Core.Module)
 checked laidOut pass modules =
     let
-        -- `Float` lets a name moved out shadow one that is read no more (§JS2),
-        -- and the passes after it look for that
-        floated =
-            Array.member pass [ "float", "floatin", "mutual", "case and tailcall", "inplace", "drop", "appends" ]
-
         layouts =
             when laidOut is
                 Just hosted ->
@@ -68,7 +63,7 @@ checked laidOut pass modules =
                 Nothing ->
                     []
     in
-    when Array.keepIf (\p -> not (floated && String.endsWith shadows p)) (check modules) ++ layouts is
+    when check modules ++ layouts is
         [] ->
             Ok modules
 

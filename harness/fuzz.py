@@ -3,7 +3,7 @@
 §SH97, Dgmk146).
 
     ./harness/fuzz.py                        # every part, five minutes each, a seed of today's
-    ./harness/fuzz.py -p sound --seconds 60  # one part: damage, edits, sound, data, layout, promises, widths, elements or mutants
+    ./harness/fuzz.py -p sound --seconds 60  # one part: damage, edits, sound, data, layout, promises, widths, elements, mutants or programs
     ./harness/fuzz.py -p edits --seed 41     # the seed a failure named
 
 The nightly gate that looks for what nobody wrote a case for. The seed is the
@@ -25,6 +25,10 @@ day's, so each night's programs are new, and it is printed.
 - **data**: the same over arrays, lists, bytes and records, measures of them,
   lemmas, and functions that call each other and rely on what each promises
   (`fuzz_data.py`).
+- **programs**: whole programs of every kind of value (`fuzz_programs.py`), on
+  node with no pass but `tailcall`, with all, with one left out and with `--optimize`, on
+  the BEAM, and natively under UBSan, with the collector stressed and with a
+  pass left out. All print the same (§SH106).
 - **layout**: programs that hand records to code that knows some of their
   fields (`fuzz_layout.py`), which must print natively what they print on node.
   They are built with `GENG_CORE_LINT`, whose `Geng.Pass.Layout` names the
@@ -66,6 +70,7 @@ import fuzz_data  # noqa: E402
 import fuzz_elements  # noqa: E402
 import fuzz_layout  # noqa: E402
 import fuzz_mutants  # noqa: E402
+import fuzz_programs  # noqa: E402
 import fuzz_promises  # noqa: E402
 import fuzz_widths  # noqa: E402
 import run  # noqa: E402
@@ -76,7 +81,7 @@ APP_NODE = REPO / "compiler" / "app-node"
 NODE = REPO / "compiler" / ".devbox" / "nix" / "profile" / "default" / "bin" / "node"
 WORK = REPO / ".harness-work" / "fuzz"
 FAILURES = WORK / "failures"
-PARTS = ("damage", "edits", "sound", "data", "layout", "promises", "widths", "elements", "mutants")
+PARTS = ("damage", "edits", "sound", "data", "layout", "promises", "widths", "elements", "mutants", "programs")
 MANIFEST = '[application]\ngeng = "0.1.0 <= v"\nruntime = "node"\n'
 
 
@@ -677,14 +682,14 @@ class Unrun(Exception):
     """A program that did not build, or did not end well."""
 
 
-def ran_on(target: str, where: Path, e: dict[str, str]) -> str:
+def ran_on(target: str, where: Path, e: dict[str, str], *flags: str) -> str:
     """What `Main` prints, built for TARGET."""
     runtime = {"native": "os"}.get(target, target)
     also = "" if target == "node" else f'target = "{target}"\n'
     (where / "geng.toml").write_text(MANIFEST.replace('runtime = "node"\n', f'runtime = "{runtime}"\n{also}'))
     out = where / f"on-{target}"
     try:
-        made = subprocess.run([str(APP), "make", "Main", f"--output={out.name}"], cwd=where, env=e, capture_output=True, timeout=600)
+        made = subprocess.run([str(APP), "make", "Main", *flags, f"--output={out.name}"], cwd=where, env=e, capture_output=True, timeout=600)
         if made.returncode or not out.exists():
             raise Unrun(f"does not build for {target}", (made.stdout + made.stderr).decode("utf-8", "replace")[-6000:])
         ran = subprocess.run([*([str(NODE)] if target == "node" else []), str(out)], cwd=where, env=e, capture_output=True, timeout=120)
@@ -693,6 +698,53 @@ def ran_on(target: str, where: Path, e: dict[str, str]) -> str:
     if ran.returncode:
         raise Unrun(f"on {target}: it ends with {ran.returncode}", (ran.stdout + ran.stderr).decode("utf-8", "replace")[-6000:])
     return ran.stdout.decode("utf-8", "replace")
+
+
+# The passes that may be left out, one at a time; `case` makes what a backend
+# reads, and `specialize`, `mono`, `drop` and `tailcall` do too.
+NODE_PASSES = ["specialize", "foldspec", "transient", "arraypop", "inlinematch", "float", "floatin", "mutual", "case", "tailcall", "inplace"]
+NATIVE_PASSES = ["specialize", "foldspec", "transient", "arraypop", "mono", "inline", "float", "floatin", "mutual", "case", "tailcall", "inplace", "drop", "appends"]
+OPTIONAL = {"foldspec", "transient", "arraypop", "inline", "inlinematch", "float", "floatin", "inplace", "appends"}
+
+
+def programs(r: random.Random, tag: str, n: int, worker: int) -> str:
+    """One whole program on every backend, and with passes left out: all of
+    them print what node does with only the pass that makes a loop of a tail
+    call, without which a long one ends the stack (docs/m4-self-host.md §SH106)."""
+    text = fuzz_programs.Maker(r).program(6, 5)
+    where = fresh(WORK / "programs" / f"w{worker}")
+    (where / "src" / "Main.geng").write_text(text)
+
+    def less(passes: list[str]) -> tuple[str, dict[str, str]]:
+        gone = r.choice([p for p in passes if p in OPTIONAL])
+        return gone, {"GENG_CORE_PASSES": ",".join(p for p in passes if p != gone)}
+
+    node_gone, node_less = less(NODE_PASSES)
+    native_gone, native_less = less(NATIVE_PASSES)
+    ways = [
+        ("node with loops alone", "node", {"GENG_CORE_PASSES": "tailcall"}, []),
+        ("node", "node", {}, []),
+        ("node with --optimize", "node", {}, ["--optimize"]),
+        (f"node without {node_gone}", "node", node_less, []),
+        ("the BEAM", "beam", {}, []),
+        ("native under UBSan", "native", {"GENG_CFLAGS": SANITIZED}, []),
+        ("native with its collector stressed", "native", {"GENG_CFLAGS": "-O1 -DGENG_GC_STRESS=1000"}, []),
+        (f"native without {native_gone}", "native", {"GENG_CFLAGS": SANITIZED, **native_less}, []),
+    ]
+    want = None
+    for name, target, more, flags in ways:
+        try:
+            said = ran_on(target, where, {**environment(f"home-programs{worker}"), "GENG_CORE_LINT": "1", **more}, *flags)
+        except Unrun as e:
+            failure("programs", f"{tag}-{n}", f"{name}: {e.args[0]}", f"{e.args[1]}\n\n{text}")
+            return "failed"
+        if want is None:
+            want = said
+        elif said != want:
+            first = next((f"{a[:200]!r} with loops alone and {b[:200]!r}" for a, b in zip(want.split("\n"), said.split("\n")) if a != b), "one is longer")
+            failure("programs", f"{tag}-{n}", f"{name}: {first}", text)
+            return "failed"
+    return "same"
 
 
 # The titles a refinement's refusal has.

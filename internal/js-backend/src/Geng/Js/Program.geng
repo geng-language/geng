@@ -18,6 +18,7 @@ There are no kernel chunks: the JavaScript link never has any (§SH13).
 
 import Dict exposing (Dict)
 import Geng.Core as Core
+import Geng.Core.Apart as Apart
 import Geng.Core.Link as Link
 import Geng.Core.Prim as CorePrim
 import Geng.Js.Builder as JS exposing (Expr(..), Stmt(..))
@@ -248,8 +249,11 @@ item env linked builder =
 
 
 definition : Environment -> Core.QualName -> Core.Bind -> Stmt
-definition env q bind =
+definition env q written =
     let
+        bind =
+            { written | value = Apart.apart written.value }
+
         pos =
             Expression.start bind.binder.span
 

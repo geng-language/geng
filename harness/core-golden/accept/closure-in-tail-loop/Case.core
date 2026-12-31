@@ -8,6 +8,8 @@ module Case
 
 -- typed
   results
+  alone
+  eachOther
   show
   overLet
   overParams
@@ -18,6 +20,177 @@ module Case
   twoOverOne
   throughPipe
   overNothing
+
+alone : (Array.Array Basics.Int -> Basics.Int)
+alone =
+  \xs ->
+    app
+      Array.foldl
+      \$0, acc ->
+        letrec
+          go =
+            \wit $w8, $w9, $w10 ->
+              \n, a ->
+                case
+                  app
+                    witapp
+                      Basics.le
+                      $w9
+                    n
+                    app
+                      access .fromInt
+                        $w8
+                      0i32
+                of
+                  Basics.True#0 ->
+                    a
+                  Basics.False#1 ->
+                    app
+                      access .add
+                        $w10
+                      app
+                        witapp
+                          go
+                          $w8
+                          $w9
+                          $w10
+                        app
+                          access .sub
+                            $w8
+                          n
+                          app
+                            access .fromInt
+                              $w8
+                            1i32
+                        a
+                      app
+                        access .fromInt
+                          $w10
+                        1i32
+
+        in
+          app
+            witapp
+              go
+              Basics.$i$Num$Int
+              Basics.$i$Ord$Int
+              Basics.$i$Num$Int
+            2i32
+            acc
+      0i32
+      xs
+
+eachOther : (Basics.Int, Basics.Int -> Basics.Int)
+eachOther =
+  \i, acc ->
+    case
+      app
+        witapp
+          Basics.le
+          Basics.$i$Ord$Int
+        i
+        0i32
+    of
+      Basics.True#0 ->
+        acc
+      Basics.False#1 ->
+        letrec
+          ping =
+            \wit $w5, $w6, $w7 ->
+              \n, a ->
+                case
+                  app
+                    witapp
+                      Basics.le
+                      $w6
+                    n
+                    app
+                      access .fromInt
+                        $w5
+                      0i32
+                of
+                  Basics.True#0 ->
+                    a
+                  Basics.False#1 ->
+                    app
+                      access .add
+                        $w7
+                      app
+                        access .fromInt
+                          $w7
+                        1i32
+                      app
+                        witapp
+                          pong
+                          $w5
+                          $w6
+                          $w7
+                        app
+                          access .sub
+                            $w5
+                          n
+                          app
+                            access .fromInt
+                              $w5
+                            1i32
+                        a
+
+          pong =
+            \wit $w2, $w3, $w4 ->
+              \n, a ->
+                case
+                  app
+                    witapp
+                      Basics.le
+                      $w3
+                    n
+                    app
+                      access .fromInt
+                        $w2
+                      0i32
+                of
+                  Basics.True#0 ->
+                    a
+                  Basics.False#1 ->
+                    app
+                      access .add
+                        $w4
+                      app
+                        access .fromInt
+                          $w4
+                        10i32
+                      app
+                        witapp
+                          ping
+                          $w2
+                          $w3
+                          $w4
+                        app
+                          access .sub
+                            $w2
+                          n
+                          app
+                            access .fromInt
+                              $w2
+                            1i32
+                        a
+
+        in
+          app
+            Case.eachOther
+            app
+              Basics.$i$Num$Int$sub
+              i
+              1i32
+            app
+              witapp
+                ping
+                Basics.$i$Num$Int
+                Basics.$i$Ord$Int
+                Basics.$i$Num$Int
+              3i32
+              acc
+
 
 inner : (Basics.Int, Basics.Int, Basics.Int, Array.Array (({  } -> Basics.Int)) -> Array.Array (({  } -> Basics.Int)))
 inner =
@@ -496,4 +669,26 @@ results =
             1i32
             4i32
             array
+    record
+      .name =
+        "a recursive function that takes nothing from the loop"
+      .value =
+        app
+          String.fromInt
+          app
+            Case.alone
+            array
+              1i32
+              2i32
+              3i32
+    record
+      .name =
+        "two that call each other and take nothing from it"
+      .value =
+        app
+          String.fromInt
+          app
+            Case.eachOther
+            3i32
+            0i32
 

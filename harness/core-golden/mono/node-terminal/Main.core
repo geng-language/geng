@@ -760,19 +760,19 @@ signalled =
       \$0, cp ->
         app
           Task.andThen
-          \$0 ->
+          \$0$again1 ->
             app
               Main.say
               "not ended"
           app
             Task.andThen
-            \$0 ->
+            \$0$again1 ->
               app
                 Process.sleep
                 1000.0f64
             app
               Task.andThen
-              \$0 ->
+              \$0$again1 ->
                 app
                   Main.shell
                   cp
@@ -797,19 +797,19 @@ signalled$kP =
       \$0, cp ->
         app
           Task.andThen$kUUP
-          \$0 ->
+          \$0$again1 ->
             app
               Main.say$kP
               "not ended"
           app
             Task.andThen$kPUP
-            \$0 ->
+            \$0$again1 ->
               app
                 Process.sleep
                 1000.0f64
             app
               Task.andThen$kUPP
-              \$0 ->
+              \$0$again1 ->
                 app
                   Main.shell$kP
                   cp
@@ -854,7 +854,7 @@ child =
           \$0, $1 ->
             app
               Task.andThen$kUUP
-              \$0 ->
+              \$0$again1 ->
                 app
                   Node.exitWithCode$kUP
                   3i32
@@ -867,7 +867,7 @@ child =
           \$0, $1 ->
             app
               Task.map$kUUP
-              \$0 ->
+              \$0$again1 ->
                 let
                   $n0 =
                     app
@@ -940,7 +940,7 @@ child =
                           $n2
                   app
                     Task.andThen$kPPP
-                    \$0 ->
+                    \$0$again1 ->
                       app
                         Task.map$kPPP
                         Array.first$kP
@@ -949,7 +949,7 @@ child =
                           source
                     app
                       Task.andThen$kPPP
-                      \$0 ->
+                      \$0$again1 ->
                         app
                           Main.shell$kP
                           cp
@@ -968,26 +968,26 @@ child =
               \$0, cp ->
                 app
                   Task.andThen$kUUP
-                  \$0 ->
+                  \$0$again1 ->
                     app
                       Main.say$kP
                       "not ended"
                   app
                     Task.andThen$kPUP
-                    \$0 ->
+                    \$0$again1 ->
                       app
                         Process.sleep
                         1000.0f64
                     app
                       Task.andThen$kUPP
-                      \$0 ->
+                      \$0$again1 ->
                         app
                           Main.shell$kP
                           cp
                           "kill -TERM $PPID"
                       app
                         Task.andThen$kUUP
-                        \$0 ->
+                        \$0$again1 ->
                           app
                             Main.say$kP
                             "listener removed, signalling"
@@ -1008,13 +1008,13 @@ child =
           \$0, cp ->
             app
               Task.andThen$kUUP
-              \$0 ->
+              \$0$again1 ->
                 app
                   Main.say$kP
                   "still here"
               app
                 Task.andThen$kPUP
-                \$0 ->
+                \$0$again1 ->
                   app
                     Process.sleep
                     300.0f64
@@ -1088,12 +1088,12 @@ child =
                           "stty -a < /dev/tty | tr ' ;' '\n\n' | grep -x -e icanon -e -icanon -e echo -e -echo | paste -sd ' ' -"
                     app
                       Task.andThen$kPPP
-                      \$0 ->
+                      \$0$again1 ->
                         app
                           Task.race$kPP
                           app
                             Task.map$kPPP
-                            \$0 ->
+                            \$0$again2 ->
                               "continued"
                             app
                               Task.map$kPPP
@@ -1104,27 +1104,27 @@ child =
                           array
                             app
                               Task.map$kUPP
-                              \$0 ->
+                              \$0$again2 ->
                                 "not continued in 10 seconds"
                               app
                                 Process.sleep
                                 10000.0f64
                       app
                         Task.andThen$kUPP
-                        \$0 ->
+                        \$0$again1 ->
                           app
                             Main.shell$kP
                             cp
                             "kill -TSTP $PPID"
                         app
                           Task.andThen$kUUP
-                          \$0 ->
+                          \$0$again1 ->
                             app
                               Main.say$kP
                               "stopping"
                           app
                             Task.andThen$kPUP
-                            \$0 ->
+                            \$0$again1 ->
                               app
                                 Main.continueLater$kP
                                 cp
@@ -1248,7 +1248,7 @@ child =
                           array
                             app
                               Task.map$kUPP
-                              \$0 ->
+                              \$0$again1 ->
                                 Maybe.Nothing#1
                               app
                                 Process.sleep
@@ -1272,7 +1272,7 @@ child =
           \$0, $1 ->
             app
               Task.andThen$kUUP
-              \$0 ->
+              \$0$again1 ->
                 Node.exit$kUP
               app
                 Task.andThen$kPUP
@@ -1284,7 +1284,7 @@ child =
                       hex
                 app
                   Task.onError$kPPP
-                  \$0 ->
+                  \$0$again1 ->
                     app
                       Task.succeed$kPP
                       "the read failed"
@@ -1299,7 +1299,7 @@ child =
                         bytes
                     app
                       Task.andThen$kUPP
-                      \$0 ->
+                      \$0$again1 ->
                         app
                           WebStream.read$kP
                           access .stdin

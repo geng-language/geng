@@ -10224,8 +10224,8 @@ var $core$$String$Ryu$scaleDown32$ = function(mv, mmShift, acceptBounds, e2) {
 			return { ...seeded, vmIsTrailingZeros: $fvmIsTrailingZeros, vrIsTrailingZeros: true };
 		} else {
 		}
-		var $fvp = BigInt.asUintN(64, seeded.vp - 1n);
-		return { ...seeded, vp: $fvp, vrIsTrailingZeros: true };
+		var $fvp$again1 = BigInt.asUintN(64, seeded.vp - 1n);
+		return { ...seeded, vp: $fvp$again1, vrIsTrailingZeros: true };
 	} else {
 	}
 	var $m2 = q < 31;
@@ -11685,10 +11685,10 @@ var $app$$Case$tasks = function(write) {
 												return d + ' ' + $core$$Inspect$$i$Inspect$Maybe$inspect$sd0a3702e(a) + ' ' + $core$$Inspect$$i$Inspect$Maybe$inspect$sd0a3702e(b);
 											}, $core$$Source$next(src));
 									}, $core$$Source$next(src));
-							}, _TaskPrim_andThen(function($0) {
-									return _TaskPrim_onError(function($0) {
+							}, _TaskPrim_andThen(function($0$again1) {
+									return _TaskPrim_onError(function($0$again2) {
 											return _TaskPrim_succeed('Closed');
-										}, _TaskPrim_map(function($0) {
+										}, _TaskPrim_map(function($0$again2) {
 												return 'taken';
 											}, $core$$Source$deliver$(src, 'two')));
 								}, _SourcePrim_emitTask(src, 'one')));
@@ -11697,7 +11697,7 @@ var $app$$Case$tasks = function(write) {
 					return write($app$$Case$row$('Source new next close', r));
 				}, _TaskPrim_andThen(function($0) {
 						return _TaskPrim_bracket($core$$Source$new, $core$$Source$close, function(src) {
-								return _TaskPrim_race(_TaskPrim_succeed('nothing arrived'), [ _TaskPrim_map(function($0) {
+								return _TaskPrim_race(_TaskPrim_succeed('nothing arrived'), [ _TaskPrim_map(function($0$again1) {
 											return 'an event';
 										}, $core$$Source$next(src)) ]);
 							});
@@ -11718,7 +11718,7 @@ var $app$$Case$tasks = function(write) {
 											}, _TaskPrim_andThen(function(r) {
 													return write($app$$Case$row$('Task.race', r));
 												}, _TaskPrim_andThen(function($0) {
-														return _TaskPrim_race(_TaskPrim_succeed('first'), [ _TaskPrim_map(function($0) {
+														return _TaskPrim_race(_TaskPrim_succeed('first'), [ _TaskPrim_map(function($0$again1) {
 																	return 'second';
 																}, $core$$Process$sleep(5000.0)) ]);
 													}, _TaskPrim_andThen(function(v) {

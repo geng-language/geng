@@ -36,6 +36,17 @@ Each release's notes, with what it adds and what it breaks, are in
   and a `Float` say, inside the function handed to `Array.foldl`, `Dict.foldl`
   or another loop crashed the program or gave a wrong answer, in 0.1.0
   and 0.1.1 too.
+- Fixed: a record or constructor named in a `let` inside a `when`'s subject could
+  be read in place of a parameter or pattern of the same name in a branch: with
+  `r` in both, `\r -> r.a` answered with the first `r`'s field. A wrong answer
+  with no error, on every target, in 0.1.0 and 0.1.1 too.
+- Fixed: on JavaScript, a name used in two `let`s beside each other could be one
+  variable. With `one` in a `let` whose closure is kept, and `one` in the next,
+  the closure read the second's value: a wrong answer, with no error, or a
+  `TypeError`. In 0.1.0 and 0.1.1 too.
+- Fixed: on JavaScript, a recursive function defined in a `let` inside a loop, a
+  callback of `Array.foldl` say, that uses nothing of the loop's ended the
+  program with a `TypeError`. In 0.1.0 and 0.1.1 too.
 - Fixed: natively, `Array.Builder.appendNarrowed from stop` crashed the program
   where `stop - from` is below `Int`'s least, `appendNarrowed 5 -2147483648`,
   in 0.1.0 and 0.1.1 too. It adds nothing there, as it does on JavaScript and

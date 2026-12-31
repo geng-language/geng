@@ -224,7 +224,7 @@ generate outer whole =
         Nothing ->
             when whole.node is
                 Core.EVar name ->
-                    JsExpr (TrackedRef { home = env.home, pos = pos, name = name, generated = JsName.fromLocal name })
+                    JsExpr (TrackedRef { home = env.home, pos = pos, name = JsName.fromLocalHumanReadable name, generated = JsName.fromLocal name })
 
                 Core.EGlobal q ->
                     if isInboundCheck q then
@@ -337,7 +337,7 @@ localBind env bind =
             bind.binder.name
 
         var e =
-            TrackedVar { home = origin env bind.binder.span, pos = start bind.binder.span, name = name, generated = JsName.fromLocal name, value = e }
+            TrackedVar { home = origin env bind.binder.span, pos = start bind.binder.span, name = JsName.fromLocalHumanReadable name, generated = JsName.fromLocal name, value = e }
     in
     when generate env bind.value is
         JsBlock stmts ->
@@ -1686,7 +1686,14 @@ afterLambdas l k e =
                 { expr = { e | node = Core.ELet { binds = binds, body = inner.expr } }, k = inner.k, makers = made ++ inner.makers }
 
             else
-                liftChildren l k e
+                -- What they capture is each other, and is the same in every
+                -- turn. A maker of one alone would be handed the function it
+                -- is to make (geng-lang m4-self-host.md §SH104).
+                let
+                    inner =
+                        liftGo l k letRec.body
+                in
+                { expr = { e | node = Core.ELetRec { binds = letRec.binds, body = inner.expr } }, k = inner.k, makers = inner.makers }
 
         _ ->
             liftChildren l k e

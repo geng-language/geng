@@ -1,0 +1,334 @@
+module Geng.Core.Apart exposing (apart, written)
+
+{-| A variable bound within another of its name, given a name of its own
+(geng-lang `docs/m4-self-host.md` §SH104, §SH105).
+
+A program has none: the front end refuses to shadow. A pass makes one when it
+widens a `let`'s scope to take in what follows it, where a scope beside it may
+have used the name:
+
+    let rule = (let one = a in \m -> m + one) in (let one = b in …)
+        ⟹     let one = a in let rule = \m -> m + one in let one = b in …
+
+That says the same thing in Core, but what reads Core by its names takes the
+two for one: a fact kept of the outer by its name, and JavaScript, whose `var`
+is the whole function's.
+
+A function's parameters are renamed as the others are. A join's keep their
+names: a loop's are the function's own (`Geng.Pass.TailCall`).
+
+-}
+
+import Dict exposing (Dict)
+import Geng.Core as Core exposing (Binder, Expr, Pattern)
+import Set exposing (Set)
+
+
+{-| The names in scope, and what the renamed among them are called. -}
+type alias Scope =
+    { taken : Set String
+    , names : Dict String String
+    }
+
+
+apart : Expr -> Expr
+apart e =
+    within { taken = Set.empty, names = Dict.empty } e
+
+
+within : Scope -> Expr -> Expr
+within scope e =
+    let
+        many es =
+            Array.map (within scope) es
+
+        fields fs =
+            Array.map (\f -> { f | value = within scope f.value }) fs
+    in
+    when e.node is
+        Core.EVar name ->
+            when Dict.get name scope.names is
+                Just other ->
+                    { e | node = Core.EVar other }
+
+                Nothing ->
+                    e
+
+        Core.ELam lam ->
+            let
+                own =
+                    boundAll lam.binders scope
+            in
+            { e | node = Core.ELam { binders = own.binders, body = within own.scope lam.body } }
+
+        Core.EWitLam lam ->
+            let
+                own =
+                    boundAll lam.binders scope
+            in
+            { e | node = Core.EWitLam { binders = own.binders, body = within own.scope lam.body } }
+
+        Core.ELet let_ ->
+            let
+                done =
+                    Array.foldl
+                        (\b acc ->
+                            let
+                                own =
+                                    bound b.binder acc.scope
+                            in
+                            { scope = own.scope, binds = Array.pushLast { binder = own.binder, value = within acc.scope b.value } acc.binds }
+                        )
+                        { scope = scope, binds = [] }
+                        let_.binds
+            in
+            { e | node = Core.ELet { binds = done.binds, body = within done.scope let_.body } }
+
+        Core.ELetRec let_ ->
+            let
+                own =
+                    boundAll (Array.map .binder let_.binds) scope
+            in
+            { e
+                | node =
+                    Core.ELetRec
+                        { binds = Array.map2 (\binder b -> { binder = binder, value = within own.scope b.value }) own.binders let_.binds
+                        , body = within own.scope let_.body
+                        }
+            }
+
+        Core.EJoin join ->
+            let
+                inside =
+                    kept (Array.map .binder join.binds) scope
+            in
+            { e
+                | node =
+                    Core.EJoin
+                        { binds = Array.map (\b -> { b | value = joined inside b.value }) join.binds
+                        , body = within inside join.body
+                        }
+            }
+
+        Core.ECase c ->
+            { e
+                | node =
+                    Core.ECase
+                        { scrutinee = within scope c.scrutinee
+                        , alts = Array.map (alternative scope) c.alts
+                        , fallback = Maybe.map (within scope) c.fallback
+                        }
+            }
+
+        Core.EApp a ->
+            { e | node = Core.EApp { fn = within scope a.fn, args = many a.args } }
+
+        Core.ECtor c ->
+            { e | node = Core.ECtor { c | args = many c.args } }
+
+        Core.ERecord r ->
+            { e | node = Core.ERecord { fields = fields r.fields } }
+
+        Core.EUpdate u ->
+            { e | node = Core.EUpdate { base = within scope u.base, fields = fields u.fields, inPlace = u.inPlace } }
+
+        Core.EAccess a ->
+            { e | node = Core.EAccess { base = within scope a.base, field = a.field } }
+
+        Core.EArray a ->
+            { e | node = Core.EArray { items = many a.items } }
+
+        Core.EPrim p ->
+            { e | node = Core.EPrim { op = p.op, args = many p.args } }
+
+        Core.EJump j ->
+            { e | node = Core.EJump { join = j.join, args = many j.args } }
+
+        Core.ETyLam t ->
+            { e | node = Core.ETyLam { vars = t.vars, body = within scope t.body } }
+
+        Core.ETyApp t ->
+            { e | node = Core.ETyApp { fn = within scope t.fn, args = t.args } }
+
+        Core.EWitApp w ->
+            { e | node = Core.EWitApp { fn = within scope w.fn, args = many w.args } }
+
+        Core.ECrash (Core.Todo t) ->
+            { e | node = Core.ECrash (Core.Todo { t | message = within scope t.message }) }
+
+        Core.ECrash _ ->
+            e
+
+        Core.EGlobal _ ->
+            e
+
+        Core.ELit _ ->
+            e
+
+
+{-| A join's value: its parameters keep their names. -}
+joined : Scope -> Expr -> Expr
+joined scope e =
+    when e.node is
+        Core.ELam lam ->
+            { e | node = Core.ELam { binders = lam.binders, body = within (kept lam.binders scope) lam.body } }
+
+        _ ->
+            within scope e
+
+
+alternative : Scope -> Core.Alt -> Core.Alt
+alternative scope alt =
+    let
+        own =
+            pattern alt.pattern scope
+    in
+    { alt | pattern = own.pattern, body = within own.scope alt.body }
+
+
+pattern : Pattern -> Scope -> { pattern : Pattern, scope : Scope }
+pattern p scope =
+    when p is
+        Core.PVar b ->
+            let
+                own =
+                    bound b scope
+            in
+            { pattern = Core.PVar own.binder, scope = own.scope }
+
+        Core.PWild ->
+            { pattern = p, scope = scope }
+
+        Core.PLit _ ->
+            { pattern = p, scope = scope }
+
+        Core.PCtor c ->
+            let
+                own =
+                    patterns c.args scope
+            in
+            { pattern = Core.PCtor { c | args = own.patterns }, scope = own.scope }
+
+        Core.PRecord r ->
+            let
+                own =
+                    patterns (Array.map .pattern r.fields) scope
+            in
+            { pattern = Core.PRecord { fields = Array.map2 (\q f -> { f | pattern = q }) own.patterns r.fields }
+            , scope = own.scope
+            }
+
+        Core.PArray a ->
+            let
+                own =
+                    patterns a.items scope
+            in
+            when a.tail is
+                Just tail ->
+                    let
+                        last =
+                            bound tail own.scope
+                    in
+                    { pattern = Core.PArray { items = own.patterns, tail = Just last.binder }, scope = last.scope }
+
+                Nothing ->
+                    { pattern = Core.PArray { items = own.patterns, tail = Nothing }, scope = own.scope }
+
+        Core.PAs a ->
+            let
+                own =
+                    bound a.binder scope
+
+                inner =
+                    pattern a.pattern own.scope
+            in
+            { pattern = Core.PAs { binder = own.binder, pattern = inner.pattern }, scope = inner.scope }
+
+
+patterns : Array Pattern -> Scope -> { patterns : Array Pattern, scope : Scope }
+patterns ps scope =
+    Array.foldl
+        (\p acc ->
+            let
+                own =
+                    pattern p acc.scope
+            in
+            { patterns = Array.pushLast own.pattern acc.patterns, scope = own.scope }
+        )
+        { patterns = [], scope = scope }
+        ps
+
+
+{-| A binder, renamed when its name is one already in scope. -}
+bound : Binder -> Scope -> { binder : Binder, scope : Scope }
+bound binder scope =
+    if Set.member binder.name scope.taken then
+        let
+            name =
+                free binder.name 1 scope.taken
+        in
+        { binder = { binder | name = name }
+        , scope = { taken = Set.set name scope.taken, names = Dict.set binder.name name scope.names }
+        }
+
+    else
+        { binder = binder, scope = { scope | taken = Set.set binder.name scope.taken } }
+
+
+boundAll : Array Binder -> Scope -> { binders : Array Binder, scope : Scope }
+boundAll binders scope =
+    Array.foldl
+        (\b acc ->
+            let
+                own =
+                    bound b acc.scope
+            in
+            { binders = Array.pushLast own.binder acc.binders, scope = own.scope }
+        )
+        { binders = [], scope = scope }
+        binders
+
+
+{-| Binders that keep their names, whatever is around them. -}
+kept : Array Binder -> Scope -> Scope
+kept binders scope =
+    Array.foldl
+        (\b acc -> { taken = Set.set b.name acc.taken, names = Dict.remove b.name acc.names })
+        scope
+        binders
+
+
+free : String -> Int -> Set String -> String
+free name n taken =
+    let
+        made =
+            again name n
+    in
+    -- no set of names is so large; the test is what bounds the sum
+    if n < 2147483647 && Set.member made taken then
+        free name (n + 1) taken
+
+    else
+        made
+
+
+again : String -> Int -> String
+again name n =
+    written name ++ mark ++ String.fromInt n
+
+
+{-| The name in the source: what a source map says. -}
+written : String -> String
+written name =
+    when String.firstIndexOf mark name is
+        Just at ->
+            String.takeFirst at name
+
+        Nothing ->
+            name
+
+
+{-| A Geng name has no `$`, so no other name is one of these. -}
+mark : String
+mark =
+    "$again"

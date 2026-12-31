@@ -177,7 +177,7 @@ run =
                     "a temporary directory under nothing"
                     app
                       Task.map
-                      \$0 ->
+                      \$0$again1 ->
                         "made"
                       app
                         FileSystem.makeTempDirectory
@@ -191,7 +191,7 @@ run =
                       "clean up"
                       app
                         Task.map
-                        \$0 ->
+                        \$0$again1 ->
                           "done"
                         app
                           FileSystem.remove
@@ -251,7 +251,7 @@ run =
                               \stream ->
                                 app
                                   Task.onError
-                                  \$0 ->
+                                  \$0$again1 ->
                                     app
                                       Task.succeed
                                       "<stream failed>"
@@ -323,14 +323,14 @@ run =
                                             $n5
                                     app
                                       Task.map
-                                      \$0 ->
+                                      \$0$again1 ->
                                         prim str_append
                                           access .answer
                                             r
                                           ", read after close worked"
                                       app
                                         Task.andThen
-                                        \$0 ->
+                                        \$0$again1 ->
                                           app
                                             FileSystem.FileHandle.readFromOffset
                                             access .fh

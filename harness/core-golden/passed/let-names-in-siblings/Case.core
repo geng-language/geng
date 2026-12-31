@@ -421,12 +421,12 @@ label =
               case
                 shape
               of
-                (Case.Named#0 name) ->
+                (Case.Named#0 name$again1) ->
                   let
                     $m1 =
                       app
                         known
-                        name
+                        name$again1
                   in
                     case
                       $m1
@@ -434,7 +434,7 @@ label =
                       Basics.True#0 ->
                         prim str_append
                           "known "
-                          name
+                          name$again1
                       Basics.False#1 ->
                         access .text
                           fresh
@@ -454,83 +454,89 @@ label =
 label2 : ((String.String -> Basics.Bool), Basics.Int, Case.Shape -> String.String)
 label2 =
   \known, n, shape ->
-    let
-      $n1 =
-        let
-          $m0 =
-            prim i32_lt
-              n
-              0i32
-        in
-          case
-            $m0
-          of
-            Basics.True#0 ->
-              let
-                $n0 =
-                  app
-                    String.intDigits
-                    n
-              in
-                prim str_append
-                  "-"
-                  $n0
-            Basics.False#1 ->
-              app
-                String.intDigits
-                prim i32_neg
-                  n
+    case
+      shape
+    of
+      (Case.Named#0 _) ->
+        case
+          shape
+        of
+          (Case.Named#0 name$again1) ->
+            let
+              $m1 =
+                app
+                  known
+                  name$again1
+            in
+              case
+                $m1
+              of
+                Basics.True#0 ->
+                  prim str_append
+                    "known "
+                    name$again1
+                Basics.False#1 ->
+                  let
+                    $n1 =
+                      let
+                        $m0 =
+                          prim i32_lt
+                            n
+                            0i32
+                      in
+                        case
+                          $m0
+                        of
+                          Basics.True#0 ->
+                            let
+                              $n0 =
+                                app
+                                  String.intDigits
+                                  n
+                            in
+                              prim str_append
+                                "-"
+                                $n0
+                          Basics.False#1 ->
+                            app
+                              String.intDigits
+                              prim i32_neg
+                                n
 
-      name =
-        prim str_append
-          "made"
-          $n1
-      $n2 =
-        prim str_append
-          "/"
-          name
-      fresh =
-        prim str_append
-          name
-          $n2
-    in
-      case
-        shape
-      of
-        (Case.Named#0 _) ->
-          case
-            shape
-          of
-            (Case.Named#0 name) ->
-              let
-                $m1 =
-                  app
-                    known
-                    name
-              in
-                case
-                  $m1
-                of
-                  Basics.True#0 ->
-                    prim str_append
-                      "known "
-                      name
-                  Basics.False#1 ->
+                  in
                     let
-                      $n3 =
+                      name =
                         prim str_append
-                          " "
-                          fresh
+                          "made"
+                          $n1
                     in
-                      prim str_append
-                        name
-                        $n3
+                      let
+                        $n2 =
+                          prim str_append
+                            "/"
+                            name
+                      in
+                        let
+                          fresh =
+                            prim str_append
+                              name
+                              $n2
+                        in
+                          let
+                            $n3 =
+                              prim str_append
+                                " "
+                                fresh
+                          in
+                            prim str_append
+                              name$again1
+                              $n3
 
 
-        (Case.Sized#1 _) ->
-          "sized"
-        Case.Plain#2 ->
-          "plain"
+      (Case.Sized#1 _) ->
+        "sized"
+      Case.Plain#2 ->
+        "plain"
 
 
 show : (Array.Array Basics.Int -> String.String)
@@ -603,7 +609,7 @@ step =
             access .n
               st
             1i32
-        next =
+        next$again1 =
           update
             st
             .n =
@@ -615,9 +621,9 @@ step =
             .len =
               prim arr_length
                 access .xs
-                  next
+                  next$again1
             .next =
-              next
+              next$again1
       in
         let
           $n1 =

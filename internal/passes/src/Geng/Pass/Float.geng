@@ -11,10 +11,14 @@ A binder floats only if it is bound once on every path from its top-level
 definition's root (`bound`), so floating captures nothing; a recursive group
 floats as a group. The Haskell's comments give the soundness argument.
 
+What it is floated over may bind the same name, on a path of its own, so
+the names are set apart after (`Geng.Core.Apart`, §SH105).
+
 -}
 
 import Dict exposing (Dict)
 import Geng.Core as Core exposing (Bind, Expr)
+import Geng.Core.Apart as Apart
 import Geng.Pass.Walk as Walk
 
 
@@ -32,7 +36,7 @@ topLevel b =
         once name =
             Dict.get name counts == Just 1
     in
-    { binder = b.binder, value = float once b.value }
+    { binder = b.binder, value = Apart.apart (float once b.value) }
 
 
 {-| Bottom up, so an inner `let` is already flat when the one around it is

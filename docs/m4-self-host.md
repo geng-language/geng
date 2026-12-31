@@ -7886,3 +7886,95 @@ it now.
 
 **Held by** `corpus/accept/captured-generic`, and by `fuzz_layout.py`, whose
 programs do this too.
+
+## SH104 · One name in two scopes is two variables on JavaScript, and a recursive function in a loop is not made of itself (2026-12-30, on gmktec7)
+
+Random whole programs, built with every pass and with none and compared on
+node, found two faults of the JavaScript backend in their first hundred. Both are
+in 0.1.0 and 0.1.1. Native programs and the BEAM's were right.
+
+**A closure read another `let`'s variable.** `Float` and the inlining passes widen
+a `let`'s scope to take in what follows it, and a scope beside it may have used the
+same name:
+
+    let rule = (let one = a in \m -> m + one) in (let one = b in …)
+        ⟹     let one = a in let rule = \m -> m + one in let one = b in …
+
+In Core that is the same program. In JavaScript both were `var one`, one
+variable of the whole function, so `rule` answered with `b`: a wrong answer with
+no error. Where the second scope was written as a function of its own, that
+function read its own `one` before it had a value, a `TypeError`. `Float`'s test
+that a name is bound once is of each path, so that names used in two branches do
+not stop it, and it is right about Core.
+
+`Geng.Core.Apart` runs on each definition before it is written: a variable bound
+within another of its name gets a name of its own, `one$again1`, which a source
+map still calls `one`. The front end refuses to shadow, so only what the passes
+moved is renamed. A join's parameters are left: a loop's are the function's own.
+
+**A recursive function was handed itself before it was made.** A closure made in
+a loop is made by a function of what it captures (D580), a recursive group as one
+(`lifted`). A group that captured nothing of the loop was passed over as a group,
+and then its members were looked at one at a time: each captures itself, so
+each was made by a function of itself, `var go = $mk0(go)`. Any fold whose
+callback defines a recursive helper that uses nothing around it did this. Such a
+group stays where it is: it is the same function in every turn.
+
+**Held by** `corpus/accept/let-name-again-beside-a-closure` and two rows of
+`closure-in-tail-loop`.
+
+## SH105 · A known value is not read for another of its name (2026-12-30, on gmktec7)
+
+The same programs on the BEAM and natively, with `GENG_CORE_LINT`, found that
+the inliner makes names that shadow: the lint refused 18 of 97. The lint
+is off in a user's build, so the question was whether an answer can be wrong. It
+can, on every backend, and in 0.1.0 and 0.1.1:
+
+    when (let r = { a = z, b = 2 } in if big r xs > 10 then Just (big r xs) else Nothing) is
+        Just n -> Array.map (\r -> r.a + n) [ { a = 100, b = 1 }, … ]
+
+answered with `z + n` for every element. The inliner makes `case (let r = e in c)
+of alts` into `let r = e in case c of alts` when no branch *reads* an `r` from
+outside; the branch here *binds* one. It then keeps what each `let` is known to
+be by its name, and `r.a` in the lambda was the known record's.
+
+**The rule is that no binder shadows another**, which `Core.Lint` states and the
+passes rely on, `Beam.Range` in its facts too. Three rules of the inliner broke
+it, and `Float`, which the lint was told to excuse:
+
+- a `let` moved out of a `case`'s scrutinee, and a `case` pushed into the
+  branches of another: when a branch binds one of the scrutinee's names, the
+  scrutinee's are renamed first (`moved`);
+- a partial application's arguments moved to its one call (`saturateOnce`): not
+  done when they bind a name that is bound on the way;
+- `Float`: `Geng.Core.Apart` (§SH104) runs on what it made.
+
+A name bound again is also no longer known, whatever made it. The lint excuses
+no pass now.
+
+**Held by** `corpus/accept/let-name-again-beside-a-closure`, whose last three
+rows are this, on every target.
+
+## SH106 · Random whole programs, built eight ways (2026-12-30, on gmktec7)
+
+**Dgmk156: a part `programs` of the `fuzz` gate** (`harness/fuzz_programs.py`).
+A program is six functions over every kind of number, strings, characters,
+records, a sum type and a tree, arrays, dictionaries, sets and functions kept in
+data, with few names, so that one is used again as soon as its scope ends. It
+is built for node with no pass but `tailcall`, which is the answer the rest
+are held to (with none at all, `Inspect` of a long value ends node's stack);
+for node with every pass, with `--optimize` and with one pass left out; for the
+BEAM; and natively under UBSan, with the collector stressed, and with one pass
+left out. All with `GENG_CORE_LINT`. `gen` is the other generator of programs:
+it works each answer out itself, so it makes only what it can work out.
+
+**Found**: §SH104's two faults and §SH105's, all three in both releases. Every
+gate was green with them: the one corpus case where a pass brings two of a name
+together, `let-names-in-siblings`, keeps no closure and reads no known value.
+
+**Measured** with the fixes, on gmktec7: 125 programs of two seeds in twelve
+minutes with eight workers, beside other gates, all the same in all eight
+builds.
+
+**Not covered**: which passes are left out is one of nine at a time, and what a
+program does outside itself, since it only prints.

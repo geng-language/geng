@@ -614,19 +614,19 @@ signalled =
       \$0, cp ->
         app
           Task.andThen
-          \$0 ->
+          \$0$again1 ->
             app
               Main.say
               "not ended"
           app
             Task.andThen
-            \$0 ->
+            \$0$again1 ->
               app
                 Process.sleep
                 1000.0f64
             app
               Task.andThen
-              \$0 ->
+              \$0$again1 ->
                 app
                   Main.shell
                   cp
@@ -671,7 +671,7 @@ child =
           \$0, $1 ->
             app
               Task.andThen
-              \$0 ->
+              \$0$again1 ->
                 app
                   Node.exitWithCode
                   3i32
@@ -684,7 +684,7 @@ child =
           \$0, $1 ->
             app
               Task.map
-              \$0 ->
+              \$0$again1 ->
                 let
                   $n0 =
                     app
@@ -757,7 +757,7 @@ child =
                           $n2
                   app
                     Task.andThen
-                    \$0 ->
+                    \$0$again1 ->
                       app
                         Task.map
                         Array.first
@@ -766,7 +766,7 @@ child =
                           source
                     app
                       Task.andThen
-                      \$0 ->
+                      \$0$again1 ->
                         app
                           Main.shell
                           cp
@@ -785,26 +785,26 @@ child =
               \$0, cp ->
                 app
                   Task.andThen
-                  \$0 ->
+                  \$0$again1 ->
                     app
                       Main.say
                       "not ended"
                   app
                     Task.andThen
-                    \$0 ->
+                    \$0$again1 ->
                       app
                         Process.sleep
                         1000.0f64
                     app
                       Task.andThen
-                      \$0 ->
+                      \$0$again1 ->
                         app
                           Main.shell
                           cp
                           "kill -TERM $PPID"
                       app
                         Task.andThen
-                        \$0 ->
+                        \$0$again1 ->
                           app
                             Main.say
                             "listener removed, signalling"
@@ -825,13 +825,13 @@ child =
           \$0, cp ->
             app
               Task.andThen
-              \$0 ->
+              \$0$again1 ->
                 app
                   Main.say
                   "still here"
               app
                 Task.andThen
-                \$0 ->
+                \$0$again1 ->
                   app
                     Process.sleep
                     300.0f64
@@ -905,12 +905,12 @@ child =
                           "stty -a < /dev/tty | tr ' ;' '\n\n' | grep -x -e icanon -e -icanon -e echo -e -echo | paste -sd ' ' -"
                     app
                       Task.andThen
-                      \$0 ->
+                      \$0$again1 ->
                         app
                           Task.race
                           app
                             Task.map
-                            \$0 ->
+                            \$0$again2 ->
                               "continued"
                             app
                               Task.map
@@ -921,27 +921,27 @@ child =
                           array
                             app
                               Task.map
-                              \$0 ->
+                              \$0$again2 ->
                                 "not continued in 10 seconds"
                               app
                                 Process.sleep
                                 10000.0f64
                       app
                         Task.andThen
-                        \$0 ->
+                        \$0$again1 ->
                           app
                             Main.shell
                             cp
                             "kill -TSTP $PPID"
                         app
                           Task.andThen
-                          \$0 ->
+                          \$0$again1 ->
                             app
                               Main.say
                               "stopping"
                           app
                             Task.andThen
-                            \$0 ->
+                            \$0$again1 ->
                               app
                                 Main.continueLater
                                 cp
@@ -1065,7 +1065,7 @@ child =
                           array
                             app
                               Task.map
-                              \$0 ->
+                              \$0$again1 ->
                                 Maybe.Nothing#1
                               app
                                 Process.sleep
@@ -1089,7 +1089,7 @@ child =
           \$0, $1 ->
             app
               Task.andThen
-              \$0 ->
+              \$0$again1 ->
                 Node.exit
               app
                 Task.andThen
@@ -1101,7 +1101,7 @@ child =
                       hex
                 app
                   Task.onError
-                  \$0 ->
+                  \$0$again1 ->
                     app
                       Task.succeed
                       "the read failed"
@@ -1116,7 +1116,7 @@ child =
                         bytes
                     app
                       Task.andThen
-                      \$0 ->
+                      \$0$again1 ->
                         app
                           WebStream.read
                           access .stdin

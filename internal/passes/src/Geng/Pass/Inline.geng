@@ -598,12 +598,20 @@ simplifyFree ctx st e =
 
         _ ->
             let
+                -- a name bound here is not the one known (§SH105)
+                inner =
+                    if Array.any (\b -> Dict.member b.name ctx.known) (Walk.binders e.node) then
+                        { ctx | known = Array.foldl (\b acc -> Dict.remove b.name acc) ctx.known (Walk.binders e.node) }
+
+                    else
+                        ctx
+
                 r =
                     Walk.mapChildrenWith
                         (\s c ->
                             let
                                 o =
-                                    simplify ctx s c
+                                    simplify inner s c
                             in
                             { state = o.st, expr = o.expr }
                         )
@@ -1280,7 +1288,14 @@ saturateOnce : String -> Expr -> Array Expr -> Int -> Expr -> Maybe Expr
 saturateOnce v h earlier arity body =
     let
         s =
-            { v = v, h = h, earlier = earlier, arity = arity, names = unionsFree earlier }
+            { v = v
+            , h = h
+            , earlier = earlier
+            , arity = arity
+
+            -- what moves may not be bound over, nor bind what is bound there
+            , names = Dict.foldl (\n _ acc -> Set.set n acc) (unionsFree earlier) (Array.foldl countBinders Dict.empty earlier)
+            }
     in
     when satGo s body is
         Just r ->
@@ -2179,11 +2194,30 @@ caseOf ctx st e scrut alts fallback =
                 _ ->
                     Nothing
 
+        -- what a rule made of the scrutinee and the branches, whose names now
+        -- reach over the branches: made again with names of its own when a
+        -- branch binds one of them (§SH105)
+        moved made again =
+            if bindsAny (countBinders scrut Dict.empty) (bodiesOf alts fallback) (Array.mapAndFlatten (\alt -> Walk.patternBinders alt.pattern) alts) then
+                let
+                    own =
+                        freshen Dict.empty (fired st) scrut
+                in
+                when again own.expr is
+                    Just apart ->
+                        simplify ctx own.st apart
+
+                    Nothing ->
+                        done st e
+
+            else
+                simplify ctx (fired st) made
+
         letRule {} =
-            letOfCase e scrut alts fallback |> Maybe.map (\floated -> simplify ctx (fired st) floated)
+            letOfCase e scrut alts fallback |> Maybe.map (\floated -> moved floated (\own -> letOfCase e own alts fallback))
 
         cocRule {} =
-            caseOfCase e scrut alts fallback |> Maybe.map (\pushed -> simplify ctx (fired st) pushed)
+            caseOfCase e scrut alts fallback |> Maybe.map (\pushed -> moved pushed (\own -> caseOfCase e own alts fallback))
 
         sameRule {} =
             allSame scrut alts fallback |> Maybe.map (\same -> done (fired st) same)
@@ -2607,6 +2641,13 @@ letOfCase outer scrut alts fallback =
 
         _ ->
             Nothing
+
+
+{-| Whether any of NAMES is bound by the binders or in the expressions. -}
+bindsAny : Dict String Int -> Array Expr -> Array Binder -> Bool
+bindsAny names es here =
+    Array.any (\b -> Dict.member b.name names) here
+        || Array.any (\x -> bindsAny names (Walk.children x) (Walk.binders x.node)) es
 
 
 {-| Case-of-case: when every leaf of the inner case is a known value, the

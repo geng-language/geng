@@ -1,0 +1,187 @@
+module Case exposing (results)
+
+{-| One name in two scopes beside each other is two variables
+(`docs/m4-self-host.md` §SH104). The passes widen the first `let`'s scope to
+take in what comes after it, and JavaScript's `var` is the whole function's, so
+the second `one` was written over the first: a closure that kept the first read
+the second, a wrong answer with no error, and a block written as a function
+read its own before it had a value.
+
+The last three are wrong on every backend without §SH105: a record the inliner
+knew, `r`, was read for the parameter of the same name in a branch the `let`
+was moved over.
+-}
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "a closure kept from the first let", value = String.fromInt (kept 1 [ 5, 6 ]) }
+    , { name = "from a when's subject", value = String.fromInt (subject 1 [ 5, 6 ]) }
+    , { name = "either side of ||", value = String.fromInt (sides 1 [ 5, 6 ]) }
+    , { name = "a pattern's name", value = String.fromInt (inPattern 1 [ 5, 6 ]) }
+    , { name = "three of them", value = String.fromInt (three 1 [ 5, 6 ]) }
+    , { name = "a known record and a parameter", value = known 1 [ 5, 6 ] |> Array.map String.fromInt |> String.join "," }
+    , { name = "and in the other branch", value = known 1 [] |> Array.map String.fromInt |> String.join "," }
+    , { name = "a known record and a pattern", value = String.fromInt (knownInPattern 1 [ 5, 6 ]) }
+    ]
+
+
+kept : Int -> Array Int -> Int
+kept z xs =
+    let
+        rule =
+            let
+                one =
+                    Array.length xs * z
+            in
+            { check = \m -> m + one, limit = one }
+
+        other =
+            let
+                one =
+                    1000 + z
+            in
+            one * one
+    in
+    rule.check rule.limit + other
+
+
+subject : Int -> Array Int -> Int
+subject z xs =
+    when
+        (let
+            one =
+                Array.length xs * z
+         in
+         { check = \m -> m + one, limit = one }
+        )
+    is
+        { check = check, limit = limit } ->
+            let
+                one =
+                    1000 + Array.length xs
+            in
+            check limit * 10000 + one
+
+
+sides : Int -> Array Int -> Int
+sides z xs =
+    if
+        (let
+            rule =
+                { check = \m -> m + z > 100, limit = Array.length xs }
+         in
+         rule.check rule.limit
+        )
+            || (let
+                    rule =
+                        z + 1
+                in
+                rule * rule == 4
+               )
+    then
+        1
+
+    else
+        2
+
+
+inPattern : Int -> Array Int -> Int
+inPattern z xs =
+    let
+        add =
+            let
+                one =
+                    Array.length xs * z
+            in
+            \m -> m + one
+    in
+    when Array.first xs is
+        Just one ->
+            add one * 100 + one
+
+        Nothing ->
+            0
+
+
+three : Int -> Array Int -> Int
+three z xs =
+    let
+        a =
+            let
+                n =
+                    z + 1
+            in
+            \m -> m * 10 + n
+
+        b =
+            let
+                n =
+                    z + 2
+            in
+            \m -> m * 10 + n
+
+        c =
+            let
+                n =
+                    Array.length xs + 2
+            in
+            \m -> m * 10 + n
+    in
+    a (b (c n0))
+
+
+n0 : Int
+n0 =
+    1
+
+
+type alias R =
+    { a : Int, b : Int }
+
+
+big : R -> Array Int -> Int
+big r xs =
+    Array.foldl (\x acc -> acc + x * r.a + r.b) (r.a * 3) (Array.map (\x -> x + r.b) (Array.keepIf (\x -> x > r.a) xs))
+
+
+known : Int -> Array Int -> Array Int
+known z xs =
+    when
+        (let
+            r =
+                { a = z, b = 2 }
+         in
+         if big r xs > 20 then
+            Just (big r xs)
+
+         else
+            Nothing
+        )
+    is
+        Just n ->
+            Array.map (\r -> r.a + n) [ { a = 100, b = 1 }, { a = 200, b = 2 } ]
+
+        Nothing ->
+            Array.map (\r -> r.a) [ { a = 300, b = 1 } ]
+
+
+knownInPattern : Int -> Array Int -> Int
+knownInPattern z xs =
+    when
+        (let
+            r =
+                { a = z, b = 2 }
+         in
+         if big r xs > 20 then
+            Array.map (\x -> { a = x * 100, b = big r xs }) xs
+
+         else
+            []
+        )
+    is
+        [ r, _ ] ->
+            r.a + r.b
+
+        _ ->
+            0

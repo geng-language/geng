@@ -1572,6 +1572,76 @@ var $core$$Basics$not = function(bool) {
 	}
 	return true;
 };
+var $core$$Basics$le$sc4afa1f7$ = function(a, b) {
+	return !(b < a);
+};
+var $core$$Basics$le$sc4afa1f7 = F2($core$$Basics$le$sc4afa1f7$);
+var $app$$Case$eachOther$ = function(i, acc) {
+	$t0$0:
+	while (true) {
+		var $m2 = $core$$Basics$le$sc4afa1f7$(i, 0);
+		if ($m2) {
+			return acc;
+		} else {
+		}
+		var ping$s0 = F2(function(n, a) {
+				var $m0 = $core$$Basics$le$sc4afa1f7$(n, 0);
+				if ($m0) {
+					return a;
+				} else {
+				}
+				return (1 + A2(pong$s0, (n - 1) | 0, a)) | 0;
+			});
+		var pong$s0 = F2(function(n, a) {
+				var $m1 = $core$$Basics$le$sc4afa1f7$(n, 0);
+				if ($m1) {
+					return a;
+				} else {
+				}
+				return (10 + A2(ping$s0, (n - 1) | 0, a)) | 0;
+			});
+		var $temp$i = (i - 1) | 0,
+		$temp$acc = A2(ping$s0, 3, acc);
+		i = $temp$i;
+		acc = $temp$acc;
+		continue $t0$0;
+	}
+};
+var $app$$Case$eachOther = F2($app$$Case$eachOther$);
+var $app$$Case$foldlHelp$q112$ = function(acc, array, index, len) {
+	$t0$0:
+	while (true) {
+		var $m1 = index < len;
+		if ($m1) {
+			var $q119 = acc;
+			var $q120 = F2(function($q121, $q122) {
+					var $m0 = $core$$Basics$le$sc4afa1f7$($q121, 0);
+					if ($m0) {
+						return $q122;
+					} else {
+					}
+					return (A2($q120, ($q121 - 1) | 0, $q122) + 1) | 0;
+				});
+			var $q123 = A2($q120, 2, $q119);
+			var $q124 = (index + 1) | 0;
+			var $temp$acc = $q123,
+			$temp$array = array,
+			$temp$index = $q124,
+			$temp$len = len;
+			acc = $temp$acc;
+			array = $temp$array;
+			index = $temp$index;
+			len = $temp$len;
+			continue $t0$0;
+		} else {
+		}
+		return acc;
+	}
+};
+var $app$$Case$foldlHelp$q112 = F4($app$$Case$foldlHelp$q112$);
+var $app$$Case$alone = function(xs) {
+	return $app$$Case$foldlHelp$q112$(0, xs, 0, _Arr_len(xs));
+};
 var $app$$Case$inner$ = function(i, j, m, acc) {
 	var $t0$mk0 = function (i, j) {
 		return function($0) {
@@ -1868,7 +1938,7 @@ var $app$$Case$show = function(thunks) {
 				return $core$$String$fromInt(f({  }));
 			}, thunks));
 };
-var $app$$Case$results = [ { a: 'a let in the loop', b: $app$$Case$show($app$$Case$overLet$(1, 4, [  ])) }, { a: 'the loop\'s parameters', b: $app$$Case$show($app$$Case$overParams$(1, 4, [  ])) }, { a: 'a name a when binds', b: $app$$Case$show($app$$Case$overWhen$([ 5, -1, 7, 9 ], 0, [  ])) }, { a: 'a recursive function bound in the loop', b: $app$$Case$show($app$$Case$overRec$(1, 4, [  ])) }, { a: 'an outer loop\'s parameter, from an inner loop', b: $app$$Case$show($app$$Case$outer$(1, 3, [  ])) }, { a: 'two closures over one let', b: $app$$Case$show($app$$Case$twoOverOne$(1, 3, [  ])) }, { a: 'made inside a lambda |> applies', b: $app$$Case$show($app$$Case$throughPipe$(1, 4, [  ])) }, { a: 'nothing the loop binds', b: $app$$Case$show($app$$Case$overNothing$(100, 1, 4, [  ])) } ];
+var $app$$Case$results = [ { a: 'a let in the loop', b: $app$$Case$show($app$$Case$overLet$(1, 4, [  ])) }, { a: 'the loop\'s parameters', b: $app$$Case$show($app$$Case$overParams$(1, 4, [  ])) }, { a: 'a name a when binds', b: $app$$Case$show($app$$Case$overWhen$([ 5, -1, 7, 9 ], 0, [  ])) }, { a: 'a recursive function bound in the loop', b: $app$$Case$show($app$$Case$overRec$(1, 4, [  ])) }, { a: 'an outer loop\'s parameter, from an inner loop', b: $app$$Case$show($app$$Case$outer$(1, 3, [  ])) }, { a: 'two closures over one let', b: $app$$Case$show($app$$Case$twoOverOne$(1, 3, [  ])) }, { a: 'made inside a lambda |> applies', b: $app$$Case$show($app$$Case$throughPipe$(1, 4, [  ])) }, { a: 'nothing the loop binds', b: $app$$Case$show($app$$Case$overNothing$(100, 1, 4, [  ])) }, { a: 'a recursive function that takes nothing from the loop', b: $core$$String$fromInt($app$$Case$alone([ 1, 2, 3 ])) }, { a: 'two that call each other and take nothing from it', b: $core$$String$fromInt($app$$Case$eachOther$(3, 0)) } ];
 var $app$$Harness$Runner$main = $core$$Console$write($core$$String$join$('', $core$$Array$map$(function(row) {
 				return row.a + ' = ' + row.b + '\n';
 			}, $app$$Case$results)));

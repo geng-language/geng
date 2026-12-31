@@ -14,7 +14,10 @@ The rows: a closure over a `let` in the loop, over the loop's parameters, over
 a name a `when` binds in the loop, over a recursive function bound in the
 loop, over an outer loop's parameter from an inner loop, two closures over one
 `let`, one made inside a lambda that `|>` applies on the spot, and a closure
-over nothing the loop binds, which was always right.
+over nothing the loop binds, which was always right. The last two are recursive
+functions of the loop that take nothing from it: the first answers through a
+fold and the second calls another, and each was made of itself before it was
+anything, a `TypeError` on node (`m4-self-host.md` §SH104).
 
 -}
 
@@ -29,7 +32,51 @@ results =
     , { name = "two closures over one let", value = show (twoOverOne 1 3 []) }
     , { name = "made inside a lambda |> applies", value = show (throughPipe 1 4 []) }
     , { name = "nothing the loop binds", value = show (overNothing 100 1 4 []) }
+    , { name = "a recursive function that takes nothing from the loop", value = String.fromInt (alone [ 1, 2, 3 ]) }
+    , { name = "two that call each other and take nothing from it", value = String.fromInt (eachOther 3 0) }
     ]
+
+
+alone : Array Int -> Int
+alone xs =
+    Array.foldl
+        (\_ acc ->
+            let
+                go n a =
+                    if n <= 0 then
+                        a
+
+                    else
+                        go (n - 1) a + 1
+            in
+            go 2 acc
+        )
+        0
+        xs
+
+
+eachOther : Int -> Int -> Int
+eachOther i acc =
+    if i <= 0 then
+        acc
+
+    else
+        let
+            ping n a =
+                if n <= 0 then
+                    a
+
+                else
+                    1 + pong (n - 1) a
+
+            pong n a =
+                if n <= 0 then
+                    a
+
+                else
+                    10 + ping (n - 1) a
+        in
+        eachOther (i - 1) (ping 3 acc)
 
 
 show : Array ({} -> Int) -> String
