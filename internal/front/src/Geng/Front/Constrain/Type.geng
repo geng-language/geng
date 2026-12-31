@@ -2,11 +2,14 @@ module Geng.Front.Constrain.Type exposing
     ( Gen
     , Header
     , Vars
+    , aliasIn
+    , aliasKey
     , andThen
     , annotation
     , arrayType
     , bool
     , canType
+    , canTypeWith
     , char
     , emptyVars
     , exists
@@ -36,7 +39,7 @@ A variable is a number and its content (`Geng.Solve.Type.Input`). The
 Haskell's are union-find points made in `IO`; here they are numbered in the
 order they are made.
 
-@docs Gen, Vars, emptyVars, run, ok, map, map2, andThen, traverse, indexedTraverse, traverseDict, flexVar, flexNumber, flexFractional, nameToFlex, nameToRigid, exists, Header, headerOf, fromSrcType, annotation, canType, region, arrayType, bool, char, string
+@docs Gen, Vars, emptyVars, run, ok, map, map2, andThen, traverse, indexedTraverse, traverseDict, flexVar, flexNumber, flexFractional, nameToFlex, nameToRigid, exists, Header, headerOf, fromSrcType, annotation, canType, canTypeWith, aliasIn, aliasKey, region, arrayType, bool, char, string
 
 -}
 
@@ -325,32 +328,60 @@ annotation a =
 {-| A canonical type, the solver's. -}
 canType : Can.Type -> T.CanType
 canType t =
+    canTypeWith Dict.empty t
+
+
+{-| `canType`, an alias without arguments read from `known` where it is there,
+by its `aliasKey`. -}
+canTypeWith : Dict String T.CanType -> Can.Type -> T.CanType
+canTypeWith known t =
     when t is
         Can.TLambda l ->
-            T.TLambda { arg = canType l.argument, result = canType l.result }
+            T.TLambda { arg = canTypeWith known l.argument, result = canTypeWith known l.result }
 
         Can.TVar name ->
             T.TVar name
 
         Can.TType x ->
-            T.TType { home = x.home, name = x.name, args = Array.map canType x.args }
+            T.TType { home = x.home, name = x.name, args = Array.map (canTypeWith known) x.args }
 
         Can.TRecord r ->
             T.TRecord
-                { fields = Array.foldl (\f acc -> Dict.set f.key { order = f.value.order, tipe = canType f.value.type_ } acc) Dict.empty r.fields
+                { fields = Array.foldl (\f acc -> Dict.set f.key { order = f.value.order, tipe = canTypeWith known f.value.type_ } acc) Dict.empty r.fields
                 , ext = r.extension
                 }
 
         Can.TAlias a ->
-            T.TAlias
-                { home = a.home
-                , name = a.name
-                , args = Array.map (\x -> { name = x.name, tipe = canType x.type_ }) a.args
-                , aliasType =
-                    when a.aliasType is
-                        Can.Holey h ->
-                            T.Holey { nominal = h.nominal, tipe = canType h.type_ }
+            when aliasIn known a.home a.name (Array.isEmpty a.args) is
+                Just shared ->
+                    shared
 
-                        Can.Filled f ->
-                            T.Filled { nominal = f.nominal, tipe = canType f.type_ }
-                }
+                Nothing ->
+                    T.TAlias
+                        { home = a.home
+                        , name = a.name
+                        , args = Array.map (\x -> { name = x.name, tipe = canTypeWith known x.type_ }) a.args
+                        , aliasType =
+                            when a.aliasType is
+                                Can.Holey h ->
+                                    T.Holey { nominal = h.nominal, tipe = canTypeWith known h.type_ }
+
+                                Can.Filled f ->
+                                    T.Filled { nominal = f.nominal, tipe = canTypeWith known f.type_ }
+                        }
+
+
+{-| What `known` has for an alias, if it is one without arguments. -}
+aliasIn : Dict String a -> Can.ModuleName -> String -> Bool -> Maybe a
+aliasIn known home name closed =
+    if closed && not (Dict.isEmpty known) then
+        Dict.get (aliasKey home name) known
+
+    else
+        Nothing
+
+
+{-| An alias as a table of them has it. -}
+aliasKey : Can.ModuleName -> String -> String
+aliasKey home name =
+    home.package ++ ":" ++ home.module_ ++ "." ++ name

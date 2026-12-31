@@ -1,4 +1,15 @@
-module Geng.Front.Lower.Type exposing (alias, annotation, class, lowerType, union)
+module Geng.Front.Lower.Type exposing
+    ( Shared
+    , alias
+    , annotation
+    , annotationShared
+    , class
+    , lowerShared
+    , lowerType
+    , noneShared
+    , shareWritten
+    , union
+    )
 
 {-| `Core/Lower/Type.hs`: a type, an annotation and the declarations as Core
 has them (geng-lang `m4-self-host.md` §SH44, `core.md` C2, C3).
@@ -9,7 +20,7 @@ function's arguments are collapsed into one list (C3), an alias is expanded,
 except that a closed record written as an alias keeps the alias's name (TO31,
 Dnene67), and record fields are alphabetical, which a `Dict` already is.
 
-@docs lowerType, annotation, class, union, alias
+@docs lowerType, annotation, class, union, alias, Shared, noneShared, shareWritten, lowerShared, annotationShared
 
 -}
 
@@ -25,58 +36,70 @@ import UInt32
 {-| `lowerType`. -}
 lowerType : CanType -> Core.Type
 lowerType tipe =
+    lowerShared Dict.empty tipe
+
+
+{-| `lowerType`, an alias without arguments read from `known` where it is
+there (`Shared`). -}
+lowerShared : Dict String Core.Type -> CanType -> Core.Type
+lowerShared known tipe =
     when tipe is
         TVar name ->
             Core.tVar name
 
         TType t ->
-            Core.tCon { name = { home = t.home, name = t.name }, args = Array.map lowerType t.args }
+            Core.tCon { name = { home = t.home, name = t.name }, args = Array.map (lowerShared known) t.args }
 
         TLambda l ->
             let
                 rest =
-                    arrows l.result
+                    arrows known l.result
             in
-            Core.tFun { args = Array.pushFirst (lowerType l.arg) rest.args, result = rest.final }
+            Core.tFun { args = Array.pushFirst (lowerShared known l.arg) rest.args, result = rest.final }
 
         TRecord r ->
-            Core.tRecord { fields = fields r.fields, row = r.ext, alias = Nothing }
+            Core.tRecord { fields = fields known r.fields, row = r.ext, alias = Nothing }
 
         TAlias a ->
-            let
-                real =
-                    Resolve.dealias a.args a.aliasType
-            in
-            when real is
-                TRecord r ->
-                    when r.ext is
-                        Nothing ->
-                            Core.tRecord { fields = fields r.fields, row = Nothing, alias = Just { home = a.home, name = a.name } }
+            when G.aliasIn known a.home a.name (Array.isEmpty a.args) is
+                Just shared ->
+                    shared
 
-                        Just _ ->
-                            lowerType real
+                Nothing ->
+                    let
+                        real =
+                            Resolve.dealias a.args a.aliasType
+                    in
+                    when real is
+                        TRecord r ->
+                            when r.ext is
+                                Nothing ->
+                                    Core.tRecord { fields = fields known r.fields, row = Nothing, alias = Just { home = a.home, name = a.name } }
 
-                _ ->
-                    lowerType real
+                                Just _ ->
+                                    lowerShared known real
+
+                        _ ->
+                            lowerShared known real
 
 
-fields : Dict String T.CanField -> Array Core.FieldType
-fields fs =
-    Dict.foldl (\name f acc -> Array.pushLast { field = name, type_ = lowerType f.tipe } acc) [] fs
+fields : Dict String Core.Type -> Dict String T.CanField -> Array Core.FieldType
+fields known fs =
+    Dict.foldl (\name f acc -> Array.pushLast { field = name, type_ = lowerShared known f.tipe } acc) [] fs
 
 
 {-| The arguments and result of a function's result, collapsed: an alias for a
 function is taken apart, any other alias is lowered whole (TO32).
 -}
-arrows : CanType -> { args : Array Core.Type, final : Core.Type }
-arrows tipe =
+arrows : Dict String Core.Type -> CanType -> { args : Array Core.Type, final : Core.Type }
+arrows known tipe =
     when tipe is
         TLambda l ->
             let
                 rest =
-                    arrows l.result
+                    arrows known l.result
             in
-            { args = Array.pushFirst (lowerType l.arg) rest.args, final = rest.final }
+            { args = Array.pushFirst (lowerShared known l.arg) rest.args, final = rest.final }
 
         TAlias a ->
             let
@@ -84,13 +107,13 @@ arrows tipe =
                     Resolve.dealias a.args a.aliasType
             in
             if isFunction real then
-                arrows real
+                arrows known real
 
             else
-                { args = [], final = lowerType tipe }
+                { args = [], final = lowerShared known tipe }
 
         _ ->
-            { args = [], final = lowerType tipe }
+            { args = [], final = lowerShared known tipe }
 
 
 isFunction : CanType -> Bool
@@ -111,8 +134,14 @@ C2's order, or the type alone when it has no variables.
 -}
 annotation : T.Annotation -> Core.Type
 annotation a =
+    annotationShared Dict.empty a
+
+
+{-| `annotation`, as `lowerShared`. -}
+annotationShared : Dict String Core.Type -> T.Annotation -> Core.Type
+annotationShared known a =
     if Array.isEmpty a.vars then
-        lowerType a.tipe
+        lowerShared known a.tipe
 
     else
         Core.tForall
@@ -121,8 +150,76 @@ annotation a =
                 Array.map
                     (\c -> { className = { home = c.class.home, name = c.class.name }, type_ = Core.tVar c.var })
                     (Resolve.contextOrder a.vars)
-            , body = lowerType a.tipe
+            , body = lowerShared known a.tipe
             }
+
+
+{-| Each alias without arguments that a module's written types name, once, by
+`G.aliasKey`: as the solver has it (`can`) and as Core does (`core`). Core's
+types are values and not pointers into a table (only their ids are from one),
+so a record alias lowered at each mention is held whole at each
+(`m4-compiler-ram.md` §CR12).
+
+Only for a type the module wrote, which is its declaration's at every mention.
+A type the solver inferred may name the same alias and have, for an alias
+inside it, that alias's record without the name (TO31), and differently at each
+mention, so it is lowered by itself.
+-}
+type alias Shared =
+    { can : Dict String CanType, core : Dict String Core.Type }
+
+
+{-| No alias. -}
+noneShared : Shared
+noneShared =
+    { can = Dict.empty, core = Dict.empty }
+
+
+{-| The aliases a written type names, those inside one before it. -}
+shareWritten : Can.Type -> Shared -> Shared
+shareWritten tipe acc =
+    when tipe is
+        Can.TVar _ ->
+            acc
+
+        Can.TType t ->
+            Array.foldl shareWritten acc t.args
+
+        Can.TLambda l ->
+            shareWritten l.result (shareWritten l.argument acc)
+
+        Can.TRecord r ->
+            Array.foldl (\f inner -> shareWritten f.value.type_ inner) acc r.fields
+
+        Can.TAlias a ->
+            if Array.isEmpty a.args then
+                let
+                    key =
+                        G.aliasKey a.home a.name
+                in
+                if Dict.member key acc.core then
+                    acc
+
+                else
+                    let
+                        within =
+                            shareWritten
+                                (when a.aliasType is
+                                    Can.Holey h ->
+                                        h.type_
+
+                                    Can.Filled f ->
+                                        f.type_
+                                )
+                                acc
+
+                        can =
+                            G.canTypeWith within.can tipe
+                    in
+                    { within | can = Dict.set key can within.can, core = Dict.set key (lowerShared within.core can) within.core }
+
+            else
+                Array.foldl (\x inner -> shareWritten x.type_ inner) acc a.args
 
 
 {-| `lowerClass`: the methods alphabetically, and closed exactly when the

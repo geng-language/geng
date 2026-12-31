@@ -335,9 +335,8 @@ solved and before it is lowered, and what each value reaches counted:
 
 The solver has one variable for all the mentions of a closed alias (Dgmk41),
 and `Names.toAnnotationAvoiding` wrote out all it stands for at each mention,
-in each annotation. They stayed in memory while the refinement checker ran,
-whose own input, every module's Core, is 97 MB. `variableToCanType` now writes
-an alias without arguments once a module and gives every annotation that one.
+in each annotation. `variableToCanType` now writes an alias without arguments
+once a module and gives every annotation that one.
 No name in it is an annotation's own, since it has no type variable.
 
 **Measured**: puritty for Windows, nothing cached, the divisor at 3, one run
@@ -352,6 +351,46 @@ each. The C is the same byte for byte.
 annotations times the size of `Model`, and modules that each name `Model`
 would have had the same.
 
-**What is left** is the refinement checker: about 0.2 GB is live when it
-starts and 2 GB at the last collection before its peak. What holds that is not
-counted.
+**What is left** at the peak is the lowering of `Main` (§CR12).
+
+## CR12 · Lowering shares what a written alias is (2026-12-31)
+
+§CR11 first said that what was left at the peak was the refinement checker's.
+It was not measured, and it is wrong. With gdb stopping `geng` at each phase
+of `Main`, its other modules cached and the divisor at 3:
+
+| where `Main` is | heap | RSS |
+|---|---|---|
+| solved, about to be lowered | 1,559 MB | 1,720 MB |
+| lowered, about to be checked | 3,015 MB | 3,304 MB |
+| checked | 233 MB | 527 MB |
+
+About 170 MB is live when the checker starts, and `Main` takes it 7 seconds.
+RSS stayed high into it because the heap had not been given back yet, which is
+also what §CR10's table shows for it.
+
+The 1.5 GB is `Lower.Module.lower`. Only a Core type's id is from a table; the
+type is a value, and `lowerType` made a whole new `Model` at each mention: in
+each definition's binder and its lambda's, in `signatures` and in `typed`.
+`Lower.Type.Shared` now has each alias without arguments that the module's
+signatures name, lowered once, and they all have that one.
+
+**Written types only.** A type the solver inferred can name the same alias and
+have, for an alias inside it, the record without its name (TO31), and
+differently at each mention: after `{ state | known = .. }` a `State` may have
+lost the name of `known`'s element. Sharing those too, in one table with the
+written ones or in one of their own, gave 50 and then fewer Core files other
+types, with every program's output the same. So compare Core, and not only
+what is built from it, when changing this.
+
+**Measured**: puritty for Windows, nothing cached, the divisor at 3, one run
+each, the last beside another compile.
+
+| peak RSS | before §CR9 | §CR9 | §CR11 | now |
+|---|---|---|---|---|
+| the front end | 6,210 MB | 6,210 MB | 4,060 MB | 2,051 MB |
+| the passes and the C | 7,609 MB | 2,292 MB | 2,141 MB | 2,037 MB |
+
+The same byte for byte as §CR11's compiler writes: puritty's C, the Core of
+its 95 modules, and the interfaces, Core and JavaScript of the `core`,
+`refine` and `front` test programs, 351 files.
