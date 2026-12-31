@@ -425,3 +425,43 @@ printing itself took about 7 s before and 12 s now, by the collector's log.
 
 **What is left** for the compiler is before the C: 1.6 GB is live in the last
 passes (§CR9's list). Puritty's peak is its front end's.
+
+## CR14 · Copies of the program held for reports nobody asked for (2026-12-31)
+
+As `inplace` began, 920 MB was live, and once the program was linked, 240 MB.
+Three of the copies in between were held to the end of the passes for what
+may be asked to print them:
+
+- the program as it came in, by `Terminal.Passes.passedCore`, for
+  `GENG_DUMP_LINK` and `GENG_DUMP_PRIMS`;
+- the same with its aliases erased, by `Pass.run`, for `GENG_QUAD_REPORT` and
+  `GENG_CORE_LINT`;
+- the program as `inline` left it, by `Pass.run`, for `GENG_INLINE_REPORT`.
+
+Each is held now only when one of its own is asked for. And `InPlace`'s
+`definition` kept every table its walk filled, for each definition and to the
+end of the pass, where `calls` and the report's lines are all that is read
+once a walk is done. The rest is let go there.
+
+**Measured**, as §CR13, one run each. The C is the same byte for byte. Every
+report and dump named here, `GENG_INPLACE_REPORT`, `GENG_DROP_REPORT`,
+`GENG_APPEND_REPORT`, `GENG_DUMP_LINK_ORDER` and `GENG_DUMP_PASSED` are the
+same over a small program, with the lint and without.
+
+| | §CR13 | now |
+|---|---|---|
+| the compiler, compiled, peak RSS | 3,004 MB | 2,625 MB |
+| live as `inplace` begins | 922 MB | 745 MB |
+| live as `drop` begins | 883 MB | 567 MB |
+| the most live in `appends` | 1,603 MB | 1,317 MB |
+| puritty for Windows, the passes and the C | 1,635 MB | 1,524 MB |
+
+Puritty's whole build is its front end's 2.0 GB still.
+
+**What is left** in `appends` is about 480 MB of its own: what each node of
+the program reads (`W.mt`), and each round's rewritten definitions, kept for
+the run after the copies (`m4-self-host.md` §SH87).
+
+**A correction.** The commit of §CR13 says the `native` gate was run. It was,
+with a `compiler/app` built before §CR12 and §CR13, so it said nothing of
+either. Run again with this section's compiler, which has both, it passes.

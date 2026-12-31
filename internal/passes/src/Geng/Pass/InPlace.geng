@@ -1727,6 +1727,8 @@ type alias Def =
     , result : Bool
     -- for the report: why the result is not fresh, when it is not
     , why : String
+    -- its `calls` and `lines` alone: nothing reads the rest once the walk is
+    -- done (`m4-compiler-ram.md` §CR14)
     , out : Out
     , stash : Array Bool
     , parts : Excl
@@ -5335,7 +5337,7 @@ definition prog facts allExclusive w =
                     Dict.keys taint2 == Dict.keys taint && dictEq (\a b -> a == b) joinExcl2 joinExcl
             in
             if rounds >= 100 then
-                { expr = w.value, result = False, why = "no fixed point", out = { out | calls = { n = out.calls.n, d = Dict.map (\_ ex -> Array.map (\_ -> none) ex) out.calls.d }, lines = [] }, stash = Array.repeat n True, parts = none }
+                { expr = w.value, result = False, why = "no fixed point", out = { outEmpty | calls = { n = out.calls.n, d = Dict.map (\_ ex -> Array.map (\_ -> none) ex) out.calls.d } }, stash = Array.repeat n True, parts = none }
 
             else if settled then
                 let
@@ -5385,7 +5387,7 @@ definition prog facts allExclusive w =
                         rewrap w.value r.expr
                 , result = result
                 , why = whyNot
-                , out = { out | lines = out.lines ++ joinFactLines }
+                , out = { outEmpty | calls = out.calls, lines = out.lines ++ joinFactLines }
                 , stash = Array.initialize n 0 (\i -> Set.member i stashed)
                 , parts =
                     if result then

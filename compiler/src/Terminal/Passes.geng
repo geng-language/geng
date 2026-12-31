@@ -109,6 +109,22 @@ passedCore fs given decoded =
                         else
                             []
                        )
+
+            -- both made before the passes run, so that nothing after them
+            -- holds the program as it came (geng-lang `m4-compiler-ram.md`
+            -- §CR14); `linked` prints it for these two alone
+            front =
+                if Dict.member "GENG_DUMP_LINK" env || Dict.member "GENG_DUMP_PRIMS" env then
+                    Array.map .core decoded.modules
+
+                else
+                    []
+
+            fileOf =
+                Array.foldl (\m acc -> Dict.set (homeKey m.core.name) m.file acc) Dict.empty decoded.modules
+
+            program =
+                decoded.program
         in
         when Pass.run names (Set.fromArray asked) decoded.program (Array.map .core decoded.modules) is
             Err why ->
@@ -116,9 +132,6 @@ passedCore fs given decoded =
 
             Ok result ->
                 let
-                    fileOf =
-                        Array.foldl (\m acc -> Dict.set (homeKey m.core.name) m.file acc) Dict.empty decoded.modules
-
                     named =
                         Array.mapAndKeepJust (\core -> Dict.get (homeKey core.name) fileOf |> Maybe.map (\file -> { file = file, core = core })) result.modules
                 in
@@ -129,7 +142,7 @@ passedCore fs given decoded =
                             Task.fail { what = "The Core passes' Core did not go through the wire format", why = why }
 
                         Ok modules ->
-                            Task.succeed { program = decoded.program, modules = modules, front = Array.map .core decoded.modules, env = env }
+                            Task.succeed { program = program, modules = modules, front = front, env = env }
 
 
 homeKey : Core.ModuleName -> String
