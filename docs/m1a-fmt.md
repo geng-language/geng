@@ -2021,3 +2021,13 @@ formatted and staged again would commit what was left unstaged on purpose.
 
 **Held by** `harness/test_fmt_staged.py`, eight cases run through git in a
 repository of their own, in 1.3 s: `fmt.py`'s eighth check.
+
+## F26 · The formatter is built with the released geng-diff — **DONE 2026-12-31** (Dgmk160)
+
+`tools/format` and `std/format/tests` took `github.com/gilramir/geng-diff` from
+`vendor/` by a `[sources]` path, written when it became a repository of its own
+and had no tag to download (releasing.md §RL21.8). `v0.1.0` is published now, so
+both take it by its range, and their `geng.lock` pins the tag's commit. The gates
+over them test `geng fmt`, with the `geng-diff` anyone else gets, and a clone
+builds the CLI without `scripts/vendor.sh`. A machine's first build with each
+compiler version needs the network.

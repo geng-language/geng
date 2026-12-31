@@ -13,8 +13,9 @@ The formatting logic is *not* here — it is entirely in
 ## Build & run
 
 `build.sh` runs the tree's `compiler/app make Main` here, with `geng.toml`'s
-source directories and `[sources]` reaching `std/format`, `compiler/cli`,
-argparse and `geng-diff` (under `vendor/`). The compiler has to have been
+source directories reaching `std/format` and `compiler/cli`. `geng-diff` is
+its published release, downloaded once and pinned by `geng.lock`
+(`docs/m1a-fmt.md` §F26). The compiler has to have been
 built (`devbox run build` in `compiler/`). The app needs Node 22 or later.
 
 ```bash
