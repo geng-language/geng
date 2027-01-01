@@ -1,0 +1,45 @@
+module Main exposing (main)
+
+{-| A remainder of a 64-bit value is an `Int`, and the quotient beside it is
+not (`m4-refine-wrap.md` §WR111): with a count of bits among the facts, which only the
+bit-blaster reads, every claim false of large values alone was proved.
+-}
+
+import Bitwise
+import Console
+import Task exposing (Task)
+
+
+{-| False at 18446744073709551615, which answers one less. -}
+noLess : (b : UInt64) -> (r : UInt64 where r >= b)
+noLess b =
+    if Bitwise.popCount b <= 9 then
+        18446744073709551615
+
+    else
+        Bitwise.complement (Bitwise.and 1 b)
+
+
+{-| The same of an `Int64`, false at 9223372036854775807. -}
+noLessSigned : (b : Int64) -> (r : Int64 where r >= b)
+noLessSigned b =
+    if Bitwise.popCount b <= 9 then
+        9223372036854775807
+
+    else
+        9223372036854775807 - Bitwise.and 1 b
+
+
+{-| True: a remainder is no more than what it is of. -}
+noMore : (b : UInt64) -> (r : UInt64 where r <= b)
+noMore b =
+    if Bitwise.popCount b <= 9 then
+        b
+
+    else
+        Bitwise.and 255 b
+
+
+main : Task Never {}
+main =
+    Console.write (inspect { a = noLess 1, b = noLessSigned 1, c = noMore 1 })

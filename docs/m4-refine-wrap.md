@@ -7220,6 +7220,29 @@ Four places broke it or were broken by it.
 it was, so the simulation gate's recordings `hello-beam` and `hello-native` are
 made again.
 
+## WR111 · A wide value's remainder is small and its quotient is not (2027-01-01)
+
+From `main`'s `m4-lemmas.md` §LM60; `0.1.0` and `0.1.1` have it. This was proved:
+
+```
+noLess : (b : UInt64) -> (r : UInt64 where r >= b)
+noLess b =
+    if Bitwise.popCount b <= 9 then 18446744073709551615 else Bitwise.complement (Bitwise.and 1 b)
+```
+
+`and 1 b` is `modBy 2 b`, an `Int` whatever `b` is. Its lemma is `b == 2 * q + r`, and
+`q` was named with the remainder's type. The Omega test is given no range for `q`,
+and is right; the bit-blaster makes each atom a word of its type, 32 bits, which
+said that `b` is below 2^33. Every claim false only of larger values was then
+proved. A quotient is held to its type only where that holds every value of the
+dividend's (`Atom.heldToType`); any other gets a word as wide as its values.
+`corpus/refine/wide-remainder` has the claim at `UInt64` and `Int64`, both refuted
+now, and a true one that is still proved.
+
+`oracle` held Z3 to the same mistake, since `oracle_bits.py` gives an atom the range
+of its name's type, and so it agreed with the false proof. It has the same
+correction, and now agrees with the refutation.
+
 ## Decisions
 
 - **Dgmk5** — the plan and its answers (above).

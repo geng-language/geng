@@ -10,6 +10,12 @@ Each release's notes, with what it adds and what it breaks, are in
   taken to be in `Int`'s range outside that branch as well, which says there
   that `a <= 5`. A build that relied on such a claim is refused now, with
   values that break it.
+- Fixed: the refinement checker accepted some false claims about a `UInt64` or an
+  `Int64` past 2^32. With a mask of a value beside its `popCount`, or beside a bit
+  operation between two values, `if Bitwise.popCount b <= 9 then
+  18446744073709551615 else Bitwise.complement (Bitwise.and 1 b)` was said to be at
+  least `b` always, which the largest `UInt64` breaks. A build that relied on
+  such a claim is refused now, with values that break it.
 - Fixed: natively, a record that extends a variable, `type alias Tables a = {
   a | zed : Int }`, was read wrongly where the alias is used at another name,
   `Tables c`, or at an open record, `Tables { b | code : Int }`, and so was

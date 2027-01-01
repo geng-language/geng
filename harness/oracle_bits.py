@@ -122,18 +122,32 @@ def held_to_type(name: str) -> bool:
     product, nor a remainder or quotient of what is not one value of the
     program. In a predicate arithmetic is exact, so `(x * y) // 1` may be past
     `Int`, and holding it there bounded its dividend (review-2026-11-21 R7,
-    `m4-refine-wrap.md` §WR92)."""
+    `m4-refine-wrap.md` §WR92). A quotient is within its type only where that
+    holds its dividend's: the one beside a `UInt64`'s remainder by 2 is named as
+    an `Int`, and is not one (`m4-refine-wrap.md` §WR111)."""
     if name.startswith("p["):
         return False
     parts = remainder_parts(name)
     if parts is None:
         return True
-    _, _, (const, terms) = parts
+    kind, _, (const, terms) = parts
     if not terms:
         return True
     if len(terms) == 1 and const == 0 and terms[0][0] == 1:
-        return held_to_type(terms[0][1])
+        only = terms[0][1]
+        return held_to_type(only) and (kind in ("m", "t") or holds_type(name, only))
     return False
+
+
+def type_range(name: str) -> tuple[int, int]:
+    bits, signed = type_of(name)
+    return (-(2 ** (bits - 1)), 2 ** (bits - 1) - 1) if signed else (0, 2**bits - 1)
+
+
+def holds_type(outer: str, inner: str) -> bool:
+    """Whether every value of the type of `inner` is one of `outer`'s."""
+    (a, b), (c, d) = type_range(outer), type_range(inner)
+    return a <= c and d <= b
 
 
 def number(e) -> int | None:
