@@ -21,7 +21,7 @@ that is an order of work, in three stages:
 
   - `mentionsOf` walks a definition once for what each node reads and the
     joins it jumps to, numbering roots as the walk does, into a tree (`MT`)
-    the walk reads; it does not change between rounds of the facts.
+    the walk reads; no fact changes it.
   - `walkS` walks a node with what is read after it, and answers what its
     value holds (`Staged`) with the rest of the walk waiting for what will
     hold the value (`finish`).
@@ -5495,15 +5495,6 @@ closeStash derived seen =
 -- THE FACTS
 
 
-factsEq : Facts -> Facts -> Bool
-factsEq a b =
-    dictEq (\x y -> x == y) a.excl b.excl
-        && dictEq (\x y -> x == y) a.fresh b.fresh
-        && dictEq (\x y -> x == y) a.stash b.stash
-        && dictEq (\x y -> x == y) a.answers b.answers
-        && dictEq (\x y -> x == y) a.freshParts b.freshParts
-
-
 nothingExclusive : Facts -> Facts
 nothingExclusive facts =
     { facts
@@ -5530,33 +5521,46 @@ type alias Walked =
     }
 
 
-{-| A round of the facts: what it was given, and each definition walked with
-that. -}
-type alias Round =
+{-| A walk of a definition, and the facts it was given. -}
+type alias Past =
     { facts : Facts
-    , walked : Dict String Walked
+    , walked : Walked
     }
 
 
-{-| The rounds of a run over almost the same program, and the definitions
-that differ from its. -}
+{-| Each definition's walks in a run over almost the same program, and the
+definitions that differ from its. -}
 type alias Prior =
-    { rounds : Array Round
+    { past : Dict String (Array Past)
     , changed : Set String
     }
 
 
 {-| The facts every definition's walk gives, until they stop changing, and
-each definition walked with them. A round walks again only the definitions
-one of its callees' or its own parameters' facts changed for.
+each definition walked with them.
 
 A walk reads its definition, its own parameters' facts and its callees'
-(`knownCall`), and nothing else a round changes. So a definition whose facts
-are the ones the same round of `prior` was given, and which is the same
-there, is not walked: its walk is `prior`'s (`m4-self-host.md` §SH87).
+(`knownCall`), and nothing else that changes. What it finds of the definition
+(`fresh`, `stash`, `freshParts`) is for its callers, and what it hands on
+(`excl`) for its callees. So the definitions are walked callees first, each
+told at once what those before it came to, and after that only the ones whose
+facts have changed: callers first and callees first by turns, until none has.
+A fact only ever goes from what was hoped to what is so.
 
-`rounds` is every round, for such a run to follow, when `keep` asks. -}
-fixFacts : Prog -> { keep : Bool, prior : Maybe Prior } -> Array W -> Facts -> { facts : Facts, final : Dict String Def, rounds : Array Round }
+At the end each fact is borne out by the walks made with all of them, which is
+what the rewrites rest on. That does not make them the most there could be: a
+walk made on a hope that later fell can have handed on less than the last one
+does, and the less is kept. So another order can stop at a little more or a
+little less, and be as sound (geng-lang `m4-compiler-ram.md` §CR17).
+
+Of its own facts, `fresh` is asked of a walk with every parameter exclusive.
+Where they are so already, as most are the first time, the one walk answers
+both.
+
+A definition that is the same in `prior`'s run, and was walked there with the
+same facts, is not walked: its walk is that one (`m4-self-host.md` §SH87).
+`past` is every walk, for such a run to look in, when `keep` asks. -}
+fixFacts : Prog -> { keep : Bool, prior : Maybe Prior } -> Array W -> Facts -> { facts : Facts, final : Dict String Def, past : Dict String (Array Past) }
 fixFacts prog how ws start =
     let
         defMap =
@@ -5567,9 +5571,6 @@ fixFacts prog how ws start =
                 (\w acc -> Set.foldl (\c inner -> Dict.update c (\old -> Just (Set.set w.key (Maybe.withDefault Set.empty old))) inner) acc w.uses)
                 Dict.empty
                 ws
-
-        readersOf qs =
-            Set.foldl (\c acc -> Set.union (Maybe.withDefault Set.empty (Dict.get c readers)) acc) Set.empty qs
 
         freshOf facts w mt =
             if Dict.member w.key prog.fns then
@@ -5585,154 +5586,227 @@ fixFacts prog how ws start =
             let
                 mt =
                     w.reads {}
+
+                -- with every parameter exclusive already, this is also the
+                -- walk that asks for the result's freshness
+                own =
+                    definitionWith prog facts False w mt
             in
-            { def = definitionWith prog facts False w mt
+            { def = own
             , fresh =
                 if Maybe.withDefault False (Dict.get w.key facts.fresh) then
-                    freshOf facts w mt
+                    if Array.all (\ex -> ex == whole) (Maybe.withDefault [] (Dict.get w.key facts.excl)) then
+                        Dict.member w.key prog.fns && own.result
+
+                    else
+                        freshOf facts w mt
 
                 else
                     False
             }
 
-        -- the names whose facts are not the same in both
-        changed old new field same =
+        -- what the run before made of a definition given the same facts
+        recall facts w =
+            when how.prior is
+                Nothing ->
+                    Nothing
+
+                Just p ->
+                    if Set.member w.key p.changed then
+                        Nothing
+
+                    else
+                        Dict.get w.key p.past
+                            |> Maybe.withDefault []
+                            |> Array.findFirst (\before -> sameFor w before.facts facts)
+                            |> Maybe.map (\found -> found.value.walked)
+
+        remember w facts walked past =
+            if how.keep then
+                Dict.update w.key (\old -> Just (Array.pushLast { facts = facts, walked = walked } (Maybe.withDefault [] old))) past
+
+            else
+                past
+
+        -- a definition walked if what it reads has changed, and what its
+        -- walk changes told to those that read it
+        visit w s =
+            let
+                up =
+                    Set.member w.key s.up
+            in
+            if up || Set.member w.key s.down then
+                let
+                    walked =
+                        when { recalled = recall s.facts w, old = Dict.get w.key s.walked } is
+                            { recalled = Just before } ->
+                                before
+
+                            { old = Just old } ->
+                                if up then
+                                    walkOne s.facts w
+
+                                else
+                                    -- the walk that asks for the result's
+                                    -- freshness reads no `excl`
+                                    { def = definition prog s.facts False w, fresh = old.fresh }
+
+                            _ ->
+                                walkOne s.facts w
+
+                    after =
+                        tellAll w
+                            walked
+                            { s
+                                | up = Set.remove w.key s.up
+                                , down = Set.remove w.key s.down
+                                , walked = Dict.set w.key walked s.walked
+                                , past = remember w s.facts walked s.past
+                            }
+                in
+                if s.again < 100 && (Set.member w.key after.up || Set.member w.key after.down) then
+                    -- it calls itself
+                    visit w { after | again = s.again + 1 }
+
+                else
+                    { after | again = 0 }
+
+            else
+                s
+
+        tellAll w walked s =
+            let
+                facts =
+                    s.facts
+
+                told =
+                    when { fresh = Dict.get w.key facts.fresh, stash = Dict.get w.key facts.stash, parts = Dict.get w.key facts.freshParts } is
+                        { fresh = Just fresh, stash = Just stash, parts = Just parts } ->
+                            let
+                                fresh2 =
+                                    fresh && walked.fresh
+
+                                stash2 =
+                                    Array.map2 (\a b -> a || b) stash walked.def.stash
+
+                                parts2 =
+                                    meetExcl parts walked.def.parts
+                            in
+                            if fresh2 == fresh && stash2 == stash && parts2 == parts then
+                                s
+
+                            else
+                                { s
+                                    | facts = { facts | fresh = Dict.set w.key fresh2 facts.fresh, stash = Dict.set w.key stash2 facts.stash, freshParts = Dict.set w.key parts2 facts.freshParts }
+                                    , up = Set.union (Maybe.withDefault Set.empty (Dict.get w.key readers)) s.up
+                                }
+
+                        _ ->
+                            s
+            in
             Dict.foldl
-                (\q a acc ->
-                    when Dict.get q (field old) is
-                        Just b ->
-                            if same a b then
+                (\q ex acc ->
+                    when Dict.get q acc.facts.excl is
+                        Just old ->
+                            let
+                                met =
+                                    Array.map2 meetExcl old ex
+
+                                before =
+                                    acc.facts
+                            in
+                            if met == old then
                                 acc
 
                             else
-                                Set.set q acc
+                                { acc | facts = { before | excl = Dict.set q met before.excl }, down = Set.set q acc.down }
 
                         Nothing ->
-                            Set.set q acc
+                            acc
                 )
-                Set.empty
-                (field new)
+                told
+                walked.def.out.calls.d
 
-        -- what the walks of a round may take from `prior`'s same round
-        priorWalk rounds facts =
-            when how.prior is
-                Nothing ->
-                    \_ -> Nothing
+        order =
+            calleesFirst defMap ws
 
-                Just p ->
-                    when Array.get (Basics.min rounds (Array.length p.rounds - 1)) p.rounds is
-                        Nothing ->
-                            \_ -> Nothing
+        -- `up` and `down` are the definitions to walk again, for what a callee
+        -- is found to be and for what a caller hands them
+        sweep n s =
+            if Set.isEmpty s.up && Set.isEmpty s.down then
+                { facts = s.facts, final = Dict.map (\_ d -> d.def) s.walked, past = s.past }
 
-                        Just r ->
-                            let
-                                freshChanged =
-                                    changed r.facts facts .fresh (\a b -> a == b)
-
-                                differs =
-                                    readersOf
-                                        (freshChanged
-                                            |> Set.union (changed r.facts facts .stash (\a b -> a == b))
-                                            |> Set.union (changed r.facts facts .freshParts (\a b -> a == b))
-                                            |> Set.union (changed r.facts facts .answers (\a b -> a == b))
-                                        )
-                                        |> Set.union freshChanged
-                                        |> Set.union (changed r.facts facts .excl (\a b -> a == b))
-                                        |> Set.union p.changed
-                            in
-                            \q ->
-                                if Set.member q differs then
-                                    Nothing
-
-                                else
-                                    Dict.get q r.walked
-
-        walkAll taken facts =
-            Dict.map
-                (\q w ->
-                    when taken q is
-                        Just before ->
-                            before
-
-                        Nothing ->
-                            walkOne facts w
-                )
-                defMap
-
-        go facts walked before rounds =
-            let
-                calls =
-                    Dict.foldl (\_ d acc -> unionWith (Array.map2 meetExcl) d.def.out.calls.d acc) Dict.empty walked
-
-                next =
-                    { excl = Dict.map (\q old -> Maybe.withDefault old (Maybe.map (Array.map2 meetExcl old) (Dict.get q calls))) facts.excl
-                    , fresh = Dict.map (\q old -> old && Maybe.withDefault True (Maybe.map .fresh (Dict.get q walked))) facts.fresh
-                    , stash = Dict.map (\q old -> Maybe.withDefault old (Maybe.map (\d -> Array.map2 (\a b -> a || b) old d.def.stash) (Dict.get q walked))) facts.stash
-                    , answers = facts.answers
-                    , freshParts = Dict.map (\q old -> Maybe.withDefault old (Maybe.map (\d -> meetExcl old d.def.parts) (Dict.get q walked))) facts.freshParts
-                    }
-
-                kept =
-                    if how.keep then
-                        Array.pushLast { facts = facts, walked = walked } before
-
-                    else
-                        before
-            in
-            if rounds >= 100 then
+            else if n >= 100 then
                 let
                     f =
-                        nothingExclusive facts
+                        nothingExclusive s.facts
                 in
-                { facts = f, final = Dict.map (\_ d -> d.def) (walkAll (\_ -> Nothing) f), rounds = [] }
+                { facts = f, final = Dict.map (\_ w -> definition prog f False w) defMap, past = Dict.empty }
 
-            else if factsEq next facts then
-                { facts = facts, final = Dict.map (\_ d -> d.def) walked, rounds = kept }
+            else if modBy 2 n == 0 then
+                sweep (n + 1) (Array.foldl visit s order)
 
             else
-                let
-                    byCallee =
-                        readersOf (Set.union (changed facts next .fresh (\a b -> a == b)) (Set.union (changed facts next .stash (\a b -> a == b)) (changed facts next .freshParts (\a b -> a == b))))
-
-                    -- the walk that asks for the result's freshness takes
-                    -- every parameter as exclusive, so reads no `excl`
-                    byParams =
-                        changed facts next .excl (\a b -> a == b)
-
-                    taken =
-                        priorWalk (rounds + 1) next
-
-                    rewalk q old =
-                        when Dict.get q defMap is
-                            Just w ->
-                                if Set.member q byCallee then
-                                    when taken q is
-                                        Just t ->
-                                            t
-
-                                        Nothing ->
-                                            walkOne next w
-
-                                else if Set.member q byParams then
-                                    { def =
-                                        when taken q is
-                                            Just t ->
-                                                t.def
-
-                                            Nothing ->
-                                                definition prog next False w
-                                    , fresh = old.fresh
-                                    }
-
-                                else
-                                    old
-
-                            Nothing ->
-                                old
-                in
-                go next (Dict.map rewalk walked) kept (rounds + 1)
+                sweep (n + 1) (Array.foldr visit s order)
     in
-    go start (walkAll (priorWalk 0 start) start) [] 0
+    sweep 0 { facts = start, walked = Dict.empty, up = Dict.foldl (\q _ acc -> Set.set q acc) Set.empty defMap, down = Set.empty, past = Dict.empty, again = 0 }
+
+
+{-| Whether a definition's walk reads the same in both: its own facts and
+those of what it names. -}
+sameFor : W -> Facts -> Facts -> Bool
+sameFor w a b =
+    let
+        same field q =
+            Dict.get q (field a) == Dict.get q (field b)
+    in
+    Dict.get w.key a.excl == Dict.get w.key b.excl
+        && same .fresh w.key
+        && Set.all (\q -> same .fresh q && same .stash q && same .freshParts q && same .answers q) w.uses
+
+
+{-| What `calleesFirst` has left to do, the next first. -}
+type Todo
+    = Finished
+    | Enter { w : W, next : Todo }
+    | Leave { w : W, next : Todo }
+
+
+{-| The definitions, each after those it names but for the ones that name it
+back. What is left to do is a list and not the stack, which a long enough
+chain of calls would fill. -}
+calleesFirst : Dict String W -> Array W -> Array W
+calleesFirst defMap ws =
+    let
+        enterAll names next =
+            Set.foldr
+                (\q after ->
+                    when Dict.get q defMap is
+                        Just callee ->
+                            Enter { w = callee, next = after }
+
+                        Nothing ->
+                            after
+                )
+                next
+                names
+
+        go todo seen out =
+            when todo is
+                Finished ->
+                    out
+
+                Leave { w, next } ->
+                    go next seen (Array.pushLast w out)
+
+                Enter { w, next } ->
+                    if Set.member w.key seen then
+                        go next seen out
+
+                    else
+                        go (enterAll w.uses (Leave { w = w, next = next })) (Set.set w.key seen) out
+    in
+    go (Array.foldr (\w next -> Enter { w = w, next = next }) Finished ws) Set.empty []
 
 
 rewriteModules : Dict String Expr -> Array Core.Module -> Array Core.Module
@@ -6083,13 +6157,13 @@ runAppends cs rep roots modules =
         }
 
 
-{-| A run of the appends' walk, with its rounds for the next (`fixFacts`). -}
+{-| A run of the appends, and each walk it made, for the next (`fixFacts`). -}
 type alias AppendRun =
     { prog : Prog
     , ws : Array W
     , facts : Facts
     , final : Dict String Def
-    , rounds : Array Round
+    , past : Dict String (Array Past)
     }
 
 
@@ -6140,12 +6214,12 @@ appendFacts cs rep roots before modules =
 
                         Just _ ->
                             False
-                , prior = Maybe.map (\b -> { rounds = b.run.rounds, changed = b.changed }) before
+                , prior = Maybe.map (\b -> { past = b.run.past, changed = b.changed }) before
                 }
                 ws
                 (startFacts prog (answersBy (canHoldBuffer prog) prog ws))
     in
-    { prog = prog, ws = ws, facts = done.facts, final = done.final, rounds = done.rounds }
+    { prog = prog, ws = ws, facts = done.facts, final = done.final, past = done.past }
 
 
 -- COPIES AT A LOOP'S ENTRY (D1059)

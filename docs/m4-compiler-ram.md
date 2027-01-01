@@ -555,3 +555,76 @@ recorded.
 **What is left** in puritty, from that third build: the front end is at 1.3 GB
 from before `Main` to its end, the refinement checker at 0.75 GB but for a
 stretch at 1.0, and the passes at up to 1.2 GB.
+
+## CR17 · The ownership passes walk callees first (2027-01-01)
+
+`inplace`, `drop` and `appends` each walked every definition, and then again
+in rounds every one that a changed fact was about, until no fact changed.
+Gilbert asked whether the walks could be planned from the graph of the
+functions. First, how often each is walked, counted by a copy of the passes
+that logs every walk, run over what the passes are given:
+
+| walking, a walk of the whole program being 1 | the compiler | puritty |
+|---|---|---|
+| `inplace` | 3.3, in 12 rounds | 3.4, in 11 |
+| `drop` | 3.3, in 9 | 3.2, in 9 |
+| `appends` | 4.3, in 17 | 4.0, in 12 |
+| of each, walks that said again what the one before them had | 1.0, 1.0, 0.7 | 1.0, 1.0, 0.8 |
+
+- **The same walk twice.** `fresh` is asked of a walk with every parameter
+  exclusive, made beside the one with the facts as they are. Where they have
+  every parameter exclusive already, as the first round mostly does, the two
+  are one. All 87,255 such pairs gave the same answers.
+- **Most later walks were for a callee's fact.** Definitions that name each
+  other in a circle are 22% of the compiler's nodes and 4% of puritty's.
+- **Two sweeps would not do.** Where only what the callers hand on (`excl`)
+  had changed, `stash` or `freshParts` came out different in 15 to 40% of the
+  walks. So neither direction can be finished before the other.
+
+**What is built.** `fixFacts` has no rounds. It walks the definitions callees
+first (`calleesFirst`), tells each fact that changed at once to those that read
+it, and then walks only those, callers first and callees first by turns. One
+walk answers for `fresh` too where it can. The run of `appends` after its
+copies looked its walks up by round; it now looks for one given the same facts
+(`Past`). `calleesFirst` keeps what it has left to do in a list, so a long
+chain of calls does not fill the stack; the longest here is 33. Both programs
+are walked 6.0 and 5.6 times in the three passes together, where it was 10.9
+and 10.6.
+
+**Measured**, as §CR15, each compile alone. The passes are all of them, and
+the lowering to C:
+
+| | §CR16 | now |
+|---|---|---|
+| the compiler, wall | 275.7 and 274.7 s | 222.7 and 223.2 s |
+| its passes | 193 s | 139 s |
+| its peak RSS | 2,001 and 2,099 MB | 1,886 and 1,886 MB |
+| puritty for Windows, wall | 520.9 and 517.4 s | 504.4 s (one run) |
+| its passes | 94 s | 69 s |
+| its peak RSS, the front end's | 1,594 and 1,384 MB | 1,500 MB |
+
+The C of both is the same byte for byte.
+
+**The order can change a fact.** In the appends' report of a small program,
+five lines of 8,384 are not as they were: three functions are handed more that
+is their own than the rounds had found. A walk made on a hope that later fell
+can hand on less than the last one does, and the less is kept; walking callees
+first makes fewer of those. So the facts at the end were held to a walk of
+every definition made with them. That is what the rewrites rest on, whatever
+order found them:
+
+| `appends`, the first run's facts | more than the walks bear out, before and now | less, before | less, now |
+|---|---|---|---|
+| the small program | 0 and 0 | 3 functions' `excl` | 0 |
+| puritty | 0 and 0 | 41 | 27 |
+| the compiler | 0 and 0 | 55 | 27 |
+
+`inplace` and `drop` have none of either. With a mistake put in on purpose,
+callers not told of a callee's fact, the same check found over a thousand of
+the first kind. So a program can now have an append made in place that was not
+before, and the output is not promised to be the same for every program.
+
+**Not done.** `inplace` and `drop` come to the same facts for 97 to 99% of
+definitions or more, and each works them out from nothing. Sharing them would
+have to keep the few that differ. And §CR15's rewrite at the end is to be
+measured again, now that a walk of everything is a smaller part of the whole.
