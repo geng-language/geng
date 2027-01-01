@@ -627,4 +627,43 @@ before, and the output is not promised to be the same for every program.
 **Not done.** `inplace` and `drop` come to the same facts for 97 to 99% of
 definitions or more, and each works them out from nothing. Sharing them would
 have to keep the few that differ. And §CR15's rewrite at the end is to be
-measured again, now that a walk of everything is a smaller part of the whole.
+measured again, now that a walk of everything is a smaller part of the whole
+(§CR18).
+
+## CR18 · A definition a walk leaves as it was is not kept twice (2027-01-01)
+
+A walk in `inplace`, `drop` or `appends` makes the definition's expression
+anew, changed or not, and `fixFacts` keeps the last of each until the pass
+ends. So a pass held the program twice. Two ways not to were tried over what
+the passes are given, each run alone:
+
+| the three passes only | wall | peak RSS |
+|---|---|---|
+| the compiler, §CR17 | 103.6 s | 1,571 MB |
+| keep the facts, rewrite all at the end | 130.2 s | 1,584 MB |
+| keep the original where it is the same | 98.8 and 97.0 s | 1,218 and 1,261 MB |
+| puritty, §CR17 | 53.3 and 52.5 s | 660 and 686 MB |
+| keep the facts, rewrite all at the end | 64.5 and 62.0 s | 618 and 625 MB |
+| keep the original where it is the same | 51.0 and 50.6 s | 524 and 515 MB |
+
+All gave the same Core. The rewrite at the end, §CR15's, walks the program
+once more in each pass and still has both copies when it is done; it is
+dropped.
+
+**What is built.** `settled`, in `fixFacts`, compares what a walk made with
+what it was given, and keeps the one that was there when they are equal. The
+facts and the order of the walks are as they were.
+
+**Measured**, as §CR15, each compile alone:
+
+| | §CR17 | now |
+|---|---|---|
+| the compiler, wall | 222.7, 223.2 and 219.7 s | 214.2 and 217.7 s |
+| its peak RSS | 1,886, 1,886 and 1,937 MB | 1,703 and 1,738 MB |
+| puritty for Windows, wall | 504.4 s (one run) | 498.9 and 501.0 s |
+| its peak RSS, the front end's | 1,500 MB (one run) | 1,599 and 1,600 MB |
+
+The C of both is the same byte for byte, and so is every debug report. The
+passes are not where puritty peaks, so it gains nothing there. That its two
+runs are above the one before is taken for the spread between runs, 1,384 to
+1,594 MB for the two versions before this one, and was not looked into.

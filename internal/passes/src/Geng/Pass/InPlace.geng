@@ -5592,7 +5592,7 @@ fixFacts prog how ws start =
                 own =
                     definitionWith prog facts False w mt
             in
-            { def = own
+            { def = settled w own
             , fresh =
                 if Maybe.withDefault False (Dict.get w.key facts.fresh) then
                     if Array.all (\ex -> ex == whole) (Maybe.withDefault [] (Dict.get w.key facts.excl)) then
@@ -5604,6 +5604,16 @@ fixFacts prog how ws start =
                 else
                     False
             }
+
+        -- a walk makes its expression anew, and most are as they were: the one
+        -- there already is kept then, and not a copy of it until the end
+        -- (geng-lang `m4-compiler-ram.md` §CR18)
+        settled w d =
+            if d.expr == w.value then
+                { d | expr = w.value }
+
+            else
+                d
 
         -- what the run before made of a definition given the same facts
         recall facts w =
@@ -5649,7 +5659,7 @@ fixFacts prog how ws start =
                                 else
                                     -- the walk that asks for the result's
                                     -- freshness reads no `excl`
-                                    { def = definition prog s.facts False w, fresh = old.fresh }
+                                    { def = settled w (definition prog s.facts False w), fresh = old.fresh }
 
                             _ ->
                                 walkOne s.facts w
