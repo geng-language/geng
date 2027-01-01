@@ -1,5 +1,6 @@
 module Geng.Front.Parser.Primitives exposing
-    ( Parser(..)
+    ( Next(..)
+    , Parser(..)
     , Snippet
     , State
     , Step(..)
@@ -19,6 +20,7 @@ module Geng.Front.Parser.Primitives exposing
     , inContext
     , isWord
     , lookAhead
+    , loop
     , map
     , oneOf
     , oneOfWithFallback
@@ -52,6 +54,7 @@ The Haskell's row and column are 16 bits and wrap past 65,535; these do
 not.
 
 @docs Parser, State, Step, Snippet, run, succeed, map, await, andThen, skip, at, oneOf, oneOfWithFallback, lookAhead, inContext, specialize
+@docs Next, loop
 @docs getPosition, getCol, addLocation, addEnd, getIndent, setIndent, withIndent, withBacksetIndent
 @docs word1, word2, byteAt, isWord, slice, getCharWidth, bidiControl, fromBytes, fromSnippet
 
@@ -249,6 +252,60 @@ fallbackHelp state parsers fallback index =
 
         Nothing ->
             Eok { value = fallback, state = state }
+
+
+-- LOOP
+
+
+{-| What one round of a [`loop`](#loop) came to. -}
+type Next again done
+    = Again again
+    | Done done
+
+
+{-| `step` from `first`, and again from each `Again`, until it is `Done`. It
+answers what a parser that called itself after each round would: consumed if
+any round has, and a round that fails having consumed nothing fails as
+consumed once an earlier one has. The stack does not grow with the rounds,
+where n calls deep each small collection reads all n (geng-lang
+`m4-self-host.md` §SH110). -}
+loop : (again -> Parser x (Next again done)) -> again -> Parser x done
+loop step first =
+    Parser (\state -> loopHelp step first state False)
+
+
+loopHelp : (again -> Parser x (Next again done)) -> again -> State -> Bool -> Step x done
+loopHelp step now state consumed =
+    when run (step now) state is
+        Cok ok ->
+            when ok.value is
+                Again next ->
+                    loopHelp step next ok.state True
+
+                Done value ->
+                    Cok { value = value, state = ok.state }
+
+        Eok ok ->
+            when ok.value is
+                Again next ->
+                    loopHelp step next ok.state consumed
+
+                Done value ->
+                    if consumed then
+                        Cok { value = value, state = ok.state }
+
+                    else
+                        Eok { value = value, state = ok.state }
+
+        Cerr e ->
+            Cerr e
+
+        Eerr e ->
+            if consumed then
+                Cerr e
+
+            else
+                Eerr e
 
 
 -- RUNNING

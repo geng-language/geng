@@ -450,5 +450,4 @@ so are the tests' JavaScript, interfaces and Core.
   without it: 630.8 and 630.4 G instructions at 64,000 names. Its first step
   was 6.15 and 6.00 in two runs here and 5.94 on beelink1, the second about 9.7,
   so whether it is flagged is chance.
-  A list of n names is parsed n calls deep, and each small collection reads
-  the whole stack. It is not registered: it is to be fixed.
+  Fixed the same day (`m4-self-host.md` §SH110).

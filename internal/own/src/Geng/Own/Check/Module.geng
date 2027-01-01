@@ -26,7 +26,7 @@ for its callers, and the order definitions are checked in. Part of
 import Dict exposing (Dict)
 import Geng.Core as Core exposing (Expr, Node(..), Pattern(..), Type(..))
 import Geng.Own.Check.Affine exposing (holds, leaves)
-import Geng.Own.Check.Types exposing (Defined, Env, Facts, Handed, State, U, Uses, Violation, qkey, rootOf, spanKey)
+import Geng.Own.Check.Types exposing (Defined, Env, Facts, Handed, State, U, Uses, Violation, binderKey, namedBy, qkey, rootOf, spanKey)
 import Geng.Own.Check.Uses exposing (describe, escWalk, exempt, params, verdict)
 import Geng.Own.Record exposing (Fragment, Hand, Param(..), globalsInto, homesInto, moduleKey)
 import Set exposing (Set)
@@ -121,13 +121,10 @@ the body takes it; the other two name the marked name in the signature.
 -}
 heldToMarks : Env -> Core.Binder -> Expr -> Defined -> Array Violation
 heldToMarks env b v d =
-    if Array.any (\t -> t.name == b.name && t.span == b.span) env.home.typed then
+    if Set.member (binderKey b) env.signed.typed then
         let
             named =
-                env.home.signatures
-                    |> Array.findFirst (\sig -> sig.binder.name == b.name && sig.binder.span == b.span)
-                    |> Maybe.map (\found -> found.value.named)
-                    |> Maybe.withDefault []
+                namedBy env b
         in
         when params v is
             Just lam ->
@@ -297,14 +294,11 @@ name, the signature's where it gives one:
 
 None, when no fact holds.
 -}
-interfaceFacts : Core.Module -> Env -> State -> Dict String (Array Bool) -> String -> Core.Bind -> Array String
-interfaceFacts m env fixed escapes key b =
+interfaceFacts : Env -> State -> Dict String (Array Bool) -> String -> Core.Bind -> Array String
+interfaceFacts env fixed escapes key b =
     let
         named =
-            m.signatures
-                |> Array.findFirst (\sig -> sig.binder.name == b.binder.name && sig.binder.span == b.binder.span)
-                |> Maybe.map (\found -> found.value.named)
-                |> Maybe.withDefault []
+            namedBy env b.binder
 
         binders =
             params b.value |> Maybe.map .binders |> Maybe.withDefault []
@@ -383,14 +377,11 @@ interfaceFacts m env fixed escapes key b =
 
 {-| A function's parameters held to its signature's `taken` marks (D920): the
 `M` lines after their first three columns. -}
-markLines : Core.Module -> Env -> Array Param -> Core.Bind -> Array String
-markLines m env summary b =
+markLines : Env -> Array Param -> Core.Bind -> Array String
+markLines env summary b =
     let
         named =
-            m.signatures
-                |> Array.findFirst (\sig -> sig.binder.name == b.binder.name && sig.binder.span == b.binder.span)
-                |> Maybe.map (\found -> found.value.named)
-                |> Maybe.withDefault []
+            namedBy env b.binder
 
         taken =
             named |> Array.keepIf .taken |> Array.map .path

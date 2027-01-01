@@ -1,5 +1,6 @@
 module Geng.Front.Parser.Space exposing
     ( Parser
+    , Read
     , checkAligned
     , checkFreshLine
     , checkIndent
@@ -15,7 +16,7 @@ front's tree keeps no comments, so where the Haskell's `chomp` answers the
 comments it passed, this one answers nothing; it reads and refuses what
 the Haskell's does.
 
-@docs Parser, chomp, chompIndentedMoreThan, chompAndCheckIndent, checkIndent, checkAligned, checkFreshLine, docComment
+@docs Parser, Read, chomp, chompIndentedMoreThan, chompAndCheckIndent, checkIndent, checkAligned, checkFreshLine, docComment
 
 -}
 
@@ -28,7 +29,12 @@ import Geng.Front.Parser.Primitives as P
 {-| A parser that answers where what it read ended, before the space after
 it. -}
 type alias Parser x a =
-    P.Parser x { value : a, end : Can.Position }
+    P.Parser x (Read a)
+
+
+{-| What was read, and where it ended. -}
+type alias Read a =
+    { value : a, end : Can.Position }
 
 
 {-| -}

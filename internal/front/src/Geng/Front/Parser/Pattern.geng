@@ -184,6 +184,11 @@ record start =
 
 recordPatternHelp : Can.Position -> Array Src.RecordFieldPattern -> P.Parser E.PRecord Src.Pattern
 recordPatternHelp start patterns =
+    P.loop (recordPatternHelpStep start) patterns
+
+
+recordPatternHelpStep : Can.Position -> Array Src.RecordFieldPattern -> P.Parser E.PRecord (P.Next (Array Src.RecordFieldPattern) Src.Pattern)
+recordPatternHelpStep start patterns =
     P.getPosition
         |> P.andThen
             (\fieldStart ->
@@ -222,13 +227,13 @@ recordPatternHelp start patterns =
             )
 
 
-recordContinuationHelp : Can.Position -> Array Src.RecordFieldPattern -> P.Parser E.PRecord Src.Pattern
+recordContinuationHelp : Can.Position -> Array Src.RecordFieldPattern -> P.Parser E.PRecord (P.Next (Array Src.RecordFieldPattern) Src.Pattern)
 recordContinuationHelp start patterns =
     P.oneOf E.pRecordEnd
         [ P.word1 0x2C E.pRecordEnd
             |> P.skip (Space.chompAndCheckIndent E.pRecordSpace E.pRecordIndentField)
-            |> P.skip (recordPatternHelp start patterns)
-        , P.word1 0x7D E.pRecordEnd |> P.skip (P.addEnd start (Src.PRecord patterns))
+            |> P.map (\_ -> P.Again patterns)
+        , P.word1 0x7D E.pRecordEnd |> P.skip (P.addEnd start (Src.PRecord patterns)) |> P.map P.Done
         ]
 
 
@@ -256,6 +261,11 @@ array start =
 
 arrayHelp : Can.Position -> Array Src.Pattern -> P.Parser E.PArray Src.Pattern
 arrayHelp start patterns =
+    P.loop (arrayHelpStep start) patterns
+
+
+arrayHelpStep : Can.Position -> Array Src.Pattern -> P.Parser E.PArray (P.Next (Array Src.Pattern) Src.Pattern)
+arrayHelpStep start patterns =
     P.oneOf E.pArrayEnd
         [ P.word1 0x2C E.pArrayEnd
             |> P.skip (Space.chompAndCheckIndent E.pArraySpace E.pArrayIndentExpr)
@@ -263,9 +273,9 @@ arrayHelp start patterns =
             |> P.andThen
                 (\pattern ->
                     Space.checkIndent pattern.end E.pArrayIndentEnd
-                        |> P.skip (arrayHelp start (Array.pushLast pattern.value patterns))
+                        |> P.map (\_ -> P.Again (Array.pushLast pattern.value patterns))
                 )
-        , P.word1 0x5D E.pArrayEnd |> P.skip (P.addEnd start (Src.PArray patterns))
+        , P.word1 0x5D E.pArrayEnd |> P.skip (P.addEnd start (Src.PArray patterns)) |> P.map P.Done
         ]
 
 

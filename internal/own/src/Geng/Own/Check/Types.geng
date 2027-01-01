@@ -11,6 +11,7 @@ module Geng.Own.Check.Types exposing
     , Place
     , Root
     , Scoped
+    , Signed
     , State
     , U
     , Uses
@@ -19,9 +20,11 @@ module Geng.Own.Check.Types exposing
     , altM
     , andOut
     , badAt
+    , binderKey
     , consumedAt
     , emptyFacts
     , mayHold
+    , namedBy
     , noOut
     , nothing
     , qkey
@@ -31,6 +34,7 @@ module Geng.Own.Check.Types exposing
     , seqM
     , seqMany
     , seqW
+    , signedOf
     , spanKey
     , usesOnly
     , withDeclarations
@@ -44,6 +48,7 @@ import Dict exposing (Dict)
 import Geng.Core as Core exposing (Expr, Node(..), Pattern(..), Type(..))
 import Geng.Own.Record exposing (Borrowed, Hand, Lend, Mode(..), Param, Record)
 import Set exposing (Set)
+import UInt32
 
 
 -- FACTS
@@ -350,6 +355,38 @@ type alias Local =
     }
 
 
+{-| What a definition is looked up in once each, by [`binderKey`](#binderKey):
+the binders written with a signature, and the names each signature gives. And
+the names the module exports. A module's own lists were searched from the start
+for every definition of it. -}
+type alias Signed =
+    { typed : Set String
+    , named : Dict String (Array Core.Named)
+    , exported : Set String
+    }
+
+
+{-| The first signature of a binder is the one that counts. -}
+signedOf : Core.Module -> Signed
+signedOf m =
+    { typed = Array.foldl (\b acc -> Set.set (binderKey b) acc) Set.empty m.typed
+    , named = Array.foldr (\sig acc -> Dict.set (binderKey sig.binder) sig.named acc) Dict.empty m.signatures
+    , exported = Array.foldl (\q acc -> Set.set q.name acc) Set.empty m.exports
+    }
+
+
+{-| A binder's name and place: two in one module may have one name. -}
+binderKey : Core.Binder -> String
+binderKey b =
+    String.join "\t" (Array.pushFirst b.name (Array.map (\n -> String.fromInt (UInt32.toInt n)) (spanKey b.span)))
+
+
+{-| The names a binder's signature gives, none if it has none. -}
+namedBy : Env -> Core.Binder -> Array Core.Named
+namedBy env b =
+    Dict.get (binderKey b) env.signed.named |> Maybe.withDefault []
+
+
 type alias Env =
     { walkLocals : Bool
     , summaries : Dict String (Array Param)
@@ -359,6 +396,7 @@ type alias Env =
     , generic : Dict String (Array String)
     , types : Dict String Core.Type
     , home : Core.Module
+    , signed : Signed
     , escapes : Dict String (Array Bool)
     , borrows : Dict String (Array Local)
     , rsums : Dict String (Array Borrowed)

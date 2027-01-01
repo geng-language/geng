@@ -850,12 +850,17 @@ classBodyAhead =
 
 chompClassMethods : Array Src.ClassMethod -> Can.Position -> Space.Parser E.DeclClass (Array Src.ClassMethod)
 chompClassMethods methods end =
+    P.loop chompClassMethodsStep { value = methods, end = end }
+
+
+chompClassMethodsStep : Space.Read (Array Src.ClassMethod) -> P.Parser E.DeclClass (P.Next (Space.Read (Array Src.ClassMethod)) (Space.Read (Array Src.ClassMethod)))
+chompClassMethodsStep so =
     P.oneOfWithFallback
         [ Space.checkAligned E.classMethodAlignment
             |> P.skip chompClassMethod
-            |> P.andThen (\method -> chompClassMethods (Array.pushLast method.value methods) method.end)
+            |> P.map (\method -> P.Again { value = Array.pushLast method.value so.value, end = method.end })
         ]
-        { value = methods, end = end }
+        (P.Done so)
 
 
 chompClassMethod : Space.Parser E.DeclClass Src.ClassMethod
@@ -936,12 +941,17 @@ instanceDeclAhead =
 
 chompInstanceMethods : Array (Can.Located Src.Value) -> Can.Position -> Space.Parser E.DeclInstance (Array (Can.Located Src.Value))
 chompInstanceMethods methods end =
+    P.loop chompInstanceMethodsStep { value = methods, end = end }
+
+
+chompInstanceMethodsStep : Space.Read (Array (Can.Located Src.Value)) -> P.Parser E.DeclInstance (P.Next (Space.Read (Array (Can.Located Src.Value))) (Space.Read (Array (Can.Located Src.Value))))
+chompInstanceMethodsStep so =
     P.oneOfWithFallback
         [ Space.checkAligned E.instanceMethodAlignment
             |> P.skip chompInstanceMethod
-            |> P.andThen (\method -> chompInstanceMethods (Array.pushLast method.value methods) method.end)
+            |> P.map (\method -> P.Again { value = Array.pushLast method.value so.value, end = method.end })
         ]
-        { value = methods, end = end }
+        (P.Done so)
 
 
 chompInstanceMethod : Space.Parser E.DeclInstance (Can.Located Src.Value)
@@ -1086,14 +1096,19 @@ chompCustomNameToEqualsHelp name args =
 
 chompVariants : Array Src.UnionVariant -> Can.Position -> Space.Parser E.CustomType (Array Src.UnionVariant)
 chompVariants variants end =
+    P.loop chompVariantsStep { value = variants, end = end }
+
+
+chompVariantsStep : Space.Read (Array Src.UnionVariant) -> P.Parser E.CustomType (P.Next (Space.Read (Array Src.UnionVariant)) (Space.Read (Array Src.UnionVariant)))
+chompVariantsStep so =
     P.oneOfWithFallback
-        [ Space.checkIndent end E.cT_IndentBar
+        [ Space.checkIndent so.end E.cT_IndentBar
             |> P.skip (P.word1 0x7C E.cT_Bar)
             |> P.skip (Space.chompAndCheckIndent E.cT_Space E.cT_IndentAfterBar)
             |> P.skip Type.variant
-            |> P.andThen (\variant -> chompVariants (Array.pushLast variant.value variants) variant.end)
+            |> P.map (\variant -> P.Again { value = Array.pushLast variant.value so.value, end = variant.end })
         ]
-        { value = variants, end = end }
+        (P.Done so)
 
 
 -- INFIX

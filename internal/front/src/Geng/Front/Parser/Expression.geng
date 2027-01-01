@@ -210,6 +210,11 @@ array start =
 
 chompArrayEnd : Can.Position -> Array Src.Expr -> P.Parser E.EArray Src.Expr
 chompArrayEnd start entries =
+    P.loop (chompArrayEndStep start) entries
+
+
+chompArrayEndStep : Can.Position -> Array Src.Expr -> P.Parser E.EArray (P.Next (Array Src.Expr) Src.Expr)
+chompArrayEndStep start entries =
     P.oneOf E.arrayEnd
         [ P.word1 0x2C E.arrayEnd
             |> P.skip (Space.chompAndCheckIndent E.arraySpace E.arrayIndentExpr)
@@ -217,9 +222,9 @@ chompArrayEnd start entries =
             |> P.andThen
                 (\entry ->
                     Space.checkIndent entry.end E.arrayIndentEnd
-                        |> P.skip (chompArrayEnd start (Array.pushLast entry.value entries))
+                        |> P.map (\_ -> P.Again (Array.pushLast entry.value entries))
                 )
-        , P.word1 0x5D E.arrayEnd |> P.skip (P.addEnd start (Src.Array entries))
+        , P.word1 0x5D E.arrayEnd |> P.skip (P.addEnd start (Src.Array entries)) |> P.map P.Done
         ]
 
 
@@ -290,12 +295,17 @@ firstName expr =
 
 chompFields : Array Field -> P.Parser E.Record (Array Field)
 chompFields fields =
+    P.loop chompFieldsStep fields
+
+
+chompFieldsStep : Array Field -> P.Parser E.Record (P.Next (Array Field) (Array Field))
+chompFieldsStep fields =
     P.oneOf E.recordEnd
         [ P.word1 0x2C E.recordEnd
             |> P.skip (Space.chompAndCheckIndent E.recordSpace E.recordIndentField)
             |> P.skip chompField
-            |> P.andThen (\f -> chompFields (Array.pushLast f fields))
-        , P.word1 0x7D E.recordEnd |> P.map (\_ -> fields)
+            |> P.map (\f -> P.Again (Array.pushLast f fields))
+        , P.word1 0x7D E.recordEnd |> P.map (\_ -> P.Done fields)
         ]
 
 
@@ -363,6 +373,11 @@ type alias State =
 
 chompExprEnd : Can.Position -> State -> Space.Parser E.Expr Src.Expr
 chompExprEnd start state =
+    P.loop (chompExprEndStep start) state
+
+
+chompExprEndStep : Can.Position -> State -> P.Parser E.Expr (P.Next State (Space.Read Src.Expr))
+chompExprEndStep start state =
     P.oneOfWithFallback
         [ Space.checkIndent state.end E.start
             |> P.skip (term {})
@@ -372,7 +387,7 @@ chompExprEnd start state =
                         |> P.andThen
                             (\newEnd ->
                                 Space.chomp E.space
-                                    |> P.skip (chompExprEnd start { state | args = Array.pushLast arg state.args, end = newEnd })
+                                    |> P.map (\_ -> P.Again { state | args = Array.pushLast arg state.args, end = newEnd })
                             )
                 )
         , Space.checkIndent state.end E.start
@@ -381,14 +396,14 @@ chompExprEnd start state =
             |> P.andThen (\op -> operatorRight start state op)
         ]
         (if Array.isEmpty state.ops then
-            { value = toCall state.expr state.args, end = state.end }
+            P.Done { value = toCall state.expr state.args, end = state.end }
 
          else
-            { value = P.at start state.end (Src.Binops { segments = state.ops, final = toCall state.expr state.args }), end = state.end }
+            P.Done { value = P.at start state.end (Src.Binops { segments = state.ops, final = toCall state.expr state.args }), end = state.end }
         )
 
 
-operatorRight : Can.Position -> State -> Can.Located String -> Space.Parser E.Expr Src.Expr
+operatorRight : Can.Position -> State -> Can.Located String -> P.Parser E.Expr (P.Next State (Space.Read Src.Expr))
 operatorRight start state op =
     Space.chompAndCheckIndent E.space (E.indentOperatorRight op.value)
         |> P.skip P.getPosition
@@ -402,7 +417,7 @@ operatorRight start state op =
                                     |> P.andThen
                                         (\newEnd ->
                                             Space.chomp E.space
-                                                |> P.skip (chompExprEnd start { state | args = Array.pushLast (P.at op.region.start newEnd (Src.Negate negated)) state.args, end = newEnd })
+                                                |> P.map (\_ -> P.Again { state | args = Array.pushLast (P.at op.region.start newEnd (Src.Negate negated)) state.args, end = newEnd })
                                         )
                             )
 
@@ -422,7 +437,7 @@ operatorRight start state op =
                                         |> P.andThen
                                             (\newEnd ->
                                                 Space.chomp E.space
-                                                    |> P.skip (chompExprEnd start { ops = newOps, expr = newExpr, args = [], end = newEnd })
+                                                    |> P.map (\_ -> P.Again { ops = newOps, expr = newExpr, args = [], end = newEnd })
                                             )
                                 )
                         , P.oneOf err
@@ -432,7 +447,7 @@ operatorRight start state op =
                             , meant_ newStart
                             , function newStart
                             ]
-                            |> P.map (\newLast -> { value = P.at start newLast.end (Src.Binops { segments = newOps, final = newLast.value }), end = newLast.end })
+                            |> P.map (\newLast -> P.Done { value = P.at start newLast.end (Src.Binops { segments = newOps, final = newLast.value }), end = newLast.end })
                         ]
             )
 
@@ -504,6 +519,11 @@ if_ start =
 
 chompIfEnd : Can.Position -> Array { condition : Src.Expr, branch : Src.Expr } -> Space.Parser E.If Src.Expr
 chompIfEnd start branches =
+    P.loop (chompIfEndStep start) branches
+
+
+chompIfEndStep : Can.Position -> Array { condition : Src.Expr, branch : Src.Expr } -> P.Parser E.If (P.Next (Array { condition : Src.Expr, branch : Src.Expr }) (Space.Read Src.Expr))
+chompIfEndStep start branches =
     Space.chompAndCheckIndent E.ifSpace E.ifIndentCondition
         |> P.skip (P.specialize E.ifCondition (expression {}))
         |> P.andThen
@@ -523,9 +543,9 @@ chompIfEnd start branches =
                                 |> P.skip (Space.chompAndCheckIndent E.ifSpace E.ifIndentElseBranch)
                                 |> P.skip
                                     (P.oneOf E.ifElseBranchStart
-                                        [ Keyword.if_ E.ifElseBranchStart |> P.skip (chompIfEnd start newBranches)
+                                        [ Keyword.if_ E.ifElseBranchStart |> P.map (\_ -> P.Again newBranches)
                                         , P.specialize E.ifElseBranch (expressionOpen {})
-                                            |> P.map (\elseBranch -> { value = P.at start elseBranch.end (Src.If { branches = newBranches, final = elseBranch.value }), end = elseBranch.end })
+                                            |> P.map (\elseBranch -> P.Done { value = P.at start elseBranch.end (Src.If { branches = newBranches, final = elseBranch.value }), end = elseBranch.end })
                                         ]
                                     )
                         )
@@ -557,14 +577,19 @@ function start =
 
 chompArgs : Array Src.Pattern -> P.Parser E.Func (Array Src.Pattern)
 chompArgs args =
+    P.loop chompArgsStep args
+
+
+chompArgsStep : Array Src.Pattern -> P.Parser E.Func (P.Next (Array Src.Pattern) (Array Src.Pattern))
+chompArgsStep args =
     P.oneOf E.funcArrow
         [ P.specialize E.funcArg (Pattern.term {})
             |> P.andThen
                 (\arg ->
                     Space.chompAndCheckIndent E.funcSpace E.funcIndentArrow
-                        |> P.skip (chompArgs (Array.pushLast arg args))
+                        |> P.map (\_ -> P.Again (Array.pushLast arg args))
                 )
-        , P.word2 0x2D 0x3E E.funcArrow |> P.map (\_ -> args)
+        , P.word2 0x2D 0x3E E.funcArrow |> P.map (\_ -> P.Done args)
         ]
 
 
@@ -612,12 +637,17 @@ chompBranch =
 
 chompCaseEnd : Array Branch -> Can.Position -> Space.Parser E.Case (Array Branch)
 chompCaseEnd branches end =
+    P.loop chompCaseEndStep { value = branches, end = end }
+
+
+chompCaseEndStep : Space.Read (Array Branch) -> P.Parser E.Case (P.Next (Space.Read (Array Branch)) (Space.Read (Array Branch)))
+chompCaseEndStep so =
     P.oneOfWithFallback
         [ Space.checkAligned E.casePatternAlignment
             |> P.skip chompBranch
-            |> P.andThen (\branch -> chompCaseEnd (Array.pushLast branch.value branches) branch.end)
+            |> P.map (\branch -> P.Again { value = Array.pushLast branch.value so.value, end = branch.end })
         ]
-        { value = branches, end = end }
+        (P.Done so)
 
 
 -- LET
@@ -649,12 +679,17 @@ let_ start =
 
 chompLetDefs : Array (Can.Located Src.Def) -> Can.Position -> Space.Parser E.Let (Array (Can.Located Src.Def))
 chompLetDefs defs end =
+    P.loop chompLetDefsStep { value = defs, end = end }
+
+
+chompLetDefsStep : Space.Read (Array (Can.Located Src.Def)) -> P.Parser E.Let (P.Next (Space.Read (Array (Can.Located Src.Def))) (Space.Read (Array (Can.Located Src.Def))))
+chompLetDefsStep so =
     P.oneOfWithFallback
         [ Space.checkAligned E.letDefAlignment
             |> P.skip chompLetDef
-            |> P.andThen (\def -> chompLetDefs (Array.pushLast def.value defs) def.end)
+            |> P.map (\def -> P.Again { value = Array.pushLast def.value so.value, end = def.end })
         ]
-        { value = defs, end = end }
+        (P.Done so)
 
 
 chompLetDef : Space.Parser E.Let (Can.Located Src.Def)

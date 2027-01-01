@@ -418,7 +418,7 @@ SUITES = [
     # trees, and the occurs check; the front's SHA-256 against Python's, its
     # numbers, escapes and the distance between names.
     Suite("solve", "internal/solve/tests", [Run("Main", {"passed": 8, "failed": 0})], beam=True, native=True),
-    Suite("front", "internal/front/tests", [Run("Main", {"passed": 45, "failed": 0})], beam=True, native=True),
+    Suite("front", "internal/front/tests", [Run("Main", {"passed": 52, "failed": 0})], beam=True, native=True),
     # m4-model-check.md §MK10: Geng.Explore, a lost update found and its
     # lock checked, a node of builders, the limit; §MK16: `eventually` on a
     # spin lock, with and without fairness, a hung holder, a give-up weakly

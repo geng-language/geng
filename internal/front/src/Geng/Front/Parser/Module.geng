@@ -71,7 +71,7 @@ chompModule core =
                             )
                                 |> P.andThen
                                     (\infixes ->
-                                        P.specialize E.declarations (chompDecls [])
+                                        P.specialize E.declarations chompDecls
                                             |> P.map (\decls -> { header = header, imports = imports, infixes = infixes, decls = decls })
                                     )
                         )
@@ -455,26 +455,33 @@ freshLine toFreshLineError =
 -- DECLARATIONS
 
 
-chompDecls : Array Decl.Decl -> P.Parser E.Decl (Array Decl.Decl)
-chompDecls decls =
-    Decl.declaration
-        |> P.andThen
-            (\decl ->
-                let
-                    newDecls =
-                        Array.pushLast decl.value decls
-                in
-                P.oneOfWithFallback
-                    [ Space.checkFreshLine E.declStart |> P.skip (chompDecls newDecls) ]
-                    newDecls
-            )
+{-| A fresh line with no declaration on it, where one fails having consumed
+nothing, ends them, as it did where each called for the next. -}
+chompDecls : P.Parser E.Decl (Array Decl.Decl)
+chompDecls =
+    Decl.declaration |> P.andThen (\first -> P.loop chompDeclsStep [ first.value ])
+
+
+chompDeclsStep : Array Decl.Decl -> P.Parser E.Decl (P.Next (Array Decl.Decl) (Array Decl.Decl))
+chompDeclsStep decls =
+    P.oneOfWithFallback
+        [ Space.checkFreshLine E.declStart
+            |> P.skip Decl.declaration
+            |> P.map (\decl -> P.Again (Array.pushLast decl.value decls))
+        ]
+        (P.Done decls)
 
 
 chompInfixes : Array (Can.Located Src.Infix) -> P.Parser E.Module (Array (Can.Located Src.Infix))
 chompInfixes infixes =
+    P.loop chompInfixesStep infixes
+
+
+chompInfixesStep : Array (Can.Located Src.Infix) -> P.Parser E.Module (P.Next (Array (Can.Located Src.Infix)) (Array (Can.Located Src.Infix)))
+chompInfixesStep infixes =
     P.oneOfWithFallback
-        [ Decl.infix_ |> P.andThen (\binop -> chompInfixes (Array.pushLast binop infixes)) ]
-        infixes
+        [ Decl.infix_ |> P.map (\binop -> P.Again (Array.pushLast binop infixes)) ]
+        (P.Done infixes)
 
 
 -- HEADER
@@ -587,9 +594,14 @@ skipSpace src pos end =
 
 chompImports : Array Src.Import -> P.Parser E.Module (Array Src.Import)
 chompImports imports =
+    P.loop chompImportsStep imports
+
+
+chompImportsStep : Array Src.Import -> P.Parser E.Module (P.Next (Array Src.Import) (Array Src.Import))
+chompImportsStep imports =
     P.oneOfWithFallback
-        [ chompImport |> P.andThen (\i -> chompImports (Array.pushLast i imports)) ]
-        imports
+        [ chompImport |> P.map (\i -> P.Again (Array.pushLast i imports)) ]
+        (P.Done imports)
 
 
 chompImport : P.Parser E.Module Src.Import
@@ -679,6 +691,11 @@ listing =
 
 exposingHelp : Array Src.Exposed -> P.Parser E.Exposing Src.Exposing
 exposingHelp exposed =
+    P.loop exposingHelpStep exposed
+
+
+exposingHelpStep : Array Src.Exposed -> P.Parser E.Exposing (P.Next (Array Src.Exposed) Src.Exposing)
+exposingHelpStep exposed =
     P.oneOf E.exposingEnd
         [ P.word1 0x2C E.exposingEnd
             |> P.skip (Space.chompAndCheckIndent E.exposingSpace E.exposingIndentValue)
@@ -686,9 +703,9 @@ exposingHelp exposed =
             |> P.andThen
                 (\next ->
                     Space.chompAndCheckIndent E.exposingSpace E.exposingIndentEnd
-                        |> P.skip (exposingHelp (Array.pushLast next exposed))
+                        |> P.map (\_ -> P.Again (Array.pushLast next exposed))
                 )
-        , P.word1 0x29 E.exposingEnd |> P.map (\_ -> Src.Explicit exposed)
+        , P.word1 0x29 E.exposingEnd |> P.map (\_ -> P.Done (Src.Explicit exposed))
         ]
 
 

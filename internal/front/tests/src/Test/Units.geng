@@ -50,6 +50,20 @@ suites =
                 , number "12abc" "error at 3"
                 , number "x" "no number"
                 ]
+            , group "Parser.loop"
+                -- each to the parser that calls itself after every round
+                [ looped "" "empty ok, 0 letters at 0"
+                , looped "!" "empty ok, 0 letters at 0"
+                , looped ",a,b!" "consumed ok, 2 letters at 4"
+                , looped ",a," "consumed error at 1:4"
+                , Test.fuzz commasAndLetters "a list ended by what is not one" <| \text ->
+                    stepOf (P.loop listed []) text |> Expect.equal (stepOf (listedByCalls []) text)
+                , Test.fuzz commasAndLetters "a list ended by a mark" <| \text ->
+                    stepOf (P.loop marked []) text |> Expect.equal (stepOf (markedByCalls []) text)
+                , pure "a list of 200,000 is read" <| \_ ->
+                    stepOf (P.loop listed []) (String.repeat 200000 ",a")
+                        |> Expect.equal "consumed ok, 200000 letters at 400000"
+                ]
             , group "Literal"
                 [ literal "" []
                 , literal "ab" [ 97, 98 ]
@@ -91,6 +105,90 @@ word : Fuzz.Fuzzer String
 word =
     Fuzz.arrayOfLengthBetween 0 7 (Fuzz.intRange 97 100)
         |> Fuzz.map (Array.mapAndKeepJust Char.fromCode >> String.fromArray)
+
+
+{-| Commas, letters, the mark that ends one of the lists, and one character
+neither list has. -}
+commasAndLetters : Fuzz.Fuzzer String
+commasAndLetters =
+    Fuzz.arrayOfLengthBetween 0 9 (Fuzz.oneOfValues [ ",", "a", ",a", ",a", ",b", "!", "?" ])
+        |> Fuzz.map (String.join "")
+
+
+looped : String -> String -> Test {}
+looped text expected =
+    pure (text ++ ": " ++ expected) <| \_ ->
+        stepOf (P.loop listed []) text |> Expect.equal expected
+
+
+{-| Which of the four it came to, and where. -}
+stepOf : P.Parser String (Array String) -> String -> String
+stepOf parser text =
+    let
+        src =
+            Bytes.fromString text
+
+        answered kind ok =
+            kind ++ " ok, " ++ String.fromInt (Array.length ok.value) ++ " letters at " ++ String.fromInt ok.state.pos
+
+        failed kind e =
+            kind ++ " error at " ++ e.toError e.row e.col
+    in
+    when P.run parser { src = src, pos = 0, end = Bytes.length src, indent = 0, row = 1, col = 1 } is
+        P.Cok ok ->
+            answered "consumed" ok
+
+        P.Eok ok ->
+            answered "empty" ok
+
+        P.Cerr e ->
+            failed "consumed" e
+
+        P.Eerr e ->
+            failed "empty" e
+
+
+place : Int -> Int -> String
+place row col =
+    String.fromInt row ++ ":" ++ String.fromInt col
+
+
+letter : P.Parser String String
+letter =
+    P.oneOf place
+        [ P.word1 0x61 place |> P.map (\_ -> "a")
+        , P.word1 0x62 place |> P.map (\_ -> "b")
+        ]
+
+
+listed : Array String -> P.Parser String (P.Next (Array String) (Array String))
+listed before =
+    P.oneOfWithFallback
+        [ P.word1 0x2C place |> P.skip letter |> P.map (\one -> P.Again (Array.pushLast one before)) ]
+        (P.Done before)
+
+
+listedByCalls : Array String -> P.Parser String (Array String)
+listedByCalls before =
+    P.oneOfWithFallback
+        [ P.word1 0x2C place |> P.skip letter |> P.andThen (\one -> listedByCalls (Array.pushLast one before)) ]
+        before
+
+
+marked : Array String -> P.Parser String (P.Next (Array String) (Array String))
+marked before =
+    P.oneOf place
+        [ P.word1 0x21 place |> P.map (\_ -> P.Done before)
+        , letter |> P.map (\one -> P.Again (Array.pushLast one before))
+        ]
+
+
+markedByCalls : Array String -> P.Parser String (Array String)
+markedByCalls before =
+    P.oneOf place
+        [ P.word1 0x21 place |> P.map (\_ -> before)
+        , letter |> P.andThen (\one -> markedByCalls (Array.pushLast one before))
+        ]
 
 
 distance : String -> String -> Int -> Test {}

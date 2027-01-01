@@ -8071,3 +8071,48 @@ as its first guess, which a history overrides, and beelink1's was three runs of
 the gate before those programs, at 1.7 GB. `LEAST_MB` now holds whatever was
 learned (`harness/test_jobsched.py`), and a build ended by a signal is reported
 as killed by it.
+
+## SH110 · A long `exposing` was n² in the ownership checker and n deep in the parser (2026-12-31, on gmktec7)
+
+`scaling` flagged `source/exposing`'s native build: one module of n values
+exposed and imported by name, 6.00 and 9.71 times the work a step at 4,000,
+16,000 and 64,000 names, over the bound of 6 one run and under it the next.
+
+**The ownership checker.** It looked each definition up in its module's list of
+written signatures, twice, in the list of what has a signature, and in the
+exports, each from the start of the list. From 16,000 to 64,000 names it went from
+26 to 401 G instructions, ×15.6, where the rest of the build went from 73 to
+174 G. `Env.signed` holds all three now, by the binder's name and place, made once
+a module.
+
+**The parser.** A list was read by a parser that called itself after each item, so
+n items were n calls deep, and each small collection reads the whole stack.
+`Primitives.loop` goes round instead, and the lists that can be long go through it:
+imports, `exposing`, declarations, arrays, records, arguments, operators, `if`
+and `when` branches, `let`s, variants, and the methods of classes and instances.
+It answers what the calls did, which of the four ways a parser ends among it:
+`Test.Units` holds it to the same parser written with calls, on random texts.
+Attribute rows, a measure's arguments and a predicate's chains still call
+themselves; nobody writes those long.
+
+**Measured**, the native build with a C compiler that compiles nothing, no cache:
+
+| names | | instructions | time | peak RSS |
+|---|---|---|---|---|
+| 16,000 | before | 128 G | 12.7 s | 1,065 MB |
+| | now | 81 G | 7.4 s | 471 MB |
+| 64,000 | before | 651 G | 56.3 s | 2,135 MB |
+| | now | 195 G | 16.8 s | 1,445 MB |
+
+The parser alone took the 64,000 from 651 to 584 G. `scaling` counts 4.25 and
+4.38 times the work a step now, for 4 times the names.
+
+**That it says the same.** 1,400 modules of the corpus, `core` and the front end,
+damaged at random places, were built by the compiler before and after with
+`--report=json`: the same answers, some 70 kinds of error among them. Four differed
+by the name of a temporary file in the linker's message.
+
+**Seen and left.** Each small collection reads all of the program's static data,
+2.3 MB in the compiler, whatever it has to collect: about a tenth of this
+build's samples were there. It is the same for each collection, so it is not
+growth.

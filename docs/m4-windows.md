@@ -1881,7 +1881,7 @@ go on says so on standard error and ends the program.
 puritty then opened, ran a command in a terminal and drew Korean.
 
 **What the limit costs puritty** (2026-12-31, on beelink1, Windows 11): nothing
-that was measured. The collector before the change and after it, the same
+on a quiet machine. The collector before the change and after it, the same
 puritty otherwise. Replaying four recorded outputs, 9 rounds on a quiet
 machine, from the first collection to the last:
 
@@ -1893,7 +1893,9 @@ machine, from the first collection to the last:
 | full screens at 4K | 331, 326 ms | 2.8, 2.5 ms |
 
 `puritty.exe` itself, maximized at 4K, 4 rounds beside a nightly run, so its
-times are rougher:
+times are rougher. The long scroll was 4% slower and the full screens 10%, which
+the quiet replays do not show; whether that is the nightly run or the collector
+is not settled:
 
 | | before | after |
 |---|---|---|

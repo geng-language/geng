@@ -105,7 +105,7 @@ import Dict exposing (Dict)
 import Geng.Core as Core exposing (Node(..), Pattern(..), Type(..))
 import Geng.Core.Prim as Prim
 import Geng.Own.Check.Module exposing (declarationsOf, dedupe, escapeSummaries, heldToMarks, inOrder, interfaceFacts, isFunType, markKinds, markLines, moduleHomes, showParam, spanIn, toFixedPoint, whereIn, withFragment)
-import Geng.Own.Check.Types exposing (Defined, Entry(..), Env, Facts, State, andOut, emptyFacts, noOut, qkey, withDeclarations)
+import Geng.Own.Check.Types exposing (Defined, Entry(..), Env, Facts, State, andOut, emptyFacts, noOut, qkey, signedOf, withDeclarations)
 import Geng.Own.Check.Uses exposing (ftv, nub, params, primRowsAgainst)
 import Geng.Own.Check.Walk exposing (definition)
 import Geng.Own.Record exposing (Fragment, Param(..), Record, globalsInto, moduleKey)
@@ -195,6 +195,9 @@ checkModule facts0 m =
             , hands = Dict.union st.hands facts.hands
             }
 
+        signed =
+            signedOf m
+
         envFor st =
             envOf (withFacts st)
 
@@ -207,6 +210,7 @@ checkModule facts0 m =
             , generic = view.generic
             , types = facts.types
             , home = m
+            , signed = signed
             , escapes = escapes
             , borrows = Dict.empty
             , rsums = view.rsums
@@ -522,11 +526,11 @@ definitionLines m env fixed escapes b =
                     []
 
         mLines =
-            markLines m env (Dict.get key fixed.summaries |> Maybe.withDefault []) b |> Array.map (\rest -> head "M" ++ rest)
+            markLines env (Dict.get key fixed.summaries |> Maybe.withDefault []) b |> Array.map (\rest -> head "M" ++ rest)
 
         iLines =
-            if Array.any (\q -> q.name == b.binder.name) m.exports then
-                when interfaceFacts m env fixed escapes key b is
+            if Set.member b.binder.name env.signed.exported then
+                when interfaceFacts env fixed escapes key b is
                     [] ->
                         []
 

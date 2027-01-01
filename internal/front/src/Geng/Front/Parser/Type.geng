@@ -852,16 +852,21 @@ app start =
 
 chompArgs : Array Src.Type -> Can.Position -> Space.Parser E.Type (Array Src.Type)
 chompArgs args end =
+    P.loop chompArgsStep { value = args, end = end }
+
+
+chompArgsStep : Space.Read (Array Src.Type) -> P.Parser E.Type (P.Next (Space.Read (Array Src.Type)) (Space.Read (Array Src.Type)))
+chompArgsStep so =
     P.oneOfWithFallback
-        [ Space.checkIndent end E.tIndentStart
+        [ Space.checkIndent so.end E.tIndentStart
             |> skip (term {})
             |> P.andThen
                 (\arg ->
                     P.getPosition
-                        |> P.andThen (\newEnd -> Space.chomp E.tSpace |> skip (chompArgs (Array.pushLast arg args) newEnd))
+                        |> P.andThen (\newEnd -> Space.chomp E.tSpace |> P.map (\_ -> P.Again { value = Array.pushLast arg so.value, end = newEnd }))
                 )
         ]
-        { value = args, end = end }
+        (P.Done so)
 
 
 -- RECORD
@@ -873,12 +878,17 @@ type alias Field =
 
 chompRecordEnd : Array Field -> P.Parser E.TRecord (Array Field)
 chompRecordEnd fields =
+    P.loop chompRecordEndStep fields
+
+
+chompRecordEndStep : Array Field -> P.Parser E.TRecord (P.Next (Array Field) (Array Field))
+chompRecordEndStep fields =
     P.oneOf E.tRecordEnd
         [ P.word1 0x2C E.tRecordEnd
             |> skip (Space.chompAndCheckIndent E.tRecordSpace E.tRecordIndentField)
             |> skip (chompField {})
-            |> P.andThen (\field -> chompRecordEnd (Array.pushLast field fields))
-        , P.word1 0x7D E.tRecordEnd |> P.map (\_ -> fields)
+            |> P.map (\field -> P.Again (Array.pushLast field fields))
+        , P.word1 0x7D E.tRecordEnd |> P.map (\_ -> P.Done fields)
         ]
 
 
