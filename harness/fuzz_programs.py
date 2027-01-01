@@ -16,6 +16,7 @@ place while something else still has them."""
 from __future__ import annotations
 
 import random
+import re
 
 INT, FLOAT, INT64, UINT8, CHAR, BOOL, STRING = "Int", "Float", "Int64", "UInt8", "Char", "Bool", "String"
 PLAIN = [INT, INT, INT, FLOAT, FLOAT, INT64, UINT8, CHAR, BOOL, STRING, STRING]
@@ -296,7 +297,10 @@ class Maker:
         if how < 0.4:
             return f"({self.arg(of, env, d - 1)} |> {self.function(('Fn', of, t), env, d - 1)})"
         mid = self.any_type()
-        return f"(({self.function(('Fn', of, mid), env, d - 1)} >> {self.function(('Fn', mid, t), env, d - 1)}) {self.arg(of, env, d - 1)})"
+        first = self.function(("Fn", of, mid), env, d - 1)
+        if mid not in PLAIN:  # `Set.fromArray []` for one that ignores it would be of no type
+            first = f"({first} : {geng(('Fn', of, mid))})"
+        return f"(({first} >> {self.function(('Fn', mid, t), env, d - 1)}) {self.arg(of, env, d - 1)})"
 
     def held(self, t, env, d):
         """Functions kept in an array or a record, and called from it."""
@@ -603,3 +607,58 @@ def closes(text: str, i: int) -> bool:
             depth -= 1
         k -= 1
     return False
+
+
+def split(text: str, r: random.Random) -> dict[str, str]:
+    """The program TEXT, as `geng fmt` leaves it, over several modules, by name: its types in one, what
+    reads and sets a field in one, its functions in some more, each of which
+    calls those before it, and `main` in `Main`. Where a module's functions are
+    called by its name, they are `g0`, `g1` ... in it as in every other such, so
+    two modules have a function of one name; else they keep theirs."""
+    _, *blocks = text.split("\n\n\n")
+    kinds = [b for b in blocks if b.startswith("type ")]
+    fields = [b for b in blocks if re.match(r"[gs]et_", b)]
+    made = [b.strip("\n") for b in blocks if re.match(r"f\d+ :", b)]
+    main = blocks[-1]
+    assert len(kinds) + len(fields) + len(made) + 1 == len(blocks) and main.startswith("main :")
+    groups: list[list[str]] = [[]]
+    for b in made:
+        if groups[-1] and r.random() < 0.6:
+            groups.append([])
+        groups[-1].append(b)
+    homes, called, own = {}, {}, {}
+    for g, group in enumerate(groups):
+        module, short = r.choice([f"Part{g}", f"Parts.Part{g}"]), r.choice([None, "", f"P{g}"])
+        for k, b in enumerate(group):
+            f = b.split(" ", 1)[0]
+            homes[f] = (module, short)
+            own[f] = f if short is None else f"g{k}"
+            called[f] = f if short is None else f"{short or module}.g{k}"
+
+    def within(b: str, module: str) -> str:
+        def one(m: re.Match) -> str:
+            f = m.group(0)
+            return f if f not in homes else own[f] if homes[f][0] == module else called[f]
+
+        return re.sub(r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|(?<![\w.])f\d+\b', one, b)
+
+    def whole(module: str, exposed: str, body: list[str]) -> str:
+        said = "\n\n\n".join(body)
+        lines = [line for line in HEAD.split("\n")[2:] if line]
+        if module != "Kinds":
+            lines.append("import Kinds exposing (Pair(..), Shape(..), Tree(..))")
+        if module not in ("Kinds", "Fields"):
+            lines.append("import Fields exposing (" + ", ".join(b.split(" ", 1)[0] for b in fields) + ")")
+            for name, short in dict.fromkeys(homes.values()):
+                if name == module:
+                    break
+                lines.append(f"import {name}" + (f" exposing ({', '.join(f for f in homes if homes[f][0] == name)})" if short is None else f" as {short}" if short else ""))
+        return f"module {module} exposing ({exposed})\n\n" + "\n".join(lines) + "\n\n\n" + said + "\n"
+
+    modules = {"Kinds": whole("Kinds", "Pair(..), Shape(..), Tree(..)", kinds), "Fields": whole("Fields", ", ".join(b.split(" ", 1)[0] for b in fields), fields)}
+    for group in groups:
+        names = [b.split(" ", 1)[0] for b in group]
+        module = homes[names[0]][0]
+        modules[module] = whole(module, ", ".join(own[f] for f in names), [within(b, module) for b in group])
+    modules["Main"] = whole("Main", "main", [within(main, "Main")])
+    return modules

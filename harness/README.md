@@ -1110,9 +1110,9 @@ held to what a program answers. `mutants` (§LM58, Dgmk155) is
 `fuzz_mutants.py`: `core`'s proved functions with a change in each, and what the
 checker still proves of them run. `programs` (`docs/m4-self-host.md` §SH106, Dgmk156) is
 `fuzz_programs.py`: whole programs, built eight ways that must print the same.
-`rewrites` (§SH107, Dgmk158) is `fuzz_rewrites.py`: a program with its locals
-renamed, its declarations reordered or its values wrapped, which must answer as
-it did.
+`rewrites` (§SH107, §SH112, Dgmk158) is `fuzz_rewrites.py`: a program with its
+locals renamed, its declarations reordered, its values wrapped, or a random one
+split over several modules, which must answer as it did.
 Failures are in
 `.harness-work/fuzz/failures/`.
 

@@ -31,9 +31,9 @@ day's, so each night's programs are new, and it is printed.
   the BEAM, and natively under UBSan, with the collector stressed and with a
   pass left out. All print the same (§SH106).
 - **rewrites**: a corpus program, or a random one, and the same with its locals
-  named again, its declarations in another order or its values wrapped
-  (`fuzz_rewrites.py`), which must answer the same and be refused the same
-  (§SH107).
+  named again, its declarations in another order, its values wrapped, or a
+  random one split over several modules (`fuzz_rewrites.py`), which must answer
+  the same and be refused the same (§SH107, §SH112).
 - **layout**: programs that hand records to code that knows some of their
   fields (`fuzz_layout.py`), which must print natively what they print on node.
   They are built with `GENG_CORE_LINT`, whose `Geng.Pass.Layout` names the
@@ -707,6 +707,10 @@ def ran_on(target: str, where: Path, e: dict[str, str], *flags: str, module: str
     return ran.stdout.decode("utf-8", "replace")
 
 
+# A random program may double a text until it prints 180 MB, which takes the
+# BEAM longer than `ran_on` waits: it is no hang, and is passed over.
+MOST_PRINTED = 10_000_000
+
 # The passes that may be left out, one at a time; `case` makes what a backend
 # reads, and `specialize`, `mono`, `drop` and `tailcall` do too.
 NODE_PASSES = ["specialize", "foldspec", "transient", "arraypop", "inlinematch", "float", "floatin", "mutual", "case", "tailcall", "inplace"]
@@ -747,6 +751,8 @@ def programs(r: random.Random, tag: str, n: int, worker: int) -> str:
             return "failed"
         if want is None:
             want = said
+            if len(want) > MOST_PRINTED:
+                return "passed over"
         elif said != want:
             first = next((f"{a[:200]!r} with loops alone and {b[:200]!r}" for a, b in zip(want.split("\n"), said.split("\n")) if a != b), "one is longer")
             failure("programs", f"{tag}-{n}", f"{name}: {first}", text)
@@ -776,6 +782,7 @@ def rewrites(r: random.Random, tag: str, n: int, worker: int) -> str:
     elif kind < 0.8:
         case, name = None, "a random program"
         (fresh(where) / "src" / "Main.geng").write_text(fuzz_programs.Maker(r).program(6, 5))
+        way = r.choice([way, "split"])
     else:
         # proofs: what is refused is held, and nothing is run
         case, name = None, "a module of proofs"
@@ -815,7 +822,13 @@ def rewrites(r: random.Random, tag: str, n: int, worker: int) -> str:
     else:
         laid = old
     changed = 0
-    for p in sources:
+    if way == "split":
+        for module_, said in fuzz_programs.split(laid[sources[0]], r).items():
+            p = where / "src" / (module_.replace(".", "/") + ".geng")
+            p.parent.mkdir(exist_ok=True)
+            p.write_text(said)
+        sources, changed = sorted((where / "src").rglob("*.geng")), 1
+    for p in sources if way != "split" else []:
         try:
             p.write_text(fuzz_rewrites.WAYS[way](fuzz_rewrites.Source(laid[p], tree(where, str(p.relative_to(where)), home)), r))
             changed += 1
@@ -824,7 +837,7 @@ def rewrites(r: random.Random, tag: str, n: int, worker: int) -> str:
     if not changed:
         return "passed over"
     on = " ".join([target, *flags])
-    both = "\n\n".join(f"=== {p.relative_to(where)}, rewritten\n{p.read_text()}\n=== as it was\n{old[p]}" for p in sources)
+    both = "\n\n".join(f"=== {p.relative_to(where)}, rewritten\n{p.read_text()}" + (f"\n=== as it was\n{old[p]}" if p in old else "") for p in sources)
     try:
         said = answered()
     except Unrun as e:

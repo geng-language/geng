@@ -11,6 +11,8 @@ corpus's, and random ones too, and changes what should not matter:
 - `order`: the declarations of the module, and of each `let`, in another order.
 - `wrapped`: some operands and arguments go through a function that answers
   what it is given, or a test that is true.
+- `split`: a random program over several modules (`fuzz_programs.py`'s `split`),
+  which import each other's functions by name, qualified or under an alias.
 
 The first three change nothing the checker should notice, so what it refuses is
 held as well. A wrapped value may hide what was known of it, so there only the

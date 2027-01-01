@@ -8145,3 +8145,31 @@ literal's bytes in `--debug-info`'s program have to be read-only.
 statics (about 300 KB) are still read. Those hold pointers that the loader
 fills in, so `const` would only move them to `.data.rel.ro`, which is in the
 writable segment: the runtime would have to leave that part out as well.
+
+## SH112 · A random program is split over modules and must answer the same (2027-01-01, on gmktec7)
+
+Every random program of `fuzz` was one module, so what crosses from one module
+to another (a function inlined or specialized where it is imported, two of one
+name, a type and its constructors from elsewhere) was held only by the corpus's
+programs, which people wrote.
+
+**Dgmk164: `rewrites` has a way `split`**, for random programs
+(`fuzz_programs.split`). The types go to one module, what reads and sets a field
+to another, and the functions to one to six more, each importing those before it:
+by name, qualified, or under an alias. The functions of every module that is not
+imported by name are `g0`, `g1` and so on, so modules share names. The program must
+print what it printed as one module. With a call of one function changed to
+another, it failed as it should.
+
+**Found: nothing in the compiler.** 335 programs split, on node with and without
+`--optimize`, the BEAM, and natively under UBSan and with the collector stressed,
+all answered the same, as did 63 programs of `programs` and 280 rewritten ones.
+It found two faults of the fuzzer, either of which could have failed a nightly
+run with nothing wrong:
+
+- a `Set.fromArray []` handed to a function that ignores it has no type, and the
+  program did not build. A composed function now says its type;
+- a program that printed 180 MB took the BEAM longer than the two minutes it is
+  given, and was called a hang. `programs` passes over one that prints more than
+  10 MB. Given the time (273 s, where node took about a
+  minute), the BEAM printed the same.
