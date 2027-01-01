@@ -4314,6 +4314,33 @@ conflicts are always allowed.
 One build each. The largest question in the 35 that `corpus/refine` puts to the
 bits is 0.03 billion (`clearLowest`), so what they prove is as it was.
 
+## LM63 · A comparison of versions knows what a remainder is (2027-01-01, on gmktec7)
+
+The bug hunt asked `geng package diff` about changes that only hold within `Int`
+(§LM61's kind), to see whether it calls one compatible that is not. It did not: a
+predicate that names a measure is one it cannot read, and so MAJOR. But of a
+requirement added that is true of every value it said
+
+> `x`'s requirement `modBy 4 x < 4` is new, and a caller may not meet it:
+> `r[m/4/0;1:p_a0] = 4`
+
+which is MAJOR where nothing changed, for a value there is none of. `Semver.implies`
+gave the solver each atom's range and nothing of what a remainder is.
+
+- **It is given `Atom.remainderLemmas` and `Atom.callLemmas` now**, of every atom the
+  question reaches, as a goal of the checker is. They are facts of the integers, so a
+  change they make compatible is.
+- **The values shown are worked out** (`Semver.settled`): a product, a remainder and a
+  quotient are what they are of their operands. Where the solver's values then break
+  nothing, a product's are tried as itself and 1, and where those do not either the
+  answer is that the checker cannot decide, as it is for any other model that fails.
+- **Each is written as code writes it**, `modBy 4 (x * y + 1) = 0`, by the checker's own
+  functions (`Show.linWritten`, `Show.remainderWritten`), with the values it is of.
+
+The cases are `corpus/refine/semver/arithmetic-holds`, a PATCH that was MAJOR, and
+`arithmetic-broken`. A `Bitwise` call with a constant is still shown as the remainders
+it is read as. `0.1.0` and `0.1.1` have this.
+
 ## Dbee1 · Beelink1's work is on `proofs`, its decisions `Dbee<N>`
 
 **Dbee1** — 2026-12-23, Gilbert. Beelink1, the Windows machine, is a third
