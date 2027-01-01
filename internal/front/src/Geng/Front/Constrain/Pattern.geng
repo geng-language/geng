@@ -163,9 +163,8 @@ addCtor region home typeName typeVarNames ctorName args expectation state =
                 in
                 foldIndexed
                     (\_ s arg ->
-                        add arg.arg
-                            (T.PFromContext { region = r, context = T.PCtorArg { name = ctorName, index = arg.index }, tipe = G.fromSrcType freeVarDict arg.type_ })
-                            s
+                        G.fromSrcType freeVarDict arg.type_
+                            |> G.andThen (\tipe -> add arg.arg (T.PFromContext { region = r, context = T.PCtorArg { name = ctorName, index = arg.index }, tipe = tipe }) s)
                     )
                     state
                     args

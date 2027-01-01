@@ -511,3 +511,47 @@ in each pass. That is too much time for what it gives.
   first, and how many times a definition is walked today counted.
 - A walk that gives back the expression it was given where it changes nothing,
   so that what is kept is mostly the program already there.
+
+## CR16 · A constraint's types share what an alias is (2027-01-01)
+
+After §CR12 puritty's peak was still 2.0 GB, in the solver's last steps for
+`Main`. Stopped with gdb as `Main` is about to be solved, its other modules
+cached, and what its constraint reaches counted:
+
+| what the constraint holds | before | now |
+|---|---|---|
+| types written in the source: headers, what is expected, nodes' types | 613 MB | 4 MB |
+| the annotations of what it uses from other modules (`CForeign`) | 115 MB | 115 MB |
+| the rest | 8 MB | 8 MB |
+| in all | 736 MB | 126 MB |
+| the collector's heap then | 858 MB | 250 MB |
+
+It is §CR11 and §CR12 again, a step earlier: `Constrain.Type.fromSrcType`
+wrote out all of `Model` at each mention. It now writes an alias without
+arguments once a module, in `Vars.written`, and every mention has that one. No
+type variable is in such an alias, so it is the same at each. The table that
+writes each variable's type after solving (`Names.toNodeTypes`'s `memo`) was
+suspected first, and is 29 MB.
+
+**The foreign annotations are left as they are.** Some are inferred, and two
+that name one alias can differ inside it (§CR12), so they are not to be shared
+by the alias's name. One for each function or constructor used would be safe;
+it has not been tried.
+
+**Measured**, as §CR15, each compile alone:
+
+| | §CR15 | now |
+|---|---|---|
+| puritty for Windows, peak RSS | 2,069 and 2,138 MB | 1,594 and 1,384 MB |
+| puritty for Windows, wall | 532.5 and 539.0 s | 520.9 and 517.4 s |
+| the compiler, peak RSS | 2,036 MB (three runs) | 2,022 MB (one) |
+| the compiler, wall | 278.2 s (three runs) | 275.3 s (one) |
+
+A third build of puritty, under gdb with its stages marked, peaked at 1,295 MB.
+The same byte for byte: the C of both programs, and the Core and the
+interfaces of puritty's 95 modules. The corpus's reject cases say what is
+recorded.
+
+**What is left** in puritty, from that third build: the front end is at 1.3 GB
+from before `Main` to its end, the refinement checker at 0.75 GB but for a
+stretch at 1.0, and the passes at up to 1.2 GB.

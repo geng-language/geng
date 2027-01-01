@@ -281,26 +281,31 @@ constrainAnnotated rtv region inner freeVars srcType expected =
                 let
                     newRtv =
                         withVars rtv newRigids
-
-                    tipe =
-                        G.fromSrcType newRtv srcType
                 in
-                constrain newRtv inner (T.FromContext { region = region, context = T.AnnotationContext, tipe = tipe })
+                G.fromSrcType newRtv srcType
                     |> G.andThen
-                        (\innerCon ->
-                            if Array.isEmpty newRigids then
-                                G.ok (T.CAnd [ innerCon, T.CEqual { region = region, category = T.Annotated, tipe = tipe, expected = expected } ])
+                        (\tipe ->
+                            constrain newRtv inner (T.FromContext { region = region, context = T.AnnotationContext, tipe = tipe })
+                                |> G.andThen
+                                    (\innerCon ->
+                                        if Array.isEmpty newRigids then
+                                            G.ok (T.CAnd [ innerCon, T.CEqual { region = region, category = T.Annotated, tipe = tipe, expected = expected } ])
 
-                            else
-                                makeVars G.nameToFlex newNames
-                                    |> G.map
-                                        (\newFlexes ->
-                                            T.CAnd
-                                                [ T.CLet { rigids = Array.map .var newRigids, flexes = [], header = [], headerCon = innerCon, bodyCon = T.CTrue }
-                                                , G.exists (Array.map .var newFlexes)
-                                                    (T.CEqual { region = region, category = T.Annotated, tipe = G.fromSrcType (withVars rtv newFlexes) srcType, expected = expected })
-                                                ]
-                                        )
+                                        else
+                                            makeVars G.nameToFlex newNames
+                                                |> G.andThen
+                                                    (\newFlexes ->
+                                                        G.fromSrcType (withVars rtv newFlexes) srcType
+                                                            |> G.map
+                                                                (\flexible ->
+                                                                    T.CAnd
+                                                                        [ T.CLet { rigids = Array.map .var newRigids, flexes = [], header = [], headerCon = innerCon, bodyCon = T.CTrue }
+                                                                        , G.exists (Array.map .var newFlexes)
+                                                                            (T.CEqual { region = region, category = T.Annotated, tipe = flexible, expected = expected })
+                                                                        ]
+                                                                )
+                                                    )
+                                    )
                         )
             )
 
@@ -798,21 +803,25 @@ constrainRefinements rtv refinements =
                 Array.foldl (\b acc -> Dict.set (signatureName b.name.value) b.type_ acc) Dict.empty bound
 
             header =
-                Array.foldl (\b acc -> Dict.set (signatureName b.name.value) { region = G.region b.name.region, tipe = G.fromSrcType rtv b.type_ } acc) Dict.empty bound
+                G.traverse (\b -> G.fromSrcType rtv b.type_ |> G.map (\tipe -> { name = signatureName b.name.value, region = G.region b.name.region, tipe = tipe })) bound
+                    |> G.map (Array.foldl (\h acc -> Dict.set h.name { region = h.region, tipe = h.tipe } acc) Dict.empty)
         in
-        G.traverse
-            (\r ->
-                when r.predicate is
-                    Nothing ->
-                        G.ok T.CTrue
+        G.map2
+            (\named cons -> T.CLet { rigids = [], flexes = [], header = G.headerOf named, headerCon = T.CTrue, bodyCon = T.CAnd cons })
+            header
+            (G.traverse
+                (\r ->
+                    when r.predicate is
+                        Nothing ->
+                            G.ok T.CTrue
 
-                    Just predicate ->
-                        constrain rtv
-                            (atInt types (renamed predicate))
-                            (T.FromContext { region = G.region predicate.region, context = T.Refinement r.name.value, tipe = G.bool })
+                        Just predicate ->
+                            constrain rtv
+                                (atInt types (renamed predicate))
+                                (T.FromContext { region = G.region predicate.region, context = T.Refinement r.name.value, tipe = G.bool })
+                )
+                refinements
             )
-            refinements
-            |> G.map (\cons -> T.CLet { rigids = [], flexes = [], header = G.headerOf header, headerCon = T.CTrue, bodyCon = T.CAnd cons })
 
 
 freeVarNames : Can.Type -> Array String
@@ -847,17 +856,18 @@ constrainCtorRefinement argType refinement =
     flexesFor (freeVarNames argType)
         |> G.andThen
             (\f ->
-                constrain f.rtv (atInt (Dict.singleton self argType) predicate) (T.FromContext { region = region, context = T.Refinement refinement.name, tipe = G.bool })
-                    |> G.map
-                        (\predicateCon ->
-                            T.CLet
-                                { rigids = []
-                                , flexes = f.flexes
-                                , header = [ { name = self, region = region, tipe = G.fromSrcType f.rtv argType } ]
-                                , headerCon = T.CTrue
-                                , bodyCon = predicateCon
-                                }
-                        )
+                G.map2
+                    (\tipe predicateCon ->
+                        T.CLet
+                            { rigids = []
+                            , flexes = f.flexes
+                            , header = [ { name = self, region = region, tipe = tipe } ]
+                            , headerCon = T.CTrue
+                            , bodyCon = predicateCon
+                            }
+                    )
+                    (G.fromSrcType f.rtv argType)
+                    (constrain f.rtv (atInt (Dict.singleton self argType) predicate) (T.FromContext { region = region, context = T.Refinement refinement.name, tipe = G.bool }))
             )
 
 
@@ -881,12 +891,19 @@ constrainFieldElement recordType fe =
             Dict.empty |> Dict.set self recordType |> Dict.set element fe.type_
 
         header =
-            Dict.empty
-                |> Dict.set self { region = region, tipe = G.fromSrcType Dict.empty recordType }
-                |> Dict.set element { region = region, tipe = G.fromSrcType Dict.empty fe.type_ }
+            G.map2
+                (\record field ->
+                    Dict.empty
+                        |> Dict.set self { region = region, tipe = record }
+                        |> Dict.set element { region = region, tipe = field }
+                )
+                (G.fromSrcType Dict.empty recordType)
+                (G.fromSrcType Dict.empty fe.type_)
     in
-    constrain Dict.empty (atInt types predicate) (T.FromContext { region = region, context = T.Refinement fe.name, tipe = G.bool })
-        |> G.map (\predicateCon -> T.CLet { rigids = [], flexes = [], header = G.headerOf header, headerCon = T.CTrue, bodyCon = predicateCon })
+    G.map2
+        (\named predicateCon -> T.CLet { rigids = [], flexes = [], header = G.headerOf named, headerCon = T.CTrue, bodyCon = predicateCon })
+        header
+        (constrain Dict.empty (atInt types predicate) (T.FromContext { region = region, context = T.Refinement fe.name, tipe = G.bool }))
 
 
 {-| An element a constructor's record's field names. -}
@@ -910,17 +927,18 @@ constrainCtorElement r =
             flexesFor (freeVarNames r.type_)
                 |> G.andThen
                     (\f ->
-                        constrain f.rtv (atInt (Dict.singleton element r.type_) predicate) (T.FromContext { region = region, context = T.Refinement r.name.value, tipe = G.bool })
-                            |> G.map
-                                (\predicateCon ->
-                                    T.CLet
-                                        { rigids = []
-                                        , flexes = f.flexes
-                                        , header = [ { name = element, region = region, tipe = G.fromSrcType f.rtv r.type_ } ]
-                                        , headerCon = T.CTrue
-                                        , bodyCon = predicateCon
-                                        }
-                                )
+                        G.map2
+                            (\tipe predicateCon ->
+                                T.CLet
+                                    { rigids = []
+                                    , flexes = f.flexes
+                                    , header = [ { name = element, region = region, tipe = tipe } ]
+                                    , headerCon = T.CTrue
+                                    , bodyCon = predicateCon
+                                    }
+                            )
+                            (G.fromSrcType f.rtv r.type_)
+                            (constrain f.rtv (atInt (Dict.singleton element r.type_) predicate) (T.FromContext { region = region, context = T.Refinement r.name.value, tipe = G.bool }))
                     )
 
 
@@ -1145,20 +1163,18 @@ typedArgsHelp : Rtv -> String -> Int -> Array { pattern : Can.Pattern, type_ : C
 typedArgsHelp rtv name index args srcResultType state =
     when Array.popFirst args is
         Nothing ->
-            let
-                resultType =
-                    G.fromSrcType rtv srcResultType
-            in
-            G.ok { tipe = resultType, result = resultType, state = state }
+            G.fromSrcType rtv srcResultType
+                |> G.map (\resultType -> { tipe = resultType, result = resultType, state = state })
 
         Just split ->
-            let
-                argType =
-                    G.fromSrcType rtv split.first.type_
-
-                expected =
-                    T.PFromContext { region = G.region split.first.pattern.region, context = T.PTypedArg { name = name, index = index }, tipe = argType }
-            in
-            Pattern.add split.first.pattern expected state
-                |> G.andThen (typedArgsHelp rtv name (index + 1) split.rest srcResultType)
-                |> G.map (\t -> { t | tipe = T.FunN { arg = argType, result = t.tipe } })
+            G.fromSrcType rtv split.first.type_
+                |> G.andThen
+                    (\argType ->
+                        let
+                            expected =
+                                T.PFromContext { region = G.region split.first.pattern.region, context = T.PTypedArg { name = name, index = index }, tipe = argType }
+                        in
+                        Pattern.add split.first.pattern expected state
+                            |> G.andThen (typedArgsHelp rtv name (index + 1) split.rest srcResultType)
+                            |> G.map (\t -> { t | tipe = T.FunN { arg = argType, result = t.tipe } })
+                    )
