@@ -5912,6 +5912,19 @@ without the Haskell binary (D1, C11). The commits are §BM17.8's six.
       upgrade otherwise met as `badfun`; D435, one build to a release.
       Then D436, `Beam.Supervisor` (§OA11), and D437 and D438, `geng
       release` with its appup and relup (§OA12).*
+- [x] **`geng_rt.beam` is not the same from one build to the next**
+      (2026-12-31, found comparing two compilers' output). `erlc` can give
+      one of two codes for the same `geng_rt.erl`, one `is_map` test kept or
+      dropped, which moves `geng_build`: two nodes built apart from one
+      source can log that they run different builds.
+      *Closed 2026-12-31 (Gilbert): it is erlang/otp#11748, whose fix
+      (erlang/otp#11753) works only with `+deterministic` and is in 28.5.0.8,
+      27.3.4.19 and 29.1.2. `geng make` gives `erlc` that option, and the pin
+      is 28.5.0.11. `geng_rt.erl` compiled 60 times each way: on 28.5.0.6
+      two codes with the option and without; on 28.5.0.11 two without, one
+      with. The minimum stays 27.3.4.3 and 28.1, and `INSTALL.md` says what
+      the older ones do. `simulation` can compare a recording's `.beam` files
+      by content again once its machines all have the new pin.*
 
 ### M2 — a top-tier BEAM target (D440)
 

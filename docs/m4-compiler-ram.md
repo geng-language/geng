@@ -239,3 +239,216 @@ a build out of reach, so **the build stays as it is**: `-with-rtsopts=-N`,
 no `-c`. A user whose machine is short of memory can set `GHCRTS=-c` once
 the binary is built with `-rtsopts`, which it is not today; that is for the
 release's notes if a report asks for it.
+
+## CR9 · The compiler in Geng: one erased type a module (2026-12-31)
+
+Everything above measured the Haskell front end. This is the native compiler
+written in Geng, building itself (110 modules) on a laptop with 16 GB, with a C
+compiler that does nothing, so that the memory is `geng`'s alone. The peak is
+now in the whole program's stage, not in the type checker.
+
+**What it was.** Stopped with gdb at the start of each pass, and the modules'
+data walked and counted:
+
+| | before `Erase.aliases` | after it | after it, now |
+|---|---|---|---|
+| the modules | 165 MB | 976 MB | 165 MB |
+| type objects | 131,765 | 5,842,825 | 131,765 |
+| different types among them | 75,402 | 67,383 | 67,383 |
+
+`Erase.aliases` erased a type at every node that had it, and each time made a
+copy of its own. The Haskell erased each interned type once. Now each module's
+types are erased once each, by id, the inner ones first, and every node is
+given the one result. No later pass brings the copies back: the modules are
+175 to 291 MB from there to `inplace`, where they had been about 900 MB.
+
+**Measured**, two compilers built alike, each compiling the same source, one
+run each:
+
+| `GC_FREE_SPACE_DIVISOR` | | peak RSS | wall |
+|---|---|---|---|
+| 3 | before | 5,035 MB | 279 s |
+| 3 | now | 3,231 MB | 283 s |
+| 1, the runtime's | now | 4,975 MB | not comparable: its front end was cached |
+
+With the divisor at 1, a compiler from a few commits earlier peaked at
+7,172 MB. The C the two compilers wrote is the same, byte for byte: 205 MB.
+
+**What is left.**
+
+- The `inplace`, `drop` and `appends` walks. The modules are 291 MB when they
+  begin, and more than 1 GB is live while they run. What holds it has not been
+  counted.
+- The printed C, 205 MB of text made whole before it is written. The peak is
+  there. (§CR13 writes it as it is printed.)
+- The collector's divisor of 1 (D520), under which the heap about doubles
+  between collections.
+
+**The output is the same** in every build compared: the C of the compiler and
+of puritty, the JavaScript of `core`'s and `refine`'s tests, and the BEAM
+output of `bench/otp-app` and nine corpus programs, but for one,
+`inbound-collections`, whose output one compiler alone does not repeat
+(`open-items.md`, "`geng_rt.beam` is not the same from one build to the
+next").
+
+## CR10 · Puritty: two climbs, and what `Main` costs (2026-12-31)
+
+Puritty for Windows, 95 modules, nothing cached, the divisor at 3, one run
+each. The generated C is the same, 77 MB.
+
+| peak RSS | before §CR9 | now |
+|---|---|---|
+| the front end, the first 240 s | 6,210 MB | 6,210 MB |
+| the passes and the C, from 300 s | 7,609 MB | 2,292 MB |
+| the build | 7,609 MB | 6,210 MB |
+
+The wall times are not given: other work ran beside the second build.
+
+The front end's climb, stopped with gdb every 6 s in a third build:
+
+| seconds | RSS | what runs |
+|---|---|---|
+| to 20 | to 1.8 GB | the other 94 modules, `TmuxMode` among them |
+| 20 to 101 | 1.8 to 4.4 GB | `Main` alone: about half its samples in the solver, most of those in `Names.toNodeTypes`, then `Lower.Module` |
+| from 101 | 4.5 to 5.9 GB in this build | the refinement checker (`Refine.Check.checkModule`) |
+
+**It is not the number of lines.** `TmuxMode` has 14,773 and `Main` 11,534.
+What `Main` has more of is not measured. 281 of its 387 top-level signatures
+name `Model`, a wide closed record alias, which is what §CR2 found
+expensive in the Haskell front end; that is a lead and not a finding.
+
+**Not known:** how much of the 6.2 GB is live and how much is garbage not yet
+collected, since this is RSS; which module the checker is in at the peak; and
+whether splitting `Main` lowers it.
+
+## CR11 · A module's annotations share what its aliases are (2026-12-31)
+
+§CR10's lead was `Model`, and it is that. Stopped with gdb when `Main` is
+solved and before it is lowered, and what each value reaches counted:
+
+| what the front end holds for `Main` | |
+|---|---|
+| the solver's annotations, one for each of its 387 definitions | 1,193 MB, 43 million objects |
+| the canonical module | 66 MB |
+| the node types, canonical and Core | 7 MB |
+| what instance resolution made | under 1 MB |
+
+The solver has one variable for all the mentions of a closed alias (Dgmk41),
+and `Names.toAnnotationAvoiding` wrote out all it stands for at each mention,
+in each annotation. `variableToCanType` now writes an alias without arguments
+once a module and gives every annotation that one.
+No name in it is an annotation's own, since it has no type variable.
+
+**Measured**: puritty for Windows, nothing cached, the divisor at 3, one run
+each. The C is the same byte for byte.
+
+| peak RSS | before §CR9 | §CR9 | now |
+|---|---|---|---|
+| the front end | 6,210 MB | 6,210 MB | 4,060 MB |
+| the passes and the C | 7,609 MB | 2,292 MB | 2,141 MB |
+
+**So splitting `Main` is not what it needed**: the cost was the number of
+annotations times the size of `Model`, and modules that each name `Model`
+would have had the same.
+
+**What is left** at the peak is the lowering of `Main` (§CR12).
+
+## CR12 · Lowering shares what a written alias is (2026-12-31)
+
+§CR11 first said that what was left at the peak was the refinement checker's.
+It was not measured, and it is wrong. With gdb stopping `geng` at each phase
+of `Main`, its other modules cached and the divisor at 3:
+
+| where `Main` is | heap | RSS |
+|---|---|---|
+| solved, about to be lowered | 1,559 MB | 1,720 MB |
+| lowered, about to be checked | 3,015 MB | 3,304 MB |
+| checked | 233 MB | 527 MB |
+
+About 170 MB is live when the checker starts, and `Main` takes it 7 seconds.
+RSS stayed high into it because the heap had not been given back yet, which is
+also what §CR10's table shows for it.
+
+The 1.5 GB is `Lower.Module.lower`. Only a Core type's id is from a table; the
+type is a value, and `lowerType` made a whole new `Model` at each mention: in
+each definition's binder and its lambda's, in `signatures` and in `typed`.
+`Lower.Type.Shared` now has each alias without arguments that the module's
+signatures name, lowered once, and they all have that one.
+
+**Written types only.** A type the solver inferred can name the same alias and
+have, for an alias inside it, the record without its name (TO31), and
+differently at each mention: after `{ state | known = .. }` a `State` may have
+lost the name of `known`'s element. Sharing those too, in one table with the
+written ones or in one of their own, gave 50 and then fewer Core files other
+types, with every program's output the same. So compare Core, and not only
+what is built from it, when changing this.
+
+**Measured**: puritty for Windows, nothing cached, the divisor at 3, one run
+each, the last beside another compile.
+
+| peak RSS | before §CR9 | §CR9 | §CR11 | now |
+|---|---|---|---|---|
+| the front end | 6,210 MB | 6,210 MB | 4,060 MB | 2,051 MB |
+| the passes and the C | 7,609 MB | 2,292 MB | 2,141 MB | 2,037 MB |
+
+The same byte for byte as §CR11's compiler writes: puritty's C, the Core of
+its 95 modules, and the interfaces, Core and JavaScript of the `core`,
+`refine` and `front` test programs, 351 files.
+
+## CR13 · The C is written as it is printed (2026-12-31)
+
+`Print.program` printed every function to a text of its own, joined them, and
+split the whole into lines for the `#line`s, which made it again; the driver
+then made that `Bytes`. For the compiler's 205 MB, 809 MB of what was live at
+the last collection was memory without pointers, which is what text is.
+
+`Output.pieces` now has a function for each piece of the C, which prints it
+when called, and `Print.next` reads on from where it was until it has a
+megabyte, its `#line`s made. The driver writes each before it asks for the
+next. `Print.whole` is all of it, for a caller that wants one text.
+
+**With `GENG_C_PARTS`** the functions are still all printed first and held
+once, since which part has one is by its size.
+
+**Measured**, the divisor at 3, nothing cached, one run each. The C is the same
+byte for byte, 205 MB and 77 MB, and so is that of 18 stages the harness had
+left, each as one file and in six parts.
+
+| peak RSS | §CR12 | now |
+|---|---|---|
+| the compiler, compiled | 3,942 MB, 260 s | 3,004 MB, 276 s |
+| puritty for Windows, the passes and the C | 2,037 MB | 1,635 MB |
+| puritty for Windows, the whole build | 2,051 MB | 2,030 MB |
+
+One run varies: §CR9's compiler peaked at 3,231 MB on the same source. The
+printing itself took about 7 s before and 12 s now, by the collector's log.
+
+**What is left** for the compiler is before the C: 1.6 GB is live in the last
+passes (§CR9's list). Puritty's peak is its front end's.
+
+## CR14 · §CR9 to §CR13 come into `main` (2026-12-31, on gmktec7)
+
+**Measured again here**, before the merge and after it, one cold build each.
+
+| peak RSS | before | now |
+|---|---|---|
+| puritty's `proofs`, 96 modules, the front end | 7,464 MB | 2,081 MB |
+| the same, the passes and the C | 7,285 MB | 1,128 MB |
+| `internal/front/tests`, the whole build | 978 MB | 675 MB |
+
+Puritty's C (77 MB), its Core and its interfaces are the same byte for byte, and
+so are the tests' JavaScript, interfaces and Core.
+
+**What the gates said of it.**
+
+- `self`: `Print.next` added up the sizes of what it had read, a sum the
+  checker could not hold inside an `Int`. It counts down what is left now.
+- `scaling`: `source/type-depth`'s front end allocates 6.10 and 9.07 times as
+  much a step, over the bound of 6 twice, where it was 5.95 and 8.79. Its
+  instructions were registered already (Dnene231), and its bytes are now.
+- `scaling`: `source/exposing`'s native build is at the bound with this and
+  without it: 630.8 and 630.4 G instructions at 64,000 names. Its first step
+  was 6.15 and 6.00 in two runs here and 5.94 on beelink1, the second about 9.7,
+  so whether it is flagged is chance.
+  A list of n names is parsed n calls deep, and each small collection reads
+  the whole stack. It is not registered: it is to be fixed.

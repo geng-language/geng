@@ -13,8 +13,8 @@
 # out: wx, the Java interface, ODBC and the GUI tools, which nothing of Geng's
 # uses and which would need libraries the images do not have.
 set -eu
-OTP=28.5.0.6
-SHA256=49d7a75e906334af54ae336ba53fc4e6ad100645e8e7efd3be008de284dab3ba
+OTP=28.5.0.11
+SHA256=8a16d1cc815be6c3ae327cfafb56bc84b309334867df2cf477e6778dd215d717
 
 cd /tmp
 curl -fsSL "https://github.com/erlang/otp/releases/download/OTP-$OTP/otp_src_$OTP.tar.gz" -o otp.tar.gz

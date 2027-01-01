@@ -11,6 +11,7 @@ module Geng.Front.Lower.Expression exposing
     , globals
     , isMadeUp
     , named
+    , sharedAliases
     , signatures
     , span
     , typed
@@ -32,7 +33,7 @@ crash (D335); `&&` and `||` are a `case` (D344); a `let` run is grouped and
 put in C14's order, by where each item is written (D941); a record's fields
 are evaluated in the order written (D934).
 
-@docs Env, expr, def, decodeText, definitionBinder, signatures, typed, named, ctorNamed, fieldElement, witnessRecordBind, span, zeroSpan, bindName, freeLocals, globals, unlowered, isMadeUp
+@docs Env, sharedAliases, expr, def, decodeText, definitionBinder, signatures, typed, named, ctorNamed, fieldElement, witnessRecordBind, span, zeroSpan, bindName, freeLocals, globals, unlowered, isMadeUp
 
 -}
 
@@ -45,7 +46,7 @@ import Geng.Core.Prim as Prim
 import Geng.Front.Canonical as Can
 import Geng.Front.Constrain.Type as G
 import Geng.Front.Literal as Literal
-import Geng.Front.Lower.Type exposing (annotation, lowerType)
+import Geng.Front.Lower.Type as Type exposing (annotation, annotationShared, lowerShared, lowerType)
 import Geng.Front.Resolve as Resolve exposing (Witness(..))
 import Geng.Solve.Type as T exposing (CanType(..))
 import Int64
@@ -69,6 +70,8 @@ type alias Env =
     , params : Dict Int (Array Resolve.Param)
     , inferred : Dict Int Resolve.Context
     , recordDepth : Int
+    -- the aliases `sharedAliases` lowered once for the module
+    , shared : Type.Shared
     }
 
 
@@ -1289,10 +1292,10 @@ def env d =
                 context =
                     Maybe.withDefault Dict.empty (Dict.get dd.id env.inferred)
             in
-            quantified env (span dd.name.region) dd.name.value (contextVars context) (canTypeOf env dd.id) dd.patterns dd.body
+            quantified env Dict.empty (span dd.name.region) dd.name.value (contextVars context) (canTypeOf env dd.id) dd.patterns dd.body
 
         Can.TypedDef t ->
-            quantified env (span t.name.region) t.name.value (freeVars t.freeVars) (G.canType (declaredType t.args t.result)) (Array.map .pattern t.args) t.body
+            quantified env env.shared.core (span t.name.region) t.name.value (freeVars t.freeVars) (G.canTypeWith env.shared.can (declaredType t.args t.result)) (Array.map .pattern t.args) t.body
 
 
 declaredType : Array { pattern : Can.Pattern, type_ : Can.Type } -> Can.Type -> Can.Type
@@ -1310,14 +1313,14 @@ freeVars vars =
     Array.map (\v -> { name = v.key, classes = v.value }) vars
 
 
-quantified : Env -> Core.Span -> String -> Array T.FreeVar -> CanType -> Array Can.Pattern -> Can.Expr -> Core.Bind
-quantified env sp name vars declared args body =
+quantified : Env -> Dict String Core.Type -> Core.Span -> String -> Array T.FreeVar -> CanType -> Array Can.Pattern -> Can.Expr -> Core.Bind
+quantified env known sp name vars declared args body =
     let
         value =
-            bindValue sp (lowerType declared) args (expr env body)
+            bindValue sp (lowerShared known declared) args (expr env body)
 
         b =
-            definitionBinder sp name vars declared
+            definitionBinder known sp name vars declared
     in
     if Array.isEmpty (Resolve.contextOrder vars) then
         { binder = b, value = value }
@@ -1326,14 +1329,15 @@ quantified env sp name vars declared args body =
         { binder = b, value = witnessLam env sp body.id value }
 
 
-{-| A definition's binder: quantified exactly when it is constrained. -}
-definitionBinder : Core.Span -> String -> Array T.FreeVar -> CanType -> Core.Binder
-definitionBinder sp name vars declared =
+{-| A definition's binder: quantified exactly when it is constrained. `known`
+is `Type.Shared`'s for a written type, and empty for an inferred one. -}
+definitionBinder : Dict String Core.Type -> Core.Span -> String -> Array T.FreeVar -> CanType -> Core.Binder
+definitionBinder known sp name vars declared =
     if Array.isEmpty (Resolve.contextOrder vars) then
-        binder name (lowerType declared) sp
+        binder name (lowerShared known declared) sp
 
     else
-        binder name (annotation { vars = vars, tipe = declared }) sp
+        binder name (annotationShared known { vars = vars, tipe = declared }) sp
 
 
 bindValue : Core.Span -> Core.Type -> Array Can.Pattern -> Core.Expr -> Core.Expr
@@ -1415,7 +1419,7 @@ signatures env defs =
 
                         else
                             Just
-                                { binder = definitionBinder (span t.name.region) t.name.value (freeVars t.freeVars) (G.canType (declaredType t.args t.result))
+                                { binder = definitionBinder env.shared.core (span t.name.region) t.name.value (freeVars t.freeVars) (G.canTypeWith env.shared.can (declaredType t.args t.result))
                                 , named = Array.map (named env) t.refinements
                                 }
 
@@ -1434,7 +1438,7 @@ typed env defs =
             (\d ->
                 when d is
                     Can.TypedDef t ->
-                        Just (definitionBinder (span t.name.region) t.name.value (freeVars t.freeVars) (G.canType (declaredType t.args t.result)))
+                        Just (definitionBinder env.shared.core (span t.name.region) t.name.value (freeVars t.freeVars) (G.canTypeWith env.shared.can (declaredType t.args t.result)))
 
                     Can.Def _ ->
                         Nothing
@@ -1446,7 +1450,7 @@ typed env defs =
 named : Env -> Can.Refinement -> Core.Named
 named env r =
     { path = Array.map step r.path
-    , binder = binder r.name.value (lowerType (G.canType r.type_)) (span r.name.region)
+    , binder = binder r.name.value (lowerShared env.shared.core (G.canTypeWith env.shared.can r.type_)) (span r.name.region)
     , predicate = Maybe.map (expr env) r.predicate
     , source = r.source
     , taken = r.taken
@@ -1476,7 +1480,7 @@ step s =
 ctorNamed : Env -> Can.Type -> Can.AliasRefinement -> Core.Named
 ctorNamed env argType r =
     { path = [ Core.StepArg 0 ]
-    , binder = binder r.name (lowerType (G.canType argType)) (span r.predicate.region)
+    , binder = binder r.name (lowerShared env.shared.core (G.canTypeWith env.shared.can argType)) (span r.predicate.region)
     , predicate = Just (expr env r.predicate)
     , source = r.source
     , taken = False
@@ -1490,12 +1494,29 @@ fieldElement env f =
     , record = f.record
     , named =
         { path = [ Core.StepArg 0, Core.StepElement ]
-        , binder = binder f.name (lowerType (G.canType f.type_)) (span f.predicate.region)
+        , binder = binder f.name (lowerShared env.shared.core (G.canTypeWith env.shared.can f.type_)) (span f.predicate.region)
         , predicate = Just (expr env f.predicate)
         , source = f.source
         , taken = False
         }
     }
+
+
+{-| The aliases without arguments that the definitions' signatures name, each
+lowered once (`Type.Shared`). -}
+sharedAliases : Array Can.Def -> Type.Shared
+sharedAliases defs =
+    Array.mapAndFlatten definitionsIn defs
+        |> Array.foldl
+            (\d acc ->
+                when d is
+                    Can.Def _ ->
+                        acc
+
+                    Can.TypedDef t ->
+                        Array.foldl (\r inner -> Type.shareWritten r.type_ inner) (Type.shareWritten (declaredType t.args t.result) acc) t.refinements
+            )
+            Type.noneShared
 
 
 definitionsIn : Can.Def -> Array Can.Def

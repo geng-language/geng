@@ -74,7 +74,7 @@ called by their own Erlang drivers (`run_interop`), and read by `dialyzer`,
 since the checked entries D401 gives a root (§EI14) are emitted nowhere else.
 
 Erlang comes from this repository's own devbox (`devbox.json` pins
-OTP 28.5.0.6, §BM27, Dgmk117), so nothing outside the checkout is needed.
+OTP 28.5.0.11, §BM27, Dgmk117), so nothing outside the checkout is needed.
 """
 
 from __future__ import annotations
@@ -239,7 +239,7 @@ def tool(name: str) -> str:
     if found is None:
         raise SystemExit(
             f"{name} not found. It is in this repository's devbox "
-            "(`devbox.json` pins OTP 28.5.0.6); run this under `devbox shell`."
+            "(`devbox.json` pins OTP 28.5.0.11); run this under `devbox shell`."
         )
     return found
 

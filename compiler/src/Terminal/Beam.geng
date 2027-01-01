@@ -1160,6 +1160,11 @@ yet. `harness/beam.py` keeps it for the runtime it compiles, because D386's
 `--debug-info` asks for it (Dgmk62): Concuerror instruments a module from its
 abstract code, so a program checked with it needs it (geng-lang
 `m4-simulation.md` §SM8).
+
+`+deterministic` because without it `erlc` can write one of two codes for
+the same source (erlang/otp#11748), which moves the build's identity (D440). OTP
+28.5.0.8, 27.3.4.19 and 29.1.2 are the first whose option covers it; it also
+leaves the path a module was built at out of its `.beam`.
 -}
 erlc : Config -> Plan -> Array Path -> Task Report {}
 erlc config thePlan externs =
@@ -1186,7 +1191,7 @@ erlc config thePlan externs =
                       else
                         []
                      )
-                        ++ [ "-o", config.toString thePlan.ebin ]
+                        ++ [ "+deterministic", "-o", config.toString thePlan.ebin ]
                         ++ Array.map config.toString (sources ++ externs)
                     )
             )
