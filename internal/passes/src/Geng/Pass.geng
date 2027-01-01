@@ -44,10 +44,19 @@ run names asked program modules =
         linting =
             Set.member "GENG_CORE_LINT" asked
 
+        -- the Core as it came in, only for what is asked to read it: held to
+        -- the end, it is a second program (`m4-compiler-ram.md` §CR14)
+        cameIn =
+            if linting || Set.member "GENG_QUAD_REPORT" asked then
+                erased
+
+            else
+                []
+
         -- the externs of the host's, once a type is a layout
         laidOut what =
             if Array.member "mono" names && (what == "case and tailcall" || Array.findIndex (\n -> n == what) order >= Array.findIndex (\n -> n == "mono") order) then
-                Just (Mono.hosted (language program.target) (Set.member "GENG_EXTERN_BODIES" asked) erased)
+                Just (Mono.hosted (language program.target) (Set.member "GENG_EXTERN_BODIES" asked) cameIn)
 
             else
                 Nothing
@@ -211,7 +220,7 @@ run names asked program modules =
                                         Nothing ->
                                             sofar.walked
                                 , inlined =
-                                    if name == "inline" || name == "inlinematch" then
+                                    if Set.member "GENG_INLINE_REPORT" asked && (name == "inline" || name == "inlinematch") then
                                         Just { mode = name, ms = one.modules }
 
                                     else
@@ -223,7 +232,7 @@ run names asked program modules =
         )
         (lint "lowering" erased |> Result.map (\ms -> { ms = ms, walked = [], inlined = Nothing }))
         (withLoopCheck (inOrder names))
-        |> Result.andThen (\done -> Result.map (\reports -> { modules = done.ms, reports = done.walked ++ reports }) (reportsOf asked erased done.inlined))
+        |> Result.andThen (\done -> Result.map (\reports -> { modules = done.ms, reports = done.walked ++ reports }) (reportsOf asked cameIn done.inlined))
 
 
 {-| The reports a run writes, as `Core/Pass.hs`'s `runAccounted` and

@@ -1727,6 +1727,8 @@ type alias Def =
     , result : Bool
     -- for the report: why the result is not fresh, when it is not
     , why : String
+    -- its `calls` and `lines` alone: nothing reads the rest once the walk is
+    -- done (`m4-compiler-ram.md` §CR14)
     , out : Out
     , stash : Array Bool
     , parts : Excl
@@ -5264,6 +5266,12 @@ fixed point. With `allExclusive`, every parameter is taken as handed a value
 nothing else holds, which is what the function's `fresh` asks. -}
 definition : Prog -> Facts -> Bool -> W -> Def
 definition prog facts allExclusive w =
+    definitionWith prog facts allExclusive w (w.reads {})
+
+
+{-| `definition`, given what the definition's nodes read. -}
+definitionWith : Prog -> Facts -> Bool -> W -> MT -> Def
+definitionWith prog facts allExclusive w mt =
     let
         found =
             Maybe.withDefault { params = [], body = w.value } (lambdaOf w.value)
@@ -5320,7 +5328,7 @@ definition prog facts allExclusive w =
         go taint joinExcl rounds =
             let
                 r =
-                    walk { env0 | taint = taint, joinExcl = joinExcl } Dict.empty Dict.empty w.mt found.body
+                    walk { env0 | taint = taint, joinExcl = joinExcl } Dict.empty Dict.empty mt found.body
 
                 out =
                     r.out
@@ -5335,7 +5343,7 @@ definition prog facts allExclusive w =
                     Dict.keys taint2 == Dict.keys taint && dictEq (\a b -> a == b) joinExcl2 joinExcl
             in
             if rounds >= 100 then
-                { expr = w.value, result = False, why = "no fixed point", out = { out | calls = { n = out.calls.n, d = Dict.map (\_ ex -> Array.map (\_ -> none) ex) out.calls.d }, lines = [] }, stash = Array.repeat n True, parts = none }
+                { expr = w.value, result = False, why = "no fixed point", out = { outEmpty | calls = { n = out.calls.n, d = Dict.map (\_ ex -> Array.map (\_ -> none) ex) out.calls.d } }, stash = Array.repeat n True, parts = none }
 
             else if settled then
                 let
@@ -5385,7 +5393,7 @@ definition prog facts allExclusive w =
                         rewrap w.value r.expr
                 , result = result
                 , why = whyNot
-                , out = { out | lines = out.lines ++ joinFactLines }
+                , out = { outEmpty | calls = out.calls, lines = out.lines ++ joinFactLines }
                 , stash = Array.initialize n 0 (\i -> Set.member i stashed)
                 , parts =
                     if result then
@@ -5414,14 +5422,15 @@ definition prog facts allExclusive w =
     go Dict.empty Dict.empty 0
 
 
-{-| A definition ready to walk: its name, its value, and what each of its
-nodes reads (`mentionsOf`), which no round of the facts changes, and the
-globals it names. -}
+{-| A definition ready to walk: its name, its value, what each of its nodes
+reads (`mentionsOf`), and the globals it names. No round of the facts changes
+what is read, but it is made again for each walk: held for every definition,
+it was a third of what the passes had live (`m4-compiler-ram.md` §CR15). -}
 type alias W =
     { q : QualName
     , key : String
     , value : Expr
-    , mt : MT
+    , reads : {} -> MT
     , uses : Set String
     }
 
@@ -5454,7 +5463,7 @@ prepare prog d =
             , paramCount = n
             }
     in
-    { q = d.q, key = d.key, value = d.value, mt = mentionsOf env0 found.body, uses = Walk.globalsIn d.value }
+    { q = d.q, key = d.key, value = d.value, reads = \_ -> mentionsOf env0 found.body, uses = Walk.globalsIn d.value }
 
 
 rewrap : Expr -> Expr -> Expr
@@ -5562,9 +5571,9 @@ fixFacts prog how ws start =
         readersOf qs =
             Set.foldl (\c acc -> Set.union (Maybe.withDefault Set.empty (Dict.get c readers)) acc) Set.empty qs
 
-        freshOf facts w =
+        freshOf facts w mt =
             if Dict.member w.key prog.fns then
-                (definition prog facts True w).result
+                (definitionWith prog facts True w mt).result
 
             else
                 False
@@ -5573,10 +5582,14 @@ fixFacts prog how ws start =
         -- worked out for a definition whose `fresh` is already False, which
         -- it stays (the Haskell pass's is lazy, and never forced there)
         walkOne facts w =
-            { def = definition prog facts False w
+            let
+                mt =
+                    w.reads {}
+            in
+            { def = definitionWith prog facts False w mt
             , fresh =
                 if Maybe.withDefault False (Dict.get w.key facts.fresh) then
-                    freshOf facts w
+                    freshOf facts w mt
 
                 else
                     False

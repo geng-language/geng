@@ -426,7 +426,137 @@ printing itself took about 7 s before and 12 s now, by the collector's log.
 **What is left** for the compiler is before the C: 1.6 GB is live in the last
 passes (§CR9's list). Puritty's peak is its front end's.
 
-## CR14 · §CR9 to §CR13 come into `main` (2026-12-31, on gmktec7)
+## CR14 · Copies of the program held for reports nobody asked for (2026-12-31)
+
+As `inplace` began, 920 MB was live, and once the program was linked, 240 MB.
+Three of the copies in between were held to the end of the passes for what
+may be asked to print them:
+
+- the program as it came in, by `Terminal.Passes.passedCore`, for
+  `GENG_DUMP_LINK` and `GENG_DUMP_PRIMS`;
+- the same with its aliases erased, by `Pass.run`, for `GENG_QUAD_REPORT` and
+  `GENG_CORE_LINT`;
+- the program as `inline` left it, by `Pass.run`, for `GENG_INLINE_REPORT`.
+
+Each is held now only when one of its own is asked for. And `InPlace`'s
+`definition` kept every table its walk filled, for each definition and to the
+end of the pass, where `calls` and the report's lines are all that is read
+once a walk is done. The rest is let go there.
+
+**Measured**, as §CR13, one run each. The C is the same byte for byte. Every
+report and dump named here, `GENG_INPLACE_REPORT`, `GENG_DROP_REPORT`,
+`GENG_APPEND_REPORT`, `GENG_DUMP_LINK_ORDER` and `GENG_DUMP_PASSED` are the
+same over a small program, with the lint and without.
+
+| | §CR13 | now |
+|---|---|---|
+| the compiler, compiled, peak RSS | 3,004 MB | 2,625 MB |
+| live as `inplace` begins | 922 MB | 745 MB |
+| live as `drop` begins | 883 MB | 567 MB |
+| the most live in `appends` | 1,603 MB | 1,317 MB |
+| puritty for Windows, the passes and the C | 1,635 MB | 1,524 MB |
+
+Puritty's whole build is its front end's 2.0 GB still.
+
+**What is left** in `appends` is about 480 MB of its own: what each node of
+the program reads (`W.mt`), and each round's rewritten definitions, kept for
+the run after the copies (`m4-self-host.md` §SH87).
+
+**A correction.** The commit of §CR13 says the `native` gate was run. It was,
+with a `compiler/app` built before §CR12 and §CR13, so it said nothing of
+either. Run again with this section's compiler, which has both, it passes.
+
+## CR15 · What a definition's nodes read is made for each walk (2026-12-31)
+
+`inplace`, `drop` and `appends` each walk every definition to a fixed point of
+its facts, and held beside each definition, for the whole of the pass, a table
+of what each of its nodes reads (`W.mt`). No round changes it, so it was made
+once. It was also a third of what the passes had live: 1,395 MB at the most,
+and 937 without it, the passes alone run over the compiler's 478 modules. Now
+`W.reads` makes the table for a walk, which lets go of it. A definition is
+walked again only when facts it reads change, so few tables are made twice.
+
+**Measured** on the 16 GB laptop, each compile alone on an idle machine, from
+nothing cached, with `GC_FREE_SPACE_DIVISOR=3` and a stub for the C compiler.
+Medians, with the least and the most:
+
+| the compiler, compiled | runs | wall | the passes | peak RSS |
+|---|---|---|---|---|
+| before §CR13 | 3 | 274.7 s (274.7-277.2) | 193.0 s | 4,214 MB (4,205-4,243) |
+| §CR13 | 3 | 273.7 s (273.2-277.7) | 188.6 s | 3,193 MB (3,171-3,307) |
+| §CR14 | 4 | 271.8 s (270.2-272.2) | 186.5 s | 2,723 MB (2,608-2,751) |
+| now | 3 | 278.2 s (275.2-283.3) | 196.1 s | 2,036 MB (2,029-2,072) |
+| now, and the rewrite at the end (below) | 3 | 310.8 s (310.3-311.8) | 227.3 s | 1,873 MB (1,855-1,891) |
+
+Puritty for Windows took 539.0 and 532.5 s, and 531.5 in one run of §CR14's
+compiler; two runs of one compiler have been 11 s apart. Its peak, 2.0 to
+2.1 GB, is its front end's still. A program of a few modules (the `types`
+errors of the `reports` gate) peaks where it did, at 1,031 MB at the median of
+six runs each. The C is the same byte for byte for both programs, and so is
+every report and dump §CR14 names.
+
+**Tried and left out: the rewrite at the end.** Each walk also makes the
+definition rewritten, and every one is kept to the end of the rounds. Keeping
+the facts alone, and walking each definition once more when they have settled,
+takes another 163 MB off the peak and costs 33 s, a walk of the whole program
+in each pass. That is too much time for what it gives.
+
+**Two ways it might cost less**, neither tried:
+
+- Walking the functions in a planned order (Gilbert's). `fresh`, `stash` and
+  `freshParts` go from a callee to its callers, and `excl` from a caller to
+  its callees, so one sweep with the callees first and one with the callers
+  first would settle all but the recursive groups, and the second could do the
+  rewriting. Whether `stash` and `freshParts` need `excl` is to be checked
+  first, and how many times a definition is walked today counted.
+- A walk that gives back the expression it was given where it changes nothing,
+  so that what is kept is mostly the program already there.
+
+## CR16 · A constraint's types share what an alias is (2027-01-01)
+
+After §CR12 puritty's peak was still 2.0 GB, in the solver's last steps for
+`Main`. Stopped with gdb as `Main` is about to be solved, its other modules
+cached, and what its constraint reaches counted:
+
+| what the constraint holds | before | now |
+|---|---|---|
+| types written in the source: headers, what is expected, nodes' types | 613 MB | 4 MB |
+| the annotations of what it uses from other modules (`CForeign`) | 115 MB | 115 MB |
+| the rest | 8 MB | 8 MB |
+| in all | 736 MB | 126 MB |
+| the collector's heap then | 858 MB | 250 MB |
+
+It is §CR11 and §CR12 again, a step earlier: `Constrain.Type.fromSrcType`
+wrote out all of `Model` at each mention. It now writes an alias without
+arguments once a module, in `Vars.written`, and every mention has that one. No
+type variable is in such an alias, so it is the same at each. The table that
+writes each variable's type after solving (`Names.toNodeTypes`'s `memo`) was
+suspected first, and is 29 MB.
+
+**The foreign annotations are left as they are.** Some are inferred, and two
+that name one alias can differ inside it (§CR12), so they are not to be shared
+by the alias's name. One for each function or constructor used would be safe;
+it has not been tried.
+
+**Measured**, as §CR15, each compile alone:
+
+| | §CR15 | now |
+|---|---|---|
+| puritty for Windows, peak RSS | 2,069 and 2,138 MB | 1,594 and 1,384 MB |
+| puritty for Windows, wall | 532.5 and 539.0 s | 520.9 and 517.4 s |
+| the compiler, peak RSS | 2,036 MB (three runs) | 2,022 MB (one) |
+| the compiler, wall | 278.2 s (three runs) | 275.3 s (one) |
+
+A third build of puritty, under gdb with its stages marked, peaked at 1,295 MB.
+The same byte for byte: the C of both programs, and the Core and the
+interfaces of puritty's 95 modules. The corpus's reject cases say what is
+recorded.
+
+**What is left** in puritty, from that third build: the front end is at 1.3 GB
+from before `Main` to its end, the refinement checker at 0.75 GB but for a
+stretch at 1.0, and the passes at up to 1.2 GB.
+
+## CR17 · §CR9 to §CR13 come into `main` (2026-12-31, on gmktec7)
 
 **Measured again here**, before the merge and after it, one cold build each.
 
@@ -451,3 +581,15 @@ so are the tests' JavaScript, interfaces and Core.
   was 6.15 and 6.00 in two runs here and 5.94 on beelink1, the second about 9.7,
   so whether it is flagged is chance.
   Fixed the same day (`m4-self-host.md` §SH110).
+
+## CR18 · §CR14 to §CR16 come into `main` (2027-01-01, on gmktec7)
+
+**Measured here**: puritty's `proofs`, 96 modules, a cold native build each. Its
+peak was 1,658 MB in one build before the merge. After it, with nothing but the
+merge, it was 963 and 1,213 MB in two builds, and with `m4-lemmas.md` §LM60 too,
+1,213 and 1,137 MB. So a peak here moves by 250 MB from one build to the next. The
+time is the same, 3 min 40 s. The C (77 MB) is the same byte for byte.
+
+**Checked besides the gates**: 1,216 mistakes of type made one at a time in the
+Story Point Saloon and Oh No! Type! are reported in the same words, which holds
+§CR16's sharing of an alias where a constraint fails.

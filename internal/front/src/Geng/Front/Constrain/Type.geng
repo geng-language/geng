@@ -51,17 +51,19 @@ import Geng.Solve.Type as T
 -- VARIABLES
 
 
-{-| The variables made so far, each with its content. -}
+{-| The variables made so far, each with its content, and each alias without
+arguments that `fromSrcType` has written, by its `aliasKey`. -}
 type alias Vars =
     { next : Int
     , contents : Dict Int T.Content
+    , written : Dict String T.Type
     }
 
 
 {-| -}
 emptyVars : Vars
 emptyVars =
-    { next = 0, contents = Dict.empty }
+    { next = 0, contents = Dict.empty, written = Dict.empty }
 
 
 {-| Something made with new variables. -}
@@ -149,7 +151,7 @@ traverseDict f dict =
 fresh : T.Content -> Gen T.Var
 fresh content =
     \vars ->
-        { vars = { next = vars.next + 1, contents = Dict.set vars.next content vars.contents }
+        { vars = { next = vars.next + 1, contents = Dict.set vars.next content vars.contents, written = vars.written }
         , value = vars.next
         }
 
@@ -257,45 +259,123 @@ string =
 
 {-| `Instantiate.fromSrcType`. A variable the names do not hold, which the
 Haskell's `!` would crash on, is a `PlaceHolder`.
+
+An alias without arguments has no type variable in it, so it is the same at
+every mention: it is written once, and the module's constraint has that one.
+Written at each, puritty's `Main`, most of whose functions name a record of 60
+fields, had 0.6 GB of them (geng-lang `m4-compiler-ram.md` §CR16).
 -}
-fromSrcType : Dict String T.Type -> Can.Type -> T.Type
+fromSrcType : Dict String T.Type -> Can.Type -> Gen T.Type
 fromSrcType freeVars source =
+    \vars ->
+        let
+            done =
+                srcType freeVars source vars.written
+        in
+        { vars = { next = vars.next, contents = vars.contents, written = done.written }, value = done.tipe }
+
+
+type alias Written =
+    { written : Dict String T.Type, tipe : T.Type }
+
+
+srcType : Dict String T.Type -> Can.Type -> Dict String T.Type -> Written
+srcType freeVars source written =
     when source is
         Can.TLambda l ->
-            T.FunN { arg = fromSrcType freeVars l.argument, result = fromSrcType freeVars l.result }
+            let
+                arg =
+                    srcType freeVars l.argument written
+
+                result =
+                    srcType freeVars l.result arg.written
+            in
+            { written = result.written, tipe = T.FunN { arg = arg.tipe, result = result.tipe } }
 
         Can.TVar name ->
-            Dict.get name freeVars |> Maybe.withDefault (T.PlaceHolder name)
+            { written = written, tipe = Dict.get name freeVars |> Maybe.withDefault (T.PlaceHolder name) }
 
         Can.TType t ->
-            T.AppN { home = t.home, name = t.name, args = Array.map (fromSrcType freeVars) t.args }
-
-        Can.TAlias a ->
             let
                 args =
-                    Array.map (\x -> { name = x.name, tipe = fromSrcType freeVars x.type_ }) a.args
-
-                body =
-                    when a.aliasType is
-                        Can.Filled f ->
-                            { nominal = f.nominal, real = fromSrcType freeVars f.type_ }
-
-                        Can.Holey h ->
-                            { nominal = h.nominal, real = fromSrcType (Array.foldl (\x acc -> Dict.set x.name x.tipe acc) Dict.empty args) h.type_ }
+                    srcTypes freeVars t.args written
             in
-            T.AliasN { home = a.home, name = a.name, args = args, real = nominalBody a.home a.name body.nominal body.real }
+            { written = args.written, tipe = T.AppN { home = t.home, name = t.name, args = args.types } }
+
+        Can.TAlias a ->
+            if Array.isEmpty a.args then
+                let
+                    key =
+                        aliasKey a.home a.name
+                in
+                when Dict.get key written is
+                    Just tipe ->
+                        { written = written, tipe = tipe }
+
+                    Nothing ->
+                        let
+                            made =
+                                srcAlias freeVars a written
+                        in
+                        { written = Dict.set key made.tipe made.written, tipe = made.tipe }
+
+            else
+                srcAlias freeVars a written
 
         Can.TRecord r ->
-            T.RecordN
-                { fields = Array.foldl (\f acc -> Dict.set f.key (fromSrcType freeVars f.value.type_) acc) Dict.empty r.fields
-                , ext =
-                    when r.extension is
-                        Nothing ->
-                            T.EmptyRecordN T.Written
+            let
+                types =
+                    srcTypes freeVars (Array.map (\f -> f.value.type_) r.fields) written
+            in
+            { written = types.written
+            , tipe =
+                T.RecordN
+                    { fields = Array.foldl (\f acc -> Dict.set f.key f.tipe acc) Dict.empty (Array.map2 (\f tipe -> { key = f.key, tipe = tipe }) r.fields types.types)
+                    , ext =
+                        when r.extension is
+                            Nothing ->
+                                T.EmptyRecordN T.Written
 
-                        Just ext ->
-                            Dict.get ext freeVars |> Maybe.withDefault (T.PlaceHolder ext)
-                }
+                            Just ext ->
+                                Dict.get ext freeVars |> Maybe.withDefault (T.PlaceHolder ext)
+                    }
+            }
+
+
+srcTypes : Dict String T.Type -> Array Can.Type -> Dict String T.Type -> { written : Dict String T.Type, types : Array T.Type }
+srcTypes freeVars sources written =
+    Array.foldl
+        (\source acc ->
+            let
+                one =
+                    srcType freeVars source acc.written
+            in
+            { written = one.written, types = Array.pushLast one.tipe acc.types }
+        )
+        { written = written, types = [] }
+        sources
+
+
+srcAlias : Dict String T.Type -> { home : Can.ModuleName, name : String, args : Array { name : String, type_ : Can.Type }, aliasType : Can.AliasType } -> Dict String T.Type -> Written
+srcAlias freeVars a written =
+    let
+        types =
+            srcTypes freeVars (Array.map .type_ a.args) written
+
+        args =
+            Array.map2 (\x tipe -> { name = x.name, tipe = tipe }) a.args types.types
+
+        body =
+            when a.aliasType is
+                Can.Filled f ->
+                    { nominal = f.nominal, real = srcType freeVars f.type_ types.written }
+
+                Can.Holey h ->
+                    { nominal = h.nominal, real = srcType (Array.foldl (\x acc -> Dict.set x.name x.tipe acc) Dict.empty args) h.type_ types.written }
+    in
+    { written = body.real.written
+    , tipe = T.AliasN { home = a.home, name = a.name, args = args, real = nominalBody a.home a.name body.nominal body.real.tipe }
+    }
 
 
 nominalBody : Can.ModuleName -> String -> Bool -> T.Type -> T.Type
