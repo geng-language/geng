@@ -90,6 +90,12 @@ What you need beside the compiler depends on what you build:
 
 The top-level `devbox.json` has all of these except the Windows cross compiler.
 
+To get the same `.beam` files each time you build the same source, use
+Erlang/OTP 27.3.4.19 or a later 27, 28.5.0.8 or later, or 29.1.2 or later.
+Older versions of `erlc` can compile one source in two ways. Both behave the
+same, but the files differ, and two nodes built separately can then log that
+they run different builds of the program.
+
 ## Checking a change
 
 `./harness/run.py` runs every corpus program on every target and compares

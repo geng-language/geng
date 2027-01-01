@@ -45,6 +45,10 @@ Each release's notes, with what it adds and what it breaks, are in
   and not as a refused program.
 - Fixed: BEAM: a field read passed to a function that ignores it no longer
   makes `erlc` warn.
+- Fixed: BEAM: a program built twice from one source has the same `.beam`
+  files, with Erlang/OTP 27.3.4.19 or a later 27, 28.5.0.8 or later, or 29.1.2
+  or later. Older versions of `erlc` can compile one source in two ways, which
+  behave the same. 27.3.4.3 is still the oldest Geng needs.
 - Fixed: two `geng cache clean`s at once both finish.
 - Fixed: two packages documented into one directory at once by `geng
   generate docs --html` are both kept and listed.

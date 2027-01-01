@@ -12,7 +12,10 @@ core library, and the standard library packages.
 - a C compiler, for native programs: the first of clang, gcc and cc on
   `PATH`, or the one `GENG_CC` names
 - Erlang/OTP 27.3.4.3 or later, for BEAM programs only: few distributions
-  package one, and kerl, asdf or Erlang Solutions' packages give it
+  package one, and kerl, asdf or Erlang Solutions' packages give it. With
+  27.3.4.19 or a later 27, or 28.5.0.8 or later, a program built twice from
+  one source has the same `.beam` files; an older `erlc` can compile it in two
+  ways.
 - GMP, libffi and ncurses development files, which GHC links against
 
 Nothing is downloaded while building: the Haskell packages the compiler

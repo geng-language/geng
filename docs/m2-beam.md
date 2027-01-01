@@ -3475,6 +3475,16 @@ the version form cannot name anything later. `devbox.json` names the
 commit, so the pin is exact. The toolchain came out of `cache.nixos.org`;
 nothing was built.
 
+*Since 2026-12-31 the pin is **27.3.4.21**, `beam27Packages.erlang` of the
+nixpkgs revision `main` pins its OTP 28 from, and `geng make` gives `erlc`
+`+deterministic`. Without that option, and with it before 27.3.4.19, `erlc` can
+write one of two codes for the same `geng_rt.erl` (erlang/otp#11748), which
+moves `geng_build`: two nodes built apart from one source could log that they
+run different builds (D440). Forty compiles of `geng_rt.erl` each way, on
+gmktec7: 27.3.4.17 wrote two codes without the option, 8 and 32 times, and one
+with it; 27.3.4.21 two without, 6 and 34 times, and one with it. The oldest OTP
+a program needs stays 27.3.4.3.*
+
 **Where the fix is, read and not assumed.** §BM19.7 and `open-items.md` said
 the fix shipped from 27.3.4.17. It shipped from **27.3.4.3**: the clause
 `patch_literal_term(<<Bits/bits>>, …)` is absent from
