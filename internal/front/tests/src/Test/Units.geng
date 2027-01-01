@@ -50,6 +50,16 @@ suites =
                 , number "12abc" "error at 3"
                 , number "x" "no number"
                 ]
+            , group "Parser.loop"
+                [ looped "]" "consumed 0"
+                , looped ",,]" "consumed 2"
+                , looped "." "empty 0"
+                , looped ",." "consumed 1"
+                , looped "x" "empty error at 1"
+                , looped ",,x" "consumed error at 3"
+                , pure "as deep for 100,000 turns as for one" <| \_ ->
+                    loopOutcome (String.repeat 100000 "," ++ "]") |> Expect.equal "consumed 100000"
+                ]
             , group "Literal"
                 [ literal "" []
                 , literal "ab" [ 97, 98 ]
@@ -119,6 +129,48 @@ number text expected =
                 problem
         )
             |> Expect.equal expected
+
+
+looped : String -> String -> Test {}
+looped text expected =
+    pure (text ++ ": " ++ expected) <| \_ ->
+        loopOutcome text |> Expect.equal expected
+
+
+{-| The commas counted, to a bracket, which is consumed, or a stop, which is
+not; and which of a parser's four answers that came to. -}
+loopOutcome : String -> String
+loopOutcome text =
+    let
+        src =
+            Bytes.fromString text
+
+        problem _ col =
+            "error at " ++ String.fromInt col
+
+        commas =
+            P.loop
+                (\count ->
+                    P.oneOf problem
+                        [ P.word1 0x2C problem |> P.map (\_ -> P.More (count + 1))
+                        , P.word1 0x5D problem |> P.map (\_ -> P.Done count)
+                        , P.lookAhead (P.word1 0x2E problem) |> P.map (\_ -> P.Done count)
+                        ]
+                )
+                0
+    in
+    when P.run commas { src = src, pos = 0, end = Bytes.length src, indent = 0, row = 1, col = 1 } is
+        P.Cok { value } ->
+            "consumed " ++ String.fromInt value
+
+        P.Eok { value } ->
+            "empty " ++ String.fromInt value
+
+        P.Cerr { row, col, toError } ->
+            "consumed " ++ toError row col
+
+        P.Eerr { row, col, toError } ->
+            "empty " ++ toError row col
 
 
 hashed : { length : Int, hash : String } -> Test {}

@@ -1,5 +1,6 @@
 module Geng.Front.Parser.Primitives exposing
-    ( Parser(..)
+    ( Loop(..)
+    , Parser(..)
     , Snippet
     , State
     , Step(..)
@@ -19,6 +20,7 @@ module Geng.Front.Parser.Primitives exposing
     , inContext
     , isWord
     , lookAhead
+    , loop
     , map
     , oneOf
     , oneOfWithFallback
@@ -51,7 +53,7 @@ it in the context it was in.
 The Haskell's row and column are 16 bits and wrap past 65,535; these do
 not.
 
-@docs Parser, State, Step, Snippet, run, succeed, map, await, andThen, skip, at, oneOf, oneOfWithFallback, lookAhead, inContext, specialize
+@docs Parser, State, Step, Snippet, Loop, loop, run, succeed, map, await, andThen, skip, at, oneOf, oneOfWithFallback, lookAhead, inContext, specialize
 @docs getPosition, getCol, addLocation, addEnd, getIndent, setIndent, withIndent, withBacksetIndent
 @docs word1, word2, byteAt, isWord, slice, getCharWidth, bidiControl, fromBytes, fromSnippet
 
@@ -174,6 +176,55 @@ answers. -}
 skip : Parser x b -> Parser x a -> Parser x b
 skip next first =
     await first (\_ -> next)
+
+
+{-| What a turn of `loop` came to. -}
+type Loop a b
+    = More a
+    | Done b
+
+
+{-| `step` from `start`, and from what each turn answers until one is done.
+It commits as the turns chained with `await` would, without a stack frame for
+each: an array of thousands is read at the depth of its first item (geng-lang
+`m4-compiler-ram.md` §CR19). -}
+loop : (a -> Parser x (Loop a b)) -> a -> Parser x b
+loop step start =
+    Parser (\state -> loopHelp step start state False)
+
+
+loopHelp : (a -> Parser x (Loop a b)) -> a -> State -> Bool -> Step x b
+loopHelp step value state consumed =
+    when run (step value) state is
+        Cok ok ->
+            when ok.value is
+                More next ->
+                    loopHelp step next ok.state True
+
+                Done answer ->
+                    Cok { value = answer, state = ok.state }
+
+        Eok ok ->
+            when ok.value is
+                More next ->
+                    loopHelp step next ok.state consumed
+
+                Done answer ->
+                    if consumed then
+                        Cok { value = answer, state = ok.state }
+
+                    else
+                        Eok { value = answer, state = ok.state }
+
+        Cerr e ->
+            Cerr e
+
+        Eerr e ->
+            if consumed then
+                Cerr e
+
+            else
+                Eerr e
 
 
 {-| `value` with the region from `start` to `end`. -}

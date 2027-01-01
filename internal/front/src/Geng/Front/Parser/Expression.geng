@@ -209,18 +209,22 @@ array start =
 
 
 chompArrayEnd : Can.Position -> Array Src.Expr -> P.Parser E.EArray Src.Expr
-chompArrayEnd start entries =
-    P.oneOf E.arrayEnd
-        [ P.word1 0x2C E.arrayEnd
-            |> P.skip (Space.chompAndCheckIndent E.arraySpace E.arrayIndentExpr)
-            |> P.skip (P.specialize E.arrayExpr (expression {}))
-            |> P.andThen
-                (\entry ->
-                    Space.checkIndent entry.end E.arrayIndentEnd
-                        |> P.skip (chompArrayEnd start (Array.pushLast entry.value entries))
-                )
-        , P.word1 0x5D E.arrayEnd |> P.skip (P.addEnd start (Src.Array entries))
-        ]
+chompArrayEnd start first =
+    P.loop
+        (\entries ->
+            P.oneOf E.arrayEnd
+                [ P.word1 0x2C E.arrayEnd
+                    |> P.skip (Space.chompAndCheckIndent E.arraySpace E.arrayIndentExpr)
+                    |> P.skip (P.specialize E.arrayExpr (expression {}))
+                    |> P.andThen
+                        (\entry ->
+                            Space.checkIndent entry.end E.arrayIndentEnd
+                                |> P.map (\_ -> P.More (Array.pushLast entry.value entries))
+                        )
+                , P.word1 0x5D E.arrayEnd |> P.skip (P.addEnd start (Src.Array entries)) |> P.map P.Done
+                ]
+        )
+        first
 
 
 -- RECORDS

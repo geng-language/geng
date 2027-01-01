@@ -667,3 +667,59 @@ The C of both is the same byte for byte, and so is every debug report. The
 passes are not where puritty peaks, so it gains nothing there. That its two
 runs are above the one before is taken for the spread between runs, 1,384 to
 1,594 MB for the two versions before this one, and was not looked into.
+
+## CR19 · An array literal is read by a loop (2027-01-01)
+
+Of puritty's 1.2 GB in the front end, a third was never in the collector's
+heap, which is where every section above looked. By `/proc/<pid>/smaps`, in
+the first 95 seconds of a cold build:
+
+| resident at the peak | puritty | the compiler |
+|---|---|---|
+| Boehm's largest mapping | 645 MB | 249 MB |
+| the nursery's reservation | 439 MB | 186 MB |
+| in all | 1,230 MB | 618 MB |
+
+**The nursery is to work in 4 MB.** It is cut into chunks of 32 KB, and an
+object the stack points at is pinned, and its chunk with it. Logged at each
+minor collection, 13,107 chunks were pinned at once by about 4 MB of objects.
+That was over in seconds, and some 20 were pinned for most of the rest; but
+nothing gives a free chunk's pages back to the system, so they stayed resident
+to the end.
+
+**What was so deep** was the parser. `chompArrayEnd` read an item and then
+called itself under `await`, which has the rest's answer to look at, so each
+item of an array literal had its frames until the last was read. The stacks
+caught as the nursery grew were 23,570 turns deep in puritty and 10,004 in the
+compiler. The longest array literals they read are `Vt.EucKrIndex`'s, of
+23,940 items, and `Unicode.Category.Table`'s, of 10,317.
+
+**What is built.** `Parser.Primitives.loop` runs a step until it is done, and
+keeps whether any turn consumed, which is all `await` had been waiting to say.
+`chompArrayEnd` is a step of it. Record fields, branches and declarations are
+still read the old way; none is long enough to show. The front's tests hold
+`loop` to the four answers a parser has, and to 100,000 turns, which overflow
+node's stack when it is made of `await` again.
+
+**Measured**, as §CR15, each compile alone, the two compilers by turns:
+
+| | §CR18 | now |
+|---|---|---|
+| puritty for Windows, peak RSS | 1,505, 1,499 and 1,549 MB | 1,028, 1,131 and 924 MB |
+| puritty, wall | 504.5, 517.5 and 501.9 s | 496.4, 499.0 and 496.4 s |
+| the compiler, peak RSS | 1,701, 1,733, 1,784 and 1,794 MB | 1,610, 1,558, 1,530 and 1,497 MB |
+| the compiler, wall | 221.2, 224.7, 219.2 and 217.2 s | 217.7, 295.8, 215.7 and 217.2 s |
+
+The 295.8 s is taken for something else on the machine: the build before it,
+by the other compiler, had begun to slow in its passes too, and no other run
+did. The C of both programs is the same byte for byte, and so are the debug
+reports, and what 23 arrays, most of them broken, are answered.
+
+**Tried and left out: giving the chunks back.** With a free chunk's pages
+given back once eight minor collections had not used it, and the parser as it
+was, puritty peaked at 1,139 and 971 MB and the compiler at 1,622 and 1,654.
+With the loop as well it gave these two programs nothing more. Another native
+program that recurses deeply and allocates as it goes still keeps what its
+nursery came to, up to the whole 512 MB. A fix is the runtime's, for Windows
+too, where a chunk once committed is never given back, and is to be held to
+the collector's stress tests.
