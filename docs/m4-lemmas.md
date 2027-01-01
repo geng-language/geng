@@ -4341,6 +4341,41 @@ The cases are `corpus/refine/semver/arithmetic-holds`, a PATCH that was MAJOR, a
 `arithmetic-broken`. A `Bitwise` call with a constant is still shown as the remainders
 it is read as. `0.1.0` and `0.1.1` have this.
 
+## LM64 · A recursion may not end by its own promise (2027-01-01, on gmktec7)
+
+**Any lemma could be proved.** The bug hunt wrote some fifty false claims about
+recursion and callbacks, and this one built, with what relies on it:
+
+```geng
+@lemma
+floor : (n : Int) -> ({} where 0 <= n)
+floor n =
+    let
+        _ =
+            floor (if n > -2147483648 then n - 1 else n)
+    in
+    {}
+```
+
+A function that needs `0 <= i` was then run with -7. §LM12's check should refuse it,
+and its line said `never reached, as what is known on the way here cannot all hold`
+of some such claims, and `n goes down` of others. `Walk.Call` recorded the recursive
+call after the facts its promise gives were known:
+
+- **A promise that is false rules the call out**, and a call nothing reaches is left
+  out of the graphs (§LM14): `n < n`, or `0 == 1`.
+- **One about the argument holds it at least 0**, which is half of what shows that it
+  goes down.
+
+So the promise was shown by the recursion ending, and the recursion ended by the
+promise. **The call is recorded before its own promise is known now**
+(`noteRecursion`, in `callRefined` and `callUnknown`). What an earlier call in
+the same body promised is known still, since that call has its own line to meet.
+
+`corpus/refine/termination-promise` has five that are refused, a function that is no
+lemma among them (the backend drops its call, §LM4), and two that end. `0.1.0` and
+`0.1.1` have no termination check and no `@lemma`: §LM4's hole is open there.
+
 ## Dbee1 · Beelink1's work is on `proofs`, its decisions `Dbee<N>`
 
 **Dbee1** — 2026-12-23, Gilbert. Beelink1, the Windows machine, is a third

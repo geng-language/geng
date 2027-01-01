@@ -1,0 +1,99 @@
+module Main exposing (below, down, endless, floor, main, other, twoCalls, upTo)
+
+{-| A recursion may not be shown to end by what its own call promises
+(`m4-lemmas.md` §LM64). Each of these but `down` and `upTo` is false,
+and relied on itself: the promise was known before its call was asked what goes
+down there. A false one ruled the call out, and one about the argument held it
+at least 0.
+-}
+
+import Task exposing (Task)
+
+
+{-| Refused: that the argument is at least 0 is what is to be shown. -}
+@lemma
+floor : (n : Int) -> ({} where 0 <= n)
+floor n =
+    let
+        _ =
+            floor
+                (if n > -2147483648 then
+                    n - 1
+
+                 else
+                    n
+                )
+    in
+    {}
+
+
+{-| Refused: no value is below itself, and so none reached the call. -}
+@lemma
+endless : (n : Int) -> ({} where n < n)
+endless n =
+    let
+        _ =
+            other n
+    in
+    {}
+
+
+{-| Refused, as `endless` is. -}
+@lemma
+other : (n : Int) -> ({} where n < n)
+other n =
+    let
+        _ =
+            endless n
+    in
+    {}
+
+
+{-| Refused at both calls: nothing goes down at either. -}
+@lemma
+twoCalls : (n : Int) -> ({} where 0 <= n)
+twoCalls n =
+    let
+        _ =
+            twoCalls n
+
+        _ =
+            twoCalls n
+    in
+    {}
+
+
+{-| Refused, with no lemma: a program that reads nothing of it drops the call. -}
+below : Int -> (r : Int where 0 == 1)
+below n =
+    below (n // 2)
+
+
+{-| Proved: the test holds the argument at least 0. -}
+@lemma
+down : (n : Int where 0 <= n && n <= 1000) -> ({} where n * n >= 0)
+down n =
+    if n == 0 then
+        {}
+
+    else
+        let
+            _ =
+                down (n - 1)
+        in
+        {}
+
+
+{-| Proved: `n - i` goes down. -}
+upTo : Int -> Int -> (r : Int where r >= 0)
+upTo i n =
+    if i < n then
+        upTo (i + 1) n
+
+    else
+        0
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

@@ -1036,21 +1036,22 @@ callUnknown ctx env e head args state =
         walked =
             evalHanded ctx env e args walkedFn
 
+        -- a call of a function of its own recursive group with no
+        -- signature, which assumes nothing of its result but is a call the
+        -- termination report follows (`m4-lemmas.md` §LM8), before anything
+        -- is known of what it answers (§LM64)
+        noted =
+            noteRecursion ctx env e False walked.values walked.state
+
         made =
-            when pureCall head walked.values e.type_ walked.state is
+            when pureCall head walked.values e.type_ noted is
                 Just same ->
                     { same | state = owePower env e head walked.values same.state }
 
                 Nothing ->
-                    freshFor ("the call at " ++ spanText e.span) e.type_ walked.state
-
-        -- a call of a function of its own recursive group with no
-        -- signature, which assumes nothing of its result but is a call the
-        -- termination report follows (`m4-lemmas.md` §LM8)
-        noted =
-            noteRecursion ctx env e False walked.values made.state
+                    freshFor ("the call at " ++ spanText e.span) e.type_ noted
     in
-    { made | state = elementTable ctx env e args walked.values made.value noted |> sequenceMade e walked.values made.value }
+    { made | state = elementTable ctx env e args walked.values made.value made.state |> sequenceMade e walked.values made.value }
 
 
 {-| A call of a function with names: its plain arguments walked first, then
@@ -1242,20 +1243,29 @@ callRefined ctx env e callable args state =
                     Nothing ->
                         goals
 
+        -- a call inside its own recursive group, which the termination
+        -- report follows; it assumes the callee's result refinement when the
+        -- callee has one (`m4-lemmas.md` §LM8, Dbee5). It is asked before
+        -- that refinement is known: with it, a call was never reached for
+        -- the very promise it was to show, or its argument at least 0
+        -- (§LM64)
+        noted =
+            noteRecursion ctx env e (Array.any promisesResult callable.named) plain.values recordedOrOwed
+
         -- a global's call with no inferred loop is one value for its
         -- arguments (§WR7), its result refinement known of that value
         made =
             when { node = e.node, loop = callable.loop } is
                 { node = EApp app, loop = Nothing } ->
-                    when pureCall (headOf app.fn) plain.values e.type_ recordedOrOwed is
+                    when pureCall (headOf app.fn) plain.values e.type_ noted is
                         Just same ->
                             same
 
                         Nothing ->
-                            freshFor (callable.name ++ "'s result at " ++ spanText e.span) e.type_ recordedOrOwed
+                            freshFor (callable.name ++ "'s result at " ++ spanText e.span) e.type_ noted
 
                 _ ->
-                    freshFor (callable.name ++ "'s result at " ++ spanText e.span) e.type_ recordedOrOwed
+                    freshFor (callable.name ++ "'s result at " ++ spanText e.span) e.type_ noted
 
         answered =
             when { loop = callable.loop, probing = made.state.probing } is
@@ -1292,14 +1302,8 @@ callRefined ctx env e callable args state =
                 )
                 known
                 callable.named
-
-        -- a call inside its own recursive group, which the termination
-        -- report follows; it assumes the callee's result refinement when the
-        -- callee has one (`m4-lemmas.md` §LM8, Dbee5)
-        noted =
-            noteRecursion ctx env e (Array.any promisesResult callable.named) plain.values withElements
     in
-    { made | state = elementTable ctx env e args plain.values made.value noted |> sequenceMade e plain.values made.value }
+    { made | state = elementTable ctx env e args plain.values made.value withElements |> sequenceMade e plain.values made.value }
 
 
 {-| A call of a function of a recursive group the termination report follows,
