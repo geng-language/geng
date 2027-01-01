@@ -556,7 +556,18 @@ def check_lines() -> str | None:
     absent = sorted(LINE_ROWS - set().union(*main))
     if absent:
         return f"Main.geng rows with no code: {absent}"
-    return None
+    return writable_literals(project / "app")
+
+
+def writable_literals(exe: Path) -> str | None:
+    """A string literal's bytes are in read-only memory (Dgmk163, m4-self-host.md
+    §SH111): each small collection reads all of the program's writable statics."""
+    nm = subprocess.run([str(run.devbox_bin() / "nm"), str(exe)], capture_output=True, text=True, check=True).stdout
+    kinds = [line.split()[-2] for line in nm.splitlines() if " geng_sd_" in line]
+    if not kinds:
+        return "the program has no string literal's bytes (geng_sd_) among its symbols"
+    wrong = [k for k in kinds if k != "r"]
+    return f"{len(wrong)} of {len(kinds)} string literals' bytes are in writable memory" if wrong else None
 
 
 # An application's `nursery-mib` and what each build starts with (Dnene198,
@@ -941,7 +952,7 @@ def main() -> int:
             print("[ FAIL ] --debug-info's line table")
             print(indent(failure))
         else:
-            print(f"[  ok  ] --debug-info: every file the line table names is there, and Main.geng rows {sorted(LINE_ROWS)} have code")
+            print(f"[  ok  ] --debug-info: every file the line table names is there, and Main.geng rows {sorted(LINE_ROWS)} have code; string literals are read-only")
     print()
     print(f"{len(programs)} programs, {len(CONFIGS)} compiles each: {len(programs) - program_failures} pass, {program_failures} fail"
           + ("" if failures == program_failures else "; the primitives, the loop or geng run FAIL"))

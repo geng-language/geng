@@ -635,7 +635,7 @@ program options low =
                             found.externs
                             |> Builder.toArray
                         )
-              , \_ -> "\n/* string literals: static, since a String's bytes are never written (§NA22) */\n"
+              , \_ -> "\n/* string literals: static, since a String's bytes are never written (§NA22), and const, so that no collection reads them (Dgmk163) */\n"
               , \_ ->
                     String.join ""
                         (Dict.foldl
@@ -645,7 +645,7 @@ program options low =
                                         utf8 text
                                 in
                                 Builder.pushLast
-                                    ("static uint8_t geng_sd_"
+                                    ("static const uint8_t geng_sd_"
                                         ++ String.fromInt i
                                         ++ "[] = "
                                         ++ bytes.text
@@ -653,7 +653,7 @@ program options low =
                                         ++ String.fromInt i
                                         ++ " = { "
                                         ++ String.fromInt bytes.length
-                                        ++ ", 0, geng_sd_"
+                                        ++ ", 0, (uint8_t *) geng_sd_"
                                         ++ String.fromInt i
                                         ++ ", NULL, NULL };\n"
                                     )

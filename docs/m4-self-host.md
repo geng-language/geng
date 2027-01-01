@@ -8115,4 +8115,33 @@ by the name of a temporary file in the linker's message.
 **Seen and left.** Each small collection reads all of the program's static data,
 2.3 MB in the compiler, whatever it has to collect: about a tenth of this
 build's samples were there. It is the same for each collection, so it is not
-growth.
+growth. §SH111 takes most of it away.
+
+## SH111 · A string literal's bytes are read-only, and no collection reads them (2027-01-01, on gmktec7)
+
+A small collection looks for pointers into the nursery in all of the program's
+writable statics, since a word there pins what it points at (D767). In the
+compiler that was 2.4 MB, 4,500 times over in a build of a large program. 1.6 MB
+of it was the text of 14,669 string literals, emitted as `static uint8_t`.
+
+**Dgmk163: the bytes of a string literal are `static const`.** They were never
+written (`Print.geng` has said so since they were static), and hold no pointer.
+The linker puts them in `.rodata`, which is not a writable segment, so neither
+kind of collection reads them. Code that did write to one would now crash where
+before it changed the literal for the whole program.
+
+**Measured**, the 16,000 names of §SH110, a C compiler that compiles nothing, no
+cache, three runs each in turn:
+
+| | instructions | time |
+|---|---|---|
+| before | 80.4 to 80.9 G | 6.05 to 6.08 s |
+| now | 68.1 G | 5.44 to 5.51 s |
+
+Any native program gains by the size of its literals. `native` holds it: every
+literal's bytes in `--debug-info`'s program have to be read-only.
+
+**Left.** The `geng_bytes` in front of each literal (14,228, 455 KB) and the other
+statics (about 300 KB) are still read. Those hold pointers that the loader
+fills in, so `const` would only move them to `.data.rel.ro`, which is in the
+writable segment: the runtime would have to leave that part out as well.
