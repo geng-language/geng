@@ -94,6 +94,8 @@ def type_of(symbol: str) -> tuple[int, bool]:
     return TYPES[m.group(1)]
 
 
+MEASURE_BITS = 8
+
 REMAINDER = re.compile(r"^r\[([a-z])/([^/]*)/([^/]*)\]$")
 
 
@@ -119,24 +121,40 @@ def remainder_parts(name: str):
 
 def held_to_type(name: str) -> bool:
     """Whether an atom is within its type's range (`Atom.heldToType`): not a
-    product, nor a remainder or quotient of what is not one value of the
-    program. In a predicate arithmetic is exact, so `(x * y) // 1` may be past
-    `Int`, and holding it there bounded its dividend (review-2026-11-21 R7,
-    `m4-refine-wrap.md` §WR92). A quotient is within its type only where that
-    holds its dividend's: the one beside a `UInt64`'s remainder by 2 is named as
-    an `Int`, and is not one (`m4-refine-wrap.md` §WR111)."""
-    if name.startswith("p["):
+    product, a measure's own atom, nor a remainder or quotient that can take a
+    value its type does not hold. In a predicate arithmetic is exact, so
+    `(x * y) // 1` may be past `Int`, and holding it there bounded its dividend
+    (review-2026-11-21 R7, `m4-refine-wrap.md` §WR92); the quotient beside a
+    `UInt64`'s remainder by 2 is named as an `Int`, and is not one
+    (`m4-refine-wrap.md` §WR111); and `modBy (x + y) a` may be as much as `x + y`
+    (§WR112)."""
+    if name.startswith(("p[", "u:")):
         return False
     parts = remainder_parts(name)
     if parts is None:
         return True
-    kind, _, (const, terms) = parts
+    kind, divisor, dividend = parts
+    low, high = type_range(name)
+    k = divisor[0] if not divisor[1] else None
+    if k and kind in ("m", "t"):
+        last = k + 1 if k < 0 else k - 1
+        if low <= last <= high and (kind == "m" or low <= -last <= high):
+            return True
+        return kind == "t" and form_held(name, dividend)
+    if kind == "m":
+        return form_held(name, divisor) and form_held(name, dividend)
+    if kind == "f" and low == 0 and (k < 0 if k is not None else not form_held(name, divisor)):
+        return False
+    return form_held(name, dividend)
+
+
+def form_held(outer: str, form: tuple[int, list[tuple[int, str]]]) -> bool:
+    """Whether a form is a constant or one value, and of OUTER's type."""
+    const, terms = form
     if not terms:
-        return True
-    if len(terms) == 1 and const == 0 and terms[0][0] == 1:
-        only = terms[0][1]
-        return held_to_type(only) and (kind in ("m", "t") or holds_type(name, only))
-    return False
+        low, high = type_range(outer)
+        return low <= const <= high
+    return len(terms) == 1 and const == 0 and terms[0][0] == 1 and held_to_type(terms[0][1]) and holds_type(outer, terms[0][1])
 
 
 def type_range(name: str) -> tuple[int, int]:
@@ -219,6 +237,9 @@ class Question:
         if not held_to_type(name) and remainder_parts(name) is not None:
             return self.remainder_bound(name)
         bits, _ = type_of(symbol)
+        if name.startswith("u:"):
+            # a fold measure's, an integer of any size: room past its type
+            bits += MEASURE_BITS
         if symbol in self.calls and self.calls[symbol][1] in TYPES:
             bits = max(bits, TYPES[self.calls[symbol][1]][0])
         return 2**bits
@@ -230,9 +251,11 @@ class Question:
     def remainder_bound(self, name: str) -> int:
         """A remainder or quotient of exact arithmetic: a remainder is nearer 0
         than its divisor, a quotient by a whole number no further from 0 than
-        its dividend (by 0, 0)."""
+        its dividend (by 0, 0). By 0 a remainder is its dividend."""
         kind, divisor, dividend = remainder_parts(name)
-        return self.lin_bound(divisor if kind in ("m", "t") else dividend)
+        if kind not in ("m", "t"):
+            return self.lin_bound(dividend)
+        return self.lin_bound(divisor) + (0 if divisor[0] and not divisor[1] else self.lin_bound(dividend))
 
     def _term_bound(self, e) -> int:
         n = number(e)
@@ -334,6 +357,9 @@ class Question:
                 out.append(f"(assert (= {s} {self.call(self.calls[s])}))")
             elif not held_to_type(s.strip("|")) and remainder_parts(s.strip("|")) is not None:
                 b = self.remainder_bound(s.strip("|"))
+                out.append(f"(assert (and (bvsge {s} {self.const(-b)}) (bvsle {s} {self.const(b)})))")
+            elif s.startswith("|u:"):
+                b = self.bound(s)
                 out.append(f"(assert (and (bvsge {s} {self.const(-b)}) (bvsle {s} {self.const(b)})))")
             else:
                 bits, signed = type_of(s)

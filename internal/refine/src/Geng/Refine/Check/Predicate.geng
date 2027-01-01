@@ -1,5 +1,6 @@
 module Geng.Refine.Check.Predicate exposing
     ( atomBounds
+    , isExact
     , isPlainCtor
     , memberCall
     , nameBitCalls
@@ -23,9 +24,9 @@ whose modules are layered in this order, each importing only those before it:
 import BigInt
 import Dict exposing (Dict)
 import Geng.Core as Core exposing (Expr, Node(..), Pattern(..), Step(..))
-import Geng.Refine.Atom as Atom exposing (heldToType, isMeasure, isProduct, measureKey)
+import Geng.Refine.Atom as Atom exposing (isMeasure, isProduct, measureKey)
 import Geng.Refine.Bits as Bits
-import Geng.Refine.Check.Arith exposing (multiply, remainder, retypeLin, truncatedQuotient, wideLiteral)
+import Geng.Refine.Check.Arith exposing (multiply, remainder, truncatedQuotient, wideLiteral)
 import Geng.Refine.Check.Facts exposing (headOf, isCore, isJust, isTruth)
 import Geng.Refine.Check.Ops exposing (bigTest, equivalent, nameCall, numMethod, operation, pureCallAtom)
 import Geng.Refine.Check.Types exposing (Identity(..), Integral(..), Kind(..), Operation(..), State, SumUse(..), TagName, Value(..))
@@ -547,7 +548,7 @@ term names e =
                     bitsTerm fn e width name terms
 
                 { op = Just ODivide, terms = [ Just n, Just d ] } ->
-                    truncatedQuotient n d |> Maybe.map (retypeLin (widthOf e.type_ |> Maybe.withDefault Width.int))
+                    truncatedQuotient (widthOf e.type_ |> Maybe.withDefault Width.int) n d
 
                 { op = Just (OMeasure m) } ->
                     when Array.map (pathValue names) args is
@@ -604,7 +605,7 @@ bitsTerm fn e width name terms =
             Array.mapAndKeepJust (\t -> t) terms
     in
     if Array.length known == Array.length terms then
-        when Bits.read width name known is
+        when Bits.read isExact width name known is
             Just l ->
                 Just l
 
@@ -642,7 +643,7 @@ nameBitCalls names e state =
                         known =
                             Array.mapAndKeepJust (\t -> t) terms
                     in
-                    if Array.length known == Array.length terms && not (isJust (Bits.read width name known)) then
+                    if Array.length known == Array.length terms && not (isJust (Bits.read isExact width name known)) then
                         when pureCallAtom head (Array.map VInt known) e.type_ is
                             Just made ->
                                 nameCall made inner
@@ -738,9 +739,18 @@ predicateOver keys e =
     predicate (Dict.map (\_ entry -> valueOf entry) keys) e
 
 
+{-| Whether an atom is a user `@measure`'s: what its body computes, exactly, as a
+refinement's arithmetic is (D809), and so of any size. Held to `Int`, a measure
+that adds two fields past it contradicted its own definition, and then anything
+was proved (`m4-refine-wrap.md` §WR112). -}
+isExact : String -> Bool
+isExact a =
+    Atom.classify a == Atom.UserMeasure
+
+
 {-| What every problem knows of its atoms: each within its type's range,
 which its name says (`Width.ofAtom`, §WR15), `Int`'s 32 bits when it says
-none, and a measure at least 0.
+none, and a `core` measure at least 0. A user's measure is exact (`isExact`).
 -}
 atomBounds : Array String -> Array Formula
 atomBounds atoms =
@@ -755,10 +765,13 @@ atomBounds atoms =
                 -- code owes its range as the sum that holds it
                 []
 
+            else if isExact a then
+                []
+
             else if isMeasure a then
                 [ F.ge atom (Lin.fromInt 0), F.le atom (Lin.fromInt Width.intHi) ]
 
-            else if Basics.not (heldToType a) then
+            else if Basics.not (Atom.heldWith isExact a) then
                 -- a remainder of exact arithmetic: its lemmas bound it
                 []
 

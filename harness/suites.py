@@ -334,7 +334,8 @@ SUITES = [
     # 317 since §WR92: an atom with no word, `substitute` at a compound atom,
     # and `productsHold`, eight (R19b-d). 318 since 2026-12-03: `str_length`
     # is read as `String.count` (stdlib-refinements.md §SR12). 319 since §WR111.
-    Suite("refine", "internal/refine/tests", [Run("Main", {"passed": 319, "failed": 0})], beam=True, native=True),
+    # 323 since §WR112 and §WR113, four.
+    Suite("refine", "internal/refine/tests", [Run("Main", {"passed": 323, "failed": 0})], beam=True, native=True),
     # The ownership checker's table of primitives held to Geng.Core.Prim
     # both ways (review-2026-11-21 O3, m4-own.md §OW43).
     Suite("own", "internal/own/tests", [Run("Main", {"passed": 1, "failed": 0})]),

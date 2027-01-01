@@ -416,14 +416,16 @@ constantQuotient width n d =
 
 {-| `n // k` in a predicate, for a literal `k` other than 0: the truncating
 quotient's atom, `remainderBy`'s partner (`n // -k` is `-(n // k)`).
-`Nothing` by any other divisor.
+`Nothing` by any other divisor. The atom is of the type `width`, under the
+sign too: with no type it was an `Int`'s, and an `Int64`'s remainder beside it
+with it (`m4-refine-wrap.md` §WR112).
 -}
-truncatedQuotient : Lin -> Lin -> Maybe Lin
-truncatedQuotient n d =
+truncatedQuotient : Width -> Lin -> Lin -> Maybe Lin
+truncatedQuotient width n d =
     if Lin.isConstant d && Basics.not (BigInt.isZero d.const) then
         let
             q =
-                Lin.variable (remainderKey "q" (Lin.constant (BigInt.abs d.const)) n)
+                Lin.variable (Width.typed width (remainderKey "q" (Lin.constant (BigInt.abs d.const)) n))
         in
         Just
             (if BigInt.isNegative d.const then

@@ -66,9 +66,11 @@ import Geng.Refine.Width as Width exposing (Fixed, Width)
 
 
 {-| The method by its name (`and`, `shiftLeftBy`, …) at a type, and its
-operands, as `Bitwise` takes them: a count first for a shift. -}
-read : Width -> String -> Array Lin -> Maybe Lin
-read width name operands =
+operands, as `Bitwise` takes them: a count first for a shift. `exact` says
+which atoms may be past their type, a measure's in a predicate (`m4-refine-wrap.md`
+§WR112), besides those whose names say so (`Atom.heldToType`). -}
+read : (String -> Bool) -> Width -> String -> Array Lin -> Maybe Lin
+read exact width name operands =
     let
         outside l =
             when { c = constantOf l, fixed = width.fixed } is
@@ -102,7 +104,7 @@ read width name operands =
                             Nothing
 
                 else
-                    symbolic width fixed name operands
+                    symbolic exact width fixed name operands
 
             Nothing ->
                 unbounded name operands
@@ -178,8 +180,8 @@ unbounded name operands =
             Nothing
 
 
-symbolic : Width -> Fixed -> String -> Array Lin -> Maybe Lin
-symbolic width fixed name operands0 =
+symbolic : (String -> Bool) -> Width -> Fixed -> String -> Array Lin -> Maybe Lin
+symbolic exact width fixed name operands0 =
     let
         n =
             fixed.bits
@@ -189,14 +191,14 @@ symbolic width fixed name operands0 =
         -- and `Blast`'s, sees its low `n` bits (review-2026-11-21 R8). An
         -- atom of the type, or a constant within it, is itself.
         machine l =
-            if within width l || fitsIn fixed l then
+            if within exact width l || fitsIn exact fixed l then
                 l
 
             else if signed fixed then
                 Lin.sub (low width n (Lin.add l (Lin.constant (twoTo (n - 1))))) (Lin.constant (twoTo (n - 1)))
 
             else
-                low width n l
+                lowBits n l
 
         -- a shift's count is an `Int` whatever the type shifted, and is not
         -- wrapped to it
@@ -284,15 +286,14 @@ symbolic width fixed name operands0 =
 
 
 {-| Whether every value `l` takes is within `fixed`'s range, by its atoms'
-types: `-x - 1` of an `Int` `x` is, `x + y` is not. An atom a product or a
-remainder names may be past its type (exact arithmetic, D809), so a form
-holding one does not fit.
+types: `-x - 1` of an `Int` `x` is, `x + y` is not. An atom that may be past
+its type (`inType`) fits nothing.
 -}
-fitsIn : Fixed -> Lin -> Bool
-fitsIn fixed l =
+fitsIn : (String -> Bool) -> Fixed -> Lin -> Bool
+fitsIn exact fixed l =
     let
         range atom c =
-            if Atom.isProduct atom || Atom.isRemainder atom then
+            if Basics.not (inType exact atom) then
                 Nothing
 
             else
@@ -414,16 +415,23 @@ low width h x =
     if h == 0 then
         Lin.fromInt 0
 
-    else if (width.fixed |> Maybe.map (\fixed -> h >= fixed.bits && Basics.not (signed fixed)) |> Maybe.withDefault False) && Basics.not (Lin.isConstant x) && within width x then
+    else if (width.fixed |> Maybe.map (\fixed -> h >= fixed.bits && Basics.not (signed fixed)) |> Maybe.withDefault False) && Basics.not (Lin.isConstant x) && within (\_ -> False) width x then
         x
 
     else
-        when constantOf x is
-            Just c ->
-                BigInt.modBy (twoTo h) c |> Maybe.map Lin.constant |> Maybe.withDefault x
+        lowBits h x
 
-            Nothing ->
-                Lin.variable (Width.typed (holding h) (Atom.remainderKey "m" (Lin.constant (twoTo h)) x))
+
+{-| `low` of what may not be a value of the type, whose bits are then not
+known to be all of it. -}
+lowBits : Int -> Lin -> Lin
+lowBits h x =
+    when constantOf x is
+        Just c ->
+            BigInt.modBy (twoTo h) c |> Maybe.map Lin.constant |> Maybe.withDefault x
+
+        Nothing ->
+            Lin.variable (Width.typed (holding h) (Atom.remainderKey "m" (Lin.constant (twoTo h)) x))
 
 
 {-| The narrowest of `Int`, `Int64`, `UInt64` and `BigInt` that holds `0`
@@ -470,13 +478,22 @@ floored width h x =
                 )
 
 
-{-| Whether `x` is a single atom of `width`: the low bits of an unsigned
-value of the type are all of it. -}
-within : Width -> Lin -> Bool
-within width x =
+{-| Whether an atom is a value of its type: a product's, and some
+remainders', may be past it where a predicate's arithmetic is exact. Read as
+if it were not, `Bitwise.shiftRightBy 1 (x * y)` was more than any `Int`
+(`m4-refine-wrap.md` §WR112). -}
+inType : (String -> Bool) -> String -> Bool
+inType exact atom =
+    Atom.heldWith exact atom && Basics.not (exact atom)
+
+
+{-| Whether `x` is a single atom of `width`, and within it: the low bits of an
+unsigned value of the type are all of it. -}
+within : (String -> Bool) -> Width -> Lin -> Bool
+within exact width x =
     when Lin.variables x is
         [ only ] ->
-            BigInt.isZero x.const && Dict.get only x.coeffs == Just BigInt.one && Width.ofAtom only == width
+            BigInt.isZero x.const && Dict.get only x.coeffs == Just BigInt.one && Width.ofAtom only == width && inType exact only
 
         _ ->
             False

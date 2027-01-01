@@ -7243,6 +7243,31 @@ now, and a true one that is still proved.
 of its name's type, and so it agreed with the false proof. It has the same
 correction, and now agrees with the refutation.
 
+## WR112 · What is exact is not held to the type it is named for (2027-01-01)
+
+From `main`'s `m4-lemmas.md` §LM61, and its §LM50 for measures; `0.1.0` and `0.1.1`
+have all of it. A refinement's arithmetic is of integers of any size (D809). These
+were held to `Int` because their names say so, and each then proved anything:
+
+- **a remainder by what may be past the type**, `modBy (x + x) a`, or by a negative
+  divisor at an unsigned type (`Atom.heldToType`), and one by what may be 0, which is
+  the dividend (`Blast.remainderWord`);
+- **the value a model is corrected with** (`Goals.remainderExact`), wrapped where the
+  lemma is exact;
+- **`Bitwise` by a constant on a product** (`Bits.read`), which reads its low bits;
+- **`c // -k`**, named with no type, and so an `Int`'s at `Int64`;
+- **a user's `@measure`** (`Predicate.isExact`), which is what its body computes: of
+  `l.first + l.first` with both 2147483647, `size r == 12` was proved. It has no range
+  now, and the bit-blaster leaves out a fact that reads one unless the facts bound it.
+
+`corpus/refine/exact-past-its-type` has one of each, and true ones beside them, proved but for one.
+
+## WR113 · A large question may take fewer conflicts (2027-01-01)
+
+From `main`'s §LM62. The conflicts a question for the bit-blaster may take and its
+clauses, multiplied, stay within a billion (`Blast.conflictsWithin`): a product of two
+`Int64`s beside a bit operation took `main` 251 s to be left undecided, and takes 18 s.
+
 ## Decisions
 
 - **Dgmk5** — the plan and its answers (above).

@@ -13,6 +13,7 @@ module Geng.Refine.Atom exposing
     , encodeLin
     , escapeAtom
     , heldToType
+    , heldWith
     , intArgument
     , intMemberKey
     , isBool
@@ -54,7 +55,7 @@ follows each to, as a product's are its factors (`m4-refine-t1.md` TO19).
 @docs callKey, callParts, callOperands, callLemmas, powLemmas, bigIntBitLemmas, largestWithin
 @docs encodeLin, decodeLin, escapeAtom, unescapeAtom, intArgument
 @docs Kind, classify, isBool, sumKey, isSum, valueKey, boolKey, branchKey
-@docs productKey, isProduct, productFactors, heldToType, tagKey, isTag, measureKey, isMeasure, userMeasureName
+@docs productKey, isProduct, productFactors, heldToType, heldWith, tagKey, isTag, measureKey, isMeasure, userMeasureName
 @docs elementKey, membersOf, isMembersOf, intMemberKey, memberKey, memberParts
 
 -}
@@ -1086,31 +1087,108 @@ dividend's. The remainder of a `UInt64` by 2 is an `Int` (`Bits`), and the
 quotient its lemma names beside it is an `Int` in name alone: held to one,
 `b == 2 * q + r` said that no `UInt64` is past 2^32, and what is false of
 those alone was proved (`m4-refine-wrap.md` §WR111).
+
+What it is divided by counts too (§WR112). `modBy (x + y) a` is up to `x + y`
+where `a` is negative, and a predicate's `x + y` may be past `Int`; and by a
+negative divisor what an unsigned type's value leaves is negative.
 -}
 heldToType : String -> Bool
-heldToType a =
+heldToType =
+    heldWith (\_ -> False)
+
+
+{-| `heldToType`, where `exact` says which atoms are a measure's, an integer of
+any size though an `Int` in name: `total xs // 1` is one as well
+(`m4-refine-wrap.md` §WR112). -}
+heldWith : (String -> Bool) -> String -> Bool
+heldWith exact a =
     if isProduct a then
         False
 
     else
         when remainderParts a is
             Just parts ->
-                if Lin.isConstant parts.dividend then
-                    True
-
-                else
-                    when Lin.variables parts.dividend is
-                        [ only ] ->
-                            BigInt.isZero parts.dividend.const
-                                && Dict.get only parts.dividend.coeffs == Just BigInt.one
-                                && heldToType only
-                                && (parts.kind == "m" || parts.kind == "t" || holdsType (Width.ofAtom a) (Width.ofAtom only))
-
-                        _ ->
-                            False
+                remainderHeld exact (Width.ofAtom a) parts
 
             Nothing ->
                 True
+
+
+{-| Whether `own` holds every value a remainder or quotient can take. A floored
+remainder is nearer 0 than what divides, on its side, and a truncated one no
+further from 0 than what is divided either; by 0 each is what is divided. A
+quotient is no further from 0 than what is divided, which the truncated one's
+constant, always positive here, leaves the sign of, and the floored one's
+negative divisor turns, as an unsigned type cannot hold. -}
+remainderHeld : (String -> Bool) -> Width.Width -> { kind : String, divisor : Lin, dividend : Lin } -> Bool
+remainderHeld exact own { kind, divisor, dividend } =
+    let
+        by =
+            if Lin.isConstant divisor && Basics.not (BigInt.isZero divisor.const) then
+                Just divisor.const
+
+            else
+                Nothing
+
+        unsigned =
+            own.fixed |> Maybe.map (\f -> Basics.not (BigInt.isNegative f.lo)) |> Maybe.withDefault False
+
+        -- the furthest from 0 a remainder by `k` is, on the side of `k`
+        last k =
+            if BigInt.isNegative k then
+                BigInt.add k BigInt.one
+
+            else
+                BigInt.subBy BigInt.one k
+    in
+    when { kind = kind, by = by } is
+        { kind = "m", by = Just k } ->
+            holdsValue own (last k)
+
+        { kind = "m" } ->
+            formHeld exact own divisor && formHeld exact own dividend
+
+        { kind = "t", by = Just k } ->
+            (holdsValue own (last k) && holdsValue own (BigInt.negate (last k))) || formHeld exact own dividend
+
+        { kind = "f", by = Just k } ->
+            formHeld exact own dividend && Basics.not (unsigned && BigInt.isNegative k)
+
+        { kind = "f" } ->
+            formHeld exact own dividend && (Basics.not unsigned || formHeld exact own divisor)
+
+        _ ->
+            formHeld exact own dividend
+
+
+{-| Whether a form is a constant or a value of the program, and one that the
+type `own` holds. -}
+formHeld : (String -> Bool) -> Width.Width -> Lin -> Bool
+formHeld exact own l =
+    if Lin.isConstant l then
+        holdsValue own l.const
+
+    else
+        when Lin.variables l is
+            [ only ] ->
+                BigInt.isZero l.const
+                    && Dict.get only l.coeffs == Just BigInt.one
+                    && Basics.not (exact only)
+                    && heldWith exact only
+                    && holdsType own (Width.ofAtom only)
+
+            _ ->
+                False
+
+
+holdsValue : Width.Width -> BigInt -> Bool
+holdsValue width n =
+    when width.fixed is
+        Just f ->
+            BigInt.compare f.lo n /= GT && BigInt.compare n f.hi /= GT
+
+        Nothing ->
+            True
 
 
 {-| Whether every value of the type `inner` is one of `outer`. -}

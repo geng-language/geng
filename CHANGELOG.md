@@ -16,6 +16,13 @@ Each release's notes, with what it adds and what it breaks, are in
   18446744073709551615 else Bitwise.complement (Bitwise.and 1 b)` was said to be at
   least `b` always, which the largest `UInt64` breaks. A build that relied on
   such a claim is refused now, with values that break it.
+- Fixed: the refinement checker accepted false claims, any at all, where a
+  refinement's own arithmetic goes past its type: a remainder by a sum, a
+  product or a negative number, `modBy (x + x) a == 12`; `c // -k` of an
+  `Int64`; a `Bitwise` function of a product; and a `@measure` whose value is
+  past `Int`. A build that relied on such a claim is refused now.
+- Fixed: a claim that multiplies two `Int64`s in a `Bitwise` question could hold
+  a build for minutes before it was refused.
 - Fixed: natively, a record that extends a variable, `type alias Tables a = {
   a | zed : Int }`, was read wrongly where the alias is used at another name,
   `Tables c`, or at an open record, `Tables { b | code : Int }`, and so was

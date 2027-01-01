@@ -19,7 +19,7 @@ reached through the `Context` (`Types.evalWith`, `definitionWith`).
 import Dict exposing (Dict)
 import Geng.Core as Core exposing (Expr, Node(..), Pattern(..), Step(..))
 import Geng.Refine.Atom exposing (measureKey)
-import Geng.Refine.Check.Arith exposing (remainder, retypeLin, truncatedQuotient)
+import Geng.Refine.Check.Arith exposing (remainder, truncatedQuotient)
 import Geng.Refine.Check.Elements exposing (Asked(..), argumentNames, asLambda, callbacksAt, handedCallback, handedKeys, handedOf, justTag, knowPayload, knowWithin, madeOf, madeOfRecords, payloadKnown, resultTail)
 import Geng.Refine.Check.Facts exposing (enter, factOf, headOf, knowHere)
 import Geng.Refine.Check.Table as Table
@@ -511,7 +511,7 @@ elementTable ctx env e exprs args result state =
                                     Just (remainder Width.bigInt IRemainderBy d n)
 
                                 "quotBy" ->
-                                    truncatedQuotient n d |> Maybe.map (retypeLin Width.bigInt)
+                                    truncatedQuotient Width.bigInt n d
 
                                 _ ->
                                     Nothing

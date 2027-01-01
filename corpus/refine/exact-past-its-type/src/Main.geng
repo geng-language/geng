@@ -1,0 +1,99 @@
+module Main exposing (byNegative, bySum, bySumHolds, byZero, main, measureQuotient, measured, measuredBits, measuredHolds, productBits, productBitsHolds, signed, unsignedQuotient)
+
+{-| A refinement's arithmetic is of integers of any size, and what is named for
+a type there may be past it (`m4-refine-wrap.md` §WR112). Each was taken to be within
+it, which contradicts what else is known, and then anything was proved: every
+function here said to hold a wrong value was accepted.
+-}
+
+import Bitwise
+import Task exposing (Task)
+
+
+{-| By a sum, a remainder of a negative value is as much as the sum. -}
+bySum : (x : Int where x == 2147483647) -> (a : Int where a == -1) -> (r : {} where modBy (x + x) a == 12)
+bySum _ _ =
+    {}
+
+
+{-| Proved: of what is not negative it is no more than that. -}
+bySumHolds : (x : Int) -> (a : Int where a >= 0) -> (r : {} where x <= 0 || modBy (x + x) a <= a)
+bySumHolds _ _ =
+    {}
+
+
+{-| By a negative divisor an unsigned value's remainder is negative. -}
+byNegative : (a : UInt8 where a == 1) -> (r : {} where modBy (0 - 3) a == 77)
+byNegative _ =
+    {}
+
+
+{-| And its floored quotient. -}
+unsignedQuotient : (a : UInt8 where a == 9) -> (r : {} where divFloor (0 - 3) a == 77)
+unsignedQuotient _ =
+    {}
+
+
+{-| By 0 the remainder is the whole product, which the bit-blaster gave a word
+of 32 bits. -}
+byZero : (x : Int where x == 65536 && Bitwise.popCount x == 1) -> (y : Int where y == 65536) -> (d : Int where d == 0) -> (r : {} where modBy d (x * y) == 12)
+byZero _ _ _ =
+    {}
+
+
+{-| A quotient by a negative constant is of its operand's type, and so is the
+remainder beside it. -}
+signed : (a : Int64 where a == 0) -> (c : Int64 where c == 4294967295 && Bitwise.and a c /= 2) -> (r : {} where c // (-9223372036854775807) == 1)
+signed _ _ =
+    {}
+
+
+{-| `Bitwise` reads a product's low 32 bits, 0 here. -}
+productBits : (x : Int where x == 65536) -> (y : Int where y == 65536) -> (r : {} where Bitwise.shiftRightBy 1 (x * y) > 2147483647)
+productBits _ _ =
+    {}
+
+
+{-| So it is 0, which is left undecided: no value is found that breaks it. -}
+productBitsHolds : (x : Int where x == 65536) -> (y : Int where y == 65536) -> (r : {} where Bitwise.shiftRightBy 1 (x * y) == 0)
+productBitsHolds _ _ =
+    {}
+
+
+type alias Pair =
+    { left : Int, right : Int }
+
+
+@measure
+size : Pair -> Int
+size p =
+    p.left + p.right
+
+
+{-| A measure is what its body computes, 4294967294 here. -}
+measured : (n : Int where n == 2147483647) -> (r : Pair where size r == 12)
+measured n =
+    { left = n, right = n }
+
+
+{-| And in a question with a `popCount`. -}
+measuredBits : (n : Int where n == 2147483647 && Bitwise.popCount n >= 3) -> (r : Pair where size r == 12)
+measuredBits n =
+    { left = n, right = n }
+
+
+{-| Proved. -}
+measuredHolds : (n : Int where n == 2147483647) -> (r : Pair where size r > n)
+measuredHolds n =
+    { left = n, right = n }
+
+
+{-| A measure divided is no nearer `Int`. -}
+measureQuotient : (p : Pair) -> (r : {} where size p // 1 <= 2147483647)
+measureQuotient _ =
+    {}
+
+
+main : Task Never {}
+main =
+    Task.succeed {}
