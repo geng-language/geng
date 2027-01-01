@@ -1,0 +1,52 @@
+This is a MAJOR change.
+
+---- Refined - MAJOR ----
+
+    Changed:
+      - both : Basics.Int -> Basics.Int -> Basics.Int
+      + both :
+            (x : Basics.Int)
+            -> (y : Basics.Int where modBy 4 (x * y + 1) == 1)
+            -> Basics.Int
+        `y`'s requirement `modBy 4 (x * y + 1) == 1` is new, and a caller may
+        not meet it: `x = -1, y = 1, modBy 4 (x * y + 1) = 0, x * y = -1` met
+        the old version's requirements and does not meet it.
+
+      - byValue : Basics.Int -> Basics.Int -> Basics.Int
+      + byValue :
+            (d : Basics.Int)
+            -> (y : Basics.Int where modBy d y < 5 || d /= 0)
+            -> Basics.Int
+        `y`'s requirement `modBy d y < 5 || d /= 0` is new, and a caller may not
+        meet it: `d = 0, y = 5, modBy d y = 5` met the old version's
+        requirements and does not meet it.
+
+      - floored : Basics.Int -> Basics.Int
+      + floored : (x : Basics.Int where modBy 4 x < 3) -> Basics.Int
+        `x`'s requirement `modBy 4 x < 3` is new, and a caller may not meet it:
+        `x = 3, modBy 4 x = 3` met the old version's requirements and does not
+        meet it.
+
+      - past : Basics.Int -> Basics.Int -> Basics.Int
+      + past :
+            (x : Basics.Int)
+            -> (a : Basics.Int where modBy (x + x) a <= 2147483647)
+            -> Basics.Int
+        `a`'s requirement `modBy (x + x) a <= 2147483647` is new, and a caller
+        may not meet it: `a = -1, x = 1073741825, modBy (2 * x) a = 2147483649`
+        met the old version's requirements and does not meet it.
+
+      - product : Basics.Int -> Basics.Int -> Basics.Int
+      + product :
+            (x : Basics.Int) -> (y : Basics.Int where x * y <= 5) -> Basics.Int
+        `y`'s requirement `x * y <= 5` is new, and a caller may not meet it: `x
+        = 6, y = 1, x * y = 6` met the old version's requirements and does not
+        meet it.
+
+      - square : Basics.Int -> Basics.Int
+      + square : (x : Basics.Int where x * x >= 1) -> Basics.Int
+        `x`'s requirement `x * x >= 1` is new, and a caller may not meet it: `x
+        = 0, x * x = 0` met the old version's requirements and does not meet it.
+
+
+

@@ -20,7 +20,8 @@ requirement added is MAJOR and one removed MINOR, and a fact the other way
 round.
 
 Each place is compared alone, knowing that each value is an `Int`, each
-measure at least 0, and the requirements on the arguments in the version it
+measure at least 0, what a remainder and a quotient are of their operands, and
+the requirements on the arguments in the version it
 starts from, which every call meets (D856). So a predicate moved from one
 argument to another, its conjunction unchanged, is a PATCH. A callback's
 result is compared knowing, besides, what both versions give that callback's
@@ -38,10 +39,12 @@ import Geng.Core as Core exposing (Step(..))
 import Geng.Refine.Atom as Atom
 import Geng.Refine.Check.Predicate as Predicate
 import Geng.Refine.Check.Results as Results
+import Geng.Refine.Check.Show as Show
 import Geng.Refine.Formula as F exposing (Formula)
 import Geng.Refine.Goal as Goal
-import Geng.Refine.Lin as Lin
+import Geng.Refine.Lin as Lin exposing (Lin)
 import Geng.Refine.Omega as Omega
+import Geng.Refine.Width as Width
 
 
 {-| -}
@@ -334,8 +337,18 @@ implies context kind given a b =
         goal =
             F.any [ F.not a, b ]
 
+        asked =
+            reached (F.atoms (F.all [ given, goal ]))
+
+        -- a remainder is of its divisor's side, and nearer 0: without it
+        -- `modBy 4 x < 4` asked more of a caller, who was shown
+        -- `modBy 4 x = 4` (`m4-refine-wrap.md` §WR114)
+        lemmas =
+            Atom.remainderLemmas asked ++ Atom.callLemmas asked
+
         hypotheses =
-            Predicate.atomBounds (F.atoms (F.all [ given, goal ]))
+            Predicate.atomBounds (F.atoms (F.all ([ given, goal ] ++ lemmas)))
+                ++ lemmas
                 |> (\bounds ->
                         if isTruth given then
                             bounds
@@ -349,14 +362,18 @@ implies context kind given a b =
 
         -- values that do not break the goal when put back are a solver's
         -- fault, and not shown as a caller's (review-2026-11-21 R22)
+        breaks model =
+            Array.all (F.holdsAt model) hypotheses && Basics.not (F.holdsAt model goal)
+
         verdict =
             when tried.verdict is
                 F.Refuted model ->
-                    if Array.all (F.holdsAt model) hypotheses && Basics.not (F.holdsAt model goal) then
-                        tried.verdict
+                    when Array.findFirst breaks [ settled asked model, settled asked (factored asked model) ] is
+                        Just found ->
+                            F.Refuted found.value
 
-                    else
-                        F.Undecided Omega.Unconfirmed
+                        Nothing ->
+                            F.Undecided Omega.Unconfirmed
 
                 other ->
                     other
@@ -374,6 +391,111 @@ implies context kind given a b =
         , conflicts = 0
         }
     }
+
+
+{-| These atoms, and those their names are made of: a remainder's and a
+product's operands and a call's arguments. -}
+reached : Array String -> Array String
+reached atoms =
+    let
+        operands atom =
+            when Atom.productFactors atom is
+                Just { left, right } ->
+                    [ left, right ]
+
+                Nothing ->
+                    Dict.keys (Atom.remainderOperands atom) ++ Dict.keys (Atom.callOperands atom)
+
+        go todo seen =
+            when Array.popFirst todo is
+                Nothing ->
+                    Dict.keys seen
+
+                Just { first, rest } ->
+                    if Dict.member first seen then
+                        go rest seen
+
+                    else
+                        go (operands first ++ rest) (Dict.set first {} seen)
+    in
+    go atoms Dict.empty
+
+
+{-| The model with each product, remainder and quotient what it is of its
+operands' values. The solver knows a product by its name alone, and a
+remainder by a value only by its bounds, so its own values for them may be no
+program's. -}
+settled : Array String -> Lin.Model -> Lin.Model
+settled atoms model =
+    let
+        at name =
+            Dict.get name model |> Maybe.withDefault BigInt.zero
+
+        valueIn l =
+            Lin.valueIn (Array.foldl (\a acc -> Dict.set a (valueOf a) acc) Dict.empty (Lin.variables l)) l
+
+        -- an atom's operands are parts of its name, so this ends
+        valueOf atom =
+            when { factors = Atom.productFactors atom, parts = Atom.remainderParts atom } is
+                { factors = Just { left, right } } ->
+                    BigInt.mul (valueOf left) (valueOf right)
+
+                { parts = Just { kind, divisor, dividend } } ->
+                    remainderValue atom kind (valueIn divisor) (valueIn dividend)
+
+                _ ->
+                    at atom
+    in
+    Array.foldl (\a acc -> Dict.set a (valueOf a) acc) model atoms
+
+
+{-| A remainder or quotient of `n` by `d`, as `Atom.remainderLemmas` has it:
+by 0 it is the dividend and 0, and a signed type's least value by -1 is
+itself. -}
+remainderValue : String -> String -> BigInt -> BigInt -> BigInt
+remainderValue atom kind d n =
+    let
+        least =
+            when (Width.ofAtom atom).fixed is
+                Just fixed ->
+                    BigInt.isNegative fixed.lo && n == fixed.lo && d == BigInt.negate BigInt.one
+
+                Nothing ->
+                    False
+    in
+    when kind is
+        "m" ->
+            BigInt.modBy d n |> Maybe.withDefault n
+
+        "t" ->
+            BigInt.remainderBy d n |> Maybe.withDefault n
+
+        _ ->
+            if least then
+                n
+
+            else if kind == "f" then
+                BigInt.divBy d n |> Maybe.withDefault BigInt.zero
+
+            else
+                BigInt.quotBy d n |> Maybe.withDefault BigInt.zero
+
+
+{-| The model with each product of two values nothing else is asked of made
+of its own value and 1: `x * y <= 5` is broken by 6 and 1. -}
+factored : Array String -> Lin.Model -> Lin.Model
+factored atoms model =
+    Array.foldl
+        (\atom acc ->
+            when Atom.productFactors atom is
+                Just { left, right } ->
+                    acc |> Dict.set left (Dict.get atom model |> Maybe.withDefault BigInt.zero) |> Dict.set right BigInt.one
+
+                Nothing ->
+                    acc
+        )
+        model
+        atoms
 
 
 isTruth : Formula -> Bool
@@ -461,7 +583,7 @@ version gives them, `i = 4, Array.length array = 4`.
 -}
 modelText : Context -> Lin.Model -> Formula -> String
 modelText context model f =
-    F.atoms f
+    reached (F.atoms f)
         |> Array.map
             (\atom ->
                 { name = displayAtom context atom
@@ -510,7 +632,58 @@ displayMeasureAtom context atom =
             measure ++ " " ++ (Dict.get key context.display |> Maybe.withDefault key)
 
         _ ->
-            Dict.get atom context.display |> Maybe.withDefault atom
+            when Dict.get atom context.display is
+                Just name ->
+                    name
+
+                Nothing ->
+                    computedText context atom
+
+
+{-| A product, a remainder, a quotient or a call, as the program would write
+it. -}
+computedText : Context -> String -> String
+computedText context atom =
+    let
+        -- an argument known by its key: a container's `k`, a record's `r`
+        keyArgument arg =
+            if String.startsWith "k" arg || String.startsWith "r" arg then
+                Just (Atom.unescapeAtom (String.dropFirst 1 arg))
+
+            else
+                Nothing
+
+        alone text =
+            if String.contains " " text || String.startsWith "-" text then
+                "(" ++ text ++ ")"
+
+            else
+                text
+
+        operand : Lin -> String
+        operand l =
+            alone (Show.linWritten (\a -> displayAtom context a) l)
+
+        argument arg =
+            when { int = Atom.intArgument arg, key = keyArgument arg } is
+                { int = Just l } ->
+                    operand l
+
+                { key = Just key } ->
+                    alone (displayAtom context key)
+
+                _ ->
+                    "_"
+    in
+    when { factors = Atom.productFactors atom, call = Atom.callParts atom } is
+        { factors = Just { left, right } } ->
+            alone (displayAtom context left) ++ " * " ++ alone (displayAtom context right)
+
+        { call = Just { function, args } } ->
+            String.join " " ([ function ] ++ Array.map argument args)
+
+        _ ->
+            Show.remainderWritten operand atom |> Maybe.withDefault atom
 
 
 {-| A signature's names by the key of their place. -}

@@ -7268,6 +7268,21 @@ From `main`'s §LM62. The conflicts a question for the bit-blaster may take and 
 clauses, multiplied, stay within a billion (`Blast.conflictsWithin`): a product of two
 `Int64`s beside a bit operation took `main` 251 s to be left undecided, and takes 18 s.
 
+## WR114 · A comparison of versions knows what a remainder is (2027-01-01)
+
+From `main`'s `m4-lemmas.md` §LM63; `0.1.0` and `0.1.1` have it. `Semver.implies` gave
+the solver each atom's range and nothing of what a remainder is of its operands. So a
+requirement added that is true of every value, `modBy 4 x < 4`, was MAJOR, for
+`r[m/4/0;1:p_a0] = 4`.
+
+- It is given `Atom.remainderLemmas` and `Atom.callLemmas`, as a goal of the checker is.
+- The values shown are worked out from their operands (`Semver.settled`), and where
+  none then break the requirement the answer is that the checker cannot decide.
+- Each is written as code writes it (`Show.linWritten`, `Show.remainderWritten`).
+
+`corpus/refine/semver/arithmetic-holds` is a PATCH that was MAJOR, and
+`arithmetic-broken` has the values.
+
 ## Decisions
 
 - **Dgmk5** — the plan and its answers (above).

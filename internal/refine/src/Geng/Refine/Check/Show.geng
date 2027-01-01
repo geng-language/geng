@@ -7,10 +7,12 @@ module Geng.Refine.Check.Show exposing
     , isAtom
     , isWrittenSum
     , keyDisplay
+    , linWritten
     , measureDisplayKey
     , measureShown
     , operand
     , pathShown
+    , remainderWritten
     , tagShown
     )
 
@@ -116,22 +118,26 @@ isAtom l =
 parentheses, the atoms in the order the walk made them.
 -}
 renderLin : State -> Lin -> String
-renderLin state l =
+renderLin state =
+    linWritten
+        (\a ->
+            if isWrittenSum state a then
+                "(" ++ displayOf state a ++ ")"
+
+            else
+                displayOf state a
+        )
+
+
+{-| A form as the program would write it, each atom as the function writes
+it. -}
+linWritten : (String -> String) -> Lin -> String
+linWritten nameOf l =
     let
         named =
             Lin.variables l
                 |> Array.sortBy atomIndex
-                |> Array.map
-                    (\a ->
-                        { name =
-                            if isWrittenSum state a then
-                                "(" ++ displayOf state a ++ ")"
-
-                            else
-                                displayOf state a
-                        , c = Lin.coefficient a l
-                        }
-                    )
+                |> Array.map (\a -> { name = nameOf a, c = Lin.coefficient a l })
 
         each t acc =
             let
@@ -204,21 +210,27 @@ isWrittenSum state atom =
 inside another in parentheses, `divFloor 2 (modBy 4294967296 x)` (§WR20).
 -}
 remainderDisplay : State -> String -> Maybe String
-remainderDisplay state atom =
+remainderDisplay state =
+    remainderWritten
+        (\l ->
+            -- an operand whose text has a space, a remainder, a call, a
+            -- measure or a product, in parentheses, as code writes it:
+            -- `modBy 8 (Bitwise.and 7 key)` (§WR59)
+            if isAtom l && String.contains " " (renderLin state l) && Basics.not (String.startsWith "(" (renderLin state l)) then
+                "(" ++ renderLin state l ++ ")"
+
+            else
+                operand state l
+        )
+
+
+{-| A remainder or a quotient as the program would write it, each operand as
+the function writes it. -}
+remainderWritten : (Lin -> String) -> String -> Maybe String
+remainderWritten shown atom =
     remainderParts atom
         |> Maybe.map
             (\{ kind, divisor, dividend } ->
-                let
-                    -- an operand whose text has a space, a remainder, a
-                    -- call, a measure or a product, in parentheses, as code
-                    -- writes it: `modBy 8 (Bitwise.and 7 key)` (§WR59)
-                    shown l =
-                        if isAtom l && String.contains " " (renderLin state l) && Basics.not (String.startsWith "(" (renderLin state l)) then
-                            "(" ++ renderLin state l ++ ")"
-
-                        else
-                            operand state l
-                in
                 when kind is
                     "m" ->
                         "modBy " ++ shown divisor ++ " " ++ shown dividend

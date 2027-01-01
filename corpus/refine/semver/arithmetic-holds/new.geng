@@ -1,0 +1,39 @@
+module Refined exposing (counted, floored, halved, low, nested)
+
+{-| Each requirement the new version adds is true of every value, by what a
+remainder, a quotient or a bit count is, so the diff is a PATCH (m4-refine-wrap.md §WR114).
+
+@docs floored, nested, halved, low, counted
+-}
+
+import Bitwise
+
+
+{-| `floored`. -}
+floored : (x : Int where modBy 4 x < 4) -> Int
+floored _ =
+    1
+
+
+{-| `nested`. -}
+nested : (x : Int where modBy 3 (modBy 7 x + 1) < 3) -> Int
+nested _ =
+    1
+
+
+{-| `halved`. -}
+halved : (x : Int where x >= 0 && x // 2 <= x) -> Int
+halved _ =
+    1
+
+
+{-| `low`. -}
+low : (x : Int where Bitwise.and 7 x <= 7) -> Int
+low _ =
+    1
+
+
+{-| `counted`. -}
+counted : (x : Int where Bitwise.popCount x <= 32) -> Int
+counted _ =
+    1

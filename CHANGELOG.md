@@ -23,6 +23,11 @@ Each release's notes, with what it adds and what it breaks, are in
   past `Int`. A build that relied on such a claim is refused now.
 - Fixed: a claim that multiplies two `Int64`s in a `Bitwise` question could hold
   a build for minutes before it was refused.
+- Fixed: `geng package diff` and `bump` called a change MAJOR where a requirement
+  added is true of every value, as `modBy 4 x < 4` is, and showed a value no
+  caller has, `r[m/4/0;1:p_a0] = 4`. Such a change is a PATCH now, and the
+  values shown are ones that break the requirement, written as code is: `x = 6,
+  y = 1, x * y = 6`.
 - Fixed: natively, a record that extends a variable, `type alias Tables a = {
   a | zed : Int }`, was read wrongly where the alias is used at another name,
   `Tables c`, or at an open record, `Tables { b | code : Int }`, and so was
