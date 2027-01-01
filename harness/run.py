@@ -487,6 +487,12 @@ class Target:
         stand-ins given (`docs/m4-simulation.md` §SM16)."""
         return None
 
+    def status_lost(self, got: int, want: int) -> bool:
+        """Whether a run's status may be its platform's mistake and not the
+        program's, so that it is run again, twice at most. Only
+        `geng-c-windows` has one (`docs/m4-windows.md` §WN32)."""
+        return False
+
     def unrun(self) -> str | None:
         """Why a build that succeeded is not run, as the reason to skip the
         case; `None` for a target that runs what it builds.
@@ -1943,6 +1949,12 @@ class GengCWindows(GengC):
             "sh",
         ]
 
+    def status_lost(self, got: int, want: int) -> bool:
+        # Wine gives a process the status of whichever of its threads ends
+        # last, so a thread that ends as `main` returns 1 can make it 0
+        # (§WN32). Windows does not.
+        return got == 0 and want != 0
+
 
 TARGETS: dict[str, Target] = {
     t.name: t
@@ -2569,15 +2581,18 @@ def run_accept(ws: Workspace, case: Case, timeout: int) -> Result:
     # costs whatever it is allowed on every run of the corpus.
     hangs = recorded is not None and divergence_headers(recorded).get("hangs") == "yes"
     try:
-        run = ws.sh(
-            case.measured(case.limited(ws.target.run_cmd("app") + case.args()), ws.dir / "peak-resident"),
-            HANG_SECONDS if hangs else timeout,
-            {
-                **(ws.target.measured_env() if "peak-resident-mb" in case.meta else {}),
-                **(case.meta.get("env") or {}),
-            },
-            case.stdin(),
-        )
+        for _ in range(3):
+            run = ws.sh(
+                case.measured(case.limited(ws.target.run_cmd("app") + case.args()), ws.dir / "peak-resident"),
+                HANG_SECONDS if hangs else timeout,
+                {
+                    **(ws.target.measured_env() if "peak-resident-mb" in case.meta else {}),
+                    **(case.meta.get("env") or {}),
+                },
+                case.stdin(),
+            )
+            if not ws.target.status_lost(run.returncode, int(case.meta.get("exit", 0))):
+                break
     except subprocess.TimeoutExpired:
         if hangs:
             return Result(case, ws.target.name, DIVERGES, divergence_reason(recorded))

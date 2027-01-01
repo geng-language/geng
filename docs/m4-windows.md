@@ -1978,3 +1978,24 @@ here.
 
 **Not done.** The MSI's screens were not looked at: `try.ps1` installs without
 them. The BEAM release's start script is still by hand.
+
+## WN32 · Wine loses the exit status of a program whose thread ends with it (2027-01-01, on gmktec7)
+
+beelink1's nightly run of `4ca050be6` was red for one case of 545 on
+`geng-c-windows`: `accept/c-post-stall` printed its message and ended with 0, and
+not 1. Its C thread ends just as `main` returns 1. It is Wine's doing:
+
+| program | where | ended with 0 |
+|---|---|---|
+| the case | Wine, 16 at a time, then 48 | 1 of 300, 0 of 400 |
+| the case | Windows, beelink1 | 0 of 100 |
+| 30 lines of C: four threads let go, then `return 1` | Wine, 16 at a time | 29 of 500 |
+| the same, ending by `TerminateProcess` | Wine, 16 at a time | 6 of 500 |
+| both of those | Windows, beelink1 | 0 of 800 each |
+
+So nothing changes in the runtime: no way to end tried here escapes it, and on
+Windows there is nothing to escape. **Dgmk166: the harness runs such a case again**,
+twice at most, where a program under Wine ends with 0 and its case says another
+status (`Target.status_lost`). One that always ends with 0 still fails. One that
+does so by its own fault now and then may pass, on this target alone: `geng-c` runs
+the same cases once.
