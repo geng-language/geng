@@ -127,7 +127,7 @@ applyOperation env e op args values state =
         { op = ONarrow bits, values = [ VInt a ] } ->
             -- a narrowing keeps the low bits as two's complement, `toSigned`
             -- read exactly (Dnene66), so a value that fits is itself
-            when Bits.read Width.bigInt "toSigned" [ Lin.fromInt bits, a ] is
+            when Bits.read (\_ -> False) Width.bigInt "toSigned" [ Lin.fromInt bits, a ] is
                 Just l ->
                     { value = VInt l, state = state }
 

@@ -3,7 +3,7 @@
 §SH97, Dgmk146).
 
     ./harness/fuzz.py                        # every part, five minutes each, a seed of today's
-    ./harness/fuzz.py -p sound --seconds 60  # one part: damage, edits, sound, data, layout, promises, widths, elements, mutants, programs or rewrites
+    ./harness/fuzz.py -p sound --seconds 60  # one part: damage, edits, sound, data, layout, promises, widths, predicates, elements, mutants, programs or rewrites
     ./harness/fuzz.py -p edits --seed 41     # the seed a failure named
 
 The nightly gate that looks for what nobody wrote a case for. The seed is the
@@ -44,6 +44,9 @@ day's, so each night's programs are new, and it is printed.
 - **widths**: claims about arithmetic, bits and conversions at every integer
   type, made of what a program answered and held to all it answered
   (`fuzz_widths.py`).
+- **predicates**: refinements of sums, products, divisions and bits at every
+  integer type, each an integer of any size, evaluated here at the types' ends
+  (`fuzz_predicates.py`, `docs/m4-lemmas.md` §LM61).
 - **elements**: the same of what is in arrays, sets, dictionaries, builders and
   `Maybe`s that went through `core`'s functions (`fuzz_elements.py`).
 - **mutants**: `core`'s proved functions with a change in each, what the checker
@@ -75,6 +78,7 @@ import fuzz_data  # noqa: E402
 import fuzz_elements  # noqa: E402
 import fuzz_layout  # noqa: E402
 import fuzz_mutants  # noqa: E402
+import fuzz_predicates  # noqa: E402
 import fuzz_programs  # noqa: E402
 import fuzz_promises  # noqa: E402
 import fuzz_rewrites  # noqa: E402
@@ -87,7 +91,7 @@ APP_NODE = REPO / "compiler" / "app-node"
 NODE = REPO / "compiler" / ".devbox" / "nix" / "profile" / "default" / "bin" / "node"
 WORK = REPO / ".harness-work" / "fuzz"
 FAILURES = WORK / "failures"
-PARTS = ("damage", "edits", "sound", "data", "layout", "promises", "widths", "elements", "mutants", "programs", "rewrites")
+PARTS = ("damage", "edits", "sound", "data", "layout", "promises", "widths", "predicates", "elements", "mutants", "programs", "rewrites")
 MANIFEST = '[application]\ngeng = "0.1.0 <= v"\nruntime = "node"\n'
 
 
@@ -549,7 +553,11 @@ def answered(part: str, maker, tag: str, n: int, worker: int) -> str:
     if not maker.answers(said["node"]):
         failure(part, f"{tag}-{n}", "the answers are not one for each call", f"{said['node'][:3000]}\n\n{text}")
         return "failed"
-    text = maker.claims()
+    return claimed(part, maker, maker.claims(), where, tag, n, worker)
+
+
+def claimed(part: str, maker, text: str, where: Path, tag: str, n: int, worker: int) -> str:
+    """The claims in TEXT put to the checker, and what it proves of them judged."""
     (where / "geng.toml").write_text(MANIFEST)
     (where / "src" / "Main.geng").write_text(text)
     try:
@@ -577,6 +585,11 @@ def answered(part: str, maker, tag: str, n: int, worker: int) -> str:
 
 def widths(r: random.Random, tag: str, n: int, worker: int) -> str:
     return answered("widths", fuzz_widths.Maker(r), tag, n, worker)
+
+
+def predicates(r: random.Random, tag: str, n: int, worker: int) -> str:
+    maker = fuzz_predicates.Maker(r)
+    return claimed("predicates", maker, maker.module(40), fresh(WORK / "predicates" / f"w{worker}"), tag, n, worker)
 
 
 def elements(r: random.Random, tag: str, n: int, worker: int) -> str:
@@ -873,7 +886,7 @@ def main() -> int:
     ap.add_argument("--seconds", type=float, default=300, help="how long each part looks (default 300)")
     ap.add_argument("--seed", type=int, default=int(datetime.date.today().strftime("%Y%m%d")))
     ap.add_argument("-j", "--jobs", type=int, default=4)
-    ap.add_argument("--unchecked", action="store_true", help="build `sound`, `data`, `widths`, `elements` and `mutants` with the checker off, to see that it finds what is false")
+    ap.add_argument("--unchecked", action="store_true", help="build `sound`, `data`, `widths`, `predicates`, `elements` and `mutants` with the checker off, to see that it finds what is false")
     a = ap.parse_args()
     if a.unchecked:
         UNCHECKED["GENG_UNCHECKED_REFINEMENTS"] = "1"
@@ -896,7 +909,7 @@ def main() -> int:
 
         with concurrent.futures.ThreadPoolExecutor(a.jobs) as ex:
             total = sum(ex.map(work, range(a.jobs)), collections.Counter())
-        more = f"; {counts['proved']} functions proved, {counts['not proved']} not" if part in ("sound", "data", "widths", "elements") else ""
+        more = f"; {counts['proved']} functions proved, {counts['not proved']} not" if part in ("sound", "data", "widths", "predicates", "elements") else ""
         if part == "promises" and met:
             never = sorted(name for name, times in met.items() if not times)
             more = f"; {len(met) // 3} signatures called {sum(met.values())} times" + (f", never within its requirements: {', '.join(never)}" if never else "")

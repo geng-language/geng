@@ -1807,7 +1807,7 @@ solve kind definitionName problem goal state =
                         Nothing
 
                     _ ->
-                        Just (Blast.satisfiable blastBudget (Array.pushLast (F.not goal) powPinned.hypotheses))
+                        Just (Blast.satisfiable (exactAtom state) blastBudget (Array.pushLast (F.not goal) powPinned.hypotheses))
 
             else
                 Nothing
@@ -2128,7 +2128,7 @@ boundsWith budget hypotheses atoms =
 
 {-| The conflicts the bit-blaster's solver may take on one question before it
 is undecided: `clearLowest`, two counts of related bits, takes about 6,100
-(§WR25.3). -}
+(§WR25.3). A large question may take fewer (`Blast.conflictsWithin`). -}
 blastBudget : Int
 blastBudget =
     100000
@@ -2383,8 +2383,7 @@ powAt model atom =
 
 
 {-| The value of a remainder or quotient by a divisor a value names at its
-operands' values in a model, as `Basics` computes it, wrapped to its type
-(§WR63): its divisor, dividend, their values and the result. Nothing for
+operands' values in a model, as `Basics` computes it (§WR63): its divisor, dividend, their values and the result. Nothing for
 another atom, or one by a literal, whose lemmas are exact. -}
 remainderExact : Lin.Model -> String -> Maybe { divisor : Lin, dividend : Lin, d : BigInt, n : BigInt, value : BigInt }
 remainderExact model atom =
@@ -2401,12 +2400,19 @@ remainderExact model atom =
                     n =
                         Lin.valueIn model dividend
 
+                    -- by -1 a signed type's least value is its own quotient,
+                    -- as the lemma has it. Nothing else of the program's
+                    -- leaves its type, and what a predicate divides is
+                    -- exact: wrapped, it was a fact the lemma denies, and
+                    -- anything was proved (`m4-lemmas.md` §LM61)
                     wrapped x =
                         when (Width.ofAtom atom).fixed is
                             Just fixed ->
-                                BigInt.modBy (BigInt.add (BigInt.subBy fixed.lo fixed.hi) BigInt.one) (BigInt.subBy fixed.lo x)
-                                    |> Maybe.map (\m -> BigInt.add m fixed.lo)
-                                    |> Maybe.withDefault x
+                                if kind == "f" && BigInt.isNegative fixed.lo && n == fixed.lo && d == BigInt.negate BigInt.one then
+                                    fixed.lo
+
+                                else
+                                    x
 
                             Nothing ->
                                 x

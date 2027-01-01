@@ -1,0 +1,104 @@
+module Main exposing (absorbed, byNegative, bySum, bySumHolds, byZero, grown, grownHolds, main, measureQuotient, productBits, productBitsHolds, signed, unsignedQuotient)
+
+{-| A refinement's arithmetic is of integers of any size, and what is named for
+a type there may be past it (`m4-lemmas.md` §LM61). Each was taken to be within
+it, which contradicts what else is known, and then anything was proved: every
+function here said to hold a wrong value was accepted.
+-}
+
+import Bitwise
+import Task exposing (Task)
+
+
+{-| By a sum, a remainder of a negative value is as much as the sum. -}
+bySum : (x : Int where x == 2147483647) -> (a : Int where a == -1) -> (r : {} where modBy (x + x) a == 12)
+bySum _ _ =
+    {}
+
+
+{-| Proved: of what is not negative it is no more than that. -}
+bySumHolds : (x : Int) -> (a : Int where a >= 0) -> (r : {} where x <= 0 || modBy (x + x) a <= a)
+bySumHolds _ _ =
+    {}
+
+
+{-| By a negative divisor an unsigned value's remainder is negative. -}
+byNegative : (a : UInt8 where a == 1) -> (r : {} where modBy (0 - 3) a == 77)
+byNegative _ =
+    {}
+
+
+{-| And its floored quotient. -}
+unsignedQuotient : (a : UInt8 where a == 9) -> (r : {} where divFloor (0 - 3) a == 77)
+unsignedQuotient _ =
+    {}
+
+
+{-| By 0 the remainder is the whole product, which the bit-blaster gave a word
+of 32 bits. -}
+byZero : (x : Int where x == 65536 && Bitwise.popCount x == 1) -> (y : Int where y == 65536) -> (d : Int where d == 0) -> (r : {} where modBy d (x * y) == 12)
+byZero _ _ _ =
+    {}
+
+
+{-| A quotient by a negative constant is of its operand's type, and so is the
+remainder beside it. -}
+signed : (a : Int64 where a == 0) -> (c : Int64 where c == 4294967295 && Bitwise.and a c /= 2) -> (r : {} where c // (-9223372036854775807) == 1)
+signed _ _ =
+    {}
+
+
+{-| `Bitwise` reads a product's low 32 bits, 0 here. -}
+productBits : (x : Int where x == 65536) -> (y : Int where y == 65536) -> (r : {} where Bitwise.shiftRightBy 1 (x * y) > 2147483647)
+productBits _ _ =
+    {}
+
+
+{-| Proved. -}
+productBitsHolds : (x : Int where x == 65536) -> (y : Int where y == 65536) -> (r : {} where Bitwise.shiftRightBy 1 (x * y) == 0)
+productBitsHolds _ _ =
+    {}
+
+
+@measure
+total : Array Int -> Int
+total xs =
+    Array.foldl (\x n -> n + x) 0 xs
+
+
+{-| A measure is exact too, and a question with a `popCount` gave it 32 bits:
+it is 2147483656 here. -}
+grown : (xs : Array Int where total xs == 2147483647) -> (b : Int where b <= total xs) -> (r : Array Int where total r == 12)
+grown xs b =
+    if Bitwise.popCount b >= 9 then
+        Array.pushLast 9 xs
+
+    else
+        Array.pushLast 9 xs
+
+
+{-| Proved. -}
+grownHolds : (xs : Array Int where total xs == 2147483647) -> (b : Int where b <= total xs) -> (r : Array Int where total r > total xs)
+grownHolds xs b =
+    if Bitwise.popCount b >= 9 then
+        Array.pushLast 9 xs
+
+    else
+        Array.pushLast 7 xs
+
+
+{-| A measure divided is no nearer `Int`. -}
+measureQuotient : (xs : Array Int) -> (r : {} where total xs // 1 <= 2147483647)
+measureQuotient _ =
+    {}
+
+
+{-| And its remainder by 0. -}
+absorbed : (xs : Array Int) -> (d : Int where d == 0) -> (r : {} where modBy d (total xs) <= 2147483647)
+absorbed _ _ =
+    {}
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

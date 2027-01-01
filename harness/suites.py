@@ -397,8 +397,10 @@ SUITES = [
     # with §LM49, a fold measure of what a fold has visited carried to a
     # call, three; 371 with §LM50, a measure's own atom held to no range,
     # three; 372 with §LM51, a counting measure's atom held at least 0, one.
-    # 374 with §LM60, the quotient beside a wide value's remainder, one.
-    Suite("refine", "internal/refine/tests", [Run("Main", {"passed": 374, "failed": 0})], beam=True, native=True),
+    # 374 with §LM60, the quotient beside a wide value's remainder, one; 377
+    # with §LM61, what is exact and named for a type, three; 378 with §LM62,
+    # the conflicts of a large question, one.
+    Suite("refine", "internal/refine/tests", [Run("Main", {"passed": 378, "failed": 0})], beam=True, native=True),
     # The ownership checker's table of primitives held to Geng.Core.Prim
     # both ways (review-2026-11-21 O3, m4-own.md §OW43).
     Suite("own", "internal/own/tests", [Run("Main", {"passed": 1, "failed": 0})], beam=True, native=True),

@@ -1,0 +1,263 @@
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`absorbed` promises this of its result:
+
+    modBy d (total xs) <= 2147483647
+
+and I cannot show it here:
+
+99|     {}
+        ^^
+
+Here, with this value for its result, that is:
+
+    modBy $1 (total $0) <= 2147483647
+
+What I know here:
+
+    $1 == 0                                 from the refinement on `d`
+    0 < Array.length $0 || total $0 == 0    from the measure `total`
+
+With `$1 = 0`, `Array.length $0 = 1`, `modBy $1 (total $0) = 2147483648` and
+`total $0 = 2147483648`, it is False.
+
+`total $0` is outside `Int`'s range here: in a refinement every number is an
+integer, a measure's answer too, and none wraps as code's `Int` does. A bound
+this needs must be given, as a refinement on an argument gives one.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`byNegative` promises this of its result:
+
+    modBy (0 - 3) a == 77
+
+and I cannot show it here:
+
+28|     {}
+        ^^
+
+Here, with this value for its result, that is:
+
+    modBy -3 $0 == 77
+
+What I know here:
+
+    $0 == 1    from the refinement on `a`
+
+With `$0 = 1` and `modBy -3 $0 = -2`, it is False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`bySum` promises this of its result:
+
+    modBy (x + x) a == 12
+
+and I cannot show it here:
+
+16|     {}
+        ^^
+
+Here, with this value for its result, that is:
+
+    modBy (2 * $0) $1 == 12
+
+What I know here:
+
+    $0 == 2147483647    from the refinement on `x`
+    $1 + 1 == 0         from the refinement on `a`
+
+With `$0 = 2147483647`, `$1 = -1` and `modBy (2 * $0) $1 = 4294967293`, it is
+False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`byZero` promises this of its result:
+
+    modBy d (x * y) == 12
+
+and I cannot show it here:
+
+41|     {}
+        ^^
+
+Here, with this value for its result, that is:
+
+    modBy $2 ($0 * $1) == 12
+
+What I know here:
+
+    $0 == 65536 && Bitwise.popCount $0 == 1    from the refinement on `x`
+    $1 == 65536                                from the refinement on `y`
+    $2 == 0                                    from the refinement on `d`
+
+With `$0 = 65536`, `$1 = 65536`, `$2 = 0`, `Bitwise.popCount $0 = 1` and `modBy
+$2 ($0 * $1) = 4294967296`, it is False.
+
+
+-- CANNOT DECIDE A REFINEMENT ------------------------------------ src/Main.geng
+
+`grown` promises this of its result:
+
+    total r == 12
+
+and I could not decide whether it holds here:
+
+74|         Array.pushLast 9 xs
+            ^^^^^^^^^^^^^^^^^^^
+
+Here, with this value for its result, that is:
+
+    total (pushLast's result at 74:9) == 12
+
+What I know here:
+
+    total xs == 2147483647                  from the refinement on `xs`
+    b <= total xs                           from the refinement on `b`
+    9 <= Bitwise.popCount b                 from the test on line 73
+    Array.length (pushLast's result at 74:9) == Array.length xs + 1
+        from the result refinement of `pushLast`
+    0 < Array.length xs || total xs == 0    from the measure `total`
+    total (pushLast's result at 74:9) == total xs + 9
+        && (0 < Array.length (pushLast's result at 74:9) || total (pushLast's
+            result at 74:9) == 0)
+        from the measure `total`'s step
+
+I cannot decide it: it is about the bits of a value of no fixed width. A test of
+the values it is about just before it, or a function of its own with the fact as
+a refinement, can settle it.
+
+
+-- CANNOT DECIDE A REFINEMENT ------------------------------------ src/Main.geng
+
+`grown` promises this of its result:
+
+    total r == 12
+
+and I could not decide whether it holds here:
+
+77|         Array.pushLast 9 xs
+            ^^^^^^^^^^^^^^^^^^^
+
+Here, with this value for its result, that is:
+
+    total (pushLast's result at 77:9) == 12
+
+What I know here:
+
+    total xs == 2147483647                  from the refinement on `xs`
+    b <= total xs                           from the refinement on `b`
+    Bitwise.popCount b <= 8                 from the test on line 73
+    Array.length (pushLast's result at 77:9) == Array.length xs + 1
+        from the result refinement of `pushLast`
+    0 < Array.length xs || total xs == 0    from the measure `total`
+    total (pushLast's result at 77:9) == total xs + 9
+        && (0 < Array.length (pushLast's result at 77:9) || total (pushLast's
+            result at 77:9) == 0)
+        from the measure `total`'s step
+
+I cannot decide it: it is about the bits of a value of no fixed width. A test of
+the values it is about just before it, or a function of its own with the fact as
+a refinement, can settle it.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`measureQuotient` promises this of its result:
+
+    total xs // 1 <= 2147483647
+
+and I cannot show it here:
+
+93|     {}
+        ^^
+
+Here, with this value for its result, that is:
+
+    (total $0) // 1 <= 2147483647
+
+What I know here:
+
+    0 < Array.length $0 || total $0 == 0    from the measure `total`
+
+With `(total $0) // 1 = 2147483648`, `Array.length $0 = 1` and `total $0 =
+2147483648`, it is False.
+
+`total $0` is outside `Int`'s range here: in a refinement every number is an
+integer, a measure's answer too, and none wraps as code's `Int` does. A bound
+this needs must be given, as a refinement on an argument gives one.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`productBits` promises this of its result:
+
+    Bitwise.shiftRightBy 1 (x * y) > 2147483647
+
+and I cannot show it here:
+
+54|     {}
+        ^^
+
+Here, with this value for its result, that is:
+
+    2147483648 <= divFloor 2 (modBy 4294967296 ($0 * $1 + 2147483648) -
+        2147483648)
+
+What I know here:
+
+    $0 == 65536    from the refinement on `x`
+    $1 == 65536    from the refinement on `y`
+
+With `$0 = 65536`, `$1 = 65536`, `divFloor 2 (modBy 4294967296 ($0 * $1 +
+2147483648) - 2147483648) = 0` and `modBy 4294967296 ($0 * $1 + 2147483648) =
+2147483648`, it is False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`signed` promises this of its result:
+
+    c // (-9223372036854775807) == 1
+
+and I cannot show it here:
+
+48|     {}
+        ^^
+
+Here, with this value for its result, that is:
+
+    $1 // 9223372036854775807 + 1 == 0
+
+What I know here:
+
+    $0 == 0                                       from the refinement on `a`
+    $1 == 4294967295 && Bitwise.and $0 $1 /= 2    from the refinement on `c`
+
+With `$0 = 0`, `$1 = 4294967295`, `$1 // 9223372036854775807 = 0` and
+`Bitwise.and $0 $1 = 0`, it is False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`unsignedQuotient` promises this of its result:
+
+    divFloor (0 - 3) a == 77
+
+and I cannot show it here:
+
+34|     {}
+        ^^
+
+Here, with this value for its result, that is:
+
+    divFloor -3 $0 == 77
+
+What I know here:
+
+    $0 == 9    from the refinement on `a`
+
+With `$0 = 9` and `divFloor -3 $0 = -3`, it is False.
+

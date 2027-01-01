@@ -94,14 +94,14 @@ suites =
                 ]
             , group "a model's values made small"
                 [ pure "two values whose and is negative are -1" <| \_ ->
-                    when (Blast.satisfiable budget [ F.lt (atom (call "Int" "and" [ atom "a", atom "b" ])) (Lin.fromInt 0) ]).answer is
+                    when (Blast.satisfiable (\_ -> False) budget [ F.lt (atom (call "Int" "and" [ atom "a", atom "b" ])) (Lin.fromInt 0) ]).answer is
                         Sat m ->
                             Expect.equal { a = Dict.get "a" m, b = Dict.get "b" m } { a = Just (BigInt.fromInt -1), b = Just (BigInt.fromInt -1) }
 
                         other ->
                             Expect.fail (answerText other)
                 , pure "a count apart: 0, and the other held above 5 with a count that is not 0" <| \_ ->
-                    when (Blast.satisfiable budget [ F.ne (atom (call "Int" "popCount" [ atom "x" ])) (atom (call "Int" "popCount" [ atom "y" ])), F.ge (atom "y") (Lin.fromInt 5) ]).answer is
+                    when (Blast.satisfiable (\_ -> False) budget [ F.ne (atom (call "Int" "popCount" [ atom "x" ])) (atom (call "Int" "popCount" [ atom "y" ])), F.ge (atom "y") (Lin.fromInt 5) ]).answer is
                         Sat m ->
                             let
                                 yValue =
@@ -116,7 +116,7 @@ suites =
                 ]
             , group "products and wide forms"
                 [ pure "a product's factor found" <| \_ ->
-                    when (Blast.satisfiable budget [ F.eq x8 (Lin.fromInt 5), F.eq (product "x^Int8" "y^Int8") (Lin.fromInt 30) ]).answer is
+                    when (Blast.satisfiable (\_ -> False) budget [ F.eq x8 (Lin.fromInt 5), F.eq (product "x^Int8" "y^Int8") (Lin.fromInt 30) ]).answer is
                         Sat m ->
                             Expect.equal (Dict.get "y^Int8" m) (Just (BigInt.fromInt 6))
 
@@ -132,7 +132,7 @@ suites =
                             atom "n^BigInt"
 
                         asked f =
-                            when (Blast.satisfiable budget [ f ]).answer is
+                            when (Blast.satisfiable (\_ -> False) budget [ f ]).answer is
                                 Unknown Unbounded ->
                                     "unknown"
 
@@ -161,12 +161,66 @@ suites =
                         most =
                             BigInt.subBy BigInt.one (BigInt.shiftLeftBy 64 BigInt.one)
                     in
-                    when (Blast.satisfiable budget (Array.pushFirst (F.eq (atom "w^UInt64") (Lin.constant most)) (Atom.remainderLemmas [ odd ]))).answer is
+                    when (Blast.satisfiable (\_ -> False) budget (Array.pushFirst (F.eq (atom "w^UInt64") (Lin.constant most)) (Atom.remainderLemmas [ odd ]))).answer is
                         Sat m ->
                             Expect.equal (Dict.get odd m) (Just BigInt.one)
 
                         other ->
                             Expect.fail (answerText other)
+                , pure "a remainder by 0 is as wide as what is divided (§LM61)" <| \_ ->
+                    let
+                        most =
+                            Lin.constant (BigInt.shiftLeftBy 32 BigInt.one)
+
+                        left =
+                            Atom.remainderKey "m" (atom "d") (atom (Atom.productKey "x" "y"))
+                    in
+                    when (Blast.satisfiable (\_ -> False) budget (Array.pushFirst (F.eq (atom left) most) (Atom.remainderLemmas [ left ]))).answer is
+                        Sat m ->
+                            Expect.equal (Dict.get "d" m) (Just BigInt.zero)
+
+                        other ->
+                            Expect.fail (answerText other)
+                , pure "nothing is proved by what an exact atom's word would bound (§LM61)" <| \_ ->
+                    let
+                        past =
+                            F.gt (atom "t") (Lin.fromInt 2147483647)
+
+                        answer exact formulas =
+                            (Blast.satisfiable exact budget formulas).answer
+
+                        isT a =
+                            a == "t"
+
+                        small =
+                            [ F.ge (atom "t") zero, F.le (atom "t") (Lin.fromInt 9) ]
+                    in
+                    Expect.equal
+                        [ answer (\_ -> False) [ past ], answer isT [ past ], answer isT (small ++ [ F.gt (atom "t") (Lin.fromInt 9) ]), answer isT [ past, F.gt (atom "x") (atom "x") ] ]
+                        [ Unsat, Unknown Unbounded, Unsat, Unsat ]
+                , pure "a large question may take fewer conflicts (§LM62)" <| \_ ->
+                    Expect.equal
+                        (Array.map (Blast.conflictsWithin 100000) [ 0, 6000, 10000, 100000, 2000000 ])
+                        [ 100000, 100000, 100000, 10000, 1000 ]
+                , pure "an atom is held to its type only where every value it takes is (§LM61)" <| \_ ->
+                    let
+                        sum =
+                            Lin.add (atom "x") (atom "y")
+
+                        by kind type_ d n =
+                            Atom.heldToType (Atom.remainderKey kind d n ++ type_)
+                    in
+                    Expect.equal
+                        { m = Array.map (\d -> by "m" "" d (atom "a")) [ atom "d", sum, Lin.fromInt 7, Lin.constant (BigInt.shiftLeftBy 31 BigInt.one), Lin.constant (BigInt.shiftLeftBy 32 BigInt.one) ]
+                        , wide = [ by "m" "" (Lin.fromInt 2) (atom "w^UInt64"), by "m" "" (atom "d") (atom "w^UInt64"), by "t" "" (Lin.constant (BigInt.shiftLeftBy 40 BigInt.one)) (atom "w^Int64") ]
+                        , unsigned = [ by "m" "^UInt8" (Lin.fromInt -3) (atom "a^UInt8"), by "f" "^UInt8" (Lin.fromInt -3) (atom "a^UInt8"), by "f" "^UInt8" (Lin.fromInt 3) (atom "a^UInt8"), by "f" "" (Lin.fromInt -3) (atom "a") ]
+                        , measure = Array.map (\n -> Atom.heldWith (\a -> a == "t") (Atom.remainderKey "q" (Lin.fromInt 1) n)) [ atom "t", atom "a" ]
+                        }
+                        { m = [ True, False, True, True, False ]
+                        , wide = [ True, False, False ]
+                        , unsigned = [ False, False, True, True ]
+                        , measure = [ False, True ]
+                        }
                 ]
             , group "linear problems, against the Omega test"
                 [ pure "150 random problems over typed atoms, both satisfiable and not" <| \_ ->
@@ -277,7 +331,7 @@ answerText a =
 {-| Proved: the hypotheses and the goal's negation have no values. -}
 proves : Array Formula -> Formula -> Expectation
 proves hypotheses goal =
-    when (Blast.satisfiable budget (Array.pushLast (F.not goal) hypotheses)).answer is
+    when (Blast.satisfiable (\_ -> False) budget (Array.pushLast (F.not goal) hypotheses)).answer is
         Unsat ->
             Expect.pass
 
@@ -289,7 +343,7 @@ proves hypotheses goal =
 call's value `core`'s, and the named atoms at the given values. -}
 refutes : Array Formula -> Formula -> Array { name : String, value : Int } -> Expectation
 refutes hypotheses goal named =
-    when (Blast.satisfiable budget (Array.pushLast (F.not goal) hypotheses)).answer is
+    when (Blast.satisfiable (\_ -> False) budget (Array.pushLast (F.not goal) hypotheses)).answer is
         Sat m ->
             if Array.all (F.holdsAt m) hypotheses && Basics.not (F.holdsAt m goal) && Array.all (\a -> Dict.get a.name m == Just (BigInt.fromInt a.value)) named && callsAgree m then
                 Expect.pass
@@ -500,7 +554,7 @@ methods typeName =
                 setup =
                     pinned typeName c
             in
-            when (Blast.satisfiable budget setup.hypotheses).answer is
+            when (Blast.satisfiable (\_ -> False) budget setup.hypotheses).answer is
                 Sat m ->
                     let
                         want =
@@ -530,7 +584,7 @@ onlyValue typeName =
                 other =
                     F.ne (Lin.variable setup.key) (Lin.fromInt (reference typeName c.name c.args))
             in
-            when (Blast.satisfiable budget (Array.pushLast other setup.hypotheses)).answer is
+            when (Blast.satisfiable (\_ -> False) budget (Array.pushLast other setup.hypotheses)).answer is
                 Unsat ->
                     Nothing
 
@@ -664,7 +718,7 @@ againstOmega seed =
             F.satisfiable (problem ++ ranges)
 
         blasted =
-            (Blast.satisfiable budget problem).answer
+            (Blast.satisfiable (\_ -> False) budget problem).answer
 
         failure =
             when { o = omega, b = blasted } is

@@ -4252,6 +4252,68 @@ correction, and now agrees with the refutation.
 
 `0.1.0` and `0.1.1` have it.
 
+## LM61 · What is exact is not held to the type it is named for (2027-01-01, on gmktec7)
+
+§LM60's fault was a value of any size held to `Int` because its name says so. Its
+places were then looked for by reading, and five more were found, each of which
+proved anything at all:
+
+```
+bySum : (x : Int where x == 2147483647) -> (a : Int where a == -1) -> (r : {} where modBy (x + x) a == 12)
+grown : (xs : Array Int where total xs == 2147483647) -> (b : Int where b <= total xs) -> (r : Array Int where total r == 12)
+```
+
+- **What divides** (`Atom.heldToType`). A remainder was held to its type where
+  what is divided is one value. `modBy d a` of a negative `a` is as much as `d`,
+  which in a refinement may be a sum or a product past `Int`; and by a negative
+  `d`, `UInt8`'s is negative. By a divisor that may be 0 it is the dividend, so
+  that counts as well.
+- **A remainder by what may be 0** had a word as wide as its divisor's
+  (`Blast.remainderWord`), and is the dividend, a product past `Int`.
+- **The value a model is corrected with** (`Goals.remainderExact`) was wrapped to
+  the type, against the lemma, which is exact.
+- **`Bitwise` on a product or on such a remainder by a constant** (`Bits.read`)
+  took it for a value of the type, so that `Bitwise.shiftRightBy 1 (x * y)` was
+  more than any `Int`. It reads the low bits, as the program's does.
+- **A measure** is exact (§LM50), and the bit-blaster gave it a word of 32 bits.
+  No word holds every integer: a fact that reads a measure is left out of the
+  bits, unless the facts bound it within its type. What the others cannot
+  satisfy is still proved, and what they can is undecided. `total xs // 1` and
+  `modBy d (total xs)` are exact with it (`Atom.heldWith`).
+
+**Dgmk165: `fuzz` has a part `predicates`** (`harness/fuzz_predicates.py`). `sound`
+and `widths` make the code random and keep what is claimed of it small, so no
+refinement divided by a sum. Here the code is `{}` and the refinement random: sums,
+products, divisions and bits at each fixed width, mostly of arguments held to one
+value, evaluated in Python at the types' ends. Of the compiler before this it
+failed 7 programs in 64, and it found a sixth:
+
+- **`c // -k` in a refinement** was named with no type, its sign in the way of
+  `retypeLin`, and so was an `Int`'s, with an `Int64`'s remainder beside it.
+
+`corpus/refine/exact-past-its-type` has one of each, and true ones beside them that
+are proved. The other 181 cases' reports are as they were. `oracle_bits.py` has the
+same rule. `0.1.0` and `0.1.1` have all of it, and hold a measure to `Int` in every
+question, which §LM50 ended on `main`.
+
+## LM62 · A large question may take fewer conflicts (2027-01-01, on gmktec7)
+
+§LM61's fuzzing met a module that took the checker more than five minutes. Its
+goal multiplies two values the bits were asked of, `Bitwise.xor b c *
+Bitwise.complement b <= 0`, and the budget of 100,000 conflicts (`blastBudget`)
+says nothing of what a conflict costs. **The conflicts and the clauses multiplied
+stay within a billion now** (`Blast.conflictsWithin`), and at least 1,000
+conflicts are always allowed.
+
+| `b` and `c` | clauses | before | now |
+|---|---|---|---|
+| `Int16` | 9,242 | proved, 80,836 conflicts, 26 s | the same |
+| `Int` | 36,562 | undecided, 100,000 conflicts, 100 s | undecided, 27,350, 24 s |
+| `Int64` | 145,730 | undecided, 100,000 conflicts, 251 s | undecided, 6,862, 18 s |
+
+One build each. The largest question in the 35 that `corpus/refine` puts to the
+bits is 0.03 billion (`clearLowest`), so what they prove is as it was.
+
 ## Dbee1 · Beelink1's work is on `proofs`, its decisions `Dbee<N>`
 
 **Dbee1** — 2026-12-23, Gilbert. Beelink1, the Windows machine, is a third

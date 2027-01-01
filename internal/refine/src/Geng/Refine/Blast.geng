@@ -1,6 +1,7 @@
 module Geng.Refine.Blast exposing
     ( Outcome
     , bitCall
+    , conflictsWithin
     , isBitCall
     , satisfiable
     )
@@ -45,7 +46,7 @@ A remainder or quotient of exact arithmetic, `(x * y) // 1` in a predicate,
 may be past its type, and a word of the type's bits would bound its
 dividend (R7): its word holds every value it can take (`remainderWord`).
 
-@docs Outcome, satisfiable, bitCall, isBitCall
+@docs Outcome, satisfiable, conflictsWithin, bitCall, isBitCall
 
 -}
 
@@ -88,14 +89,70 @@ type alias Range =
     { lo : Maybe BigInt, hi : Maybe BigInt }
 
 
-{-| Whether values of the atoms' types satisfy every one of `formulas`. -}
-satisfiable : Int -> Array Formula -> Outcome
-satisfiable budget formulas =
-    if Array.any (\f -> Array.any (\a -> (Width.ofAtom a).fixed == Nothing) (F.atoms f)) formulas then
+{-| Whether values of the atoms' types satisfy every one of `formulas`.
+
+`exact` says which atoms may be past the type their name says: what a
+refinement's measure is of (`m4-lemmas.md` §LM50). No word holds every value of
+one, unless the formulas bound it within its type. A formula that reads one is
+left out: what the rest cannot satisfy, all of them cannot, and of values that
+satisfy the rest nothing is said (§LM61). -}
+satisfiable : (String -> Bool) -> Int -> Array Formula -> Outcome
+satisfiable exact budget formulas =
+    let
+        ranges =
+            rangesOf formulas
+
+        within a =
+            when { range = Dict.get a ranges, fixed = (Width.ofAtom a).fixed } is
+                { range = Just { lo = Just lo, hi = Just hi }, fixed = Just fixed } ->
+                    BigInt.compare fixed.lo lo /= GT && BigInt.compare hi fixed.hi /= GT
+
+                _ ->
+                    False
+
+        kept =
+            Array.keepIf (\f -> Basics.not (Array.any (reads (\a -> exact a && Basics.not (within a))) (F.atoms f))) formulas
+    in
+    if Array.any (\f -> Array.any (\a -> (Width.ofAtom a).fixed == Nothing) (F.atoms f)) kept then
         { answer = Unknown Unbounded, nodes = 0, clauses = 0, conflicts = 0 }
 
-    else
+    else if Array.length kept == Array.length formulas then
         blasted budget formulas
+
+    else
+        let
+            rest =
+                blasted budget kept
+        in
+        when rest.answer is
+            Sat _ ->
+                { rest | answer = Unknown Unbounded }
+
+            _ ->
+                rest
+
+
+{-| Whether an atom, or one its word is made of, is one that `is` says. -}
+reads : (String -> Bool) -> String -> Bool
+reads is_ atom =
+    let
+        inForm l =
+            Array.any (reads is_) (Lin.variables l)
+    in
+    is_ atom
+        || (when { call = bitCall atom, product = productOf atom, remainder = Atom.remainderParts atom } is
+                { call = Just call } ->
+                    Array.any inForm call.operands
+
+                { product = Just factors } ->
+                    reads is_ factors.left || reads is_ factors.right
+
+                { remainder = Just parts } ->
+                    inForm parts.divisor || inForm parts.dividend
+
+                _ ->
+                    False
+           )
 
 
 blasted : Int -> Array Formula -> Outcome
@@ -109,6 +166,16 @@ blasted budget formulas =
 
     else
         solved budget built
+
+
+{-| The conflicts a question of so many clauses may take: `budget`, and fewer
+where each costs more, so that the two multiplied stay within a billion. A
+conflict of a 64-bit product's clauses takes many times what one of a small
+question does, and 100,000 of them took a build many minutes
+(`m4-lemmas.md` §LM62). -}
+conflictsWithin : Int -> Int -> Int
+conflictsWithin budget clauses =
+    Basics.min budget (Basics.max 1000 (1000000000 // Basics.max 1 clauses))
 
 
 solved : Int -> (taken built : { st : St, lits : Array Int }) -> Outcome
@@ -131,7 +198,7 @@ solved budget built =
 
         asked =
             Sat.start options cnf.vars cnf.clauses
-                |> Sat.solveUnder budget []
+                |> Sat.solveUnder (conflictsWithin budget (Array.length cnf.clauses)) []
 
         result =
             asked.result
@@ -875,7 +942,8 @@ makeWord atom st =
 `(x * y) // 1` in a predicate, which may be past its type: a word of its
 type's bits would bound its dividend (review-2026-11-21 R7, R19b). A word
 that holds every value it can take is exact: a remainder is nearer 0 than
-its divisor, a constant or a value with a word of its own, and a quotient
+its divisor, a constant or a value with a word of its own, which may be 0 and
+the remainder then the dividend (`m4-lemmas.md` §LM61), and a quotient
 by a whole number no further from 0 than its dividend, whose word is built
 for it (a quotient by 0 is 0). Its own type's word where that holds the
 range, as for any atom.
@@ -885,15 +953,18 @@ remainderWord atom own st =
     when Atom.remainderParts atom is
         Just parts ->
             if parts.kind == "m" || parts.kind == "t" then
-                if Lin.isConstant parts.divisor then
+                if Lin.isConstant parts.divisor && Basics.not (BigInt.isZero parts.divisor.const) then
                     plainWord atom (holdingBelow (BigInt.abs parts.divisor.const) own) st
 
                 else
                     let
                         divisor =
                             linWord parts.divisor st
+
+                        dividend =
+                            linWord parts.dividend divisor.st
                     in
-                    plainWord atom (holdingBits (Array.length divisor.word) own) divisor.st
+                    plainWord atom (holdingBits (Basics.max (Array.length divisor.word) (Array.length dividend.word)) own) dividend.st
 
             else
                 let

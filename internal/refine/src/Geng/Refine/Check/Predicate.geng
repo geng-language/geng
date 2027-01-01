@@ -24,9 +24,9 @@ whose modules are layered in this order, each importing only those before it:
 import BigInt
 import Dict exposing (Dict)
 import Geng.Core as Core exposing (Expr, Node(..), Pattern(..), Step(..))
-import Geng.Refine.Atom as Atom exposing (heldToType, isMeasure, isProduct, measureKey)
+import Geng.Refine.Atom as Atom exposing (isMeasure, isProduct, measureKey)
 import Geng.Refine.Bits as Bits
-import Geng.Refine.Check.Arith exposing (multiply, remainder, retypeLin, truncatedQuotient, wideLiteral)
+import Geng.Refine.Check.Arith exposing (multiply, remainder, truncatedQuotient, wideLiteral)
 import Geng.Refine.Check.Facts exposing (headOf, isCore, isJust, isTruth, stripTypes)
 import Geng.Refine.Check.Ops exposing (bigTest, equivalent, nameCall, numMethod, operation, pureCallAtom)
 import Geng.Refine.Check.Types exposing (Identity(..), Integral(..), Kind(..), Operation(..), State, SumUse(..), TagName, Value(..))
@@ -556,7 +556,7 @@ term names e =
                     bitsTerm fn e width name terms
 
                 { op = Just ODivide, terms = [ Just n, Just d ] } ->
-                    truncatedQuotient n d |> Maybe.map (retypeLin (widthOf e.type_ |> Maybe.withDefault Width.int))
+                    truncatedQuotient (widthOf e.type_ |> Maybe.withDefault Width.int) n d
 
                 { op = Just (OMeasure m) } ->
                     when Array.map (pathValue names) args is
@@ -773,6 +773,41 @@ numTerm head e terms =
             Nothing
 
 
+{-| Which atoms of a bit operation's operands may be past their type, where
+it is of a measure: `Bitwise.or 1 (total xs)` reads the low bits of an exact
+value (`m4-lemmas.md` §LM50, §LM61). The calls a predicate makes are
+`core`'s and measures. -}
+measured : Expr -> String -> Bool
+measured e =
+    let
+        ofMeasure x =
+            when x.node is
+                EApp { fn, args } ->
+                    (when (headOf fn).fn.node is
+                        EGlobal q ->
+                            q.home.package /= "core"
+
+                        _ ->
+                            False
+                    )
+                        || Array.any ofMeasure args
+
+                _ ->
+                    False
+    in
+    if ofMeasure e then
+        \a ->
+            when Atom.callParts a is
+                Just parts ->
+                    not (String.startsWith "core:" parts.function)
+
+                Nothing ->
+                    Atom.classify a == Atom.UserMeasure || Atom.lengthSequence a /= Nothing
+
+    else
+        \a -> Atom.lengthSequence a /= Nothing
+
+
 {-| A predicate's call of `Bitwise`: by a constant what `Bits.read` makes of
 it, and otherwise the atom `pureCallAtom` makes of the call in code (§WR27).
 -}
@@ -783,7 +818,7 @@ bitsTerm fn e width name terms =
             Array.mapAndKeepJust (\t -> t) terms
     in
     if Array.length known == Array.length terms then
-        when Bits.read width name known is
+        when Bits.read (measured e) width name known is
             Just l ->
                 Just l
 
@@ -821,7 +856,7 @@ nameBitCalls names e state =
                         known =
                             Array.mapAndKeepJust (\t -> t) terms
                     in
-                    if Array.length known == Array.length terms && not (isJust (Bits.read width name known)) then
+                    if Array.length known == Array.length terms && not (isJust (Bits.read (measured e) width name known)) then
                         when pureCallAtom head (Array.map VInt known) e.type_ is
                             Just made ->
                                 nameCall made inner
@@ -929,6 +964,13 @@ to at least 0 (§LM51, Dbee37).
 -}
 atomBounds : { exact : String -> Bool, nonNegative : String -> Bool } -> Array String -> Array Formula
 atomBounds measures atoms =
+    let
+        -- what may be past its type, a remainder's operand among them
+        exact a =
+            Atom.classify a == Atom.UserMeasure
+                || (Atom.callParts a |> Maybe.map (\c -> measures.exact c.function) |> Maybe.withDefault False)
+                || Atom.lengthSequence a /= Nothing
+    in
     Array.mapAndFlatten
         (\a ->
             let
@@ -965,7 +1007,7 @@ atomBounds measures atoms =
             else if isMeasure a then
                 [ F.ge atom (Lin.fromInt 0), F.le atom (Lin.fromInt Width.intHi) ]
 
-            else if Basics.not (heldToType a) then
+            else if Basics.not (Atom.heldWith exact a) then
                 -- a remainder of exact arithmetic: its lemmas bound it
                 []
 
