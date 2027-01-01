@@ -4219,6 +4219,39 @@ all 190 others fail.
 **Not covered**: a function that answers a function, a promise about what a
 given function answers for one argument, and recursion between two functions.
 
+## LM60 · A wide value's remainder is small and its quotient is not (2027-01-01, on gmktec7)
+
+`fuzz`'s `widths` proved a claim that is false (seed 20270101):
+
+```
+noLess : (b : UInt64) -> (r : UInt64 where r >= b)
+noLess b =
+    if Bitwise.popCount b <= 9 then 18446744073709551615 else Bitwise.complement (Bitwise.and 1 b)
+```
+
+`and 1 b` is `modBy 2 b`, which is an `Int` whatever `b` is (`Bits`). Its lemma is
+`b == 2 * q + r`, and `q` was named with the remainder's type, so as an `Int`. The
+Omega test is given no range for `q`, and is right. The bit-blaster, which is asked
+when a fact holds a bit operation between values or a `popCount`, makes each atom
+a word of its type: 32 bits for `q`, which said that `b` is below 2^33. Every claim
+that is false only of larger values was then proved. It takes a 64-bit type, a
+constant mask under 2^32 (`and`, `or`, `xor`, a field of bits), and a question for
+the bit-blaster.
+
+**A quotient is held to its type only where that holds every value of the
+dividend's** (`Atom.heldToType`). Any other gets a word as wide as its values, as
+the quotient of an exact product does already (review-2026-11-21 R19b).
+
+`corpus/refine/wide-remainder` has the claim at `UInt64` and `Int64`, both refuted
+now, and a true one beside them that is still proved. A test of `refine`'s own asks
+the bit-blaster for the largest `UInt64` and its remainder.
+
+`oracle` held Z3 to the same mistake, since `oracle_bits.py` gives an atom the range
+of its name's type, and so it agreed with the false proof. It has the same
+correction, and now agrees with the refutation.
+
+`0.1.0` and `0.1.1` have it.
+
 ## Dbee1 · Beelink1's work is on `proofs`, its decisions `Dbee<N>`
 
 **Dbee1** — 2026-12-23, Gilbert. Beelink1, the Windows machine, is a third

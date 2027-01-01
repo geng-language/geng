@@ -152,6 +152,21 @@ suites =
                     in
                     -- x * 2^40 > 0 for x >= 1, which wraps at 64 bits for x near 2^31
                     proves [ F.ge x (Lin.fromInt 1) ] (F.gt (Lin.scale big x) zero)
+                , pure "a remainder's quotient holds every value of a wide dividend (§LM60)" <| \_ ->
+                    let
+                        -- what `and 1 w` is, an Int, of a UInt64
+                        odd =
+                            Atom.remainderKey "m" (Lin.fromInt 2) (atom "w^UInt64")
+
+                        most =
+                            BigInt.subBy BigInt.one (BigInt.shiftLeftBy 64 BigInt.one)
+                    in
+                    when (Blast.satisfiable budget (Array.pushFirst (F.eq (atom "w^UInt64") (Lin.constant most)) (Atom.remainderLemmas [ odd ]))).answer is
+                        Sat m ->
+                            Expect.equal (Dict.get odd m) (Just BigInt.one)
+
+                        other ->
+                            Expect.fail (answerText other)
                 ]
             , group "linear problems, against the Omega test"
                 [ pure "150 random problems over typed atoms, both satisfiable and not" <| \_ ->
