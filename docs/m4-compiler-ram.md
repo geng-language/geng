@@ -465,3 +465,49 @@ the run after the copies (`m4-self-host.md` §SH87).
 **A correction.** The commit of §CR13 says the `native` gate was run. It was,
 with a `compiler/app` built before §CR12 and §CR13, so it said nothing of
 either. Run again with this section's compiler, which has both, it passes.
+
+## CR15 · What a definition's nodes read is made for each walk (2026-12-31)
+
+`inplace`, `drop` and `appends` each walk every definition to a fixed point of
+its facts, and held beside each definition, for the whole of the pass, a table
+of what each of its nodes reads (`W.mt`). No round changes it, so it was made
+once. It was also a third of what the passes had live: 1,395 MB at the most,
+and 937 without it, the passes alone run over the compiler's 478 modules. Now
+`W.reads` makes the table for a walk, which lets go of it. A definition is
+walked again only when facts it reads change, so few tables are made twice.
+
+**Measured** on the 16 GB laptop, each compile alone on an idle machine, from
+nothing cached, with `GC_FREE_SPACE_DIVISOR=3` and a stub for the C compiler.
+Medians, with the least and the most:
+
+| the compiler, compiled | runs | wall | the passes | peak RSS |
+|---|---|---|---|---|
+| before §CR13 | 3 | 274.7 s (274.7-277.2) | 193.0 s | 4,214 MB (4,205-4,243) |
+| §CR13 | 3 | 273.7 s (273.2-277.7) | 188.6 s | 3,193 MB (3,171-3,307) |
+| §CR14 | 4 | 271.8 s (270.2-272.2) | 186.5 s | 2,723 MB (2,608-2,751) |
+| now | 3 | 278.2 s (275.2-283.3) | 196.1 s | 2,036 MB (2,029-2,072) |
+| now, and the rewrite at the end (below) | 3 | 310.8 s (310.3-311.8) | 227.3 s | 1,873 MB (1,855-1,891) |
+
+Puritty for Windows took 539.0 and 532.5 s, and 531.5 in one run of §CR14's
+compiler; two runs of one compiler have been 11 s apart. Its peak, 2.0 to
+2.1 GB, is its front end's still. A program of a few modules (the `types`
+errors of the `reports` gate) peaks where it did, at 1,031 MB at the median of
+six runs each. The C is the same byte for byte for both programs, and so is
+every report and dump §CR14 names.
+
+**Tried and left out: the rewrite at the end.** Each walk also makes the
+definition rewritten, and every one is kept to the end of the rounds. Keeping
+the facts alone, and walking each definition once more when they have settled,
+takes another 163 MB off the peak and costs 33 s, a walk of the whole program
+in each pass. That is too much time for what it gives.
+
+**Two ways it might cost less**, neither tried:
+
+- Walking the functions in a planned order (Gilbert's). `fresh`, `stash` and
+  `freshParts` go from a callee to its callers, and `excl` from a caller to
+  its callees, so one sweep with the callees first and one with the callers
+  first would settle all but the recursive groups, and the second could do the
+  rewriting. Whether `stash` and `freshParts` need `excl` is to be checked
+  first, and how many times a definition is walked today counted.
+- A walk that gives back the expression it was given where it changes nothing,
+  so that what is kept is mostly the program already there.
