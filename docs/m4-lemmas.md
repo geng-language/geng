@@ -4376,6 +4376,35 @@ the same body promised is known still, since that call has its own line to meet.
 lemma among them (the backend drops its call, §LM4), and two that end. `0.1.0` and
 `0.1.1` have no termination check and no `@lemma`: §LM4's hole is open there.
 
+## LM65 · Random recursions, each night (2027-01-01, on gmktec7)
+
+§LM64's hole was met by claims written by hand. No part of the `fuzz` gate wrote a
+recursion that does not end: `data`'s (§LM56) all count down, and what they promise
+is mostly so.
+
+- **Dgmk167 · A part of its own, `recursion`** (`harness/fuzz_recursion.py`). A group is
+  one to three functions or lemmas that call themselves and each other: exposed, called
+  from one exposed function, so that the loops' invariants are inferred, or local to one.
+  What a call gives goes down, up, nowhere or to another argument, and the call is
+  written directly, piped, or in a lambda. Half the groups count down to a test, so
+  that some are right; most of the other half promise what is false, or something
+  of their arguments.
+
+**What the checker takes is followed call by call**, from the ends of `Int` and around
+0. Each call reached must end, keep its promise and have its requirements met. A call met
+again inside itself with the same arguments never ends, which is known without waiting
+for it. More than 2,000 calls are not followed, and say nothing. Arithmetic wraps there,
+as it does in a program: a sum no promise relies on is not refused.
+
+**Measured.** On the compiler from before §LM64, 16 of 34 programs fail in 25 seconds,
+each for a recursion that never ends. On today's, 852 programs of 40 groups in seven
+minutes, 5,155 functions proved and none false. Most functions are refused (57,858),
+as most are wrong.
+
+Not covered: a recursion over an array or a custom type, which `data` has where it
+ends, and a recursive `@measure`. Thirteen false claims about recursive measures were
+tried by hand, and each was refused.
+
 ## Dbee1 · Beelink1's work is on `proofs`, its decisions `Dbee<N>`
 
 **Dbee1** — 2026-12-23, Gilbert. Beelink1, the Windows machine, is a third

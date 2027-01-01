@@ -3,7 +3,7 @@
 §SH97, Dgmk146).
 
     ./harness/fuzz.py                        # every part, five minutes each, a seed of today's
-    ./harness/fuzz.py -p sound --seconds 60  # one part: damage, edits, sound, data, layout, promises, widths, predicates, elements, mutants, programs or rewrites
+    ./harness/fuzz.py -p sound --seconds 60  # one part: damage, edits, sound, data, layout, promises, widths, predicates, recursion, elements, mutants, programs or rewrites
     ./harness/fuzz.py -p edits --seed 41     # the seed a failure named
 
 The nightly gate that looks for what nobody wrote a case for. The seed is the
@@ -47,6 +47,9 @@ day's, so each night's programs are new, and it is printed.
 - **predicates**: refinements of sums, products, divisions and bits at every
   integer type, each an integer of any size, evaluated here at the types' ends
   (`fuzz_predicates.py`, `docs/m4-lemmas.md` §LM61).
+- **recursion**: functions and lemmas that call themselves and each other and
+  promise mostly what is not so, followed call by call where the checker takes
+  them (`fuzz_recursion.py`, `docs/m4-lemmas.md` §LM65).
 - **elements**: the same of what is in arrays, sets, dictionaries, builders and
   `Maybe`s that went through `core`'s functions (`fuzz_elements.py`).
 - **mutants**: `core`'s proved functions with a change in each, what the checker
@@ -81,6 +84,7 @@ import fuzz_mutants  # noqa: E402
 import fuzz_predicates  # noqa: E402
 import fuzz_programs  # noqa: E402
 import fuzz_promises  # noqa: E402
+import fuzz_recursion  # noqa: E402
 import fuzz_rewrites  # noqa: E402
 import fuzz_widths  # noqa: E402
 import run  # noqa: E402
@@ -91,7 +95,7 @@ APP_NODE = REPO / "compiler" / "app-node"
 NODE = REPO / "compiler" / ".devbox" / "nix" / "profile" / "default" / "bin" / "node"
 WORK = REPO / ".harness-work" / "fuzz"
 FAILURES = WORK / "failures"
-PARTS = ("damage", "edits", "sound", "data", "layout", "promises", "widths", "predicates", "elements", "mutants", "programs", "rewrites")
+PARTS = ("damage", "edits", "sound", "data", "layout", "promises", "widths", "predicates", "recursion", "elements", "mutants", "programs", "rewrites")
 MANIFEST = '[application]\ngeng = "0.1.0 <= v"\nruntime = "node"\n'
 
 
@@ -592,6 +596,11 @@ def predicates(r: random.Random, tag: str, n: int, worker: int) -> str:
     return claimed("predicates", maker, maker.module(40), fresh(WORK / "predicates" / f"w{worker}"), tag, n, worker)
 
 
+def recursion(r: random.Random, tag: str, n: int, worker: int) -> str:
+    maker = fuzz_recursion.Maker(r)
+    return claimed("recursion", maker, maker.module(40), fresh(WORK / "recursion" / f"w{worker}"), tag, n, worker)
+
+
 def elements(r: random.Random, tag: str, n: int, worker: int) -> str:
     return answered("elements", fuzz_elements.Maker(r), tag, n, worker)
 
@@ -909,7 +918,7 @@ def main() -> int:
 
         with concurrent.futures.ThreadPoolExecutor(a.jobs) as ex:
             total = sum(ex.map(work, range(a.jobs)), collections.Counter())
-        more = f"; {counts['proved']} functions proved, {counts['not proved']} not" if part in ("sound", "data", "widths", "predicates", "elements") else ""
+        more = f"; {counts['proved']} functions proved, {counts['not proved']} not" if part in ("sound", "data", "widths", "predicates", "recursion", "elements") else ""
         if part == "promises" and met:
             never = sorted(name for name, times in met.items() if not times)
             more = f"; {len(met) // 3} signatures called {sum(met.values())} times" + (f", never within its requirements: {', '.join(never)}" if never else "")
