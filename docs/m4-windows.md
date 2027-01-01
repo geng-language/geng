@@ -1880,6 +1880,32 @@ go on says so on standard error and ends the program.
 
 puritty then opened, ran a command in a terminal and drew Korean.
 
+**What the limit costs puritty** (2026-12-31, on beelink1, Windows 11): nothing
+that was measured. The collector before the change and after it, the same
+puritty otherwise. Replaying four recorded outputs, 9 rounds on a quiet
+machine, from the first collection to the last:
+
+| | time, before and after | longest pause, before and after |
+|---|---|---|
+| a `git log` | 167, 162 ms | 1.7, 1.8 ms |
+| Unicode text | 118, 115 ms | 1.9, 1.8 ms |
+| a long scroll | 2,213, 2,193 ms | 9.2, 9.5 ms |
+| full screens at 4K | 331, 326 ms | 2.8, 2.5 ms |
+
+`puritty.exe` itself, maximized at 4K, 4 rounds beside a nightly run, so its
+times are rougher:
+
+| | before | after |
+|---|---|---|
+| a `git log` | 6.24 s | 6.22 s |
+| a long scroll | 25.3 s | 26.3 s |
+| Unicode text | 9.81 s | 9.74 s |
+| full screens | 49 ms a frame | 54 ms a frame |
+| longest pause of each | 7.5, 6.5, 7.8, 4.5 ms | 7.6, 6.1, 7.6, 3.9 ms |
+
+Memory was within 2 MB. A program that keeps 1 GB ran in 7.31 and 7.34 s, and
+both collectors finished it.
+
 **The release's start script**, run on Windows with Erlang not on `PATH`, from
 a path with a space in it: `foreground`, `stop`, `ping`, `eval`, two upgrades
 of a running node and a restart on the newest version. `remote` was not run.
