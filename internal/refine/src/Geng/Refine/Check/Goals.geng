@@ -250,66 +250,89 @@ askConjunct env index state goal =
     let
         full =
             gatherFrom index state goal
-
-        -- A fact that brings in a sum the goal does not reach is tried
-        -- without first (Dnene35): when the goal holds without it, that
-        -- sum owes nothing, since nothing here relied on its value. A
-        -- call's promise about an index that is a sum, `Array.get (o +
-        -- cols) cells`, is such a fact for a goal about `cells`.
-        ownSums =
-            (gather env.scope [] state goal).sums
-
-        extra =
-            Array.keepIf (\k -> Basics.not (Array.member k ownSums)) full.sums
-
-        lean =
-            if Array.isEmpty extra then
-                Nothing
-
-            else
-                let
-                    readsExtra atoms =
-                        Array.any (\k -> Dict.member k (withFactors atoms)) extra
-
-                    bringsExtra f =
-                        readsExtra (atomSet f.formula)
-
-                    -- a value defined through such a sum, a `withDefault`
-                    -- of the call, is left undefined too; a definition's
-                    -- atoms are those `define` kept (Dnene66)
-                    definesExtra key f =
-                        when Dict.get key state.readers.reads is
-                            Just atoms ->
-                                readsExtra atoms
-
-                            Nothing ->
-                                bringsExtra f
-
-                    smaller =
-                        gatherFrom { index | followBack = False, keep = Just (\f -> Basics.not (bringsExtra f)) }
-                            { sums = state.sums, defined = Dict.keepIf (\key f -> Basics.not (definesExtra key f)) state.defined, readers = state.readers }
-                            goal
-                in
-                if Array.any (\k -> Basics.not (Array.member k ownSums)) smaller.sums then
-                    Nothing
-
-                else
-                    let
-                        tried =
-                            solve "goal" env.definition smaller goal (oweSums smaller.sums state)
-                    in
-                    if isProved tried.outcome then
-                        Just { problem = smaller, asked = tried }
-
-                    else
-                        Nothing
     in
-    when lean is
+    when askLean "goal" env.definition env.scope index full.sums state goal is
         Just found ->
             found
 
         Nothing ->
             { problem = full, asked = solve "goal" env.definition full goal (oweSums full.sums state) }
+
+
+{-| A question asked without the facts that bring in sums it does not reach
+(Dnene35), or `Nothing` when `sums`, its whole cone's, has none of those or
+it does not hold without them. When it holds, those sums owe nothing, since
+nothing here relied on their values. A call's promise about an index that is a
+sum, `Array.get (o + cols) cells`, is such a fact for a goal about `cells`;
+and so, for a sum's own range, is a promise about another sum made in a branch
+that tests what this one reads (`m4-refine-wrap.md` §WR115). -}
+askLean : String -> String -> Array Int -> ConeIndex -> Array String -> State -> Formula -> Maybe { problem : Problem, asked : { outcome : Outcome, model : Maybe Lin.Model, state : State } }
+askLean kind definition scope index sums state goal =
+    let
+        ownSums =
+            (gather scope [] state goal).sums
+
+        extra =
+            Array.keepIf (\k -> Basics.not (Array.member k ownSums)) sums
+    in
+    if Array.isEmpty extra then
+        Nothing
+
+    else
+        let
+            readsExtra atoms =
+                Array.any (\k -> Dict.member k (withFactors atoms)) extra
+
+            bringsExtra f =
+                readsExtra (atomSet f.formula)
+
+            -- a value defined through such a sum, a `withDefault`
+            -- of the call, is left undefined too; a definition's
+            -- atoms are those `define` kept (Dnene66)
+            definesExtra key f =
+                when Dict.get key state.readers.reads is
+                    Just atoms ->
+                        readsExtra atoms
+
+                    Nothing ->
+                        bringsExtra f
+
+            smaller =
+                gatherFrom { index | followBack = False, keep = Just (\f -> Basics.not (bringsExtra f)) }
+                    { sums = state.sums, defined = Dict.keepIf (\key f -> Basics.not (definesExtra key f)) state.defined, readers = state.readers }
+                    goal
+        in
+        if Array.any (\k -> Basics.not (Array.member k ownSums)) smaller.sums then
+            Nothing
+
+        else
+            let
+                tried =
+                    solve kind definition smaller goal (oweSums smaller.sums state)
+            in
+            if isProved tried.outcome then
+                Just { problem = smaller, asked = tried }
+
+            else
+                Nothing
+
+
+{-| `askLean` for a sum's own range, only where it and every sum of its cone
+is arithmetic the program writes there. A measure's value is exact in a proof
+and a call of it answers an `Int`, and what makes them one is that each sum
+the measure did stays in range: a measure's sum left out would leave that
+unsaid (`m4-refine-wrap.md` §WR115). -}
+askSumLean : Sum -> ConeIndex -> Array String -> State -> Formula -> Maybe { problem : Problem, asked : { outcome : Outcome, model : Maybe Lin.Model, state : State } }
+askSumLean sum index sums state within =
+    let
+        written s =
+            Basics.not s.unfolded
+    in
+    if written sum && Array.all (\k -> Dict.get k state.sums |> Maybe.map written |> Maybe.withDefault False) sums then
+        askLean "obligation" sum.definition sum.scope index sums state within
+
+    else
+        Nothing
 
 
 {-| The checks report's question at a fallback (geng-lang
@@ -2293,14 +2316,22 @@ oweSum sum unindexed =
 
         { exact = Just l } ->
             let
-                problem =
-                    gatherFrom (sumIndex sum state) state (Width.within sum.width l)
+                index =
+                    sumIndex sum state
 
-                owing =
-                    oweSums problem.sums state
+                within =
+                    Width.within sum.width l
 
-                solved =
-                    solve "obligation" sum.definition problem (Width.within sum.width l) owing
+                full =
+                    gatherFrom index state within
+
+                { problem, asked = solved } =
+                    when askSumLean sum index full.sums state within is
+                        Just found ->
+                            found
+
+                        Nothing ->
+                            { problem = full, asked = solve "obligation" sum.definition full within (oweSums full.sums state) }
 
                 -- a product that cannot be bounded may still be shown to
                 -- wrap: its factors both past the square root of `Int`'s range
@@ -2357,11 +2388,19 @@ owePowerAt sum base exponent top unindexed =
         within =
             F.le exponent (Lin.fromInt top)
 
-        problem =
-            gatherFrom (sumIndex sum state) state within
+        index =
+            sumIndex sum state
 
-        solved =
-            solve "obligation" sum.definition problem within (oweSums problem.sums state)
+        full =
+            gatherFrom index state within
+
+        { problem, asked = solved } =
+            when askSumLean sum index full.sums state within is
+                Just found ->
+                    found
+
+                Nothing ->
+                    { problem = full, asked = solve "obligation" sum.definition full within (oweSums full.sums state) }
 
         after =
             solved.state

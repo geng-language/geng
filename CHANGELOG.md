@@ -28,6 +28,10 @@ Each release's notes, with what it adds and what it breaks, are in
   caller has, `r[m/4/0;1:p_a0] = 4`. Such a change is a PATCH now, and the
   values shown are ones that break the requirement, written as code is: `x = 6,
   y = 1, x * y = 6`.
+- Fixed: the refinement checker could refuse a correct program for the order of
+  its `let`s. A sum that can wrap, which no promise relies on, was asked for
+  when another `let` tested the same value: `if w > 14 then Array.range 0 (h -
+  1) else []` written before `if w > 3 then atLeastZero (w - 3) else 0`.
 - Fixed: natively, a record that extends a variable, `type alias Tables a = {
   a | zed : Int }`, was read wrongly where the alias is used at another name,
   `Tables c`, or at an open record, `Tables { b | code : Int }`, and so was

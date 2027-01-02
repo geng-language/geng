@@ -541,7 +541,7 @@ owePower env e head values state =
                                 }
 
                             addSite sum =
-                                { sum | power = Maybe.map (\p -> { p | later = Array.pushLast site p.later }) sum.power }
+                                { sum | power = Maybe.map (\p -> { p | later = Array.pushLast site p.later }) sum.power, unfolded = sum.unfolded || Basics.not (Array.isEmpty state.unfolding) }
                         in
                         { state | sums = Dict.update key (Maybe.map addSite) state.sums }
 
@@ -562,6 +562,7 @@ owePower env e head values state =
                                 , parts = Nothing
                                 , use = Nothing
                                 , power = Just { base = b.const, exponent = x, top = largestWithin b.const fixed.hi, later = [] }
+                                , unfolded = Basics.not (Array.isEmpty state.unfolding)
                                 }
                         in
                         { state | fresh = state.fresh + 1, sums = Dict.set key power state.sums }

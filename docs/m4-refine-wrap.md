@@ -7383,3 +7383,34 @@ requirement added that is true of every value, `modBy 4 x < 4`, was MAJOR, for
   under its condition; past 32 an `Int` or a container is one of the
   branches' with no condition, and a record or a custom type unknown
   (§WR103).
+
+## WR115 · A sum's range is asked without what it has no need of (2027-01-02)
+
+`main`'s §WR106, here. With `foot` first this was refused for `h - 1`, which can
+wrap and which nothing relies on, and with `foot` last it was taken:
+
+```geng
+foot =
+    if w > 14 then Array.range 0 (h - 1) else []
+
+room =
+    if w > 3 then atLeastZero (w - 3) else 0
+```
+
+`atLeastZero`'s promise needs `w - 3` in range. That question's cone holds all that
+is connected to it, `foot` by its test of `w`, and `foot`'s own sum was owed as well.
+A goal is tried first without the facts that bring in a sum it does not reach
+(Dnene35), and if it holds so those sums owe nothing. The range of a sum, and of a
+power, is now asked so too, by the same function (`Goals.askLean`).
+
+**Only where every sum of the question is the program's own** (`Goals.askSumLean`). On
+`main` a measure's sum left out let false results be taken. There a sum says what it
+was unfolded from; here a measure's body is walked where it is called and nothing
+said so, so a sum now does (`Sum`'s `unfolded`). Built without that test, this branch's
+`refine` gate gives the same answers: no case here needs it. It is kept because it
+only leaves a question as it was.
+
+**What holds it.** `corpus/refine/let-order`: both orders and a power's exponent prove,
+where the first order and the power were refused. A sum or a power that a promise
+relies on, and a measure's sum, are refused as they were. `core`, `maybe-payloads`,
+`record-aliases` and `record-branches` have the same lines in another order.

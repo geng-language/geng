@@ -1,0 +1,78 @@
+-- ARITHMETIC MAY WRAP ------------------------------------------- src/Main.geng
+
+I cannot show that `h - w` stays inside `Int` here:
+
+87|     else if h - w > 0 then
+                ^^^^^
+
+What I know here:
+
+    0 <= h || w <= 14    from the test on line 84
+
+With `h = -2147483635` and `w = 14`, `h - w` is -2147483649, below the smallest
+`Int`, -2147483648.
+
+
+-- ARITHMETIC MAY WRAP ------------------------------------------- src/Main.geng
+
+I cannot show that `2 ^ k` stays inside `Int` here:
+
+97|     atLeastZero (2 ^ k)
+                    ^^^^^^^
+
+What I know here:
+
+    0 <= k    from the refinement on `k`
+
+With `k = 31`, `2 ^ k` is 2147483648, past the largest `Int`, 2147483647.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`atLeastZero` requires this of its argument `n`:
+
+    n >= 0
+
+and I cannot show it here:
+
+97|     atLeastZero (2 ^ k)
+        ^^^^^^^^^^^^^^^^^^^
+
+Here, with this call's values for its names, that is:
+
+    0 <= pow 2 k
+
+What I know here:
+
+    0 <= k    from the refinement on `k`
+
+With `k = 31` and `pow 2 k = -2147483648`, it is False.
+
+
+-- ARITHMETIC MAY WRAP ------------------------------------------- src/Main.geng
+
+I cannot show that `p.left + p.right` stays inside `Int` here:
+
+107|     p.left + p.right
+         ^^^^^^^^^^^^^^^^
+
+What I know here:
+
+    0 < p.left && 0 < p.right    from the test on line 124
+
+With `p.left = 2147483647` and `p.right = 1`, `p.left + p.right` is 2147483648,
+past the largest `Int`, 2147483647.
+
+
+-- ARITHMETIC MAY WRAP ------------------------------------------- src/Main.geng
+
+I cannot show that `p.left + p.right` stays inside `Int` here:
+
+107|     p.left + p.right
+         ^^^^^^^^^^^^^^^^
+
+I know nothing here that bears on it.
+
+With `p.left = -2147483648` and `p.right = -1`, `p.left + p.right` is
+-2147483649, below the smallest `Int`, -2147483648.
+
