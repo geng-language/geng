@@ -7309,3 +7309,49 @@ before and after.
   shown to pass their type with every value in them within 32,768 of 0, and
   refuses nothing; §WR99's opt-in to owe every sum is not built, at about
   2,350 of them in puritty (§WR104).
+
+
+## WR106 · A sum's range is asked without what it has no need of (2027-01-02)
+
+Puritty's `proofs`, its 183 modules rewritten with their `let`s in another order, was
+refused in one place no order should matter: `TmuxTree.drawInfo`, for `area.h - 1`.
+
+```geng
+foot =
+    if w > 14 then Array.range 0 (h - 1) else []
+
+room =
+    if w > 3 then atLeastZero (w - 3) else 0
+```
+
+With `foot` after `room` this was taken, and with `foot` first refused: `h - 1` can
+wrap. It can, and nothing relies on it. `atLeastZero`'s promise needs `w - 3` in
+range. That question's cone holds every fact connected to it, and what is known of
+`foot` is connected by its test of `w`; its `h - 1` was then owed as well.
+
+Dnene35 has a goal tried first without the facts that bring in a sum it does not
+reach, and if it holds so, those sums owe nothing. The range of a sum, and of a
+power, was never asked so. It is now, by the same function (`Goals.askLean`).
+
+**Only where every sum is the program's own arithmetic** (`Goals.askSumLean`). A proof
+from fewer facts is a proof, but what a sum owes is not only there for the proof. A
+measure's value is exact in a proof and its call answers an `Int`, and what makes them
+one is that each sum the measure did stays in range (`m4-lemmas.md` §LM51). Asked lean
+everywhere, the range of a call of `length` held from the bounds of its atom alone,
+the `1 + length rest` in it owed nothing, and false results were taken: six cases of
+the `refine` gate lost refusals, `measure-calls` all three of its. So a cone that
+holds a call's sum, or one of an unfolded measure, is asked whole, as it was.
+
+**What holds it.** `corpus/refine/let-order`: both orders, and a power's exponent,
+prove; before, the first order and the power were refused. A sum a promise does rely
+on, and a power, are refused there as they were. The six cases above hold the other
+side. Four cases have the same lines in another order, since a sum left out of one
+question is owed at a later one.
+
+**On puritty**, the reordered `TmuxTree` builds. Its four suites (271, 171, 1,045
+and 10 tests) gave the same, and its proofs report had nothing new, with every local renamed two ways, with its declarations in another order, and
+with its `let`s so. A `let` moved past a write in place is refused, rightly, and was
+put back.
+
+**What is left.** Loop inference still drops a candidate for a sum it does not need
+(§WR98, and the register).

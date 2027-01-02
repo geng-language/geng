@@ -1,0 +1,102 @@
+module Main exposing (after, before, main, needed, neededPower, power)
+
+{-| A sum's own range is asked without the facts it has no need of
+(`m4-refine-wrap.md` §WR106). `foot` tests `w`, which the range of `w - 3`
+reads, and has a sum of its own, `h - 1`, which can wrap. Nothing relies on
+that one, so it owes nothing, in whichever order the two are written. Where a
+promise does rely on one that can wrap, it is refused.
+-}
+
+import Task exposing (Task)
+
+
+atLeastZero : (n : Int where n >= 0) -> Int
+atLeastZero n =
+    n
+
+
+{-| `foot` first: refused before §WR106, for `h - 1`. -}
+before : Int -> Int -> Array Int
+before w h =
+    let
+        foot =
+            if w > 14 then
+                Array.range 0 (h - 1)
+
+            else
+                []
+
+        room =
+            if w > 3 then
+                atLeastZero (w - 3)
+
+            else
+                0
+    in
+    Array.pushLast room foot
+
+
+{-| The same, the other way round. -}
+after : Int -> Int -> Array Int
+after w h =
+    let
+        room =
+            if w > 3 then
+                atLeastZero (w - 3)
+
+            else
+                0
+
+        foot =
+            if w > 14 then
+                Array.range 0 (h - 1)
+
+            else
+                []
+    in
+    Array.pushLast room foot
+
+
+{-| A power's exponent is asked so too. -}
+power : (k : Int where k >= 0) -> Int -> Array Int
+power k h =
+    let
+        foot =
+            if k < 20 then
+                Array.range 0 (h - 1)
+
+            else
+                []
+
+        room =
+            if k < 31 then
+                atLeastZero (2 ^ k)
+
+            else
+                0
+    in
+    Array.pushLast room foot
+
+
+{-| Refused: the promise is about `h - w`, which can wrap. -}
+needed : Int -> Int -> Int
+needed w h =
+    if h < 0 && w > 14 then
+        0
+
+    else if h - w > 0 then
+        atLeastZero (h - w)
+
+    else
+        0
+
+
+{-| Refused: `2 ^ k` wraps from 31 on. -}
+neededPower : (k : Int where k >= 0) -> Int
+neededPower k =
+    atLeastZero (2 ^ k)
+
+
+main : Task Never {}
+main =
+    Task.succeed {}
