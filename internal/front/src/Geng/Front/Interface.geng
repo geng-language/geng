@@ -4,6 +4,7 @@ module Geng.Front.Interface exposing
     , Class(..)
     , Interface
     , Union(..)
+    , encode
     , fromModule
     , fromV1
     , ownOnly
@@ -20,15 +21,18 @@ module Geng.Front.Interface exposing
 `m4-self-host.md` §SH40, Dnene199), and made from a module the front has
 compiled (`fromModule`, P4 step 4), with `toV1` to write it in the schema.
 
-@docs Interface, Union, Alias, Class, Binop, fromModule, ownOnly, withImports, fromV1, toV1, toPublicUnion, toPublicAlias, toPublicClass, typeOf
+@docs Interface, Union, Alias, Class, Binop, fromModule, encode, ownOnly, withImports, fromV1, toV1, toPublicUnion, toPublicAlias, toPublicClass, typeOf
 
 -}
 
+import Bytes exposing (Bytes)
+import Bytes.Encode as Encode
 import Dict exposing (Dict)
 import Geng.Front.Canonical as Can
 import Geng.Front.Effect as Effect
 import Geng.Interface.V1 as V1
 import Geng.Solve.Type as T
+import Protobuf.Encode
 import UInt32
 
 
@@ -523,16 +527,21 @@ fromModule home imports modul effects annotations =
                     Dict.member name names
 
         values =
-            Dict.foldl
+            (Dict.foldl
                 (\name a acc ->
                     if kept name then
-                        Dict.set name (annotationOf a) acc
+                        let
+                            one =
+                                writtenType a.tipe acc.written
+                        in
+                        { written = one.written, values = Dict.set name (annotationWith a one.type_) acc.values }
 
                     else
                         acc
                 )
-                Dict.empty
+                { written = Dict.empty, values = Dict.empty }
                 annotations
+            ).values
 
         instances =
             closure imports (Array.map (\i -> { key = i.key, value = i.value.head }) modul.instances)
@@ -702,46 +711,171 @@ toOp annotations classes b =
 {-| The solver's annotation as the canonical one. -}
 annotationOf : T.Annotation -> Can.Annotation
 annotationOf a =
+    annotationWith a (typeOf a.tipe)
+
+
+annotationWith : T.Annotation -> Can.Type -> Can.Annotation
+annotationWith a canonical =
     { freeVars = Array.map (\v -> { key = v.name, value = Array.map (\c -> { home = c.home, name = c.name }) v.classes }) a.vars
-    , type_ = typeOf a.tipe
+    , type_ = canonical
     }
 
 
 {-| The solver's type as the canonical one. -}
 typeOf : T.CanType -> Can.Type
 typeOf t =
+    (writtenType t Dict.empty).type_
+
+
+{-| Each alias without arguments written so far, by its name, with what it was
+written from. Two mentions of one alias may differ inside it where a type was
+inferred (geng-lang `m4-compiler-ram.md` §CR12), so what is shared is what is
+equal, and not what has the name. -}
+type alias Written =
+    Dict String (Array { from : T.CanType, to : Can.Type })
+
+
+writtenType : T.CanType -> Written -> { written : Written, type_ : Can.Type }
+writtenType t written =
     when t is
         T.TLambda l ->
-            Can.TLambda { argument = typeOf l.arg, result = typeOf l.result }
+            let
+                argument =
+                    writtenType l.arg written
+
+                result =
+                    writtenType l.result argument.written
+            in
+            { written = result.written, type_ = Can.TLambda { argument = argument.type_, result = result.type_ } }
 
         T.TVar name ->
-            Can.TVar name
+            { written = written, type_ = Can.TVar name }
 
         T.TType x ->
-            Can.TType { home = x.home, name = x.name, args = Array.map typeOf x.args }
+            let
+                args =
+                    writtenTypes x.args written
+            in
+            { written = args.written, type_ = Can.TType { home = x.home, name = x.name, args = args.types } }
 
         T.TRecord r ->
-            Can.TRecord
-                { fields = Dict.foldl (\k f acc -> Array.pushLast { key = k, value = { order = f.order, type_ = typeOf f.tipe } } acc) [] r.fields
-                , extension = r.ext
-                }
+            let
+                fields =
+                    Dict.foldl
+                        (\k f acc ->
+                            let
+                                one =
+                                    writtenType f.tipe acc.written
+                            in
+                            { written = one.written, fields = Array.pushLast { key = k, value = { order = f.order, type_ = one.type_ } } acc.fields }
+                        )
+                        { written = written, fields = [] }
+                        r.fields
+            in
+            { written = fields.written, type_ = Can.TRecord { fields = fields.fields, extension = r.ext } }
 
         T.TAlias a ->
-            Can.TAlias
-                { home = a.home
-                , name = a.name
-                , args = Array.map (\x -> { name = x.name, type_ = typeOf x.tipe }) a.args
-                , aliasType =
-                    when a.aliasType is
-                        T.Holey h ->
-                            Can.Holey { nominal = h.nominal, type_ = typeOf h.tipe }
+            if Array.isEmpty a.args then
+                let
+                    key =
+                        a.home.package ++ ":" ++ a.home.module_ ++ "." ++ a.name
 
-                        T.Filled f ->
-                            Can.Filled { nominal = f.nominal, type_ = typeOf f.tipe }
-                }
+                    sofar =
+                        Maybe.withDefault [] (Dict.get key written)
+                in
+                when Array.findFirst (\one -> one.from == t) sofar is
+                    Just { value } ->
+                        { written = written, type_ = value.to }
+
+                    Nothing ->
+                        let
+                            made =
+                                writtenAlias a written
+                        in
+                        { written = Dict.set key (Array.pushLast { from = t, to = made.type_ } (Maybe.withDefault [] (Dict.get key made.written))) made.written
+                        , type_ = made.type_
+                        }
+
+            else
+                writtenAlias a written
+
+
+writtenAlias : { home : T.ModuleName, name : String, args : Array T.CanArg, aliasType : T.AliasType } -> Written -> { written : Written, type_ : Can.Type }
+writtenAlias a written =
+    let
+        args =
+            writtenTypes (Array.map .tipe a.args) written
+
+        body =
+            when a.aliasType is
+                T.Holey h ->
+                    writtenType h.tipe args.written
+
+                T.Filled f ->
+                    writtenType f.tipe args.written
+    in
+    { written = body.written
+    , type_ =
+        Can.TAlias
+            { home = a.home
+            , name = a.name
+            , args = Array.map2 (\x argType -> { name = x.name, type_ = argType }) a.args args.types
+            , aliasType =
+                when a.aliasType is
+                    T.Holey h ->
+                        Can.Holey { nominal = h.nominal, type_ = body.type_ }
+
+                    T.Filled f ->
+                        Can.Filled { nominal = f.nominal, type_ = body.type_ }
+            }
+    }
+
+
+writtenTypes : Array T.CanType -> Written -> { written : Written, types : Array Can.Type }
+writtenTypes types written =
+    Array.foldl
+        (\t acc ->
+            let
+                one =
+                    writtenType t acc.written
+            in
+            { written = one.written, types = Array.pushLast one.type_ acc.types }
+        )
+        { written = written, types = [] }
+        types
 
 
 -- TO THE SCHEMA
+
+
+{-| The interface's bytes. What is in the schema's form, and in the encoder's,
+is one value's type at a time: both write an alias out at every mention, and
+all of a module's at once were over 400 MB for a file of 9.5
+(geng-lang `m4-compiler-ram.md` §CR23). A message's fields may be encoded
+apart and put end to end, and a field left empty is no bytes. -}
+encode : Interface -> Bytes
+encode i =
+    let
+        part p =
+            Encode.bytes (Protobuf.Encode.encode V1.encodeInterface (toV1 p))
+
+        none =
+            { home = ""
+            , values = Dict.empty
+            , unions = Dict.empty
+            , aliases = Dict.empty
+            , binops = Dict.empty
+            , classes = Dict.empty
+            , instances = []
+            , capabilities = []
+            , measures = []
+            , effects = Dict.empty
+            }
+
+        values =
+            Dict.foldl (\name a acc -> Array.pushLast (part { none | values = Dict.singleton name a }) acc) [ part { none | home = i.home } ] i.values
+    in
+    Encode.encode (Encode.sequence (Array.pushLast (part { i | home = "", values = Dict.empty }) values))
 
 
 {-| The interface as `Gren.InterfaceDump` writes it: every map in its key's

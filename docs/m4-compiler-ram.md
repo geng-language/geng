@@ -725,3 +725,145 @@ before and after. `settled` compares whole expressions, so three programs of 5,0
 
 **Measured here**, one build each, three at a time: the compiler's own C takes 1:57
 and peaks at 1,522 MB, from 2:27 and 1,893 MB.
+
+## CR22 · An array literal is read by a loop (2027-01-01)
+
+Of puritty's 1.2 GB in the front end, a third was never in the collector's
+heap, which is where every section above looked. By `/proc/<pid>/smaps`, in
+the first 95 seconds of a cold build:
+
+| resident at the peak | puritty | the compiler |
+|---|---|---|
+| Boehm's largest mapping | 645 MB | 249 MB |
+| the nursery's reservation | 439 MB | 186 MB |
+| in all | 1,230 MB | 618 MB |
+
+**The nursery is to work in 4 MB.** It is cut into chunks of 32 KB, and an
+object the stack points at is pinned, and its chunk with it. Logged at each
+minor collection, 13,107 chunks were pinned at once by about 4 MB of objects.
+That was over in seconds, and some 20 were pinned for most of the rest; but
+nothing gives a free chunk's pages back to the system, so they stayed resident
+to the end.
+
+**What was so deep** was the parser. `chompArrayEnd` read an item and then
+called itself under `await`, which has the rest's answer to look at, so each
+item of an array literal had its frames until the last was read. The stacks
+caught as the nursery grew were 23,570 turns deep in puritty and 10,004 in the
+compiler. The longest array literals they read are `Vt.EucKrIndex`'s, of
+23,940 items, and `Unicode.Category.Table`'s, of 10,317.
+
+**What is built.** `Parser.Primitives.loop` runs a step until it is done, and
+keeps whether any turn consumed, which is all `await` had been waiting to say.
+`chompArrayEnd` is a step of it. Record fields, branches and declarations are
+still read the old way; none is long enough to show. The front's tests hold
+`loop` to the four answers a parser has, and to 100,000 turns, which overflow
+node's stack when it is made of `await` again.
+
+**Measured**, as §CR15, each compile alone, the two compilers by turns:
+
+| | §CR20 | now |
+|---|---|---|
+| puritty for Windows, peak RSS | 1,505, 1,499 and 1,549 MB | 1,028, 1,131 and 924 MB |
+| puritty, wall | 504.5, 517.5 and 501.9 s | 496.4, 499.0 and 496.4 s |
+| the compiler, peak RSS | 1,701, 1,733, 1,784 and 1,794 MB | 1,610, 1,558, 1,530 and 1,497 MB |
+| the compiler, wall | 221.2, 224.7, 219.2 and 217.2 s | 217.7, 295.8, 215.7 and 217.2 s |
+
+The 295.8 s is taken for something else on the machine: the build before it,
+by the other compiler, had begun to slow in its passes too, and no other run
+did. The C of both programs is the same byte for byte, and so are the debug
+reports, and what 23 arrays, most of them broken, are answered.
+
+**Tried and left out: giving the chunks back.** With a free chunk's pages
+given back once eight minor collections had not used it, and the parser as it
+was, puritty peaked at 1,139 and 971 MB and the compiler at 1,622 and 1,654.
+With the loop as well it gave these two programs nothing more. Another native
+program that recurses deeply and allocates as it goes still keeps what its
+nursery came to, up to the whole 512 MB. A fix is the runtime's, for Windows
+too, where a chunk once committed is never given back, and is to be held to
+the collector's stress tests.
+
+## CR23 · An interface is written a value at a time (2027-01-01)
+
+Puritty's front end still held over 1.1 GB. With a mark at each stage, what
+was live after a full collection went from 158 MB to 617 in one module's
+`interface` step, `TmuxMode`'s, and the heap stayed that size after it.
+
+**What was held.** `TmuxMode.iface.pb` is 9.5 MB and has 282,668 types in it,
+of which 410 differ. The alias `State` is 9.36 MB of it: 122 mentions, each
+written in full, all the same. The step made that copy for the canonical
+types, again for the schema's, and again for the encoder's, each for the whole
+module at once.
+
+**What is built.** Two things, in `Geng.Front.Interface`:
+
+- `fromModule` shares an alias without arguments between a module's values
+  when what it is made from is equal. The name does not decide it: §CR12 found
+  two mentions of one alias that differ inside, where a type was inferred.
+- `encode` puts one value at a time through the schema's form and the
+  encoder's, and joins the bytes. Protobuf lets a message's fields be encoded
+  apart. Its two callers used `toV1` and the encoder on the whole.
+
+The file is the same byte for byte, so its format still writes an alias at
+every mention. Writing each once would be a new format, and is not tried.
+
+**Measured.** What is live in the `interface` step is now at most 133 MB. Peak
+RSS over the first 130 seconds of a cold build of puritty, where its peak is,
+five runs each, and of whole builds of the compiler, two each, with other
+builds beside them:
+
+| | §CR22 | now |
+|---|---|---|
+| puritty for Windows | 1,122, 1,130, 1,131, 1,132 and 1,133 MB | 690, 690, 690, 697 and 697 MB |
+| the compiler | 1,493 and 1,542 MB | 1,526 and 1,558 MB |
+
+And whole builds, as §CR15, each compile alone:
+
+| | §CR22 | now |
+|---|---|---|
+| puritty, peak RSS | 867 MB | 690 and 696 MB |
+| puritty, wall | 492.9 s | 492.9 and 499.9 s |
+| the compiler, peak RSS | 1,455 MB | 1,519 MB |
+| the compiler, wall | 217.2 s | 217.2 s |
+
+The compiler gains nothing: it peaks in its passes. Its numbers are within
+what §CR22's version gave there, 1,455 to 1,610 MB. One build of puritty under
+a debugger, for the marks, peaked at 933 MB, which was not looked into.
+
+All 1,007 interface, Core and package files the two builds write are the same,
+and so is the C of both. The front's tests hold `encode` to the whole encoded
+at once, and two aliases of one name that differ to staying apart.
+
+**Tried and left out: the same for what a module imports.** Each use of an
+imported name has its annotation made again for the solver, 115 MB of `Main`'s
+126 MB constraint. Shared in the same way, what is live while `Main`'s
+constraint is made goes from 147 MB to 75, and at the most in `annotate` from
+503 to 408, one run each. But the peak of five runs was 722, 759, 771, 1,013
+and 1,045 MB, more than without it. When the collector happens to run may be
+why; that was not shown.
+
+**What is left** of the front end's is `Main`'s `annotate`, which puts the
+solved types back on the program: 503 MB live, the most of any stage in
+puritty's build.
+
+## CR24 · §CR22 and §CR23 come into `main` (2027-01-01, on gmktec7)
+
+They were §CR19 and §CR20 on `mem`, and their commits name them so.
+
+**§CR22's loop was here already.** `m4-self-host.md` §SH110 reads every list of the
+language by `Parser.Primitives.loop`, an array literal among them, with a turn's
+answer named `Again` or `Done`. The two are one function, so `main`'s is kept, and
+its tests, which hold it to a parser that calls itself.
+
+**§CR23 was held to the compiler before it**, one cold build each, two at a time:
+
+| | before | now |
+|---|---|---|
+| puritty's `proofs`, 96 modules, peak RSS | 1,061 MB | 692 MB |
+| the same, wall | 306 s | 304 s |
+| the compiler, peak RSS | 1,498 MB | 1,478 MB |
+| the compiler, wall | 115 s | 113 s |
+
+The C of both programs is the same byte for byte, and so is every interface, Core and
+package file of both and of 332 accept cases, but for the one that holds the
+compiler's own fingerprint. With an alias shared by its name alone, the front's tests
+fail.
