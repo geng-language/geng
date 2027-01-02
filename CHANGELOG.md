@@ -32,6 +32,11 @@ Each release's notes, with what it adds and what it breaks, are in
   its `let`s. A sum that can wrap, which no promise relies on, was asked for
   when another `let` tested the same value: `if w > 14 then Array.range 0 (h -
   1) else []` written before `if w > 3 then atLeastZero (w - 3) else 0`.
+- Fixed: on the BEAM, some programs with `Int64` arithmetic did not build:
+  `erlc` stopped with "Internal consistency check failed - please report this
+  bug" on `clamp 7 15 b - 9223372036854775807`. It is a fault of Erlang/OTP
+  27.3.4.21, of 28.5.0.7 and later, and of 29.2.1, and the code written for
+  them no longer meets it.
 - Fixed: natively, a record that extends a variable, `type alias Tables a = {
   a | zed : Int }`, was read wrongly where the alias is used at another name,
   `Tables c`, or at an open record, `Tables { b | code : Int }`, and so was

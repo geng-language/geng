@@ -1,0 +1,35 @@
+module Case exposing (results)
+
+{-| 64-bit arithmetic on values known to be within a few of each other. The
+BEAM's own compiler refused these (`m2-beam-toptier.md` §TT45.1): past a
+wrap's first branch it took the value for a float in one pass and not in
+another.
+-}
+
+
+near : Int64 -> Int64
+near b =
+    clamp 7 15 b
+
+
+below : Int64 -> Int64
+below b =
+    clamp (-9) (-7) b
+
+
+lines : Int64 -> Array { name : String, value : String }
+lines b =
+    [ { name = "near - max", value = near b - 9223372036854775807 }
+    , { name = "near - max - 10", value = near b - 9223372036854775807 - 10 }
+    , { name = "near + 9223372036854775000", value = near b + 9223372036854775000 }
+    , { name = "near + 9223372036854775800", value = near b + 9223372036854775800 }
+    , { name = "(near - max) * 3", value = (near b - 9223372036854775807) * 3 }
+    , { name = "negate (near - max)", value = negate (near b - 9223372036854775807) }
+    , { name = "below - 9223372036854775800", value = below b - 9223372036854775800 }
+    ]
+        |> Array.map (\r -> { name = String.fromInt64 b ++ ": " ++ r.name, value = String.fromInt64 r.value })
+
+
+results : Array { name : String, value : String }
+results =
+    Array.mapAndFlatten lines [ 3, 7, 11, 15, 400, -20 ]
