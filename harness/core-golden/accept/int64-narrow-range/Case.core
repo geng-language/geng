@@ -1,0 +1,154 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+-- typed
+  near
+  below
+  lines
+  results
+
+below : (Basics.Int64 -> Basics.Int64)
+below =
+  \b ->
+    app
+      witapp
+        Basics.clamp
+        Basics.$i$Ord$Int64
+      -9i64
+      -7i64
+      b
+
+near : (Basics.Int64 -> Basics.Int64)
+near =
+  \b ->
+    app
+      witapp
+        Basics.clamp
+        Basics.$i$Ord$Int64
+      7i64
+      15i64
+      b
+
+lines : (Basics.Int64 -> Array.Array { name : String.String, value : String.String })
+lines =
+  \b ->
+    app
+      Basics.apR
+      array
+        record
+          .name =
+            "near - max"
+          .value =
+            app
+              Basics.$i$Num$Int64$sub
+              app
+                Case.near
+                b
+              9223372036854775807i64
+        record
+          .name =
+            "near - max - 10"
+          .value =
+            app
+              Basics.$i$Num$Int64$sub
+              app
+                Basics.$i$Num$Int64$sub
+                app
+                  Case.near
+                  b
+                9223372036854775807i64
+              10i64
+        record
+          .name =
+            "near + 9223372036854775000"
+          .value =
+            app
+              Basics.$i$Num$Int64$add
+              app
+                Case.near
+                b
+              9223372036854775000i64
+        record
+          .name =
+            "near + 9223372036854775800"
+          .value =
+            app
+              Basics.$i$Num$Int64$add
+              app
+                Case.near
+                b
+              9223372036854775800i64
+        record
+          .name =
+            "(near - max) * 3"
+          .value =
+            app
+              Basics.$i$Num$Int64$mul
+              app
+                Basics.$i$Num$Int64$sub
+                app
+                  Case.near
+                  b
+                9223372036854775807i64
+              3i64
+        record
+          .name =
+            "negate (near - max)"
+          .value =
+            app
+              Basics.$i$Num$Int64$negate
+              app
+                Basics.$i$Num$Int64$sub
+                app
+                  Case.near
+                  b
+                9223372036854775807i64
+        record
+          .name =
+            "below - 9223372036854775800"
+          .value =
+            app
+              Basics.$i$Num$Int64$sub
+              app
+                Case.below
+                b
+              9223372036854775800i64
+      app
+        Array.map
+        \r ->
+          record
+            .name =
+              app
+                String.$i$Appendable$String$append
+                app
+                  String.fromInt64
+                  b
+                app
+                  String.$i$Appendable$String$append
+                  ": "
+                  access .name
+                    r
+            .value =
+              app
+                String.fromInt64
+                access .value
+                  r
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  app
+    Array.mapAndFlatten
+    Case.lines
+    array
+      3i64
+      7i64
+      11i64
+      15i64
+      400i64
+      -20i64
+

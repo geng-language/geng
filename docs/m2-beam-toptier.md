@@ -4573,6 +4573,28 @@ Gilbert took all four:
   not beat. The type test is `dialyzer`'s: comparisons take floats as well,
   and without it D386's check (`beam.py`) found `Basics`' `Int` addition
   "might also return float()".
+- **At 64 bits the second clause has the type test too** (2027-01-02), `V when
+  erlang:is_integer(V) -> <the band>`. No value fails it; `erlc` needs it. The
+  daily fuzzer's `clamp 7 15 b - 9223372036854775807` was refused with
+  "Internal consistency check failed - please report this bug". It is a fault of
+  Erlang/OTP 28.5.0.7 and later, of 29.2.1, and of 27.3.4.21, which 28.5.0.6
+  does not have (otp#12578):
+
+  ```erlang
+  f(B) when B >= 7, B =< 15 ->
+      W = B - 9223372036854775807,
+      if
+          is_integer(W), W < 0 -> ok;
+          true -> W + 1
+      end.
+  ```
+
+  `B` is a number that nothing says is an integer. Past the guard `erlc`'s
+  validator has `W` a float, and the instruction's own type is a number. It was
+  seen only where both ends of `W`'s range are the same float, past 2^57, so a
+  32-bit wrap is as it was. The test costs 8 ns where a value wraps, 13% of a
+  loop that does nothing else, and nothing where it does not.
+  `corpus/accept/int64-narrow-range` holds it.
 - `Geng.Beam.Range` is §TT44.2's `local` analysis in Geng: bounds in `Int64`,
   so a sum or a product of two 32-bit bounds is exact; a comparison found in
   a `case`'s scrutinee, or bound by a `let` and found by the variable, or under

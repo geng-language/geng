@@ -89,6 +89,7 @@ The table is the index; each case's `case.json` says what decision it backs.
 | `accept/pow-negative-exponent` | A7 | diverges — `0.5` and `Infinity` in an `Int`; **closed in the fork** (D145). It kept its stock column where the two above lost theirs, because `^` is an operator |
 | `accept/shift-count-saturates` | A4, A5, A10 | diverges — JavaScript masks the count to five bits, and `shiftRightZfBy 0 -1` is `4294967295` in an `Int`; **closed in the fork** (D145) |
 | `accept/random-is-the-documented-pcg` | A4, A5, A6; §I12.5 | diverges — stock's `peel` multiplies in float64 and loses PCG's low bits, so its generator is not the algorithm it cites. Reported as [core#146](https://github.com/gren-lang/core/issues/146) |
+| `accept/int64-narrow-range` | D2, A6, D474 | agrees on every backend; `erlc` refused it (`m2-beam-toptier.md` §TT45.1) |
 | `accept/int-wrapping` | D2, A6 | diverges — `Int` is a double; **closed in the fork** (D144, `m1b-int.md` §I11) |
 | `accept/float-eq-total` | A2 | diverges — `Ord Float` is not antisymmetric; **closed in the fork** (D131, §G29) |
 | `accept/float-nan-dict-key` | A2 | diverges — a NaN key makes `Dict` lose entries it still lists; **closed in the fork** (D131, §G29) |

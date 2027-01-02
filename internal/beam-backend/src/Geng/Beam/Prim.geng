@@ -108,14 +108,20 @@ not (they take floats too), and without which `dialyzer` finds an `Int`
 operation that "might also return float()"; the JIT fuses it with them. `V` is
 the site's own (`how.fresh`), since a variable every clause of a `case` binds
 is bound after it, and a second `case` with the same name would match against
-the first's value. An `i32` operation `Geng.Beam.Range` has proved in range
-(D475) is the operator alone, and where it is what the function returns, the
-operator and `bor 0`: `dialyzer` reads a variable that is only compared as
-`number()` and a bare `-` on it as one too, so a returned one would be a
-function that "might also return float()" to D386's check (`beam.py`), and
-`bor 0` says integer at the cost of one operation, which a call's argument or
-a loop's counter, where the time is, does not pay (`m2-beam-toptier.md`
-§TT45.1).
+the first's value.
+
+At 64 bits the second clause has the type test too, which no value fails.
+Without it `erlc` refused a program whose operands it knew within a few of
+each other, `clamp 7 15 b - 9223372036854775807`: past the first clause one of
+its passes had `V` a float and another a number (`m2-beam-toptier.md` §TT45.1).
+
+An `i32` operation `Geng.Beam.Range` has proved in range (D475) is the
+operator alone, and where it is what the function returns, the operator and
+`bor 0`: `dialyzer` reads a variable that is only compared as `number()` and a
+bare `-` on it as one too, so a returned one would be a function that "might
+also return float()" to D386's check (`beam.py`), and `bor 0` says integer at
+the cost of one operation, which a call's argument or a loop's counter, where
+the time is, does not pay (`m2-beam-toptier.md` §TT45.1).
 -}
 inlined : { unwrapped : Bool, fresh : String, tail : Bool } -> String -> Array String -> Maybe String
 inlined how name args =
@@ -155,6 +161,12 @@ inlined how name args =
                         ++ v
                         ++ "; "
                         ++ v
+                        ++ (if bits == 64 then
+                                " when erlang:is_integer(" ++ v ++ ")"
+
+                            else
+                                ""
+                           )
                         ++ " -> (("
                         ++ v
                         ++ " + 16#"

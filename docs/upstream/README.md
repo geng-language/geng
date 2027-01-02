@@ -1,7 +1,7 @@
 # Upstream bug reports
 
 Defects in the toolchain found while building Geng, written up as they would
-be filed. Almost every one is in stock Gren; one is in Erlang/OTP, which the
+be filed. Almost every one is in stock Gren; two are in Erlang/OTP, which the
 BEAM target builds with. Each file is one report, posted to the repository
 named in its header once it is ready; the `Filed` column below says which ones
 have gone out.
@@ -63,6 +63,7 @@ corpus entry changes colour on its own.
 | `test-int52-low-half-signed.md` | `gren-lang/test` | — | [test#2](https://github.com/gren-lang/test/issues/2) |
 | `test-simplify-check-is-substring.md` | `gren-lang/test` | — | [test#4](https://github.com/gren-lang/test/issues/4) |
 | `otp-dialyzer-raw-crashes-on-any-warning.md` | `erlang/otp` | — | [otp#11695](https://github.com/erlang/otp/issues/11695) |
+| `otp-validator-refuses-a-narrow-range-past-2-58.md` | `erlang/otp` | `accept/int64-narrow-range` (built around, `docs/m2-beam-toptier.md` §TT45.1) | [otp#12578](https://github.com/erlang/otp/issues/12578) |
 | `compiler-dependency-failure-says-nothing.md` | `gren-lang/compiler` | `reject/dependency-missing-import` (the fork's report) | not to be filed — known to the maintainer, though no issue is open (Gilbert, 2026-09-26) |
 | `compiler-mutual-let-fixes-type-variable.md` | `gren-lang/compiler` | — | [compiler#389](https://github.com/gren-lang/compiler/issues/389); open in Elm as [elm/compiler#1766](https://github.com/elm/compiler/issues/1766) |
 | `core-binding-task-runs-once.md` | `gren-lang/core` | — | [core#174](https://github.com/gren-lang/core/issues/174), closed 2026-10-11, fixed in 7.6.0 by `e7ac919` |
@@ -108,11 +109,11 @@ corpus entry changes colour on its own.
 | `compiler-package-bump-version-already-tagged.md` | `gren-lang/compiler` | — | not yet filed |
 | — (filed directly, no report file) | `gren-lang/compiler` | — | [compiler#383](https://github.com/gren-lang/compiler/issues/383): `//` inlined as `(a / b) \| 0` truncates its result to 32 bits, where `_Basics_idiv` does not; closed 2026-11-30, fixed by `c3e9d3ad` (PR #400), which drops the inlining. The fork is unaffected: its `Int` is 32 bits (D2), and `//` left `Generate/CoreJS`'s inline table with D145 |
 
-Seventy-two of the seventy-four were found against **stock `gren` 0.6.6**, with
-the package releases each report's header names; the `erlang/otp` one against
-the Erlang/OTP 27 this repository's devbox pins, and the `turboMaCk/queue` one,
-the Elm original of `gren-lang/test`'s `Queue`, against Elm 0.19.1. Fifty-six
-rows link an issue upstream, the latest test#5 and queue#8 (2026-11-08); the
+Seventy-two of the seventy-five were found against **stock `gren` 0.6.6**, with
+the package releases each report's header names; the `erlang/otp` ones against
+the Erlang/OTP this repository's devbox pinned then, 27 and 28, and the `turboMaCk/queue` one,
+the Elm original of `gren-lang/test`'s `Queue`, against Elm 0.19.1. Fifty-seven
+rows link an issue upstream, the latest otp#12578 (2027-01-02); the
 counts below were written as of core#175 (2026-10-18) and thirteen rows now wait
 for review. Two were already recorded upstream,
 and one was taken up from its reproduction before it was filed

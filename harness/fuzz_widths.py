@@ -116,7 +116,8 @@ class Maker:
             if t == "Int" and r.random() < 0.3:
                 other = r.choice([self.a, self.b])
                 if other != "BigInt":
-                    return f"(Bitwise.popCount {self.expression(other, depth - 1)})"
+                    # its type said: nothing else says a literal's
+                    return f"(Bitwise.popCount ({self.expression(other, depth - 1)} : {other}))"
             if t == "BigInt":
                 return f"(BigInt.abs {one()})"
             return f"({one()} ^ {r.choice([0, 1, 2, 3])})" if r.random() < 0.3 else f"(negate {one()})" if RANGE[t][0] < 0 else one()
