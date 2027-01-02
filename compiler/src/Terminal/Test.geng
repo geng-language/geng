@@ -31,6 +31,7 @@ running before the first test.
 
 import Bytes
 import ChildProcess
+import Cli.FileNames as FileNames
 import Cli.PrettyPrinter as PP
 import Cli.Report as Report exposing (Report)
 import Compiler.Ast.Source as AST
@@ -580,12 +581,7 @@ erlBeside envVars escript =
             given
 
         Nothing ->
-            when String.lastIndexOf "/" escript is
-                Just index ->
-                    String.slice 0 (index + 1) escript ++ "erl"
-
-                Nothing ->
-                    "erl"
+            FileNames.beside escript "erl" |> Maybe.withDefault "erl"
 
 
 prettifyError : Error -> Report

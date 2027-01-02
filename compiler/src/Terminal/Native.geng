@@ -140,8 +140,10 @@ named and their values (Dgmk75).
 
 import Bytes
 import ChildProcess
+import Cli.FileNames as FileNames
 import Cli.PrettyPrinter as PP
 import Cli.Report as Report exposing (Report)
+import Cli.SourceMaps as SourceMaps
 import Compiler.Backend
 import Compiler.Outline as Outline exposing (Outline)
 import Compiler.Runtime as Runtime
@@ -241,87 +243,17 @@ type alias Config =
     }
 
 
-{-| What the C's `#line`s name, mapped to the files: the project's modules by
-the source directory most of them are in, and each of the others by its own
-path, since its source directories are the project's to choose; and a package
-by its `src/`. `name` is C5's (`Geng.C.Low.sourceName`), which is `app` for the
-project's own modules.
-
-One map for the directory, and not one for each module as D513 had it, because
-gcc hands its options to `cc1` in one environment string that Linux refuses
-past 128 KB, which a project of 1,024 modules passed (geng-lang `m3-sweep.md`
-D646). A module outside that directory is mapped after it, since gcc and clang
-both take the last map that matches.
--}
+{-| What the C's `#line`s name, mapped to the files: the project's modules in
+as few maps as their source directories let (`Cli.SourceMaps`), since a command
+and, in gcc, one string of its environment have a limit, and a package by its
+`src/`. `name` is C5's (`Geng.C.Low.sourceName`), which is `app` for the
+project's own modules. -}
 sourceMaps :
     (Path -> String)
     -> { modules : Array { module_ : String, path : Path }, packages : Array { name : String, root : Path } }
     -> Array { name : String, path : String }
 sourceMaps toString project =
-    let
-        located =
-            Array.map
-                (\m ->
-                    let
-                        relative =
-                            String.join "/" (String.split "." m.module_) ++ ".geng"
-
-                        file =
-                            toString m.path
-                    in
-                    { name = "app/" ++ relative
-                    , file = file
-                    , directory =
-                        if String.endsWith ("/" ++ relative) file then
-                            Just (String.dropLast (String.count relative) file)
-
-                        else
-                            Nothing
-                    }
-                )
-                project.modules
-
-        mostUsed =
-            located
-                |> Array.foldl
-                    (\m counts ->
-                        when m.directory is
-                            Just directory ->
-                                Dict.update directory (\n -> Just (Maybe.withDefault 0 n + 1)) counts
-
-                            Nothing ->
-                                counts
-                    )
-                    Dict.empty
-                |> Dict.foldl
-                    (\directory n best ->
-                        when best is
-                            Just b ->
-                                if n > b.n then
-                                    Just { directory = directory, n = n }
-
-                                else
-                                    best
-
-                            Nothing ->
-                                Just { directory = directory, n = n }
-                    )
-                    Nothing
-                |> Maybe.map .directory
-
-        modules =
-            when mostUsed is
-                Just directory ->
-                    Array.pushFirst { name = "app/", path = directory }
-                        (located
-                            |> Array.keepIf (\m -> m.directory /= Just directory)
-                            |> Array.map (\m -> { name = m.name, path = m.file })
-                        )
-
-                Nothing ->
-                    Array.map (\m -> { name = m.name, path = m.file }) located
-    in
-    modules
+    SourceMaps.maps (Array.map (\m -> { relative = String.replace "." "/" m.module_ ++ ".geng", file = toString m.path }) project.modules)
         ++ Array.map
             (\p -> { name = p.name ++ "/", path = toString (Path.append (Path.fromPosixString "src") p.root) ++ "/" })
             project.packages
@@ -350,7 +282,7 @@ toolchain platform envVars =
                 named
 
             { cc = Just named } ->
-                cxxOf named |> Maybe.withDefault (defaultCc platform ++ "++")
+                FileNames.cxxOf named |> Maybe.withDefault (defaultCc platform ++ "++")
 
             _ ->
                 defaultCc platform ++ "++"
@@ -458,7 +390,7 @@ findCompiler fs tools =
                                                 tools.cxx
 
                                             else
-                                                cxxOf name |> Maybe.withDefault (name ++ "++")
+                                                FileNames.cxxOf name |> Maybe.withDefault (name ++ "++")
                                         , search = Nothing
                                     }
 
@@ -880,51 +812,6 @@ variableLines variables =
         -- (ffi.md §F9.8, Dgmk76)
         |> Array.map (\v -> PP.unbroken (v.name ++ "=" ++ v.value))
         |> PP.verticalBlock
-
-
-{-| The C++ compiler of a C compiler's family, named as it is: `gcc` gives
-`g++`, `x86_64-w64-mingw32-gcc-13` gives `x86_64-w64-mingw32-g++-13`, `clang-21`
-gives `clang++-21` and `cc` gives `c++`; a directory before the name is kept.
-`Nothing` for a name none of these is in (geng-lang Dgmk73). The C is
-compiled by the one and linked with the C++ by the other, and two families
-disagree on what the C's objects are: gcc built as position-dependent where
-clang++ linked as position-independent, and the link failed. -}
-cxxOf : String -> Maybe String
-cxxOf named =
-    let
-        parts =
-            String.split "/" named
-
-        base =
-            Array.last parts |> Maybe.withDefault named
-
-        directory =
-            String.dropLast (String.count base) named
-
-        replaceFirst word with text =
-            when String.split word text is
-                [ _ ] ->
-                    Nothing
-
-                pieces ->
-                    Just ((Array.first pieces |> Maybe.withDefault "") ++ with ++ String.join word (Array.dropFirst 1 pieces))
-    in
-    (if String.contains "++" base then
-        Nothing
-
-     else if String.contains "clang" base then
-        replaceFirst "clang" "clang++" base
-
-     else if String.contains "gcc" base then
-        replaceFirst "gcc" "g++" base
-
-     else if base == "cc" || String.endsWith "-cc" base then
-        Just (String.dropLast 2 base ++ "c++")
-
-     else
-        Nothing
-    )
-        |> Maybe.map (\found -> directory ++ found)
 
 
 defaultCc : Runtime.Runtime -> String
@@ -2120,10 +2007,8 @@ steps config thePlan compiled flags sources after =
     in
     if compiled.cxx || parts > 1 then
         let
-            -- a source is the host's text of its path, whose separator is `\`
-            -- on Windows
-            fileName source =
-                String.replace "\\" "/" source |> String.split "/" |> Array.last |> Maybe.withDefault source
+            fileName =
+                FileNames.last
 
             program =
                 config.toString (Path.append (Path.fromPosixString "program.c") thePlan.work)

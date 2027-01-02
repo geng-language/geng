@@ -2,7 +2,9 @@ module Main exposing (main)
 
 import Node
 import Task exposing (Task)
+import Test.Cli.FileNames
 import Test.Cli.PrettyPrinter
+import Test.Cli.SourceMaps
 import Test.Runner.Node
 
 
@@ -12,5 +14,5 @@ main =
         |> Task.andThen
             (\env ->
                 Test.Runner.Node.run env
-                    Test.Cli.PrettyPrinter.suites
+                    (Test.Cli.FileNames.suites ++ Test.Cli.PrettyPrinter.suites ++ Test.Cli.SourceMaps.suites)
             )

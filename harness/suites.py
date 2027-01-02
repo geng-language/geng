@@ -334,8 +334,10 @@ SUITES = [
         # words counts the space before each word, and an unbroken line is never
         # split (ffi.md §F9.8). 24 since releasing.md §RL22.23: Cli.Parser is
         # gone, geng's command line is argparse's, and its tests are argparse's
-        # suite; what is left is Cli.PrettyPrinter's.
-        [Run("Main", {"passed": 24, "failed": 0})],
+        # suite; what is left is Cli.PrettyPrinter's. 30 since m4-windows.md
+        # §WN33: Cli.FileNames, a path taken apart with either separator. 40 since its
+        # §WN34: Cli.SourceMaps.
+        [Run("Main", {"passed": 40, "failed": 0})],
         beam=True,
         native=True,
         beam_reachable=True,

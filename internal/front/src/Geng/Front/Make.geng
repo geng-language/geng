@@ -399,12 +399,19 @@ script starts, and not a program node runs (`releasing.md` Dgmk90). -}
 moduleNote : String -> String -> String
 moduleNote target name =
     let
+        -- `C:\out.js` names its drive
+        absolute =
+            String.startsWith "/" target || String.startsWith ":" (String.dropFirst 1 target)
+
+        -- in JavaScript's quotes, where a `\` is written twice
         path =
-            if String.startsWith "/" target || String.startsWith "." target then
+            (if absolute || String.startsWith "." target then
                 target
 
-            else
+             else
                 "./" ++ target
+            )
+                |> String.replace "\\" "\\\\"
     in
     String.join "\n"
         [ target ++ " is a module, so running it with node starts nothing."

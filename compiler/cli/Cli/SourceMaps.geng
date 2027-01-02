@@ -1,0 +1,114 @@
+module Cli.SourceMaps exposing (maps)
+
+{-| What the C's `#line`s name, mapped to the files, in few maps (geng-lang
+`m4-windows.md` §WN34).
+
+The C names a module of the project by its name alone, `app/A/B.geng`, whichever of
+the source directories it is in. A map is a prefix of such names and what the
+compiler writes for it, and the last that matches is the one used (D646). So
+`app/` is the directory most modules are in, and a directory of modules,
+`app/A/`, has a map of its own where most of what is in it is from elsewhere,
+and so on down to a file. A map for each module would pass what Windows takes
+in a command, and what Linux takes in one of its strings.
+-}
+
+import Cli.FileNames as FileNames
+import Dict exposing (Dict)
+
+
+type alias Module =
+    { relative : String, directory : String, file : String }
+
+
+{-| The maps of modules, each RELATIVE to its source directory, with `/`
+between its names, and FILE as the host writes it. -}
+maps : Array { relative : String, file : String } -> Array { name : String, path : String }
+maps modules =
+    let
+        located =
+            Array.mapAndKeepJust
+                (\m -> FileNames.before m.relative m.file |> Maybe.map (\directory -> { relative = m.relative, directory = directory, file = m.file }))
+                modules
+
+        -- a file whose end is not its module's name has no directory to share
+        others =
+            Array.keepIf (\m -> FileNames.before m.relative m.file == Nothing) modules
+    in
+    under "" "" located
+        ++ Array.map (\m -> { name = "app/" ++ m.relative, path = m.file }) others
+
+
+{-| The maps of the modules whose names start with PREFIX, of which those in
+the directory ABOVE have one. -}
+under : String -> String -> Array Module -> Array { name : String, path : String }
+under prefix above modules =
+    let
+        most =
+            mostUsed above modules
+
+        start =
+            String.count prefix
+
+        here =
+            when Array.findFirst (\m -> m.directory == most) modules is
+                Just { value } ->
+                    if most == above then
+                        []
+
+                    else
+                        -- as the host writes it, and not with PREFIX's `/`
+                        [ { name = "app/" ++ prefix, path = String.dropLast (String.count value.relative - start) value.file } ]
+
+                Nothing ->
+                    []
+
+        -- the modules by the next of their names: `A/` or `B.geng`
+        grouped =
+            Array.foldl
+                (\m found ->
+                    let
+                        rest =
+                            String.dropFirst start m.relative
+
+                        next =
+                            when String.split "/" rest is
+                                [ _ ] ->
+                                    rest
+
+                                names ->
+                                    (Array.first names |> Maybe.withDefault "") ++ "/"
+                    in
+                    Dict.update next (\had -> Just (Array.pushLast m (Maybe.withDefault [] had))) found
+                )
+                Dict.empty
+                modules
+    in
+    if Array.all (\m -> m.directory == most) modules then
+        here
+
+    else
+        here
+            ++ (Dict.foldl (\next its found -> Array.pushLast (under (prefix ++ next) most its) found) [] grouped
+                    |> Array.flatten
+               )
+
+
+{-| The directory most of MODULES are in: ABOVE, where no other has more. -}
+mostUsed : String -> Array Module -> String
+mostUsed above modules =
+    let
+        counts =
+            Array.foldl (\m -> Dict.update m.directory (\had -> Just (Array.pushLast m.file (Maybe.withDefault [] had)))) Dict.empty modules
+                |> Dict.map (\_ files -> Array.length files)
+    in
+    Dict.foldl
+        (\directory n best ->
+            if n > best.n then
+                { directory = directory, n = n }
+
+            else
+                best
+        )
+        { directory = above, n = Dict.get above counts |> Maybe.withDefault 0 }
+        counts
+        |> .directory

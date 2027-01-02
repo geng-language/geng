@@ -1,0 +1,50 @@
+module Test.Cli.FileNames exposing (suites)
+
+import Cli.FileNames as FileNames
+import Expect
+import Test exposing (group, pure)
+
+
+suites : Array Test.Suite
+suites =
+    [ Test.suite
+        { name = "FileNames"
+        , setUpSuite = Test.noSuiteFixture
+        , tearDownSuite = Test.noTearDown
+        , setUp = Test.noFixture
+        , tearDown = Test.noTearDown
+        , tests =
+            [ group "last"
+                [ pure "after the last separator of either kind" <| \{} ->
+                    Array.map FileNames.last [ "gcc", "/usr/bin/gcc", "C:\\mingw\\bin\\gcc.exe", "C:\\mingw/bin/gcc.exe", "C:/mingw\\gcc.exe" ]
+                        |> Expect.equal [ "gcc", "gcc", "gcc.exe", "gcc.exe", "gcc.exe" ]
+                ]
+            , group "beside"
+                [ pure "in the same directory, or nowhere for a bare name" <| \{} ->
+                    Array.map (\path -> FileNames.beside path "erl") [ "escript", "/opt/otp/bin/escript", "C:\\otp\\bin\\escript.exe" ]
+                        |> Expect.equal [ Nothing, Just "/opt/otp/bin/erl", Just "C:\\otp\\bin\\erl" ]
+                ]
+            , group "before"
+                [ pure "the source directory a module's file is in" <| \{} ->
+                    Array.map (FileNames.before "A/B.geng") [ "/app/src/A/B.geng", "C:\\app\\src\\A\\B.geng", "/app/src/AA/B.geng", "A/B.geng" ]
+                        |> Expect.equal [ Just "/app/src/", Just "C:\\app\\src\\", Nothing, Nothing ]
+                ]
+            , group "within"
+                [ pure "a file of the directory, and none beside it" <| \{} ->
+                    [ FileNames.within "/app" "/app/src/A.erl"
+                    , FileNames.within "C:\\app" "C:\\app\\src\\A.erl"
+                    , FileNames.within "C:\\app" "C:\\apple\\A.erl"
+                    ]
+                        |> Expect.equal [ Just "src/A.erl", Just "src\\A.erl", Nothing ]
+                ]
+            , group "cxxOf"
+                [ pure "the C++ compiler of the same family" <| \{} ->
+                    Array.map FileNames.cxxOf [ "gcc", "x86_64-w64-mingw32-gcc-13", "/usr/bin/clang-21", "cc", "arm-cc", "tcc", "clang++" ]
+                        |> Expect.equal [ Just "g++", Just "x86_64-w64-mingw32-g++-13", Just "/usr/bin/clang++-21", Just "c++", Just "arm-c++", Nothing, Nothing ]
+                , pure "a directory named for the compiler is left alone" <| \{} ->
+                    Array.map FileNames.cxxOf [ "/opt/gcc/bin/gcc", "C:\\gcc\\bin\\gcc.exe", "C:\\llvm-clang\\bin\\clang.exe", "C:\\gcc\\bin\\cc.exe", "C:\\c++\\gcc.exe" ]
+                        |> Expect.equal [ Just "/opt/gcc/bin/g++", Just "C:\\gcc\\bin\\g++.exe", Just "C:\\llvm-clang\\bin\\clang++.exe", Just "C:\\gcc\\bin\\c++.exe", Just "C:\\c++\\g++.exe" ]
+                ]
+            ]
+        }
+    ]

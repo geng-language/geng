@@ -1,0 +1,84 @@
+module Test.Cli.SourceMaps exposing (suites)
+
+import Cli.SourceMaps as SourceMaps
+import Expect exposing (Expectation)
+import Test exposing (group, pure)
+
+
+suites : Array Test.Suite
+suites =
+    [ Test.suite
+        { name = "SourceMaps"
+        , setUpSuite = Test.noSuiteFixture
+        , tearDownSuite = Test.noTearDown
+        , setUp = Test.noFixture
+        , tearDown = Test.noTearDown
+        , tests =
+            [ group "maps"
+                [ pure "one directory is one map" <| \{} ->
+                    mapped 1 (from "/app/src/" (numbered "Parts/Inner/M" 300))
+                , pure "one directory on Windows is one map" <| \{} ->
+                    mapped 1 (from "C:\\한글 app\\src\\" (numbered "Parts/Inner/M" 300))
+                , pure "a second directory of names of its own is one more" <| \{} ->
+                    mapped 2 (from "C:\\app\\src\\" (numbered "Parts/M" 300) ++ from "C:\\app\\gen\\" (numbered "Made/Inner/M" 200))
+                , pure "and so is one below a name both have" <| \{} ->
+                    mapped 2 (from "/app/src/" (numbered "Parts/M" 300) ++ from "/app/gen/" (numbered "Parts/Made/M" 200))
+                , pure "a name that most of is from elsewhere is mapped there, and the rest back" <| \{} ->
+                    mapped 3 (from "/app/src/" (numbered "A/M" 300 ++ [ "B/Mine.geng" ]) ++ from "/app/gen/" (numbered "B/M" 200))
+                , pure "two directories whose names are mixed cost a map for each of the fewer" <| \{} ->
+                    mapped 4 (from "/app/src/" (numbered "M" 5) ++ from "/app/gen/" (numbered "N" 3))
+                , pure "a module named as a directory is" <| \{} ->
+                    mapped 2 (from "/app/src/" [ "A.geng", "B.geng", "C.geng" ] ++ from "/app/gen/" (numbered "A/M" 2))
+                , pure "a source directory inside another" <| \{} ->
+                    mapped 2 (from "/app/src/" (numbered "M" 5) ++ from "/app/src/Gen/" (numbered "X/M" 3))
+                , pure "a file not named as its module is is mapped by itself" <| \{} ->
+                    mapped 2 (from "/app/src/" (numbered "M" 3) ++ [ { relative = "Main.geng", file = "/tmp/made.geng" } ])
+                , pure "no modules are no maps" <| \{} ->
+                    mapped 0 []
+                ]
+            ]
+        }
+    ]
+
+
+numbered : String -> Int -> Array String
+numbered stem n =
+    Array.initialize n 0 (\i -> stem ++ String.fromInt i ++ ".geng")
+
+
+{-| Modules in DIRECTORY, whose own separator its files have. -}
+from : String -> Array String -> Array { relative : String, file : String }
+from directory names =
+    let
+        separator =
+            if String.contains "\\" directory then
+                "\\"
+
+            else
+                "/"
+    in
+    Array.map (\name -> { relative = name, file = directory ++ String.replace "/" separator name }) names
+
+
+{-| COUNT maps, by which each module's name is its file: the last that matches
+is used, as gcc and clang have it, and both separators are one in what a
+debugger opens on Windows. -}
+mapped : Int -> Array { relative : String, file : String } -> Expectation
+mapped count modules =
+    let
+        made =
+            SourceMaps.maps modules
+
+        written m =
+            when Array.findLast (\one -> String.startsWith one.name ("app/" ++ m.relative)) made is
+                Just { value } ->
+                    value.path ++ String.dropFirst (String.count value.name) ("app/" ++ m.relative)
+
+                Nothing ->
+                    "no map"
+
+        slashed =
+            String.replace "\\" "/"
+    in
+    { count = Array.length made, wrong = Array.keepIf (\m -> slashed (written m) /= slashed m.file) modules }
+        |> Expect.equal { count = count, wrong = [] }

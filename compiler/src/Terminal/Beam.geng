@@ -61,6 +61,7 @@ build's Erlang tools — and it goes when the build succeeds.
 
 import Bytes exposing (Bytes)
 import ChildProcess
+import Cli.FileNames as FileNames
 import Cli.PrettyPrinter as PP
 import Cli.Report as Report exposing (Report)
 import Compiler.Backend
@@ -963,15 +964,7 @@ shown config path =
     in
     when Array.first config.packages is
         Just project ->
-            let
-                root =
-                    config.toString project ++ "/"
-            in
-            if String.startsWith root full then
-                String.dropFirst (String.count root) full
-
-            else
-                full
+            FileNames.within (config.toString project) full |> Maybe.withDefault full
 
         Nothing ->
             full

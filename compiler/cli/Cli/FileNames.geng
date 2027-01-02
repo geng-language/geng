@@ -1,0 +1,118 @@
+module Cli.FileNames exposing
+    ( before
+    , beside
+    , cxxOf
+    , last
+    , within
+    )
+
+{-| A file's path as the host writes it, taken apart (geng-lang
+`m4-windows.md` §WN33). Windows separates a path's names with `\`, and takes
+`/` too, so each of these takes either: what a user gives in `GENG_CC`, or a
+`PATH` gives, may have both. Elsewhere a name may hold a `\`, and the one
+that loses by it is a program so named.
+-}
+
+
+{-| Where the last name starts. -}
+start : String -> Int
+start path =
+    String.count path - String.count (lastSlashed (String.replace "\\" "/" path))
+
+
+lastSlashed : String -> String
+lastSlashed path =
+    String.split "/" path |> Array.last |> Maybe.withDefault path
+
+
+{-| The last name: `gcc.exe` of `C:\mingw\bin\gcc.exe`. -}
+last : String -> String
+last path =
+    String.dropFirst (start path) path
+
+
+{-| The file NAME in the directory the file PATH is in, or `Nothing` where
+PATH names no directory. -}
+beside : String -> String -> Maybe String
+beside path name =
+    if start path == 0 then
+        Nothing
+
+    else
+        Just (String.takeFirst (start path) path ++ name)
+
+
+{-| What comes before RELATIVE, whose separators are `/`, at the end of the
+file PATH, its separator included: `C:\app\src\` of `C:\app\src\A\B.geng` and
+`A/B.geng`. -}
+before : String -> String -> Maybe String
+before relative path =
+    if String.endsWith ("/" ++ relative) (String.replace "\\" "/" path) then
+        Just (String.dropLast (String.count relative) path)
+
+    else
+        Nothing
+
+
+{-| The file PATH from the directory ROOT it is in, or `Nothing` where it is
+not in it. -}
+within : String -> String -> Maybe String
+within root path =
+    if String.startsWith (root ++ "/") path || String.startsWith (root ++ "\\") path then
+        Just (String.dropFirst (String.count root + 1) path)
+
+    else
+        Nothing
+
+
+{-| The C++ compiler of a C compiler's family, named as it is: `gcc` gives
+`g++`, `x86_64-w64-mingw32-gcc-13` gives `x86_64-w64-mingw32-g++-13`, `clang-21`
+gives `clang++-21` and `cc` gives `c++`; a directory before the name is kept,
+and an `.exe` after it. `Nothing` for a name none of these is in (geng-lang
+Dgmk73). The C is compiled by the one and linked with the C++ by the other,
+and two families disagree on what the C's objects are: gcc built as
+position-dependent where clang++ linked as position-independent, and the link
+failed. -}
+cxxOf : String -> Maybe String
+cxxOf named =
+    let
+        whole =
+            last named
+
+        directory =
+            String.takeFirst (start named) named
+
+        ending =
+            if String.endsWith ".exe" whole then
+                ".exe"
+
+            else
+                ""
+
+        base =
+            String.dropLast (String.count ending) whole
+
+        replaceFirst word with text =
+            when String.split word text is
+                [ _ ] ->
+                    Nothing
+
+                pieces ->
+                    Just ((Array.first pieces |> Maybe.withDefault "") ++ with ++ String.join word (Array.dropFirst 1 pieces))
+    in
+    (if String.contains "++" base then
+        Nothing
+
+     else if String.contains "clang" base then
+        replaceFirst "clang" "clang++" base
+
+     else if String.contains "gcc" base then
+        replaceFirst "gcc" "g++" base
+
+     else if base == "cc" || String.endsWith "-cc" base then
+        Just (String.dropLast 2 base ++ "c++")
+
+     else
+        Nothing
+    )
+        |> Maybe.map (\found -> directory ++ found ++ ending)

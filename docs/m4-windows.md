@@ -1999,3 +1999,47 @@ twice at most, where a program under Wine ends with 0 and its case says another
 status (`Target.status_lost`). One that always ends with 0 still fails. One that
 does so by its own fault now and then may pass, on this target alone: `geng-c` runs
 the same cases once.
+
+## WN33 · A path on Windows is taken apart at `\` too (2027-01-01, on gmktec7)
+
+`geng.exe` writes a path as Windows does, and five places looked for a `/` in one.
+Two refused a build. Each was met with the `geng.exe` of §WN31 under Wine, with a
+stand-in C compiler that records how it is called:
+
+| Where | What it did |
+|---|---|
+| `Native.sourceMaps` | found no directory the modules are in, so that the C compiler had a `-ffile-prefix-map` for each. Windows refuses a command past 32,767 characters: a program of 300 modules did not build, `I CANNOT RUN THE C COMPILER`, `ENAMETOOLONG` |
+| `Native.cxxOf` | with `GENG_CC` at `C:\gcc\bin\gcc.exe`, named the C++ compiler `C:\g++\bin\gcc.exe`, and a package with C++ did not build. `cc.exe` had none |
+| `Test.erlBeside` | ran the `erl` on `PATH`, and not the one beside the `escript` a path names |
+| `Beam.shown` | wrote the whole path of a project's file in an error |
+| `Make.moduleNote` | wrote `require("./out\lib.js")`, whose `\l` JavaScript reads as `l`, and `./` before a drive |
+
+The first four, and `Profile`'s and `steps`' own copies of the same, ask
+`Cli.FileNames` now, which takes either separator and knows no platform: its tests, in
+the `cli` suite, hold Windows' paths on Linux. `require`'s `\` is doubled.
+
+**After.** The same two projects build. The 300 modules are one map,
+`-ffile-prefix-map=app/=Z:\...\src\`, and the command 1,010 bytes. With `gcc.exe` in
+a directory `gcc`, the C++ is compiled and linked by the `g++.exe` beside it.
+
+## WN34 · Few maps for many source directories (Dgmk168, 2027-01-01, on gmktec7)
+
+After §WN33 the directory most modules are in was one map, as D646 has it, and every
+module of another directory had its own. The C names a module `app/A/B.geng`
+whichever directory it is in, so a directory cannot be a map; the names in it can.
+
+**Dgmk168 · A map is a prefix of the modules' names, and not a module's**
+(`Cli.SourceMaps`). `app/` is the directory most are in. Below it, `app/A/` has a map
+where most of what it holds is from elsewhere, and so on down to a file; the last that
+matches is used (D646). 300 modules in `src/` and 200 in `gen/`, under `Made.`, are 2
+maps, where they were 201. Directories whose names are mixed at one level cost a map for each
+module of the fewer.
+
+**A response file was tried, and is not used.** Each compiler reads `@file`. Of 3,000
+maps, 310 KB:
+
+| | |
+|---|---|
+| clang 21 for Linux and for Windows, and llvm-mingw's clang 23 on Windows 11 | reads all |
+| gcc 15 for Linux and for Windows, run on Linux | fails past 128 KB: 1,250 maps pass and 1,300 do not. It hands what it read to `cc1` in one string of its environment |
+| gcc run on Windows | not tried |

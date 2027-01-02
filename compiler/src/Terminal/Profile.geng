@@ -41,6 +41,7 @@ a table of its own, so that the totals by kind stay each instruction's own.
 import Bytes
 import Char
 import ChildProcess
+import Cli.FileNames as FileNames
 import Cli.PrettyPrinter as PP
 import Cli.Report as Report
 import Dict exposing (Dict)
@@ -391,7 +392,7 @@ kindOfSpan : Kinds -> Frame -> Maybe String
 kindOfSpan kinds frame =
     let
         file =
-            baseName frame.file
+            FileNames.last frame.file
     in
     Array.findFirst (\s -> s.file == file && s.first <= frame.line && frame.line <= s.last) kinds.spans
         |> Maybe.map (\found -> found.value.kind)
@@ -479,7 +480,7 @@ readCallgrind exe text =
                     { st | self = Dict.updateWithDefault a 0 (\c -> c + cost) st.self, total = st.total + cost }
 
                 else
-                    { st | outside = Dict.updateWithDefault (baseName st.object) 0 (\c -> c + cost) st.outside, total = st.total + cost }
+                    { st | outside = Dict.updateWithDefault (FileNames.last st.object) 0 (\c -> c + cost) st.outside, total = st.total + cost }
 
         done =
             String.lines text
@@ -534,11 +535,6 @@ normal addr =
             else
                 trimmed
            )
-
-
-baseName : String -> String
-baseName path =
-    String.split "/" path |> Array.last |> Maybe.withDefault path
 
 
 -- ADDR2LINE
@@ -705,7 +701,7 @@ charge kinds program chains run =
         unclaimed frames =
             when { inner = Array.first frames, outer = Array.last frames } is
                 { inner = Just i, outer = Just o } ->
-                    if baseName i.file == "geng_prim.h" then
+                    if FileNames.last i.file == "geng_prim.h" then
                         "prim"
 
                     else
