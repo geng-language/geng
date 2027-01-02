@@ -723,3 +723,66 @@ program that recurses deeply and allocates as it goes still keeps what its
 nursery came to, up to the whole 512 MB. A fix is the runtime's, for Windows
 too, where a chunk once committed is never given back, and is to be held to
 the collector's stress tests.
+
+## CR20 · An interface is written a value at a time (2027-01-01)
+
+Puritty's front end still held over 1.1 GB. With a mark at each stage, what
+was live after a full collection went from 158 MB to 617 in one module's
+`interface` step, `TmuxMode`'s, and the heap stayed that size after it.
+
+**What was held.** `TmuxMode.iface.pb` is 9.5 MB and has 282,668 types in it,
+of which 410 differ. The alias `State` is 9.36 MB of it: 122 mentions, each
+written in full, all the same. The step made that copy for the canonical
+types, again for the schema's, and again for the encoder's, each for the whole
+module at once.
+
+**What is built.** Two things, in `Geng.Front.Interface`:
+
+- `fromModule` shares an alias without arguments between a module's values
+  when what it is made from is equal. The name does not decide it: §CR12 found
+  two mentions of one alias that differ inside, where a type was inferred.
+- `encode` puts one value at a time through the schema's form and the
+  encoder's, and joins the bytes. Protobuf lets a message's fields be encoded
+  apart. Its two callers used `toV1` and the encoder on the whole.
+
+The file is the same byte for byte, so its format still writes an alias at
+every mention. Writing each once would be a new format, and is not tried.
+
+**Measured.** What is live in the `interface` step is now at most 133 MB. Peak
+RSS over the first 130 seconds of a cold build of puritty, where its peak is,
+five runs each, and of whole builds of the compiler, two each, with other
+builds beside them:
+
+| | §CR19 | now |
+|---|---|---|
+| puritty for Windows | 1,122, 1,130, 1,131, 1,132 and 1,133 MB | 690, 690, 690, 697 and 697 MB |
+| the compiler | 1,493 and 1,542 MB | 1,526 and 1,558 MB |
+
+And whole builds, as §CR15, each compile alone:
+
+| | §CR19 | now |
+|---|---|---|
+| puritty, peak RSS | 867 MB | 690 and 696 MB |
+| puritty, wall | 492.9 s | 492.9 and 499.9 s |
+| the compiler, peak RSS | 1,455 MB | 1,519 MB |
+| the compiler, wall | 217.2 s | 217.2 s |
+
+The compiler gains nothing: it peaks in its passes. Its numbers are within
+what §CR19's version gave there, 1,455 to 1,610 MB. One build of puritty under
+a debugger, for the marks, peaked at 933 MB, which was not looked into.
+
+All 1,007 interface, Core and package files the two builds write are the same,
+and so is the C of both. The front's tests hold `encode` to the whole encoded
+at once, and two aliases of one name that differ to staying apart.
+
+**Tried and left out: the same for what a module imports.** Each use of an
+imported name has its annotation made again for the solver, 115 MB of `Main`'s
+126 MB constraint. Shared in the same way, what is live while `Main`'s
+constraint is made goes from 147 MB to 75, and at the most in `annotate` from
+503 to 408, one run each. But the peak of five runs was 722, 759, 771, 1,013
+and 1,045 MB, more than without it. When the collector happens to run may be
+why; that was not shown.
+
+**What is left** of the front end's is `Main`'s `annotate`, which puts the
+solved types back on the program: 503 MB live, the most of any stage in
+puritty's build.

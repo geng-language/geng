@@ -2,21 +2,28 @@ module Test.Units exposing (suites)
 
 {-| The front end's pure pieces (geng-lang `m4-self-host.md` §SH98), each held
 to something outside it: SHA-256 to Python's `hashlib` at the lengths where
-its padding changes, numbers and escapes to what they spell, and the distance
-between two names to what a distance is.
+its padding changes, numbers and escapes to what they spell, the distance
+between two names to what a distance is, and an interface's bytes to those of
+the whole of it encoded at once.
 -}
 
 import Bytes exposing (Bytes)
 import Bytes.Encode as Encode
+import Dict
 import Expect exposing (Expectation)
 import Fuzz
+import Geng.Front.Canonical as Can
+import Geng.Front.Interface as I
 import Geng.Front.Literal as Literal
 import Geng.Front.Parser.Error as E
 import Geng.Front.Parser.Number as N
 import Geng.Front.Parser.Primitives as P
 import Geng.Front.Report.Suggest as Suggest
 import Geng.Front.Sha256 as Sha256
+import Geng.Interface.V1 as V1
+import Geng.Solve.Type as T
 import Math
+import Protobuf.Encode
 import Test exposing (Test, group, pure)
 import UInt8
 
@@ -70,6 +77,18 @@ suites =
                 , literal "\\uD83Dx" [ 0xD83D, 120 ]
                 , literal "\\uDE00\\uD83D" [ 0xDE00, 0xD83D ]
                 ]
+            , group "Interface"
+                [ pure "an alias mentioned again is written the same" <| \_ ->
+                    I.typeOf (T.TLambda { arg = solved "State" solvedInt, result = T.TLambda { arg = solved "Outer" (solved "State" solvedInt), result = solved "State" solvedInt } })
+                        |> Expect.equal (Can.TLambda { argument = written "State" writtenInt, result = Can.TLambda { argument = written "Outer" (written "State" writtenInt), result = written "State" writtenInt } })
+                , pure "two of one name that differ inside are kept apart" <| \_ ->
+                    I.typeOf (T.TLambda { arg = solved "State" solvedInt, result = T.TLambda { arg = solved "State" (T.TVar "a"), result = solved "State" solvedInt } })
+                        |> Expect.equal (Can.TLambda { argument = written "State" writtenInt, result = Can.TLambda { argument = written "State" (Can.TVar "a"), result = written "State" writtenInt } })
+                , pure "is encoded a value at a time as it is at once" <| \_ ->
+                    hex (I.encode interface) |> Expect.equal (hex (atOnce interface))
+                , pure "and so is one with nothing in it" <| \_ ->
+                    hex (I.encode empty) |> Expect.equal (hex (atOnce empty))
+                ]
             , group "Suggest.distance"
                 [ distance "" "abc" 3
                 , distance "kitten" "sitting" 3
@@ -95,6 +114,69 @@ suites =
             ]
         }
     ]
+
+
+home : Can.ModuleName
+home =
+    { package = "author/package", module_ = "Main" }
+
+
+solved : String -> T.CanType -> T.CanType
+solved name tipe =
+    T.TAlias { home = home, name = name, args = [], aliasType = T.Filled { nominal = False, tipe = tipe } }
+
+
+solvedInt : T.CanType
+solvedInt =
+    T.TType { home = home, name = "Int", args = [] }
+
+
+written : String -> Can.Type -> Can.Type
+written name type_ =
+    Can.TAlias { home = home, name = name, args = [], aliasType = Can.Filled { nominal = False, type_ = type_ } }
+
+
+writtenInt : Can.Type
+writtenInt =
+    Can.TType { home = home, name = "Int", args = [] }
+
+
+empty : I.Interface
+empty =
+    { home = ""
+    , values = Dict.empty
+    , unions = Dict.empty
+    , aliases = Dict.empty
+    , binops = Dict.empty
+    , classes = Dict.empty
+    , instances = []
+    , capabilities = []
+    , measures = []
+    , effects = Dict.empty
+    }
+
+
+{-| Something on each side of the values, which are field 2. -}
+interface : I.Interface
+interface =
+    { empty
+        | home = "author/package"
+        , values =
+            Dict.empty
+                |> Dict.set "update" { freeVars = [], type_ = Can.TLambda { argument = written "State" writtenInt, result = written "State" writtenInt } }
+                |> Dict.set "identity" { freeVars = [ { key = "a", value = [] } ], type_ = Can.TLambda { argument = Can.TVar "a", result = Can.TVar "a" } }
+                |> Dict.set "" { freeVars = [], type_ = writtenInt }
+        , unions = Dict.singleton "Color" (I.ClosedUnion { vars = [], alts = [ { name = "Red", index = 0, arity = 0, args = [] } ], numAlts = 1, opts = Can.Enum })
+        , aliases = Dict.singleton "State" (I.PublicAlias { vars = [], type_ = writtenInt, refinement = Nothing, elements = [] })
+        , capabilities = [ "network", "" ]
+        , measures = [ "length" ]
+        , effects = Dict.singleton "update" { own = True, writes = [ 0, 1 ], calls = [], answersWriter = False, takes = 1 }
+    }
+
+
+atOnce : I.Interface -> Bytes
+atOnce i =
+    Protobuf.Encode.encode V1.encodeInterface (I.toV1 i)
 
 
 word : Fuzz.Fuzzer String
