@@ -144,23 +144,53 @@ passedCore fs given decoded =
             program =
                 decoded.program
         in
-        when Pass.run names (Set.fromArray asked) decoded.program (Array.map .core decoded.modules) is
+        when Pass.start names (Set.fromArray asked) program (Array.map .core decoded.modules) is
             Err why ->
                 Task.fail { what = "The Core passes stopped", why = why }
 
-            Ok result ->
-                let
-                    named =
-                        Array.mapAndKeepJust (\core -> Dict.get (homeKey core.name) fileOf |> Maybe.map (\file -> { file = file, core = core })) result.modules
-                in
-                Task.await (writeReports fs env result.reports) <| \_ ->
-                Task.await (dumpPassed fs env named) <| \_ ->
-                    when roundTrip env result.modules is
-                        Err why ->
-                            Task.fail { what = "The Core passes' Core did not go through the wire format", why = why }
+            Ok started ->
+                Task.succeed started.state
+                    |> Task.andThen (throughEach started.steps)
+                    |> Task.andThen (finished fs env fileOf program front started.finish)
 
-                        Ok modules ->
-                            Task.succeed { program = program, modules = modules, front = front, env = env }
+
+{-| Each pass a task of its own, so that what it was given is let go once it
+has answered: a frame that waited for them all would hold the program as it
+came to the end of them (geng-lang `m4-compiler-ram.md` §CR23). -}
+throughEach : Array (Pass.State -> Result String Pass.State) -> Pass.State -> Task { what : String, why : String } Pass.State
+throughEach steps state =
+    when Array.popFirst steps is
+        Nothing ->
+            Task.succeed state
+
+        Just { first, rest } ->
+            when first state is
+                Err why ->
+                    Task.fail { what = "The Core passes stopped", why = why }
+
+                Ok next ->
+                    Task.succeed next |> Task.andThen (throughEach rest)
+
+
+finished : FileSystem.Permission -> Dict String String -> Dict String String -> Core.Program -> Array Core.Module -> (Pass.State -> Result String Pass.Passed) -> Pass.State -> Task { what : String, why : String } Passed
+finished fs env fileOf program front finish state =
+    when finish state is
+        Err why ->
+            Task.fail { what = "The Core passes stopped", why = why }
+
+        Ok result ->
+            let
+                named =
+                    Array.mapAndKeepJust (\core -> Dict.get (homeKey core.name) fileOf |> Maybe.map (\file -> { file = file, core = core })) result.modules
+            in
+            Task.await (writeReports fs env result.reports) <| \_ ->
+            Task.await (dumpPassed fs env named) <| \_ ->
+                when roundTrip env result.modules is
+                    Err why ->
+                        Task.fail { what = "The Core passes' Core did not go through the wire format", why = why }
+
+                    Ok modules ->
+                        Task.succeed { program = program, modules = modules, front = front, env = env }
 
 
 homeKey : Core.ModuleName -> String

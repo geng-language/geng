@@ -909,3 +909,51 @@ caller's own.
 **What is left** is to not make them. Each derived instance is written as
 canonical code, solved, resolved, lowered, checked and kept in the cache
 before the passes drop it.
+
+## CR23 · Each pass is a task of its own (2027-01-02)
+
+With §CR22 the program is about 190 MB in the last passes, and the heap was
+750 to 970 MB. No one pass sets the peak: it climbs through all of them. What
+the collector finds live was walked at five places in a build of the compiler,
+the program a stage is given first, and the rest by the frame that holds it:
+
+| as it begins | the program | older ones | the rest |
+|---|---|---|---|
+| `mono` | 131 MB | 162 MB | 2 MB |
+| `inplace` | 194 MB | 181 MB | 2 MB |
+| `appends` | 191 MB | 182 MB | 7 MB |
+| the C backend | 206 MB | none | 2 MB |
+
+The older ones are two. `Terminal.Passes.passedCore` held the program as the
+front end made it, and `Pass.run` held it as the first pass was given it.
+Neither reads it again: each waits, in C, for the call that runs the passes, and
+what its frame has is live until that returns.
+
+**So no frame waits.** `Pass.start` gives the program as the first pass takes
+it, each pass as a function, and what is made of the last one's answer, and
+`passedCore` runs each in a task of its own. The runtime returns to its loop
+between two tasks, and what a pass was given is let go once it has answered.
+`Pass.run` is the same pieces run in one call, for the callers that are not
+tasks. Live as `inplace` and `appends` begin is now the program and 2 to 7 MB.
+As `mono` begins it is 61 MB more, which is from before the pass just run and
+shares what that did not change.
+
+**Measured**, as §CR15, each compile alone. The C of both programs is the same
+byte for byte.
+
+| | §CR22 | now |
+|---|---|---|
+| the compiler, peak RSS | 1,087 and 1,142 MB | 819 and 880 MB |
+| the compiler, compiled | 181.2 and 181.7 s | 183.7 and 185.2 s |
+| its heap as the C is printed | 919 MB | 632 MB |
+| puritty for Windows, peak RSS | 494 MB | 466 MB |
+| puritty, compiled | 481.4 s | 486.9 s |
+
+Most of puritty's 5.5 s is in its front end, which this does not touch; its
+passes took 58.3 s and take 60.0. One run each.
+
+**Not making the unused instances at all** (§CR22) would save at most about
+110 MB and 8 s more: a compiler that gives the 1,744 of 1,948 derived instances
+this program never uses a constant for a body peaked at 998 and 1,002 MB where
+§CR22's did at 1,087 and 1,142. To do it, an instance would be recorded by its
+head and its body written when the whole program is there. It is left for now.

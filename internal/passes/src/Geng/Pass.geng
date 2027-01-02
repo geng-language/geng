@@ -1,4 +1,4 @@
-module Geng.Pass exposing (defaults, order, run)
+module Geng.Pass exposing (Passed, State, defaults, order, run, start)
 
 {-| The Core passes in Geng (`docs/m4-self-host.md` §SH19): what
 `Generate.hs`'s `passed` does between the front end's Core and a backend,
@@ -42,8 +42,31 @@ those that leave the most. With `GENG_DUMP_PASSED`, `GENG_LINK_ROOTS` or
 `GENG_STAGE_WRITE` asked, every definition goes through, for a dump that holds
 them all or a link from other roots.
 -}
-run : Array String -> Set String -> Core.Program -> Array Core.Module -> Result String { modules : Array Core.Module, reports : Array { name : String, text : String } }
+run : Array String -> Set String -> Core.Program -> Array Core.Module -> Result String Passed
 run names asked program modules =
+    start names asked program modules
+        |> Result.andThen (\s -> Array.foldl (\step acc -> Result.andThen step acc) (Ok s.state) s.steps |> Result.andThen s.finish)
+
+
+{-| What a run makes. -}
+type alias Passed =
+    { modules : Array Core.Module, reports : Array { name : String, text : String } }
+
+
+{-| The program between two passes, and what the reports asked for want of it. -}
+type alias State =
+    { ms : Array Core.Module
+    , walked : Array { name : String, text : String }
+    , inlined : Maybe { mode : String, ms : Array Core.Module }
+    }
+
+
+{-| `run` in pieces: the program as the first pass is given it, each pass, and
+what is made of the last one's. A caller that runs each as a task of its own
+holds the program only as the pass it is in was given it
+(`m4-compiler-ram.md` §CR23). -}
+start : Array String -> Set String -> Core.Program -> Array Core.Module -> Result String { state : State, steps : Array (State -> Result String State), finish : State -> Result String Passed }
+start names asked program modules =
     let
         linting =
             Set.member "GENG_CORE_LINT" asked
@@ -216,44 +239,44 @@ run names asked program modules =
 
             else
                 plain name ms
-    in
-    Array.foldl
-        (\name acc ->
-            Result.andThen
-                (\sofar ->
-                    (if name == looped then
-                        lint "case and tailcall" sofar.ms |> Result.map (\ms -> { modules = ms, report = Nothing })
 
-                     else if name == "none" || name == "case" || name == "tailcall" then
-                        stepR name sofar.ms
+        stepped name sofar =
+            (if name == looped then
+                lint "case and tailcall" sofar.ms |> Result.map (\ms -> { modules = ms, report = Nothing })
 
-                     else
-                        stepR name sofar.ms |> Result.andThen (\one -> lint name one.modules |> Result.map (\ms -> { one | modules = ms }))
+             else if name == "none" || name == "case" || name == "tailcall" then
+                stepR name sofar.ms
+
+             else
+                stepR name sofar.ms |> Result.andThen (\one -> lint name one.modules |> Result.map (\ms -> { one | modules = ms }))
+            )
+                |> Result.map
+                    (\one ->
+                        { ms = trimmed name one.modules
+                        , walked =
+                            when one.report is
+                                Just r ->
+                                    Array.pushLast r sofar.walked
+
+                                Nothing ->
+                                    sofar.walked
+                        , inlined =
+                            if Set.member "GENG_INLINE_REPORT" asked && (name == "inline" || name == "inlinematch") then
+                                Just { mode = name, ms = one.modules }
+
+                            else
+                                sofar.inlined
+                        }
                     )
-                        |> Result.map
-                            (\one ->
-                                { ms = trimmed name one.modules
-                                , walked =
-                                    when one.report is
-                                        Just r ->
-                                            Array.pushLast r sofar.walked
-
-                                        Nothing ->
-                                            sofar.walked
-                                , inlined =
-                                    if Set.member "GENG_INLINE_REPORT" asked && (name == "inline" || name == "inlinematch") then
-                                        Just { mode = name, ms = one.modules }
-
-                                    else
-                                        sofar.inlined
-                                }
-                            )
-                )
-                acc
-        )
-        (lint "lowering" cameIn |> Result.map (\_ -> { ms = Array.map Erase.aliases (reachable modules), walked = [], inlined = Nothing }))
-        (withLoopCheck (inOrder names))
-        |> Result.andThen (\done -> Result.map (\reports -> { modules = Array.map Reach.named done.ms, reports = done.walked ++ reports }) (reportsOf asked cameIn done.inlined))
+    in
+    lint "lowering" cameIn
+        |> Result.map
+            (\_ ->
+                { state = { ms = Array.map Erase.aliases (reachable modules), walked = [], inlined = Nothing }
+                , steps = Array.map stepped (withLoopCheck (inOrder names))
+                , finish = \done -> Result.map (\reports -> { modules = Array.map Reach.named done.ms, reports = done.walked ++ reports }) (reportsOf asked cameIn done.inlined)
+                }
+            )
 
 
 {-| The reports a run writes, as `Core/Pass.hs`'s `runAccounted` and
