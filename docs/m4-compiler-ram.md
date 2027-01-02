@@ -867,3 +867,71 @@ The C of both programs is the same byte for byte, and so is every interface, Cor
 package file of both and of 332 accept cases, but for the one that holds the
 compiler's own fingerprint. With an alias shared by its name alone, the front's tests
 fail.
+
+## CR25 · A definition without a class has no type made to resolve instances (2027-01-01)
+
+§CR23 left `Main`'s `annotate`, at 503 MB live. That mark runs to the next
+one, and what was held was not the solver's: it was instance resolution's.
+Stopped with gdb as resolution begins to walk `Main`, its other modules
+cached, and what it reaches counted:
+
+| what resolution holds for `Main` | before | now |
+|---|---|---|
+| `tops`, the annotations of its top-level definitions | 487 MB, 17.9 million objects | nothing |
+| the canonical module | 66 MB | 66 MB |
+| the node types, the instances, the classes | 25 MB | 25 MB |
+| the collector's heap then | 673 MB | 555 MB |
+
+It is §CR11 once more: `Resolve.annotationOf` made the solver's type of each
+definition with a signature, and wrote out all of `Model` at each mention.
+
+**The type is read only where there is a class.** `constrainedAt` matches a
+definition's type with its use's to find what each constrained variable
+became, and when no variable has a class it is done before that. So a
+definition whose signature has none is not in the table, and a use of an
+imported name has its annotation made only when that has one. None of `Main`'s
+definitions does. Those that do still have theirs written out in full.
+
+**Measured.** Peak RSS over the first 130 seconds of a cold build of puritty,
+two builds at a time, and then whole builds, each alone:
+
+| | §CR23 | now |
+|---|---|---|
+| puritty, the first 130 s | 690, 697 and 833 MB | 467, 467, 468, 469 and 472 MB |
+| puritty, peak RSS | 681 and 690 MB | 642 and 651 MB |
+| puritty, wall | 480.4 and 491.9 s | 478.4 and 483.4 s |
+| the compiler, peak RSS | 1,631 MB | 1,523 and 1,615 MB |
+| the compiler, wall | 214.7 s | 211.2 and 211.7 s |
+
+The 833 MB is §CR23's version, whose five runs there were all at 690 to 697:
+its spread is wider than that table has it. The times are too near each other
+to say that any was gained. All 1,007 interface, Core and package files of the
+two builds are the same byte for byte, and so is the C of both.
+
+**What is left.** Puritty's whole build now peaks after its front end, and the
+compiler's always did. By §CR23's marks that is the passes, where puritty had
+up to 326 MB live.
+
+## CR26 · §CR25 comes into `main` (2027-01-01, on gmktec7)
+
+It was §CR21 on `mem`, and its commit names it so, and §CR23 as §CR20.
+
+**Read for what it leaves out.** `constrainedAt`, the one reader of these types, is done
+before it reads one when no variable has a class, so an entry left out of `tops` is one
+it did nothing with. A `let`'s definition left out of the locals could only matter
+where an outer name is the same, which is refused (`SHADOWING`).
+
+**Held to the compiler before it**, one cold build each, two at a time:
+
+| | before | now |
+|---|---|---|
+| puritty's `proofs`, 96 modules, peak RSS | 934 MB | 666 MB |
+| the same, wall | 224 s | 221 s |
+| the compiler, peak RSS | 1,508 MB | 1,591 MB |
+| the compiler, wall | 111 s | 108 s |
+
+The compiler peaks in its passes, which this does not touch, and its two numbers are
+within the spread of §CR22's and §CR23's. The 934 MB is the compiler that gave 692 in
+§CR24: that one's spread is as wide as §CR25 found. The C of both programs is the
+same byte for byte, and so is every interface, Core and package file of both and of
+332 accept cases, but for the one that holds the compiler's own fingerprint.
