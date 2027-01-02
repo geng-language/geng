@@ -273,8 +273,10 @@ how much its lines cover, so a table that leaves out half is read as one.
 of `Builder.set`, with `--ops`: the report and the page are written, the JSON
 charges the program's code and ownership checks, the write's line is the
 costliest, and `compile.sh` (D1002) compiles the kept C again into a program
-that prints what the profiled one did. It is skipped where valgrind or
-addr2line is missing.
+that prints what the profiled one did. A missing valgrind or addr2line fails
+it. Until 2027-01-01 it was a skip, and neither gmktec7 nor beelink1 had
+valgrind, so a green `native` said nothing of `geng profile`; `devbox.json`
+has it now.
 
 T3, the compiler's account of what it did not inline, fold or write in
 place, is next, and joins this report by span.

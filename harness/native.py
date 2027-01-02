@@ -633,13 +633,14 @@ def check_profile() -> str | None:
     the builder's ownership checks, ranks the write's line first, and names
     nearly every instruction's line; and `--debug-info`'s `compile.sh`
     (D1002) compiles the kept C again into a program that prints the same.
-    Skipped where valgrind or addr2line is missing. Returns the failure, or
-    None."""
-    for tool in ("valgrind", "addr2line"):
-        if not shutil.which(tool):
-            print(f"[ skip ] geng profile: no {tool}")
-            return None
+    A failure where valgrind or addr2line is missing, which devbox.json has:
+    it was a skip, and no machine had valgrind (m4-profile.md §PF8). Returns
+    the failure, or None."""
     target = run.TARGETS["geng-c"]
+    # Looked for where `geng profile` will: this is run outside the devbox.
+    for tool in ("valgrind", "addr2line"):
+        if not shutil.which(tool, path=target.env()["PATH"]):
+            return f"geng profile: no {tool}, which devbox.json installs: run `devbox install`"
     project = WORK / "profile"
     shutil.rmtree(project, ignore_errors=True)
     shutil.copytree(PROFILE / "src", project / "src")
