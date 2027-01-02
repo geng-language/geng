@@ -1113,7 +1113,8 @@ checker still proves of them run. `programs` (`docs/m4-self-host.md` §SH106, Dg
 `predicates` (`docs/m4-lemmas.md` §LM61, Dgmk165) is `fuzz_predicates.py`: refinements
 of sums, products, divisions and bits, held to what they are at the types' ends.
 `recursion` (§LM65, Dgmk167) is `fuzz_recursion.py`: functions and lemmas that call
-themselves and each other, followed call by call where the checker takes them.
+themselves and each other, followed call by call where the checker takes them, and
+`fuzz_shapes.py` (§LM66), the same over trees, arrays and measures.
 `rewrites` (§SH107, §SH112, Dgmk158) is `fuzz_rewrites.py`: a program with its
 locals renamed, its declarations reordered, its values wrapped, or a random one
 split over several modules, which must answer as it did.

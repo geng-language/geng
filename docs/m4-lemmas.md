@@ -4401,9 +4401,30 @@ each for a recursion that never ends. On today's, 852 programs of 40 groups in s
 minutes, 5,155 functions proved and none false. Most functions are refused (57,858),
 as most are wrong.
 
-Not covered: a recursion over an array or a custom type, which `data` has where it
-ends, and a recursive `@measure`. Thirteen false claims about recursive measures were
-tried by hand, and each was refused.
+A recursion over an array or a custom type, and a recursive `@measure`, are §LM66's.
+
+## LM66 · Random measures that call themselves (2027-01-01, on gmktec7)
+
+Thirteen false claims about recursive measures (§LM19, §LM23) were tried by hand, and
+each was refused. Every other program of `recursion` is now of these
+(`harness/fuzz_shapes.py`):
+
+- **A recursive measure or two** of a tree, its arms sums of the parts' measures and
+  values, or of an `Int`, a few of which never end; and a lemma or function that
+  recurs over the same and promises something of them. Two in five promises are a
+  relation that the values seen keep: `m a == 2 * a + 1`, `m a <= n a + 3`.
+- **A function over an array**, of its length, whose calls give it with an end taken
+  off, reversed, filtered or grown, or what `Array.popFirst` leaves.
+
+A measure in a promise is its definition in whole numbers, and what a function answers
+wraps: the checker has the two so, and a promise that holds of one only is a failure.
+
+**Measured.** On the compiler from before §LM64, 11 of 34 programs of these fail in 45
+seconds. On today's, 263 programs in seven minutes, 1,395 functions proved and none
+false. Most of those seven minutes went to the generator, which now makes a program in
+0.2 s: 149 programs in 50 seconds, 726 proved, none false. Of what is proved, a third
+promises something of a measure, and most of those recur: inductions over a tree or an
+`Int`.
 
 ## Dbee1 · Beelink1's work is on `proofs`, its decisions `Dbee<N>`
 

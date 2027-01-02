@@ -49,7 +49,8 @@ day's, so each night's programs are new, and it is printed.
   (`fuzz_predicates.py`, `docs/m4-lemmas.md` §LM61).
 - **recursion**: functions and lemmas that call themselves and each other and
   promise mostly what is not so, followed call by call where the checker takes
-  them (`fuzz_recursion.py`, `docs/m4-lemmas.md` §LM65).
+  them (`fuzz_recursion.py`, `docs/m4-lemmas.md` §LM65), and the same over trees,
+  arrays and measures that call themselves (`fuzz_shapes.py`, §LM66).
 - **elements**: the same of what is in arrays, sets, dictionaries, builders and
   `Maybe`s that went through `core`'s functions (`fuzz_elements.py`).
 - **mutants**: `core`'s proved functions with a change in each, what the checker
@@ -86,6 +87,7 @@ import fuzz_programs  # noqa: E402
 import fuzz_promises  # noqa: E402
 import fuzz_recursion  # noqa: E402
 import fuzz_rewrites  # noqa: E402
+import fuzz_shapes  # noqa: E402
 import fuzz_widths  # noqa: E402
 import run  # noqa: E402
 
@@ -597,7 +599,8 @@ def predicates(r: random.Random, tag: str, n: int, worker: int) -> str:
 
 
 def recursion(r: random.Random, tag: str, n: int, worker: int) -> str:
-    maker = fuzz_recursion.Maker(r)
+    # every other program is over trees, arrays and measures
+    maker = (fuzz_shapes if n % 2 else fuzz_recursion).Maker(r)
     return claimed("recursion", maker, maker.module(40), fresh(WORK / "recursion" / f"w{worker}"), tag, n, worker)
 
 
