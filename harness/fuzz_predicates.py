@@ -62,6 +62,20 @@ def right_zeros(t: str, k: int, n: int) -> int:
     return held(t, n) if k < 1 else held(t, (held(t, n) % 2 ** bits_of(t)) >> min(k, bits_of(t)))
 
 
+def factors(text: str) -> int:
+    """How many values an expression multiplies, as the compiler counts them:
+    a refinement may have four (`NONLINEAR REFINEMENT`, m4-lemmas.md §LM37)."""
+    if re.fullmatch(r"\(?-?\d+\)?", text):
+        return 0
+    depth = 0
+    for at, c in enumerate(text):
+        depth += (c == "(") - (c == ")")
+        if depth == 1 and text[at : at + 3] in (" * ", " + ", " - "):
+            x, y = factors(text[1:at]), factors(text[at + 3 : -1])
+            return x + y if text[at + 1] == "*" else max(x, y)
+    return 1
+
+
 class Maker:
     def __init__(self, r: random.Random) -> None:
         self.r = r
@@ -91,8 +105,10 @@ class Maker:
             return f"({xt} + {yt})", lambda e: x(e) + y(e)
         if how == 2:
             return f"({xt} - {yt})", lambda e: x(e) - y(e)
-        if how == 3:
+        if how == 3 and factors(xt) + factors(yt) <= 4:
             return f"({xt} * {yt})", lambda e: x(e) * y(e)
+        if how == 3:
+            return f"({xt} + {yt})", lambda e: x(e) + y(e)
         if how == 4:
             k = r.choice([v for v in self.values if v])
             return f"({xt} // {literal(k)})", lambda e: truncated(x(e), k)

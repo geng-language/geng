@@ -428,7 +428,8 @@ type alias Outcome =
 {-| An `or` of the search, with what it holds by beyond the start: `deps`,
 the positions on the path of the choices that brought it (a chosen
 alternative's `/=`, its two sides, or an `or` inside it), and `dropped`, the
-alternatives propagation took out because the choices made them false. When
+alternatives propagation took out, of it or of an `or` inside one of its
+alternatives, because the choices made them false. When
 the alternatives it has all fail, it fails by those choices too, which their
 cores do not name (`test`, geng-lang `m4-lemmas.md` §LM46). One of the start,
 or learned, holds by the start alone. -}
@@ -773,8 +774,19 @@ propagateMarked above conj ors =
                         left =
                             settled |> Array.map .now |> Array.keepIf (\f -> f /= Truth False)
 
+                        -- an alternative left may have lost some of an
+                        -- `or` inside it, and then fails by those as well
+                        -- (m4-lemmas.md LM67)
                         dropped =
-                            settled |> Array.keepIf (\p -> p.now == Truth False) |> Array.map .f
+                            settled
+                                |> Array.mapAndFlatten
+                                    (\p ->
+                                        if p.now == Truth False then
+                                            [ p.f ]
+
+                                        else
+                                            droppedWithin known p.f
+                                    )
                     in
                     -- only an `or` taken into `conj` adds to what is
                     -- known, and so is worth another pass
@@ -805,6 +817,30 @@ propagateMarked above conj ors =
 
             else
                 Just { conj = done.conj, ors = done.ors }
+
+
+{-| The alternatives `settle` takes out of the `or`s inside `f`, each false by
+what is known. What is left of `f` is then stronger than `f`, and its failing
+says nothing of `f` without the choices that made these false. -}
+droppedWithin : Known -> Formula -> Array Formula
+droppedWithin known f =
+    when f is
+        And fs ->
+            Array.mapAndFlatten (droppedWithin known) fs
+
+        Or fs ->
+            Array.mapAndFlatten
+                (\g ->
+                    if settle known g == Truth False then
+                        [ g ]
+
+                    else
+                        droppedWithin known g
+                )
+                fs
+
+        _ ->
+            []
 
 
 type alias Known =

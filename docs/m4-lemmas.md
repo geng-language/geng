@@ -4432,3 +4432,40 @@ promises something of a measure, and most of those recur: inductions over a tree
 machine writing decisions (`releasing.md` RL0, Dgmk1). Its decisions are
 `Dbee<N>`, counting from 1, and its work on lemmas and proofs is committed
 to the branch `proofs`, not `main`.
+
+## LM67 · A failure inside an alternative names the choices that led to it (2027-01-02, on gmktec7)
+
+The `predicates` part of `fuzz` (§LM61) found two false proofs in 1,504 programs of
+seed 20270102. Made small, the worse is
+
+```geng
+f : (b : Int where b <= 2) -> (r : {} where divFloor (divFloor b 1) 1000 >= -2)
+```
+
+For any `b` below 0 the inner quotient is -1, and the outer -1000. The facts were
+right: Z3, given the question, answers `sat`. The checker's own search said `unsat`.
+
+**The cause is §LM46's, one level down.** A branch that fails names the choices it
+failed by (§LM45), and where the alternative just tried is not among them, its `or`'s
+others are not tried. Propagation takes out of an `or` the alternatives the choices
+have made false, and §LM46 keeps those, so that when the rest fail the choices that
+took them out are named too. But `settle` also takes alternatives out of an `or`
+*inside* an alternative. What is left is stronger than what was written, and may fail
+where the whole would not; nothing recorded why. A quotient's facts by a divisor that
+is not a literal are an `or` for its sign with one in each for the dividend, so two of
+them, one dividing by the other, met it.
+
+`Formula.droppedWithin` is those inner alternatives, kept with the ones §LM46 keeps.
+
+**What holds it.**
+- The refine suite's random problems were `or`s of `and`s, and never had an `or`
+  inside one. They have now, held to the search of the box. The solver before this
+  fails that test in each of five seeds at 20,000 problems; this one agreed with the
+  box on 60,000, of three shapes. A first version, of sums of three variables, passed
+  on the broken solver: a choice seldom made an inner alternative false.
+- `corpus/refine/quotient-of-quotient`: the fuzzer's two and the small one, refused.
+
+**0.1 never had it.** Its search learns nothing from a failure: §LM45 is of 0.2.0.
+
+The fuzzer also wrote one program in 3,000 with a product of five values, which a
+refinement may not have (§LM37), and called the refusal a failure. It no longer does.

@@ -402,7 +402,7 @@ SUITES = [
     # 374 with §LM60, the quotient beside a wide value's remainder, one; 377
     # with §LM61, what is exact and named for a type, three; 378 with §LM62,
     # the conflicts of a large question, one.
-    Suite("refine", "internal/refine/tests", [Run("Main", {"passed": 378, "failed": 0})], beam=True, native=True),
+    Suite("refine", "internal/refine/tests", [Run("Main", {"passed": 379, "failed": 0})], beam=True, native=True),
     # The ownership checker's table of primitives held to Geng.Core.Prim
     # both ways (review-2026-11-21 O3, m4-own.md §OW43).
     Suite("own", "internal/own/tests", [Run("Main", {"passed": 1, "failed": 0})], beam=True, native=True),

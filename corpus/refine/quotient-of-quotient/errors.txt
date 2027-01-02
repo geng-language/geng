@@ -1,0 +1,72 @@
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`quotient` promises this of its result:
+
+    divFloor (divFloor b 1) 1000 >= -2
+
+and I cannot show it here:
+
+13|     {}
+        ^^
+
+Here, with this value for its result, that is:
+
+    -2 <= divFloor (divFloor $0 1) 1000
+
+What I know here:
+
+    $0 <= 2    from the refinement on `b`
+
+With `$0 = -1`, `divFloor $0 1 = -1` and `divFloor (divFloor $0 1) 1000 =
+-1000`, it is False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`quotientOfSquare` promises this of its result:
+
+    divFloor (divFloor b 1) (c * c) >= -2
+
+and I cannot show it here:
+
+25|     {}
+        ^^
+
+Here, with this value for its result, that is:
+
+    -2 <= divFloor (divFloor $0 1) ($1 * $1)
+
+What I know here:
+
+    $0 <= 2                          from the refinement on `b`
+    $1 + 9223372036854775807 == 0    from the refinement on `c`
+
+With `$0 = -1`, `$1 = -9223372036854775807`, `divFloor $0 1 = -1` and `divFloor
+(divFloor $0 1) ($1 * $1) = -85070591730234615847396907784232501249`, it is
+False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`remainderOfProduct` promises this of its result:
+
+    divFloor (remainderBy (remainderBy c b) (c * b)) c == 0
+
+and I cannot show it here:
+
+19|     {}
+        ^^
+
+Here, with this value for its result, that is:
+
+    divFloor (remainderBy (remainderBy $1 $0) ($0 * $1)) $1 == 0
+
+What I know here:
+
+    0 < $0     from the refinement on `b`
+    $1 == 3    from the refinement on `c`
+
+With `$0 = 5`, `$1 = 3`, `divFloor (remainderBy (remainderBy $1 $0) ($0 * $1))
+$1 = 3`, `remainderBy $1 $0 = 2` and `remainderBy (remainderBy $1 $0) ($0 * $1)
+= 1`, it is False.
+
