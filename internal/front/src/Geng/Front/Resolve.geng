@@ -942,10 +942,23 @@ annotationOf e inferred d =
                     Dict.singleton x.name.value { vars = contextVars context, tipe = typeOf e x.id }
 
         Can.TypedDef x ->
-            Dict.singleton x.name.value
-                { vars = freeVars x.freeVars
-                , tipe = Array.foldr (\arg result -> TLambda { arg = G.canType arg.type_, result = result }) (G.canType x.result) x.args
-                }
+            if constrained x.freeVars then
+                Dict.singleton x.name.value
+                    { vars = freeVars x.freeVars
+                    , tipe = Array.foldr (\arg result -> TLambda { arg = G.canType arg.type_, result = result }) (G.canType x.result) x.args
+                    }
+
+            else
+                Dict.empty
+
+
+{-| Whether a variable of an annotation is held to a class. A use of what has
+none takes no witness, so its type is not made the solver's: that writes each
+alias out at every mention, and for all of a module's definitions at once it
+was 487 MB of puritty's `Main` (geng-lang `m4-compiler-ram.md` §CR21). -}
+constrained : Can.FreeVars -> Bool
+constrained vars =
+    Array.any (\v -> not (Array.isEmpty v.value)) vars
 
 
 decls : Env -> Dict String T.Annotation -> Scope -> Can.Decls -> Progress -> Progress
@@ -1121,13 +1134,13 @@ expr e tops scope node p =
             constrainedUse e scope nid region (ForValue x.name) (Dict.get x.name tops) p
 
         Can.VarForeign x ->
-            constrainedUse e scope nid region (ForValue x.name) (Just (G.annotation x.annotation)) p
+            constrainedUse e scope nid region (ForValue x.name) (witnessed x.annotation) p
 
         Can.VarOperator x ->
-            constrainedUse e scope nid region (ForValue x.op) (Just (G.annotation x.annotation)) p
+            constrainedUse e scope nid region (ForValue x.op) (witnessed x.annotation) p
 
         Can.VarDebug x ->
-            constrainedUse e scope nid region (ForValue x.name) (Just (G.annotation x.annotation)) p
+            constrainedUse e scope nid region (ForValue x.name) (witnessed x.annotation) p
 
         Can.VarMethod x ->
             methodUse e scope nid region x.class x.param x.name (G.annotation x.annotation) (typeOf e nid) p
@@ -1140,7 +1153,12 @@ expr e tops scope node p =
                 used =
                     when x.target is
                         Can.OpValue _ ->
-                            constrainedAt e scope nid region (ForValue x.op) (G.annotation x.annotation) actual p
+                            when witnessed x.annotation is
+                                Just a ->
+                                    constrainedAt e scope nid region (ForValue x.op) a actual p
+
+                                Nothing ->
+                                    p
 
                         Can.OpMethod m ->
                             methodUse e scope nid region m.class m.param m.name (G.annotation x.annotation) actual p
@@ -1224,6 +1242,17 @@ letScope e d scope p =
 
     else
         { scope | locals = Dict.union added scope.locals }
+
+
+{-| The annotation of something from elsewhere, when a use of it takes a
+witness (`constrained`). -}
+witnessed : Can.Annotation -> Maybe T.Annotation
+witnessed annotation =
+    if constrained annotation.freeVars then
+        Just (G.annotation annotation)
+
+    else
+        Nothing
 
 
 constrainedUse : Env -> Scope -> Int -> Can.Region -> Wanted -> Maybe T.Annotation -> Progress -> Progress
