@@ -1,0 +1,103 @@
+module Geng.Pass.Reach exposing (named, only)
+
+{-| The definitions a program's roots reach, and no others (geng-lang
+`m4-compiler-ram.md` §CR22). The link drops the rest after the passes; here
+they are dropped before the passes spend anything on them. Most are instances
+derived for types that nothing compares or shows.
+
+-}
+
+import Dict exposing (Dict)
+import Geng.Core as Core
+import Geng.Pass.Specialize as Specialize
+import Geng.Pass.Walk as Walk
+import Set exposing (Set)
+
+
+{-| The modules with the definitions the roots reach. Everything else in them
+is left: the link reads the types, the externs and the instances of the whole
+program, and `inline` the names marked `@inline`, which a copy is still looked
+up by when what it was copied from is gone. `named` is for after the passes. -}
+only : Array Core.QualName -> Array Core.Module -> Array Core.Module
+only roots modules =
+    let
+        defs =
+            Array.foldl
+                (\m acc -> Array.foldl (\b inner -> Dict.set (Walk.qualKey { home = m.name, name = b.binder.name }) b.value inner) acc m.defs)
+                Dict.empty
+                modules
+
+        reached =
+            walk defs Set.empty (Array.map Walk.qualKey roots)
+    in
+    Array.map (keep reached) modules
+
+
+walk : Dict String Core.Expr -> Set String -> Array String -> Set String
+walk defs seen pending =
+    when Array.popLast pending is
+        Nothing ->
+            seen
+
+        Just { last = key, initial = rest } ->
+            if Set.member key seen then
+                walk defs seen rest
+
+            else
+                when Dict.get key defs is
+                    Just value ->
+                        walk defs (Set.set key seen) (rest ++ twin key ++ Set.toArray (Walk.globalsIn value))
+
+                    Nothing ->
+                        walk defs (Set.set key seen) rest
+
+
+{-| `Dict`'s twin of one of its updates, which writes in place (D582).
+`specialize` copies it beside the update, and nothing names it until
+`transient` does, so without this every such write would be a copy. -}
+twin : String -> Array String
+twin key =
+    when Dict.get key Specialize.twins is
+        Just q ->
+            [ Walk.qualKey q ]
+
+        Nothing ->
+            []
+
+
+keep : Set String -> Core.Module -> Core.Module
+keep reached m =
+    let
+        has q =
+            Set.member (Walk.qualKey q) reached
+    in
+    { m
+        | defs = Array.keepIf (\b -> has { home = m.name, name = b.binder.name }) m.defs
+        , defsRec =
+            m.defsRec
+                |> Array.map (Array.keepIf has)
+                |> Array.keepIf (\group -> Array.length group > 0)
+    }
+
+
+{-| A module whose lists of its own definitions name none it has lost, and
+whose externs have a body only where it is still there, as the wire format
+asks (`Geng.Core.Wire`). -}
+named : Core.Module -> Core.Module
+named m =
+    let
+        bound =
+            Array.foldl (\b acc -> Set.set b.binder.name acc) Set.empty m.defs
+
+        has q =
+            Set.member q.name bound
+    in
+    { m
+        | externs = Array.map (\e -> { e | hasBody = e.hasBody && Set.member e.binder.name bound }) m.externs
+        , inline = Array.keepIf has m.inline
+        , measures = Array.keepIf has m.measures
+        , candidates = Array.keepIf has m.candidates
+        , trusted = Array.keepIf has m.trusted
+        , lemmas = Array.keepIf has m.lemmas
+        , proofBudgets = Array.keepIf (\b -> has b.name) m.proofBudgets
+    }

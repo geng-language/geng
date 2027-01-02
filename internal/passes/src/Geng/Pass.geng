@@ -19,6 +19,7 @@ import Geng.Pass.Lint as Lint
 import Geng.Pass.Mono as Mono
 import Geng.Pass.Mutual as Mutual
 import Geng.Pass.Quad as Quad
+import Geng.Pass.Reach as Reach
 import Geng.Pass.Specialize as Specialize
 import Geng.Pass.TailCall as TailCall
 import Geng.Pass.Transient as Transient
@@ -34,24 +35,44 @@ to that file (§SH23); `GENG_DUMP_PASSED` is the caller's, from the modules.
 is checked as `runAccounted` checks it
 (`Geng.Pass.Lint`, §SH24): as it came in (`lowering`), after each pass run,
 and after `case` and `tailcall` together, whether or not either ran.
+
+Only what the program's roots reach is given to the passes (`Geng.Pass.Reach`,
+`m4-compiler-ram.md` §CR22), and what a pass leaves unreached is dropped after
+those that leave the most. With `GENG_DUMP_PASSED`, `GENG_LINK_ROOTS` or
+`GENG_STAGE_WRITE` asked, every definition goes through, for a dump that holds
+them all or a link from other roots.
 -}
 run : Array String -> Set String -> Core.Program -> Array Core.Module -> Result String { modules : Array Core.Module, reports : Array { name : String, text : String } }
 run names asked program modules =
     let
-        erased =
-            Array.map Erase.aliases modules
-
         linting =
             Set.member "GENG_CORE_LINT" asked
 
-        -- the Core as it came in, only for what is asked to read it: held to
-        -- the end, it is a second program (`m4-compiler-ram.md` §CR14)
+        -- the Core as it came in, all of it, only for what is asked to read
+        -- it: held to the end, it is a second program (`m4-compiler-ram.md`
+        -- §CR14)
         cameIn =
             if linting || Set.member "GENG_QUAD_REPORT" asked then
-                erased
+                Array.map Erase.aliases modules
 
             else
                 []
+
+        reachable ms =
+            if Array.any (\v -> Set.member v asked) [ "GENG_DUMP_PASSED", "GENG_LINK_ROOTS", "GENG_STAGE_WRITE" ] then
+                ms
+
+            else
+                Reach.only roots ms
+
+        -- `transient` names definitions nothing did before it, so none is
+        -- dropped between the first time and that
+        trimmed name ms =
+            if Array.member name [ "arraypop", "mono", "inline", "inlinematch" ] then
+                reachable ms
+
+            else
+                ms
 
         -- the externs of the host's, once a type is a layout
         laidOut what =
@@ -211,7 +232,7 @@ run names asked program modules =
                     )
                         |> Result.map
                             (\one ->
-                                { ms = one.modules
+                                { ms = trimmed name one.modules
                                 , walked =
                                     when one.report is
                                         Just r ->
@@ -230,9 +251,9 @@ run names asked program modules =
                 )
                 acc
         )
-        (lint "lowering" erased |> Result.map (\ms -> { ms = ms, walked = [], inlined = Nothing }))
+        (lint "lowering" cameIn |> Result.map (\_ -> { ms = Array.map Erase.aliases (reachable modules), walked = [], inlined = Nothing }))
         (withLoopCheck (inOrder names))
-        |> Result.andThen (\done -> Result.map (\reports -> { modules = done.ms, reports = done.walked ++ reports }) (reportsOf asked cameIn done.inlined))
+        |> Result.andThen (\done -> Result.map (\reports -> { modules = Array.map Reach.named done.ms, reports = done.walked ++ reports }) (reportsOf asked cameIn done.inlined))
 
 
 {-| The reports a run writes, as `Core/Pass.hs`'s `runAccounted` and

@@ -103,6 +103,24 @@ passedCore fs given decoded =
                         else
                             []
                        )
+                    ++ (if Dict.member "GENG_DUMP_PASSED" env then
+                            [ "GENG_DUMP_PASSED" ]
+
+                        else
+                            []
+                       )
+                    ++ (if Dict.get "GENG_LINK_ROOTS" env == Just "exports" then
+                            [ "GENG_LINK_ROOTS" ]
+
+                        else
+                            []
+                       )
+                    ++ (if Dict.get "GENG_STAGE_WRITE" env |> Maybe.map (String.startsWith "passed:") |> Maybe.withDefault False then
+                            [ "GENG_STAGE_WRITE" ]
+
+                        else
+                            []
+                       )
                     ++ (if Dict.get "GENG_EXTERN_BODIES" env == Just "1" then
                             [ "GENG_EXTERN_BODIES" ]
 

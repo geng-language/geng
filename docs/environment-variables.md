@@ -188,7 +188,7 @@ harness and `geng profile` set some.
 |---|---|---|
 | `GENG_DUMP_IR` | directory | Writes each module's Core as it is compiled. |
 | `GENG_DUMP_PROGRAM_IR` | directory | The whole program's Core, before the passes. |
-| `GENG_DUMP_PASSED` | directory | The program's Core after the passes, as text and wire. |
+| `GENG_DUMP_PASSED` | directory | The program's Core after the passes, as text and wire. With it the passes are given every definition, and not only what the program reaches (`m4-compiler-ram.md` §CR22). |
 | `GENG_DUMP_WIRE` | directory | The encoded modules. |
 | `GENG_DUMP_TYPES` | module list | Show node types in these modules' dumps. |
 | `GENG_DUMP_LINK` | file | A summary of the linked program. |

@@ -1,0 +1,162 @@
+module Test.Reach exposing (suite)
+
+{-| What a program's roots reach (geng-lang `m4-compiler-ram.md` §CR22), and
+`Dict`'s updates in place, which no definition names until `transient` does.
+-}
+
+import Dict
+import Expect
+import Geng.Core as Core
+import Geng.Pass.Reach as Reach
+import Geng.Pass.Specialize as Specialize
+import Geng.Pass.Walk as Walk
+import Test exposing (Test)
+
+
+suite : Test.Suite
+suite =
+    Test.suite
+        { name = "reach"
+        , setUpSuite = Test.noSuiteFixture
+        , tearDownSuite = Test.noTearDown
+        , setUp = Test.noFixture
+        , tearDown = Test.noTearDown
+        , tests =
+            [ Test.pure "keeps what a root names and what that names, in order, and no more" <| \_ ->
+                kept [ def "h" [ "g" ], def "g" [], def "main" [ "f" ], def "f" [ "g", "absent" ] ]
+                    |> Expect.equal [ "g", "main", "f" ]
+            , Test.pure "keeps a cycle a root reaches, and drops one only its own members do" <| \_ ->
+                kept [ def "main" [ "a" ], def "a" [ "b" ], def "b" [ "a" ], def "c" [ "d" ], def "d" [ "c" ] ]
+                    |> Expect.equal [ "main", "a", "b" ]
+            , Test.pure "drops a recursive group with its definitions" <| \_ ->
+                Reach.only [ at home "main" ]
+                    [ moduleOf home [ [ at home "main" ], [ at home "c", at home "d" ] ] [ def "main" [ "main" ], def "c" [ "d" ], def "d" [ "c" ] ] ]
+                    |> Array.mapAndFlatten .defsRec
+                    |> Array.map (Array.map .name)
+                    |> Expect.equal [ [ "main" ] ]
+            , Test.pure "keeps the marks of what it drops for the passes, and no name of it after them" <| \_ ->
+                let
+                    given =
+                        moduleOf home [] [ def "main" [], def "c" [] ]
+
+                    both =
+                        [ at home "c", at home "main" ]
+                in
+                Reach.only [ at home "main" ] [ { given | inline = both, measures = both, candidates = both, trusted = both, lemmas = both, proofBudgets = Array.map (\n -> { name = n, tests = 1 }) both } ]
+                    |> Array.mapAndFlatten
+                        (\m ->
+                            let
+                                after =
+                                    Reach.named m
+                            in
+                            Array.map (Array.map .name) [ m.inline, after.inline, after.measures, after.candidates, after.trusted, after.lemmas, Array.map .name after.proofBudgets ]
+                        )
+                    |> Expect.equal (Array.pushFirst [ "c", "main" ] (Array.repeat 6 [ "main" ]))
+            , Test.pure "leaves an extern whose body it drops without one" <| \_ ->
+                let
+                    given =
+                        moduleOf home [] [ def "main" [ "used" ], def "used" [], def "unused" [] ]
+
+                    extern name =
+                        { binder = { name = name, type_ = intT, span = span }, impls = [], pure = True, hasBody = True }
+                in
+                Reach.only [ at home "main" ] [ { given | externs = [ extern "unused", extern "used" ] } ]
+                    |> Array.map Reach.named
+                    |> Array.mapAndFlatten .externs
+                    |> Array.map (\e -> { name = e.binder.name, hasBody = e.hasBody })
+                    |> Expect.equal [ { name = "unused", hasBody = False }, { name = "used", hasBody = True } ]
+            , Test.pure "keeps the update in place of each of Dict's updates reached, and of no other" <| \_ ->
+                [ "set", "update", "updateWithDefault", "remove" ]
+                    |> Array.map
+                        (\name ->
+                            Reach.only [ at home "main" ]
+                                [ moduleOf home [] [ { name = "main", uses = [ at dict name ] } ]
+                                , moduleOf dict [] (Array.map (\n -> { name = n, uses = [] }) [ "get", "set", "setT", "update", "updateT", "updateWithDefault", "updateWithDefaultT", "remove", "removeT" ])
+                                ]
+                                |> Array.mapAndFlatten .defs
+                                |> Array.map (\b -> b.binder.name)
+                        )
+                    |> Expect.equal
+                        [ [ "main", "set", "setT" ]
+                        , [ "main", "update", "updateT" ]
+                        , [ "main", "updateWithDefault", "updateWithDefaultT" ]
+                        , [ "main", "remove", "removeT" ]
+                        ]
+            , Test.pure "knows every update in place specialize makes" <| \_ ->
+                Dict.keys Specialize.twins
+                    |> Expect.equal (Array.map (\n -> Walk.qualKey (at dict n)) [ "remove", "set", "update", "updateWithDefault" ])
+            ]
+        }
+
+
+{-| The definitions of one module that its `main` reaches. -}
+kept : Array { name : String, uses : Array Core.QualName } -> Array String
+kept defs =
+    Reach.only [ at home "main" ] [ moduleOf home [] defs ]
+        |> Array.mapAndFlatten .defs
+        |> Array.map (\b -> b.binder.name)
+
+
+def : String -> Array String -> { name : String, uses : Array Core.QualName }
+def name uses =
+    { name = name, uses = Array.map (at home) uses }
+
+
+home : Core.ModuleName
+home =
+    { package = "", module_ = "Main" }
+
+
+dict : Core.ModuleName
+dict =
+    { package = "core", module_ = "Dict" }
+
+
+at : Core.ModuleName -> String -> Core.QualName
+at place name =
+    { home = place, name = name }
+
+
+moduleOf : Core.ModuleName -> Array (Array Core.QualName) -> Array { name : String, uses : Array Core.QualName } -> Core.Module
+moduleOf name groups defs =
+    { name = name
+    , files = [ { id = 0, name = name } ]
+    , dataDecls = []
+    , classes = []
+    , instances = []
+    , defs = Array.map (\d -> { binder = { name = d.name, type_ = intT, span = span }, value = array (Array.map (\q -> node (Core.EGlobal q)) d.uses) }) defs
+    , defsRec = groups
+    , exports = []
+    , main = Nothing
+    , externs = []
+    , inline = []
+    , aliases = []
+    , signatures = []
+    , typed = []
+    , measures = []
+    , marks = []
+    , candidates = []
+    , trusted = []
+    , lemmas = []
+    , proofBudgets = []
+    }
+
+
+array : Array Core.Expr -> Core.Expr
+array items =
+    node (Core.EArray { items = items })
+
+
+node : Core.Node -> Core.Expr
+node n =
+    { node = n, type_ = intT, span = span }
+
+
+intT : Core.Type
+intT =
+    Core.tCon { name = { home = { package = "core", module_ = "Basics" }, name = "Int" }, args = [] }
+
+
+span : Core.Span
+span =
+    { file = 0, startRow = 1, startCol = 1, endRow = 1, endCol = 1 }

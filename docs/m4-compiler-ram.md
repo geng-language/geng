@@ -830,3 +830,82 @@ two builds are the same byte for byte, and so is the C of both.
 **What is left.** Puritty's whole build now peaks after its front end, and the
 compiler's always did. By §CR20's marks that is the passes, where puritty had
 up to 326 MB live.
+
+## CR22 · The passes are given only what the program reaches (2027-01-02)
+
+The passes peak for the compiler, and no one of them alone: with its stages
+marked, a build of it by §CR21's compiler has 581 MB live in `foldspec`, 627 in
+`inline`, 736 in `floatin` and 706 in `appends`, and the heap climbs through
+all of them. What they are given is every definition of every module. The link
+drops what the program does not reach, and it runs after them.
+
+Of the compiler's 16,866 definitions, 5,976 are not reached, by their names in
+the Core printed before the passes. The link's own count of what is reached is
+10,868, and this one's 10,890. By the size of their text the 5,976 are:
+
+| | of what is not reached | definitions |
+|---|---|---|
+| `Inspect`'s methods | 36% | 2,087 of 2,118 |
+| `Eq`'s | 33% | 1,174 of 1,424 |
+| `Ord`'s | 21% | 1,002 of 1,024 |
+| definitions written by hand | 9% | 1,598 of 12,092 |
+| the other classes' | less than 1% | 115 of 208 |
+
+So nine tenths is the instances of the three classes a type derives
+(`classes.md` §2.1). The passes then make it worse, by copies of what nothing
+reaches: 25,095 definitions come out of them, and the link keeps 11,028.
+
+**`Geng.Pass.Reach` drops them first**, and again after `arraypop`, `mono` and
+`inline`, which leave the most unreached. Only definitions go: the link reads
+the types, the externs and the instances of every module.
+
+**Nothing names `Dict.setT` before `transient`.** `specialize` copies each of
+`Dict`'s four updates in place beside the update it is the twin of (D582), and
+`transient` is the first to call one. The first version of this dropped them,
+and every one of the compiler's 1,200 loops' `dict_owner` with them: the
+programs were right, and copied a `Dict` where they had written it. So a twin
+is reached with its update, and nothing is dropped between `specialize` and
+`transient`. The passes' tests hold both, since no program's answer shows it.
+
+With `GENG_DUMP_PASSED`, `GENG_LINK_ROOTS=exports` or `GENG_STAGE_WRITE=passed:`
+every definition goes through the passes, as before: those are asked for to
+read them all, as `core-golden.py` and `own.py` do, or to link from another
+root, as `native.py` does. What such a build makes is numbered as it was before
+this, and not as a build without them is. A module that lost definitions is
+still one the wire format takes, which `GENG_WIRE=1` asks: after the last
+pass, a name in `inline` or the refinements' lists goes with its definition,
+and an extern whose Geng body was dropped is one without a body. Not before:
+`inline` finds a copy's `@inline` by the name it was copied from, and dropping
+that name with its definition left `Array.get$kP` a call (the `reports` gate
+found it).
+
+**Measured**, as §CR15, each compile alone, before the switch the experiment
+had was taken out:
+
+| | §CR21 | now |
+|---|---|---|
+| the compiler, peak RSS | 1,523, 1,615 and 1,666 MB | 1,097 and 1,211 MB |
+| the compiler, wall | 211.2, 211.7 and 217.2 s | 179.2 and 184.2 s |
+| the compiler, the passes | 133.3, 133.3 and 137.6 s | 99.3 and 102.4 s |
+| puritty for Windows, peak RSS | 642 and 651 MB | 494 MB |
+| puritty for Windows, wall | 478.4 and 483.4 s | 481.4 s |
+
+Dropped before the passes alone, the compiler's peak was 1,177 MB where it was
+1,089 with the three times after, each one run beside others.
+
+**The C is the same but for its numbers.** `foldspec` numbers its copies as it
+makes them, and it makes fewer. Puritty's 14,598 functions are the same with
+each number renamed, one to one. So are all but two of the compiler's 46,336:
+one is a group of functions whose steps come in another order, and
+`Inspect.unannotated` has two appends that may now give their strings' buffers
+back, every caller that held one being among what is dropped.
+
+**The reports name less.** The six recorded in `harness/reports/passes` no
+longer have a line for a function that `inline` put into every caller, and
+`foldspec`'s numbers are other ones. Nothing else in them changed but one
+fact, which is now what the callers left allow: a fold's first argument is its
+caller's own.
+
+**What is left** is to not make them. Each derived instance is written as
+canonical code, solved, resolved, lowered, checked and kept in the cache
+before the passes drop it.

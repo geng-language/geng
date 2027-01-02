@@ -4,7 +4,8 @@ module Main exposing (main)
 nothing of the Core any program has, so each of its rules is shown to find what
 breaks it. A primitive's code is its place in `Geng.Core.Prim`'s table, and a
 code that moves changes the meaning of Core already written, in every backend
-alike, so each code is pinned.
+alike, so each code is pinned. What `Geng.Pass.Reach` keeps for a later pass
+shows in no program's answer, only in how fast it is made.
 -}
 
 import Node
@@ -12,6 +13,7 @@ import Task exposing (Task)
 import Test
 import Test.Lint
 import Test.Prim
+import Test.Reach
 import Test.Runner.Node
 
 
@@ -20,5 +22,5 @@ main =
     Node.getEnvironment
         |> Task.andThen
             (\env ->
-                Test.Runner.Node.run env [ Test.Lint.suite, Test.Prim.suite ]
+                Test.Runner.Node.run env [ Test.Lint.suite, Test.Prim.suite, Test.Reach.suite ]
             )
